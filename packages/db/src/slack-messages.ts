@@ -112,7 +112,6 @@ export async function resolveSlackMessage(db: Queryable, expected: Pick<SlackMes
   return resolved.length > 0;
 }
 
-/** Records a press from Slack on an open message, so a sync that edits it keeps the pending line instead of the controls. False once the message resolved. */
 export async function pressSlackMessage(db: Queryable, id: string, pending: string, now: Date): Promise<boolean> {
   const pressed = await db
     .update(t)
