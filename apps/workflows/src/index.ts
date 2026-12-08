@@ -28,8 +28,9 @@ import { jobCrashAt, noJobCrash } from "./job/crash";
 import { OpenPrInput, openPr } from "./pr/open-pr";
 import { ReconcileInput, reconcile } from "./reconcile/reconcile";
 import { RetentionInput, retention } from "./ops/retention";
+import { SlackSyncInput, slackSync } from "./slack/slack-sync";
 import { SyncRepoInput, syncRepo } from "./repo/sync-repo";
-import { withChecksDeps, withCommandDeps, withConfigureWebhookDeps, withConnectLinearDeps, withConnectSlackDeps, withGitHubApp, withIngestDeps, withJobDeps, withPrDeps, withLoginDeps, withReconcileDeps, withRetentionDeps, withSpikeLensDeps, withSyncRepoDeps, withTurnDeps, withWarmBuildDeps } from "./services";
+import { withChecksDeps, withCommandDeps, withConfigureWebhookDeps, withConnectLinearDeps, withConnectSlackDeps, withGitHubApp, withSlackSyncDeps, withIngestDeps, withJobDeps, withPrDeps, withLoginDeps, withReconcileDeps, withRetentionDeps, withSpikeLensDeps, withSyncRepoDeps, withTurnDeps, withWarmBuildDeps } from "./services";
 import { ConnectLinearInput, connectLinear } from "./sources/connect-linear";
 import { IngestSourceInput, ingestSource } from "./sources/ingest-source";
 import { PollSourcesInput, pollSources } from "./sources/poll-sources";
@@ -75,6 +76,10 @@ task({ name: "runChecks", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.
 
 task({ name: "reconcile", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.reconcile, retry: RETRY.reconcile }, (_ctx, input: unknown) =>
   withReconcileDeps((deps) => reconcile(deps, ReconcileInput.parse(input))),
+);
+
+task({ name: "slackSync", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.slackSync, retry: RETRY.slackSync }, (ctx, input: unknown) =>
+  withSlackSyncDeps(ctx.metadata.taskRunId ?? `local:${randomUUID()}`, (deps) => slackSync(deps, SlackSyncInput.parse(input))),
 );
 
 task({ name: "ingestSource", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.ingestSource, retry: RETRY.ingestSource }, (_ctx, input: unknown) =>
