@@ -224,15 +224,15 @@ export async function sourceSave<S extends ConnectedSource>(db: Queryable, keys:
 export interface SourceSaveOutcome<S extends ConnectedSource> {
   state: SourceConnectionState;
   detail: string | null;
-  config?: SourceConfigPatch<S>;
+  config?: (current: SourceConfig[S]) => SourceConfigPatch<S>;
 }
 
 export async function settleSourceSave<S extends ConnectedSource>(db: Queryable, source: S, version: string, outcome: SourceSaveOutcome<S>): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(and(eq(sourceConnections.source, source), eq(sourceConnections.outbound, version))).for("update");
     if (!row) return false;
-    const current = CONFIG[source].parse(row.config);
-    const config = CONFIG[source].parse({ ...current, ...outcome.config, oauthClientId: current.oauthClientId });
+    const current = CONFIG[source].parse(row.config) as SourceConfig[S];
+    const config = CONFIG[source].parse({ ...current, ...outcome.config?.(current), oauthClientId: current.oauthClientId });
     await tx.update(sourceConnections).set({ config, state: outcome.state, detail: outcome.detail, updatedAt: new Date() }).where(eq(sourceConnections.source, source));
     return true;
   });
