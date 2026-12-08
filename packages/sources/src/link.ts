@@ -109,6 +109,7 @@ export function defineLink<S extends ExternalSource>(source: S, impl: LinkImpl<S
 
 export * from "./github-link";
 export * from "./ingest";
+export * from "./poll";
 export * from "./poll-targets";
 export * from "./linear/client";
 export * from "./linear/link";
