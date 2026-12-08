@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { baseSnapshotPhase, type SetupFacts, setupChecklist, setupRemaining } from "./setup";
 
-const FRESH: SetupFacts = { passkey: false, gitHubApp: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linearConnected: false };
-const FINISHED: SetupFacts = { passkey: true, gitHubApp: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linearConnected: true };
+const FRESH: SetupFacts = { passkey: false, gitHubApp: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linearConnected: false, slack: "none" };
+const FINISHED: SetupFacts = { passkey: true, gitHubApp: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linearConnected: true, slack: "connected" };
 
 const stateOf = (facts: SetupFacts) => Object.fromEntries(setupChecklist(facts).map((step) => [step.id, step.state]));
 
@@ -18,6 +18,7 @@ describe("setupChecklist", () => {
       ["repo", "/repos"],
       ["first_job", "/"],
       ["linear", "/setup/linear"],
+      ["slack", "/setup/slack"],
     ]);
   });
 
@@ -32,8 +33,9 @@ describe("setupChecklist", () => {
       repo: "todo",
       first_job: "todo",
       linear: "todo",
+      slack: "todo",
     });
-    expect(setupRemaining(setupChecklist(FRESH))).toBe(7);
+    expect(setupRemaining(setupChecklist(FRESH)), "the optional Slack step is not left").toBe(7);
   });
 
   test("Connect Linear is optional: it never counts toward the steps left, and is done once Linear is connected", () => {
@@ -47,6 +49,14 @@ describe("setupChecklist", () => {
   test("a finished factory has nothing left", () => {
     expect(Object.values(stateOf(FINISHED)).filter((state) => state !== "done")).toEqual([]);
     expect(setupRemaining(setupChecklist(FINISHED))).toBe(0);
+  });
+
+  test("slack is optional: the factory is ready without it, and the step says what is in the way", () => {
+    expect(setupRemaining(setupChecklist({ ...FINISHED, slack: "none" }))).toBe(0);
+    const step = (slack: SetupFacts["slack"]) => setupChecklist({ ...FINISHED, slack }).find((s) => s.id === "slack");
+    expect(step("none")).toMatchObject({ state: "todo", optional: true, detail: expect.stringContaining("manifest") });
+    expect(step("failed")).toMatchObject({ state: "todo", detail: expect.stringContaining("refused") });
+    expect(step("connected")).toMatchObject({ state: "done" });
   });
 
   test("the passkey step is done once the owner has a passkey", () => {

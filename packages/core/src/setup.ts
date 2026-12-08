@@ -18,9 +18,10 @@ export interface SetupFacts {
   enabledRepo: boolean;
   anyJob: boolean;
   linearConnected: boolean;
+  slack: "none" | "connecting" | "connected" | "failed";
 }
 
-export type SetupStepId = "sign_in" | "passkey" | "github_app" | "install_app" | "provider" | "base_snapshot" | "repo" | "first_job" | "linear";
+export type SetupStepId = "sign_in" | "passkey" | "github_app" | "install_app" | "provider" | "base_snapshot" | "repo" | "first_job" | "linear" | "slack";
 export type SetupStepState = "done" | "todo";
 
 export interface SetupStep {
@@ -44,6 +45,13 @@ const BASE_SNAPSHOT: Record<BaseSnapshotPhase, Progress> = {
   ready: { state: "done" },
 };
 
+const SLACK: Record<SetupFacts["slack"], Progress> = {
+  none: { state: "todo", detail: "Create the Slack app from the manifest and paste its credentials, to file jobs and answer questions from Slack." },
+  connecting: { state: "todo", detail: "The factory is checking the bot token. Reload the Slack page in a few seconds." },
+  failed: { state: "todo", detail: "Slack refused the credentials. The Slack page says why." },
+  connected: { state: "done" },
+};
+
 const STEPS: readonly { id: SetupStepId; title: string; href?: string; optional?: boolean; progress: (facts: SetupFacts) => Progress }[] = [
   { id: "sign_in", title: "Sign in as the owner", progress: () => ({ state: "done" }) },
   { id: "passkey", title: "Add a passkey", href: "/account", progress: (facts) => doneWhen(facts.passkey, "Open your account and click Add passkey. It signs you in when GitHub is unavailable.") },
@@ -65,6 +73,7 @@ const STEPS: readonly { id: SetupStepId; title: string; href?: string; optional?
   { id: "repo", title: "Add a repository", href: "/repos", progress: (facts) => doneWhen(facts.enabledRepo, "Click Add next to a repository the GitHub App is installed on.") },
   { id: "first_job", title: "File the first job", href: "/", progress: (facts) => doneWhen(facts.anyJob, "File a job with the form on the dashboard home.") },
   { id: "linear", title: "Connect Linear", href: "/setup/linear", optional: true, progress: (facts) => doneWhen(facts.linearConnected, "Optional. Connect Linear so the factory label on an unstarted issue files a job.") },
+  { id: "slack", title: "Connect Slack", href: "/setup/slack", optional: true, progress: (facts) => SLACK[facts.slack] },
 ];
 
 export function setupChecklist(facts: SetupFacts): SetupStep[] {
