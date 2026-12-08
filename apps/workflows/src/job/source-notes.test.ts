@@ -56,6 +56,7 @@ describeDb("notes on a job's GitHub issue", () => {
     stopCommand: async () => {},
     followTurn: async () => {},
     publicUrl: async () => "https://factory.test",
+    linear: async () => null,
     prReader: async () => reader(),
     crash: noJobCrash,
     clock: () => new Date(),
