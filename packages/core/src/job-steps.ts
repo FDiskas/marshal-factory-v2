@@ -11,7 +11,7 @@ import type { RunStatus } from "./dispatch";
 import { type AttemptBrief, type CiEvidence, composeStartPrompt, composeTurnPrompt, EVIDENCE_MAX, type ReviewEvidence, reviewEvidenceOf, type TurnOrigin } from "./prompts";
 import type { Answer, Question, QuestionId } from "./questions";
 import { briefOf, failureText, isFailureCause, MAX_ATTEMPTS, type RetryRecord, retryRecordOf, type RetryRequest } from "./retry";
-import { sourceRefOf } from "./source-ref";
+import { type ExternalSource, sourceRefOf } from "./source-ref";
 import { causeKey, controlOf, type SandboxSlot, type TurnCause, type TurnKind, type TurnOutcome, type TurnState } from "./turns";
 import { type Driver, driverOf, originOf } from "./takeover";
 import { type ComparedCommit, comparedCommitOf, decideWatch, type MainObservation, WATCH, WATCH_DETAIL_MAX, type WatchEnd, watchUntil } from "./watch";
@@ -788,13 +788,16 @@ function wantedNotes(p: JobProgress): SourceNote[] {
   return notes;
 }
 
+const NOTE_GITHUB_GETS: { readonly [S in ExternalSource]: number } = { github: EFFECT_GETS.source_note, linear: 0 };
+
 /**
  * Writes back to the job's source thread. Its origin is world, so notes still go out while a person drives; a note that
  * gives up never blocks the job. Notes go out one at a time in order: one in flight or waiting to retry holds every later
  * one, so the thread ends in the state the last note implies.
  */
 export function decideSourceNotes(p: JobProgress, reads: RunMemory, now: Date): JobStep | null {
-  if (!sourceRefOf(p.job.id)) return null;
+  const ref = sourceRefOf(p.job.id);
+  if (!ref) return null;
   const wanted = wantedNoteIds(p);
   // A note no longer wanted, such as a failure note after a person merged, may still be writing: a later note waits for it.
   const unwantedLeases = [...p.effects.values()].flatMap((v) => (!wanted.has(v.effect.id) && writingElsewhere(v, reads.runId, now) && v.state.state === "in_flight" ? [v.state.leaseUntil] : []));
@@ -805,7 +808,8 @@ export function decideSourceNotes(p: JobProgress, reads: RunMemory, now: Date): 
     if (next.kind === "settled") continue;
     if (next.kind === "wait") return wait(next.until, "effect");
     if (unwantedLeases.length > 0) return wait(new Date(Math.min(...unwantedLeases.map((d) => d.getTime()))), "effect");
-    if (!affordableGets(reads, EFFECT_GETS.source_note)) return wait(later(now, JOB_LIMITS.busyPrPollMs), "effect");
+    const gets = NOTE_GITHUB_GETS[ref.source];
+    if (gets > 0 && !affordableGets(reads, gets)) return wait(later(now, JOB_LIMITS.busyPrPollMs), "effect");
     return { kind: "perform_effect", effect: planned?.effect ?? { op: "source_note", id, note }, attempt: next.attempt, fresh: next.fresh, gate: null };
   }
   return null;

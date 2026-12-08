@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { advanceJob } from "./advance-job";
 import { noJobCrash } from "./crash";
 import type { JobDeps } from "./deps";
+import { sourceLinks } from "../sources/links";
 
 const repo = RepoFullName.parse("acme/web");
 const OWNER = { actor: actorOf("owner"), role: "owner" } as const;
@@ -56,8 +57,8 @@ describeDb("notes on a job's GitHub issue", () => {
     stopCommand: async () => {},
     followTurn: async () => {},
     publicUrl: async () => "https://factory.test",
-    linear: async () => null,
     prReader: async () => reader(),
+    links: sourceLinks(pg.db, { github: async () => reader(), linear: async () => null }),
     crash: noJobCrash,
     clock: () => new Date(),
     sleep: async () => {},
