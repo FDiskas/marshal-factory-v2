@@ -10,6 +10,8 @@ export { effectLanded, failEffect, finishEffect, startEffect } from "./effects";
 export { type JobFact, loadJobProgress, recordJobFact } from "./job-progress";
 export { deliveriesBySource, recordDelivery, type RecentDelivery, recentDeliveries, type SourceDeliveries } from "./deliveries";
 export { type Beat, type Heartbeats, readHeartbeats, recordHeartbeat } from "./heartbeats";
+export { type ExternalIdentity, identitiesOf, type IdentityLink, linkIdentity, type LinkResult, principalOfExternal, unlinkIdentity } from "./identity-links";
+export { resealSourceConnections, saveSourceConnection, type SourceConfig, sourceConfig, type SourceConnectionInfo, type SourceConnectionInput, type SourceInbound, sourceInbound, type SourceOutbound, sourceOutbound } from "./source-connections";
 export { dropWake, dueWakes, hintJob, kickJob, kickJobs, scheduleWake, wakeJob } from "./wakes";
 export { feedEventOf, type FeedEvent, type FeedPage, readJobFeed, type UnreadableEvent } from "./feed";
 export { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
