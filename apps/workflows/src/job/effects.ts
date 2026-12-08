@@ -10,7 +10,6 @@ import {
   markOf,
   type JobStep,
   type PullHead,
-  type SourceNote,
   sourceRefOf,
   MERGE_REVERT_FILE_PAGES,
   MERGE_REVERT_POLL,
@@ -21,8 +20,8 @@ import {
 } from "@factory/core";
 import { failEffect, finishEffect, startEffect } from "@factory/db";
 import { clip } from "@factory/events";
-import { GitHubError, GrantMissing, GraphQLRefused, jobCommentMarker, neutralize, type PrReader, prTitle, revertMarker, supersededMarker } from "@factory/github";
-import { githubLink } from "@factory/sources/link";
+import { GitHubError, GrantMissing, GraphQLRefused, jobCommentMarker, type PrReader, prTitle, revertMarker, supersededMarker } from "@factory/github";
+import { sourceLinks } from "../sources/links";
 import type { JobDeps } from "./deps";
 import { readFailureOf } from "./read-failure";
 
@@ -182,36 +181,6 @@ async function closePr(ctx: EffectContext, e: EffectOf<"close_pr">): Promise<Eff
   }
 }
 
-const quoted = (text: string) => neutralize(text).split("\n").map((line) => `> ${line}`).join("\n");
-
-const LAST_ATTEMPT = `That was the factory's last attempt at this issue, so it cannot be retried.`;
-
-export function noteBody(note: SourceNote, jobUrl: string | null): string {
-  switch (note.kind) {
-    case "claimed":
-      return [
-        `**Marshal Factory** is working on this issue.${jobUrl ? ` Follow the job at ${jobUrl}.` : ""}`,
-        "It comments here when it has a question or if the job fails. Remove the `factory` label or close the issue to stop it.",
-      ].join("\n\n");
-    case "question": {
-      const options = note.options.map((option, i) => `${i + 1}. ${neutralize(option)}`);
-      const ask = options.length > 0 ? "Reply with an option number, or write your answer." : "Reply with your answer.";
-      return ["**Marshal Factory** has a question:", quoted(note.text), ...(options.length > 0 ? [options.join("\n")] : []), ask].join("\n\n");
-    }
-    case "retried":
-      return `**Marshal Factory** is trying this issue again: attempt ${note.attempt}, on a new branch.${jobUrl ? ` Follow the job at ${jobUrl}.` : ""}`;
-    case "failed":
-      return [
-        `**Marshal Factory** could not finish this issue because ${note.text}.`,
-        note.last ? LAST_ATTEMPT : `Add the \`factory\` label again to retry it${jobUrl ? `, or retry it from ${jobUrl}` : ""}.`,
-      ].join("\n\n");
-    case "stopped":
-      return [`**Marshal Factory** stopped working on this issue: the job was stopped${jobUrl ? ` at ${jobUrl}` : ""}.`, note.last ? LAST_ATTEMPT : "Add the `factory` label again to start a new attempt."].join("\n\n");
-    case "merged":
-      return `**Marshal Factory** merged ${note.url} for this issue.`;
-  }
-}
-
 /** A replay searches the thread from a minute before the effect first started, which no comment it wrote can predate. */
 const NOTE_SEARCH_SLACK_MS = 60_000;
 
@@ -219,11 +188,12 @@ async function sourceNote(ctx: EffectContext, e: EffectOf<"source_note">): Promi
   const { p, reader, deps } = ctx;
   const ref = sourceRefOf(p.job.id);
   if (!ref) return { kind: "refused", reasons: [`${p.job.id} came from no source thread.`] };
+  const link = sourceLinks(deps.db, reader)[ref.source];
+  if (!link) return { kind: "refused", reasons: [`${ref.source} is not connected to the factory.`] };
   const since = new Date((p.effects.get(e.id)?.startedAt ?? deps.clock()).getTime() - NOTE_SEARCH_SLACK_MS);
   const origin = await deps.publicUrl();
   const jobUrl = origin ? new URL(jobPath(p.job.id), origin).toString() : null;
-  const link = githubLink(reader, deps.db);
-  const { commentId, action } = await link.post(ref, e.id, noteBody(e.note, jobUrl), since);
+  const { commentId, action } = await link.note(ref, e.id, e.note, { jobUrl, since });
   await deps.crash("after-source-note");
   const state = markOf(e.note);
   if (state) {
