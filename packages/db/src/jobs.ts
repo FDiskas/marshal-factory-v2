@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { openAttempt } from "./attempts";
-import type { Db, Tx } from "./pool";
+import type { Db, Queryable, Tx } from "./pool";
 import { requestTurn } from "./requests";
 import { isPruned, JobPruned } from "./retention";
 import { jobs } from "./schema";
@@ -81,4 +81,9 @@ export async function claimJob(db: Db, input: JobDraft, max: number, holds?: (tx
     }
   });
   return { job, attempt, turn };
+}
+
+export async function jobTitle(db: Queryable, job: JobId): Promise<string | null> {
+  const [row] = await db.select({ title: jobs.title }).from(jobs).where(eq(jobs.id, job)).limit(1);
+  return row?.title ?? null;
 }

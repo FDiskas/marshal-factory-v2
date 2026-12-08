@@ -17,7 +17,7 @@ export { feedEventOf, type FeedEvent, type FeedPage, readJobFeed, type Unreadabl
 export { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
 export { type JobListFilter, type JobListPage, type JobListRow, listJobs, type ModelFilter, NO_JOB_FILTER } from "./job-list";
 export { spendSummary } from "./spend";
-export { claimJob, type Claimed, ClaimSuperseded, checksSandboxNameOf, commandIdOf, type JobDraft, jobKeyOf, sandboxNameOf, turnIdOf } from "./jobs";
+export { claimJob, type Claimed, ClaimSuperseded, checksSandboxNameOf, commandIdOf, type JobDraft, jobKeyOf, jobTitle, sandboxNameOf, turnIdOf } from "./jobs";
 export { migrationCount } from "./migrations";
 export { newestOnboardingJob, newestOnboardingJobs } from "./onboarding";
 export { createDatabase, type Database, type Db, type Queryable, type Tx } from "./pool";
