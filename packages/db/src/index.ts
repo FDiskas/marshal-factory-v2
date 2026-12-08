@@ -73,6 +73,7 @@ export {
   failSlackMessage,
   forgetSlackFingerprint,
   openSlackMessage,
+  pressSlackMessage,
   reopenSlackMessage,
   resolveSlackMessage,
   retryStuckSlackMessages,
