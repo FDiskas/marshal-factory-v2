@@ -161,7 +161,7 @@ export function JobLive({ job, initial, initialTab, readAt }: { job: string; ini
             <ol className="flex flex-col" aria-label="Timeline" data-events={view.events}>
               {view.items.map((item) => (
                 <li key={item.key} data-key={item.key} className={arrivedLive(item.key, lastInitialKey) ? "timeline-enter" : undefined}>
-                  <TimelineRow item={item} />
+                  <TimelineRow item={item} job={job} />
                 </li>
               ))}
             </ol>

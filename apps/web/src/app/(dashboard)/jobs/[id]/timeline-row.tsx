@@ -34,6 +34,7 @@ import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
+import { type ExternalSource, JobId, sourceRefOf } from "@factory/core";
 import { PR_FAILURE_HINTS, PR_FAILURE_TEXT } from "@factory/events";
 import { CREDENTIAL_TEXT, FAILURE_TEXT, meteringText, outcomeText } from "../../../../live/format";
 import type { ControlPhase, TimelineItem, TurnMark } from "../../../../live/timeline";
@@ -110,7 +111,15 @@ function StillWaiting({ since }: { since: string }) {
   return <p className="text-xs text-muted-foreground">Still waiting for the factory; it retries every minute.</p>;
 }
 
-function Control({ item }: { item: Of<"control"> }) {
+const THREAD: { readonly [S in ExternalSource]: string } = { github: "its GitHub issue", linear: "its Linear issue" };
+
+function fromThread(job: string): string | null {
+  const id = JobId.safeParse(job);
+  const ref = id.success ? sourceRefOf(id.data) : null;
+  return ref ? ` from ${THREAD[ref.source]}` : null;
+}
+
+function Control({ item, job }: { item: Of<"control">; job: string }) {
   const { control } = item;
   const phases: ControlPhase[] = SETTLED.has(control.phase) ? ["recorded", control.phase] : ["recorded", "delivered", "applied"];
   const reached = phases.indexOf(control.phase);
@@ -122,7 +131,7 @@ function Control({ item }: { item: Of<"control"> }) {
     ) : (
       <>
         <Who actor={control.by} className="text-muted-foreground" /> {CONTROL_TEXT[control.kind]}
-        {control.reason === "source" ? " from its GitHub issue" : null}
+        {control.reason === "source" ? fromThread(job) : null}
       </>
     );
   return (
@@ -299,7 +308,7 @@ function AttemptDivider({ item }: { item: Of<"attempt"> }) {
   );
 }
 
-export function TimelineRow({ item }: { item: TimelineItem }) {
+export function TimelineRow({ item, job }: { item: TimelineItem; job: string }) {
   switch (item.kind) {
     case "attempt":
       return <AttemptDivider item={item} />;
@@ -450,7 +459,7 @@ export function TimelineRow({ item }: { item: TimelineItem }) {
         </Row>
       );
     case "control":
-      return <Control item={item} />;
+      return <Control item={item} job={job} />;
     case "driver":
       return <DriverChange item={item} />;
     case "notice":
