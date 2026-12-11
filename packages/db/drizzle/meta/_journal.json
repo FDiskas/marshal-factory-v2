@@ -351,6 +351,13 @@
       "when": 1797146881009,
       "tag": "0049_previous_archangel",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1797147942781,
+      "tag": "0050_pruned_stop_reason",
+      "breakpoints": true
     }
   ]
 }
