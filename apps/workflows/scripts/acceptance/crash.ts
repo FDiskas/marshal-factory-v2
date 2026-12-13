@@ -60,7 +60,8 @@ const auditThenMerge: Step[] = [expect([{ kind: "prOpened" }], "2h"), { do: "aud
 
 function scenarioOf(cell: Cell): Scenario {
   const kill = cell.kill;
-  const prompt = (kill.kind === "fault" && kill.when.kind === "turnRunning" ? SLOW_CRASH_PROMPT : CRASH_PROMPT)(`${cell.component}-${cell.point}`);
+  const waitsForRunningTurn = kill.kind === "commandKill" || kill.kind === "idleSuspend" || (kill.kind === "fault" && kill.when.kind === "turnRunning");
+  const prompt = (waitsForRunningTurn ? SLOW_CRASH_PROMPT : CRASH_PROMPT)(`${cell.component}-${cell.point}`);
   const crash = (summary: string, steps: Step[]): Scenario => ({ gate: "crash", summary, steps });
   switch (kill.kind) {
     case "selfKill":
@@ -94,7 +95,7 @@ function scenarioOf(cell: Cell): Scenario {
       ]);
     case "fault": {
       const trigger: Step = { do: "expect", job: JOB, that: [kill.when], within: "30m", ...(kill.poll ? { poll: kill.poll } : {}) };
-      const begin: Step[] = [{ do: "start", as: JOB, prompt }, trigger, { do: "fault", job: JOB, fault: kill.fault }];
+      const begin: Step[] = [{ do: "start", as: JOB, prompt }, trigger, { do: "fault", job: JOB, fault: kill.fault, while: [kill.when] }];
       if (kill.fault.kind !== "terminateSandbox") return crash(`${kill.what}; the audit passes, and the job merges once.`, [...begin, ...auditThenMerge]);
       return crash(`${kill.what}; the turn ends failed_sandbox, and a retry merges once. No audit, because the sandbox is gone.`, [
         ...begin,

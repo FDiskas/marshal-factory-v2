@@ -397,12 +397,24 @@ describe("crash steps", () => {
     });
   });
 
-  test("retry submits smokeRetry for the job and fails on a refusal", async () => {
+  test("retry submits smokeRetry and waits until the reactor opens a new attempt", async () => {
     const retry: Scenario["steps"] = [...begin, { do: "retry", job: "a" }];
-    const { ops, calls } = fakeOps([{}], { smokeRetry: () => ({ job: JOB, ok: true }) });
+    const { ops, calls } = fakeOps([{ stage: "failed", attempt: 1 }, { stage: "failed", attempt: 1 }, { stage: "implementing", attempt: 2 }], { smokeRetry: () => ({ job: JOB, ok: true }) });
     expect(await run("t", scenario(retry), ports(ops), OPTIONS)).toEqual({ kind: "passed" });
-    expect(calls.at(-1)).toEqual({ task: "smokeRetry", args: [{ job: JOB }] });
-    const refused = fakeOps([{}], { smokeRetry: () => ({ job: JOB, ok: false }) });
+    expect(calls.map((c) => c.task)).toEqual(["smokeTurn", "jobState", "smokeRetry", "jobState", "jobState"]);
+    const refused = fakeOps([{ stage: "failed" }], { smokeRetry: () => ({ job: JOB, ok: false }) });
     expect(await run("t", scenario(retry), ports(refused.ops), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2 }] });
+    const stuck = fakeOps([{ stage: "failed", attempt: 1 }], { smokeRetry: () => ({ job: JOB, ok: true }) });
+    expect(await run("t", scenario(retry), ports(stuck.ops), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: "the retry opened no new attempt: still attempt 1 at stage failed" }] });
+  });
+
+  test("a web restart rechecks its trigger and fails as inconclusive when the trigger is gone", async () => {
+    const steps: Scenario["steps"] = [...begin, { do: "fault", job: "a", fault: { kind: "restartWeb" }, while: [{ kind: "stage", is: "implementing" }] }];
+    const held = fakeFaults();
+    expect(await run("t", scenario(steps), ports(fakeOps([{ stage: "implementing" }]).ops, held.faults), OPTIONS)).toEqual({ kind: "passed" });
+    expect(held.hits).toEqual(["restart web"]);
+    const gone = fakeFaults();
+    expect(await run("t", scenario(steps), ports(fakeOps([{ stage: "pr" }]).ops, gone.faults), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: expect.stringContaining("inconclusive: the trigger no longer holds") }] });
+    expect(gone.hits).toEqual([]);
   });
 });

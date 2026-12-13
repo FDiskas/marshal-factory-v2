@@ -40,6 +40,7 @@ export type Outcome = { kind: "passed" } | { kind: "failed"; failures: Failure[]
 type StepOf<D extends Step["do"]> = Extract<Step, { do: D }>;
 
 const COMMAND_WAIT_MS = 10 * 60_000;
+const RETRY_WAIT_MS = 10 * 60_000;
 const READ_TRIES = 3;
 const READ_BACKOFF_MS = 2_000;
 const NO_SANDBOX_TO_AUDIT = "has no sandbox to audit";
@@ -165,6 +166,11 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     const now = await ops.run("jobState", { job: jobOf(step.job) });
     stages.set(step.job, now.stage);
     if (step.fault.kind === "restartWeb") {
+      if (step.while) {
+        const trigger: StepOf<"expect"> = { do: "expect", job: step.job, that: step.while };
+        const gone = check(step.while, await read(() => snapshot(trigger)));
+        if (gone.length > 0) throw new StepFailed(`inconclusive: the trigger no longer holds before the restart: ${gone.join("; ")}`);
+      }
       await faults.restartWeb();
       log("      restarted factory-web");
       return;
@@ -184,6 +190,20 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     const status = await read(() => faults.runStatus(id));
     if (status !== "canceled") throw new StepFailed(`inconclusive: run ${id} is ${status} after the cancel, so the turn finished before the cancel landed`);
     log(`      cancelled run ${id} of turn ${aimed.n}`);
+  }
+
+  async function retry(step: StepOf<"retry">): Promise<void> {
+    const job = jobOf(step.job);
+    const before = await read(() => ops.run("jobState", { job }));
+    refusedUnless(await ops.run("smokeRetry", inputs.retry(step, job)));
+    const deadline = stepDeadline(clock.now(), RETRY_WAIT_MS, opts.runDeadline);
+    for (;;) {
+      const now = await read(() => ops.run("jobState", { job }));
+      stages.set(step.job, now.stage);
+      if (now.attempt > before.attempt) return;
+      if (clock.now() + opts.pollMs > deadline) throw new StepFailed(`the retry opened no new attempt: still attempt ${now.attempt} at stage ${now.stage}`);
+      await clock.sleep(opts.pollMs);
+    }
   }
 
   async function audit(step: StepOf<"audit">): Promise<void> {
@@ -235,7 +255,7 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
       case "audit":
         return audit(step);
       case "retry":
-        return refusedUnless(await ops.run("smokeRetry", inputs.retry(step, jobOf(step.job))));
+        return retry(step);
       case "answer":
         return answer(step, at);
     }

@@ -15,6 +15,11 @@ describe("run state", () => {
     expect(decodeState(encodeState(STATE), SCENARIOS)).toEqual({ state: STATE, scenario: SCENARIOS.waits as Scenario });
   });
 
+  test("reads a file saved before dispatched runs and pending answers were kept", () => {
+    const { dispatched: _d, pendingAnswer: _p, ...older } = STATE;
+    expect(decodeState(JSON.stringify(older), SCENARIOS)).toEqual({ state: STATE, scenario: SCENARIOS.waits as Scenario });
+  });
+
   test("refuses a scenario whose steps changed since the save", () => {
     const changed = { waits: { gate: "live", summary: "", steps: [...steps, { do: "answer", job: "a", option: 0 }] } } satisfies Record<string, Scenario>;
     expect(decodeState(encodeState(STATE), changed)).toEqual({ refused: "the steps of waits changed since the state was saved; start a new run" });

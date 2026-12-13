@@ -124,7 +124,13 @@ async function connect(env: Env, local: boolean): Promise<Ports> {
   if (!token) throw new Error("a live run needs RENDER_API_KEY");
   const workflows = renderWorkflows({ token });
   let sandboxes: Promise<SandboxClient> | undefined;
-  const sandboxClient = () => (sandboxes ??= resolveWorkspaceId(token, env.RENDER_WORKSPACE_ID).then((workspace) => new SandboxClient(renderSandboxApi(token, workspace))));
+  const sandboxClient = () =>
+    (sandboxes ??= resolveWorkspaceId(token, env.RENDER_WORKSPACE_ID)
+      .then((workspace) => new SandboxClient(renderSandboxApi(token, workspace)))
+      .catch((error: unknown) => {
+        sandboxes = undefined;
+        throw error;
+      }));
   const faults = renderFaults({ apiKey: token, env, runs: workflows, sandboxes: sandboxClient });
   return { ops: opsClient(renderRunTask(workflows), await workflowSlug(token, env)), repo, clock: systemClock, log, faults };
 }

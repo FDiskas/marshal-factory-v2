@@ -37,7 +37,7 @@ export type Step =
   | { do: "takeover"; job: JobAlias; action: "take_over" }
   | { do: "takeover"; job: JobAlias; action: "hand_back"; note?: string }
   | { do: "command"; job: JobAlias; text: string; crashAt?: string }
-  | { do: "fault"; job: JobAlias; fault: Fault }
+  | { do: "fault"; job: JobAlias; fault: Fault; while?: readonly Expect[] }
   | { do: "audit"; job: JobAlias }
   | { do: "retry"; job: JobAlias }
   | { do: "park"; for: Duration }
