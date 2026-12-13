@@ -211,7 +211,6 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
   );
 }
 
-/** The dashboard frame: a hairline sidebar that collapses to an icon rail with `[`, and a sheet in its place below md. Each page fills the column with a `Page`. */
 export function AppShell({ role, login, setup, defaultCollapsed, children }: { role: Role; login: string; setup: SetupProgress | null; defaultCollapsed: boolean; children: ReactNode }) {
   const [collapsed, setCollapsed] = useState(defaultCollapsed);
   const [navOpen, setNavOpen] = useState(false);

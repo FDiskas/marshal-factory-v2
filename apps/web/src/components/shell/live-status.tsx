@@ -11,7 +11,6 @@ const STATUS: Record<FeedStatus, { text: string; tone: string }> = {
   signed_out: { text: "Off", tone: "bg-muted-foreground/40" },
 };
 
-/** One indicator for the board feed every dashboard page shares. */
 export function LiveStatus() {
   const { cards, status } = useBoard();
   const running = cards.filter((card) => card.live?.state === "running").length;

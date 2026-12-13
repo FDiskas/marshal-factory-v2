@@ -19,7 +19,6 @@ type PageProps = Heading & {
   children: ReactNode;
 };
 
-/** One dashboard page: a header band with the breadcrumb and actions, the scrolling content, and a footer band with the live status and key hints. */
 export function Page({ title, crumb, parent, actions, summary, width = "3xl", children }: PageProps) {
   return (
     <>
