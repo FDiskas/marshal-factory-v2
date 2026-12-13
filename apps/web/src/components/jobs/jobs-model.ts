@@ -1,4 +1,4 @@
-import { BOARD_COLUMNS, type BoardCard, harnessLine, type HarnessId, type JobId, type JobSpend, type Stage, STAGE_GROUPS, type StageGroup } from "@factory/core";
+import { BOARD_COLUMNS, type BoardCard, harnessLine, type HarnessId, type JobId, type Stage, STAGE_GROUPS, type StageGroup } from "@factory/core";
 import type { JobListRow, ModelFilter } from "@factory/db";
 import { type JobStatus, statusOf } from "./job-status";
 
@@ -9,12 +9,10 @@ export interface ListRow {
   id: JobId;
   key: string;
   title: string;
-  repo: string;
   agent: string;
   stage: Stage;
   archived: boolean;
   lastActivityAt: Date;
-  spend: JobSpend;
   status: JobStatus | null;
   live: boolean;
 }
@@ -27,18 +25,16 @@ export function groupOf(stage: Stage, archived: boolean): StageGroup {
   return LIST_GROUPS.find((group) => !STAGE_GROUPS[group].archived && (STAGE_GROUPS[group].stages as readonly Stage[]).includes(stage)) ?? "active";
 }
 
-/** The board feed is live and the page read is not, so a job still on the board takes its stage, spend and status from its card. */
+/** The board feed is live and the page read is not, so a job still on the board takes its stage and status from its card. */
 export function listRowOf(job: ListedJob, card: BoardCard | undefined): ListRow {
   return {
     id: job.id,
     key: job.key,
     title: job.title,
-    repo: job.repo,
     agent: harnessLine(job),
     stage: card?.stage ?? job.stage,
     archived: job.archivedAt !== null,
     lastActivityAt: job.lastActivityAt,
-    spend: card?.spend ?? job.spend,
     status: card ? statusOf(card) : null,
     live: card?.live?.state === "running",
   };

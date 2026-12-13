@@ -30,26 +30,29 @@ try {
 
   await page.getByRole("banner").getByRole("link", { name: "Jobs" }).click();
   await page.waitForURL(/\/jobs$/);
-  const table = page.getByRole("table", { name: "Jobs" });
-  await table.waitFor();
+  const list = page.getByRole("region", { name: "Jobs" });
+  await list.waitFor();
   await capture("01-jobs", "main");
-  const titles = await table.locator("tbody[data-group=waiting] td[data-title]").allInnerTexts();
+  const titles = await list.locator("section[data-group=waiting] [data-title]").allInnerTexts();
   assert(titles.indexOf(second) === 0 && titles.indexOf(first) === 1, `both jobs ended turn 1 at waiting, newest claim first: ${titles.join(" | ")}`);
-  const firstRow = (await table.locator(`tr[data-job="${firstJob}"]`).innerText()).replace(/\s+/g, " ");
+  const firstRow = (await list.locator(`li[data-job="${firstJob}"]`).innerText()).replace(/\s+/g, " ");
   note({ step: "list", titles, firstRow });
-  const repo = (await $`${db} rows ${`select repo from jobs where id = '${firstJob}'`}`.text()).trim();
-  assert(repo !== "" && firstRow.includes(repo), `the row names the repository ${repo}: ${firstRow}`);
   assert(firstRow.includes("Claude Code · Default"), `the row names the agent and model: ${firstRow}`);
-  assert(/\$\d+\.\d+/.test(firstRow) && /(~\$\d+\.\d+|<\$0\.01)/.test(firstRow), `the row shows the model spend and the compute estimate: ${firstRow}`);
+  assert(firstRow.includes("Question"), `the row's pill says what the job waits on: ${firstRow}`);
 
+  const filters = page.getByRole("button", { name: /^Filter/ });
+  await filters.click();
   await page.getByRole("combobox", { name: "Stage" }).selectOption("waiting");
   await page.getByRole("button", { name: "Apply" }).click();
   await page.waitForURL(/stage=waiting/);
   await capture("02-waiting", "main");
-  const waiting = await page.getByRole("table", { name: "Jobs" }).locator("td[data-title]").allInnerTexts();
+  const waiting = await page.getByRole("region", { name: "Jobs" }).locator("[data-title]").allInnerTexts();
+  const crumb = (await page.getByRole("heading", { level: 1, name: "Jobs" }).locator("..").innerText()).replace(/\s+/g, " ");
+  assert(crumb.includes("Waiting"), `the header crumb names the stage filter: ${crumb}`);
   note({ step: "stage filter", url: page.url(), waiting });
   assert(waiting.includes(first), `the job that ended turn 1 at waiting is in Waiting: ${waiting.join(" | ")}`);
 
+  await page.getByRole("button", { name: "Filter, 1 active" }).click();
   await page.getByRole("combobox", { name: "Source" }).selectOption("github");
   await page.getByRole("button", { name: "Apply" }).click();
   await page.waitForURL(/source=github/);
@@ -62,14 +65,19 @@ try {
   note({ step: "period filter before any job", url: page.url() });
 
   await page.goto("/jobs?stage=bogus&after=garbage");
-  await page.getByRole("table", { name: "Jobs" }).waitFor();
+  await page.getByRole("region", { name: "Jobs" }).waitFor();
   note({ step: "unreadable parameters read as unset" });
 
-  await page.getByRole("table", { name: "Jobs" }).getByRole("link", { name: first }).click();
+  await page.getByRole("region", { name: "Jobs" }).getByRole("link", { name: first }).click();
   await page.waitForURL((url) => url.searchParams.get("job") === firstJob);
   const panel = page.getByRole("complementary", { name: "Job" });
   await panel.getByRole("list", { name: "Timeline" }).waitFor();
-  assert((await page.locator(`tr[data-job="${firstJob}"][data-selected]`).count()) === 1, "the opened row is the selected one");
+  assert((await page.locator(`li[data-job="${firstJob}"][data-selected]`).count()) === 1, "the opened row is the selected one");
+  const header = (await panel.locator("header").first().innerText()).replace(/\s+/g, " ");
+  const repo = (await $`${db} rows ${`select repo from jobs where id = '${firstJob}'`}`.text()).trim();
+  note({ step: "panel header", header });
+  assert(repo !== "" && header.includes(repo), `the panel names the repository ${repo}: ${header}`);
+  assert(/\$\d+\.\d+/.test(header) && /(~\$\d+\.\d+|<\$0\.01)/.test(header), `the panel shows the model spend and the compute estimate: ${header}`);
   note({ step: "row opens the job in the side panel", url: page.url() });
   await panel.getByRole("link", { name: /Full screen/ }).click();
   await page.waitForURL((url) => decodeURIComponent(url.pathname) === `/jobs/${firstJob}`);

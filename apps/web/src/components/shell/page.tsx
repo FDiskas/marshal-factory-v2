@@ -14,6 +14,8 @@ type Heading = { title: string; crumb?: never } | { crumb: string; title?: never
 type PageProps = Heading & {
   parent?: { href: string; label: string };
   actions?: ReactNode;
+  /** A muted crumb after the title, such as the scope a page's filters narrow it to. */
+  trail?: ReactNode;
   summary?: ReactNode;
   width?: keyof typeof WIDTH;
   center?: boolean;
@@ -22,7 +24,7 @@ type PageProps = Heading & {
   children: ReactNode;
 };
 
-export function Page({ title, crumb, parent, actions, summary, width = "3xl", center = false, bleed = false, children }: PageProps) {
+export function Page({ title, crumb, parent, actions, trail, summary, width = "3xl", center = false, bleed = false, children }: PageProps) {
   return (
     <>
       <div className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
@@ -36,7 +38,13 @@ export function Page({ title, crumb, parent, actions, summary, width = "3xl", ce
               <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
             </>
           ) : null}
-          {title === undefined ? <span className="min-w-0 truncate font-medium">{crumb}</span> : <h1 className="min-w-0 truncate font-medium">{title}</h1>}
+          {title === undefined ? <span className="min-w-0 truncate font-medium">{crumb}</span> : <h1 className={cn("min-w-0 truncate font-medium", trail && "shrink-0")}>{title}</h1>}
+          {trail ? (
+            <>
+              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
+              <span className="min-w-0 truncate text-muted-foreground">{trail}</span>
+            </>
+          ) : null}
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
