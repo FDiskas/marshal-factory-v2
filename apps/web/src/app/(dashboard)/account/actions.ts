@@ -3,6 +3,7 @@
 import { ConnectedSource } from "@factory/core";
 import { unlinkIdentity } from "@factory/db";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { auth } from "../../../auth";
@@ -30,6 +31,6 @@ export async function startLinking(form: FormData): Promise<void> {
 export async function disconnectIdentity(form: FormData): Promise<void> {
   const me = await requirePrincipal();
   const provider = ConnectedSource.parse(form.get("provider"));
-  await unlinkIdentity(db().db, me.id, provider);
+  await unlinkIdentity(db().db, me.id, provider, z.uuid().parse(form.get("requestId")));
   revalidatePath("/account");
 }

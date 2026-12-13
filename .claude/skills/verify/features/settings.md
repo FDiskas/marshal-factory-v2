@@ -1,6 +1,6 @@
 # Workspace settings
 
-The owner sets the factory-wide defaults on `/settings`: the default harness, the default model, and the most jobs that may run at once. A job whose request names no harness, such as one filed from a GitHub issue, runs on the default harness and model, and the New job form starts on them. A job past the cap waits at queued until a running one ends. Each save that changes something is one `settings.changed` fact and one row in the activity log. A member gets 404 on `/settings` and sees no Settings link.
+The owner sets the factory-wide defaults on `/settings`: the default harness, the default model, and the most jobs that may run at once. A job whose request names no harness, such as one filed from a GitHub issue with no `agent:` or `model:` label in a repo with no default, runs on the default harness and model, and the New job form starts on them. A job past the cap waits at queued until a running one ends. Each save that changes something is one `settings.changed` fact and one row in the activity log. A member gets 404 on `/settings` and sees no Settings link.
 
 ## Sub-features
 

@@ -25,7 +25,7 @@ export default async function SetupPage() {
       </header>
       <ol className="flex flex-col divide-y rounded-lg ring-1 ring-foreground/10">
         {steps.map((step, index) => (
-          <li key={step.id} data-step={step.id} data-state={step.state} className="flex items-start gap-3 px-4 py-3 text-sm">
+          <li key={step.id} data-step={step.id} data-state={step.state} data-optional={step.optional || undefined} className="flex items-start gap-3 px-4 py-3 text-sm">
             <span className="w-5 shrink-0 text-muted-foreground tabular-nums">{index + 1}.</span>
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               {step.href ? (

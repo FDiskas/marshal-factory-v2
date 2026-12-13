@@ -35,6 +35,7 @@ import {
   isAfter,
   shortSha,
   JOB_START,
+  type HarnessFrom,
   type JobHarness,
   type JobCursor,
   OUTCOMES,
@@ -189,6 +190,7 @@ export type GivenAnswer = Omit<Answer, "questionId">;
 export interface JobView {
   title: string | null;
   harness: JobHarness;
+  harnessFrom: HarnessFrom | null;
   repo: string | null;
   prompt: string | null;
   stage: Stage;
@@ -238,7 +240,7 @@ const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watc
 
 const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -443,6 +445,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "job.claimed":
       view.title = event.payload.title;
       view.harness = { harness: event.payload.harness, model: event.payload.model };
+      view.harnessFrom = event.payload.harness_from;
       view.repo = event.payload.repo;
       return add({ key, at, kind: "queued", title: event.payload.title, repo: event.payload.repo });
     case "job.stage_changed":
@@ -735,6 +738,9 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "repo.enabled_changed":
     case "repo.secret_saved":
     case "repo.secret_removed":
+    case "identity.linked":
+    case "identity.unlinked":
+    case "source.saved":
       return;
     case "base.refreshed":
       return add({ key, at, kind: "notice", turn: event.payload.turn_id, level: "info", text: `Fetched main at ${event.payload.base_sha.slice(0, 7)} so the agent can merge it.` });

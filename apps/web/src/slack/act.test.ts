@@ -19,7 +19,7 @@ import {
 } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { inboxActionId, NO_LONGER_NEEDED, pressRequestId, type SlackReply, slackNoticeOf, slackRowId } from "@factory/sources";
-import { describeDb, FakeSlack, freshDatabase, NO_LIMIT, started, type TestDatabase, triggerId } from "@factory/testing";
+import { describeDb, FakeSlack, freshDatabase, linkRequestId, NO_LIMIT, started, type TestDatabase, triggerId } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -58,8 +58,8 @@ describeDb("acting on slack notifications", () => {
     await pg.db.insert(schema.ownerBinding).values({ githubId: "583231", githubLogin: "octocat" });
     await inviteMember(pg.db, { login: "monalisa", by: actorOf("owner1"), requestId: randomUUID(), ownerLogin: "octocat", now: new Date() });
     await joinMember(pg.db, { login: "monalisa", githubId: "583999", githubLogin: "monalisa", atVersion: 1 });
-    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: OWNER, workspaceId: slack.team.id, displayName: "Octo Cat" });
-    await linkIdentity(pg.db, "mona1", { provider: "slack", externalId: MONA, workspaceId: slack.team.id, displayName: "Mona" });
+    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: OWNER, workspaceId: slack.team.id, displayName: "Octo Cat" }, linkRequestId());
+    await linkIdentity(pg.db, "mona1", { provider: "slack", externalId: MONA, workspaceId: slack.team.id, displayName: "Mona" }, linkRequestId());
     const config = { teamId: slack.team.id, teamName: slack.team.name, botUserId: slack.botUserId, oauthClientId: null, notify: { kind: "owner_dm" as const } };
     await saveSourceConnection(pg.db, keys, "slack", { config, inbound: { signingSecret: slack.signingSecret, oauthClientSecret: null }, outbound: { botToken: slack.botToken }, state: "connected" }, actorOf("owner1"));
   });

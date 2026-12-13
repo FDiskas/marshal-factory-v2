@@ -1,6 +1,6 @@
 "use client";
 
-import { harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, parseCursor } from "@factory/core";
+import { HARNESS_FROM_TEXT, harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, parseCursor } from "@factory/core";
 import { ChevronUpIcon, GitPullRequestIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { JobActivity } from "@/components/activity/job-activity";
@@ -66,6 +66,7 @@ function Header({ job, view, status, readAt }: { job: string; view: JobView; sta
         <Spend model={total} computeSeconds={jobComputeSeconds(view, now)} suffix={view.attempt > 1 && total.usd !== null ? " in total" : undefined} />
         <span className="font-medium text-foreground" data-credential={turn?.credential ?? undefined}>
           {harnessLine(view.harness)}
+          {view.harnessFrom ? ` · ${HARNESS_FROM_TEXT[view.harnessFrom]}` : null}
           {turn?.credential ? ` · ${CREDENTIAL_TEXT[turn.credential]}` : null}
         </span>
         {view.repo ? (

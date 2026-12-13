@@ -85,6 +85,7 @@ describeDb("jobs projection", () => {
       driverActiveAt: null,
       harness: "claude",
       model: null,
+      harnessFrom: null,
       archivedAt: null,
     });
 
@@ -385,21 +386,21 @@ describeDb("jobs projection", () => {
     expect(await row(failed.job)).toMatchObject(cleared);
   });
 
-  test("job.claimed with harness and model writes jobs.harness and jobs.model, and an old job.claimed without them reads claude and null", async () => {
-    const codex = started(await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: "Add a README", repo: RepoFullName.parse("acme/web"), claimedBy: "owner", harness: "codex", model: "gpt-6.2-sol" }, NO_LIMIT));
-    expect(await row(codex.job)).toMatchObject({ harness: "codex", model: "gpt-6.2-sol" });
+  test("job.claimed with harness, model and provenance writes them to jobs, and an old job.claimed without them reads claude, null and null", async () => {
+    const codex = started(await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: "Add a README", repo: RepoFullName.parse("acme/web"), claimedBy: "owner", harness: "codex", model: "gpt-6.2-sol", harnessFrom: "repo" }, NO_LIMIT));
+    expect(await row(codex.job)).toMatchObject({ harness: "codex", model: "gpt-6.2-sol", harnessFrom: "repo" });
 
     const old = newJob();
     await pg.db.transaction((tx) => claim(tx, old, "FAC-OLD"));
-    await pg.db.execute(sql`update events set payload = payload - 'harness' - 'model' where stream = ${jobStream(old)} and type = 'job.claimed'`);
+    await pg.db.execute(sql`update events set payload = payload - 'harness' - 'model' - 'harness_from' where stream = ${jobStream(old)} and type = 'job.claimed'`);
     const [stored] = await pg.db.select({ payload: events.payload }).from(events).where(and(eq(events.stream, jobStream(old)), eq(events.type, "job.claimed")));
     expect(stored!.payload, "the claim is stored as one written before P4-5").toEqual({ key: "FAC-OLD", title: "Sort the list", repo: "acme/web" });
 
-    await pg.db.update(jobs).set({ harness: "grok", model: "grok-4.6" }).where(eq(jobs.id, old));
-    expect((await checkRebuild(pg.db)).tables.find((t) => t.table === "jobs")!.differing[old]?.sort(), "db:rebuild --check").toEqual(["harness", "model"]);
+    await pg.db.update(jobs).set({ harness: "grok", model: "grok-4.6", harnessFrom: "label" }).where(eq(jobs.id, old));
+    expect((await checkRebuild(pg.db)).tables.find((t) => t.table === "jobs")!.differing[old]?.sort(), "db:rebuild --check").toEqual(["harness", "harness_from", "model"]);
     await rebuild(pg.db);
-    expect(await row(old)).toMatchObject({ harness: "claude", model: null });
-    expect(await row(codex.job), "db:rebuild keeps a new claim's harness").toMatchObject({ harness: "codex", model: "gpt-6.2-sol" });
+    expect(await row(old)).toMatchObject({ harness: "claude", model: null, harnessFrom: null });
+    expect(await row(codex.job), "db:rebuild keeps a new claim's harness").toMatchObject({ harness: "codex", model: "gpt-6.2-sol", harnessFrom: "repo" });
   });
 
   test("db:rebuild equals the live projection with an attempt 2 in the log", async () => {

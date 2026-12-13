@@ -1,4 +1,4 @@
-import { type ActorId, chooseHarness, type HarnessId, type RepoFullName, repoHarness, type Source, type TaskStarter, workspaceHarness, type WorkspaceSettings } from "@factory/core";
+import { type ActorId, type HarnessChoice, type HarnessId, type RepoFullName, repoHarness, resolveHarness, type Source, type TaskStarter, workspaceHarness, type WorkspaceSettings } from "@factory/core";
 import { type Claimed, claimJob, type Db, type Tx, enabledRepo, JobPruned, kickJob, kickWaitingJobs, reviveTurn } from "@factory/db";
 
 export interface IntakeDeps {
@@ -16,6 +16,8 @@ export interface IntakeRequest {
   by: ActorId;
   harness?: HarnessId | undefined;
   model?: string | null;
+  /** The ticket's `agent:` and `model:` labels, as `parseOverrides` read them. A source sends these or a pick, never both. */
+  label?: HarnessChoice | null;
   /** Passed to `claimJob`: a claim it refuses throws `ClaimSuperseded`. */
   holds?: (tx: Tx) => Promise<boolean>;
 }
@@ -28,9 +30,14 @@ export type IntakeResult = { kind: "claimed"; claimed: Claimed } | { kind: "refu
 export async function intake(deps: IntakeDeps, req: IntakeRequest): Promise<IntakeResult> {
   const repo = await enabledRepo(deps.db, req.repo);
   if (!repo) return { kind: "refused", reason: "repo_unavailable" };
-  const named = req.harness ? { harness: req.harness, model: req.model ?? null } : null;
-  const { harness, model } = chooseHarness([named, null /* label, Batch 3 */, repoHarness(repo.policy), workspaceHarness(deps.settings)]);
-  const claimed = await claimJob(deps.db, { source: req.source, externalId: req.externalId, task: req.task, repo: req.repo, claimedBy: req.by, harness, model }, deps.settings.maxRunning, req.holds).catch((error: unknown) => {
+  const picked = req.harness ? { harness: req.harness, model: req.model ?? null } : null;
+  const { harness, model, from } = resolveHarness([
+    { from: "label", value: req.label ?? null },
+    { from: "picked", value: picked },
+    { from: "repo", value: repoHarness(repo.policy) },
+    { from: "workspace", value: workspaceHarness(deps.settings) },
+  ]);
+  const claimed = await claimJob(deps.db, { source: req.source, externalId: req.externalId, task: req.task, repo: req.repo, claimedBy: req.by, harness, model, harnessFrom: from }, deps.settings.maxRunning, req.holds).catch((error: unknown) => {
     if (error instanceof JobPruned) return null;
     throw error;
   });

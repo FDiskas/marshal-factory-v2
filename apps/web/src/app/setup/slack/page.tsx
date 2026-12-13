@@ -19,6 +19,8 @@ const RESULTS: Record<string, string> = {
   not_started: "Saved, but the check could not reach Render. Save again in a minute.",
   destination_saved: "Notifications go to the new destination from the next one on.",
   not_saved: "Connect Slack first, then pick where notifications go.",
+  repeated: "That form was already saved, so nothing changed. If Slack still shows Checking, save the credentials again to start a new check.",
+  stale_form: "The form is incomplete. Reload the page and save again. Nothing was saved.",
   bad_token: "The bot token must be the Bot User OAuth Token, which starts with xoxb-. Nothing was saved.",
   bad_signing_secret: "The signing secret is 32 hex characters, under Basic Information > App Credentials. Nothing was saved.",
   bad_client_id: "The client id looks like 1234567890.1234567890, under Basic Information > App Credentials. Nothing was saved.",
@@ -87,6 +89,7 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
         </CardHeader>
         <CardPanel>
           <form action={saveSlack}>
+            <input type="hidden" name="requestId" value={crypto.randomUUID()} />
             <div className="flex w-full flex-col gap-5">
               <Secret name="botToken" label="Bot User OAuth Token" placeholder="xoxb-…" />
               <Secret name="signingSecret" label="Signing Secret" />

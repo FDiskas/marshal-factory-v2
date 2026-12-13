@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
 
+/** A fresh request id for `linkIdentity`, shaped like the sha256 of a link state. */
+export const linkRequestId = (): string => randomBytes(32).toString("hex");
+
 export type FakeProvider = "slack" | "linear";
 export interface FakeAccount {
   userId: string;

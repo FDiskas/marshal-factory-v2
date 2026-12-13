@@ -12,6 +12,7 @@ The flow lives in `apps/web/src/identity-links/`. The `Connect <Provider>` butto
 - `link-workspace` refuses an account in another workspace than the connected one (`wrong_workspace`) and links nothing. Local.
 - `link-move` moves an account another user linked to whoever proves it (`moved`). Covered by `link-flow.test.ts` and `packages/db/src/identity-links.test.ts`.
 - `link-disconnect` removes the person's own link for that provider with `Disconnect <Provider>`. Local.
+- `link-activity` records each link as `identity.linked` and each Disconnect as `identity.unlinked` on the person's `account:<user id>` stream, and `/activity` lists `<login> linked an account` with `<Provider> · <name>`, or `<login> disconnected an account`. A refused link records nothing. Local.
 - `link-member` lets a member link their own accounts the same way. Local.
 - `link-linear-revoke` revokes the Linear token right after the viewer read. Local (the fake counts revoked tokens).
 - `link-return` sends a signed-out visit to `/account#linked-accounts`, where Slack's `Link your account` button points, to `/sign-in?next=%2Faccount`, and sign-in returns there. A signed-in visit to `/account/link/slack` lands on `/account`. Local for the redirects; the return through GitHub's callback uses the `next` value as Better Auth's `callbackURL`.

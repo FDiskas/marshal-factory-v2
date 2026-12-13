@@ -1,7 +1,7 @@
 import { actorOf, jobId, RepoFullName, type TaskStarter } from "@factory/core";
 import { createDatabase, type Database, inviteMember, joinMember, linkIdentity, removeMember, saveSourceConnection, schema, sealingKeysFrom, seedRepo, setSourceState } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
-import { describeDb, FakeSlack, freshDatabase, type TestDatabase } from "@factory/testing";
+import { describeDb, FakeSlack, freshDatabase, linkRequestId, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, like, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -42,8 +42,8 @@ describeDb("the slack routes", () => {
     await inviteMember(pg.db, { login: "monalisa", by: actorOf("owner1"), requestId: randomUUID(), ownerLogin: "octocat", now: new Date() });
     await joinMember(pg.db, { login: "monalisa", githubId: "583999", githubLogin: "monalisa", atVersion: 1 });
     const identity = { workspaceId: slack.team.id };
-    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: OWNER_SLACK, displayName: "Octo Cat", ...identity });
-    await linkIdentity(pg.db, "mona1", { provider: "slack", externalId: MONA_SLACK, displayName: "Mona", ...identity });
+    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: OWNER_SLACK, displayName: "Octo Cat", ...identity }, linkRequestId());
+    await linkIdentity(pg.db, "mona1", { provider: "slack", externalId: MONA_SLACK, displayName: "Mona", ...identity }, linkRequestId());
     await saveSourceConnection(
       pg.db,
       keys,

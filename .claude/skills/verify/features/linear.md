@@ -5,6 +5,7 @@ The owner connects Linear on `/setup/linear`: a personal API key, a default repo
 ## Sub-features
 
 - `linear-optional-step` shows `Connect Linear` on `/setup` with an `Optional` badge, `data-state="todo"` until connected and `done` after, and never changes `data-setup-remaining`. Local.
+- `linear-saved-activity` records each save of an API key as one `source.saved` on `source:linear`, which names no key, and `/activity` lists `octocat saved the connection to Linear`. Local.
 - `linear-connect-refused` ends in `Failed` with `Linear refused the API key` when the fake rejects the key. Local.
 - `linear-connect` ends in `Connected`, names the workspace and the webhook URL, creates one webhook and the three labels in the fake, stores the default repo and keeps the key sealed. Local.
 - `linear-check-again` shows `Check again` while the connection is checking or failed; it restarts `connectLinear` for the saved key, which ends in `Connected` once the fake accepts it. Local.

@@ -1,13 +1,14 @@
 import { actorOf } from "@factory/core";
-import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
+import { describeDb, freshDatabase, linkRequestId, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
+import { listActivity } from "./activity";
 import { identitiesOf, linkIdentity, principalOfExternal, unlinkIdentity } from "./identity-links";
 import { inviteMember, joinMember, removeMember } from "./members";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
-import { accounts, identityLinks, members, ownerBinding, users } from "./schema";
+import { accounts, events, identityLinks, members, ownerBinding, users } from "./schema";
 
 const OWNER_ID = "owner1";
 const OWNER = actorOf(OWNER_ID);
@@ -40,39 +41,61 @@ describeDb("identity links on Postgres", () => {
 
   test("a first link binds, a second one for the provider replaces it, and the same account again is a relink", async () => {
     const [old, current] = [unique("U-OLD"), unique("U-OWNER")];
-    expect(await linkIdentity(pg.db, OWNER_ID, slack(old))).toEqual({ kind: "linked" });
-    expect(await linkIdentity(pg.db, OWNER_ID, slack(current, "Octo Cat"))).toEqual({ kind: "relinked" });
-    expect(await linkIdentity(pg.db, OWNER_ID, slack(current, "Octo Cat"))).toEqual({ kind: "relinked" });
+    expect(await linkIdentity(pg.db, OWNER_ID, slack(old), linkRequestId())).toEqual({ kind: "linked" });
+    expect(await linkIdentity(pg.db, OWNER_ID, slack(current, "Octo Cat"), linkRequestId())).toEqual({ kind: "relinked" });
+    expect(await linkIdentity(pg.db, OWNER_ID, slack(current, "Octo Cat"), linkRequestId())).toEqual({ kind: "relinked" });
     expect(await identitiesOf(pg.db, OWNER_ID)).toMatchObject([{ provider: "slack", externalId: current, workspaceId: T1, displayName: "Octo Cat" }]);
     expect(await principalOfExternal(pg.db, "slack", old, T1), "the replaced account acts as no one").toBeNull();
     expect(await principalOfExternal(pg.db, "slack", current, T1)).toEqual({ id: OWNER_ID, actor: OWNER, login: "octocat", role: "owner" });
-    await unlinkIdentity(pg.db, OWNER_ID, "slack");
+    await unlinkIdentity(pg.db, OWNER_ID, "slack", crypto.randomUUID());
   });
 
   test("a link resolves only in the workspace it was proved in", async () => {
     const externalId = unique("U-OWNER");
-    await linkIdentity(pg.db, OWNER_ID, slack(externalId));
+    await linkIdentity(pg.db, OWNER_ID, slack(externalId), linkRequestId());
     expect(await principalOfExternal(pg.db, "slack", externalId, T1)).toMatchObject({ id: OWNER_ID });
     expect(await principalOfExternal(pg.db, "slack", externalId, "T2"), "the factory now connects another team").toBeNull();
-    await unlinkIdentity(pg.db, OWNER_ID, "slack");
+    await unlinkIdentity(pg.db, OWNER_ID, "slack", crypto.randomUUID());
   });
 
   test("an account linked to another user moves to the user who proved it, and says from whom", async () => {
     const [stray, mona, other] = [await newUser(), await newUser(), await newUser()];
     const shared = unique("U-SHARED");
-    await linkIdentity(pg.db, stray, slack(shared));
-    expect(await linkIdentity(pg.db, other, linear(shared))).toEqual({ kind: "linked" });
-    expect(await linkIdentity(pg.db, mona, slack(shared, "Mona"))).toEqual({ kind: "moved", from: stray });
+    await linkIdentity(pg.db, stray, slack(shared), linkRequestId());
+    expect(await linkIdentity(pg.db, other, linear(shared), linkRequestId())).toEqual({ kind: "linked" });
+    expect(await linkIdentity(pg.db, mona, slack(shared, "Mona"), linkRequestId())).toEqual({ kind: "moved", from: stray });
     expect(await identitiesOf(pg.db, stray)).toEqual([]);
     expect((await identitiesOf(pg.db, other)).map((l) => [l.provider, l.externalId]), "a Linear id with the same text is another account").toEqual([["linear", shared]]);
+  });
+
+  test("each link and unlink is one fact on the person's own account stream, with the account it names", async () => {
+    const [stray, mona] = [await newUser(), await newUser()];
+    const shared = unique("U-FACT");
+    const facts = async () =>
+      (await pg.db.select({ type: events.type, version: events.streamVersion, key: events.idempotencyKey, payload: events.payload }).from(events).where(eq(events.stream, `account:${mona}`)).orderBy(events.seq));
+    await linkIdentity(pg.db, stray, slack(shared), linkRequestId());
+    const linked = linkRequestId();
+    await linkIdentity(pg.db, mona, slack(shared, "x".repeat(150)), linked);
+    const unlinked = randomUUID();
+    expect(await unlinkIdentity(pg.db, mona, "slack", unlinked)).toBe("unlinked");
+    expect(await unlinkIdentity(pg.db, mona, "slack", unlinked), "the same request again").toBe("repeated");
+    expect(await facts()).toEqual([
+      { type: "identity.linked", version: 1, key: `identity.linked:${linked}`, payload: { by: actorOf(mona), request_id: linked, provider: "slack", display_name: `${"x".repeat(99)}…`, moved_from: actorOf(stray) } },
+      { type: "identity.unlinked", version: 2, key: `identity.unlinked:${mona}:slack:${unlinked}`, payload: { by: actorOf(mona), request_id: unlinked, provider: "slack" } },
+    ]);
+    const shown = (await listActivity(pg.db, { limit: 2 })).entries.map((e) => [e.actor, e.action, e.subject, e.detail]);
+    expect(shown, "the activity log names who linked and disconnected which account").toEqual([
+      [actorOf(mona), "unlinked_account", { kind: "account" }, "Slack"],
+      [actorOf(mona), "linked_account", { kind: "account" }, `Slack · ${"x".repeat(99)}…`],
+    ]);
   });
 
   test("a move also replaces the mover's own earlier link for the provider", async () => {
     const [holder, mover] = [await newUser(), await newUser()];
     const [held, moversOld] = [unique("U-HELD"), unique("U-OLD")];
-    await linkIdentity(pg.db, holder, slack(held));
-    await linkIdentity(pg.db, mover, slack(moversOld));
-    expect(await linkIdentity(pg.db, mover, slack(held))).toEqual({ kind: "moved", from: holder });
+    await linkIdentity(pg.db, holder, slack(held), linkRequestId());
+    await linkIdentity(pg.db, mover, slack(moversOld), linkRequestId());
+    expect(await linkIdentity(pg.db, mover, slack(held), linkRequestId())).toEqual({ kind: "moved", from: holder });
     expect((await identitiesOf(pg.db, mover)).map((l) => l.externalId)).toEqual([held]);
     expect(await identitiesOf(pg.db, holder)).toEqual([]);
     expect(await pg.db.select().from(identityLinks).where(eq(identityLinks.externalId, moversOld))).toEqual([]);
@@ -82,7 +105,7 @@ describeDb("identity links on Postgres", () => {
     for (let round = 0; round < 20; round++) {
       const [a, b] = [await newUser(), await newUser()];
       const externalId = unique("U-RACE");
-      const results = await Promise.all([linkIdentity(pg.db, a, slack(externalId)), linkIdentity(pg.db, b, slack(externalId))]);
+      const results = await Promise.all([linkIdentity(pg.db, a, slack(externalId), linkRequestId()), linkIdentity(pg.db, b, slack(externalId), linkRequestId())]);
       const [winner] = await pg.db.select({ userId: identityLinks.userId }).from(identityLinks).where(eq(identityLinks.externalId, externalId));
       const first = winner!.userId === a ? b : a;
       expect(results.map((r) => r.kind).sort(), `round ${round}`).toEqual(["linked", "moved"]);
@@ -94,9 +117,9 @@ describeDb("identity links on Postgres", () => {
     for (let round = 0; round < 20; round++) {
       const [a, b] = [await newUser(), await newUser()];
       const [x, y] = [unique("U-X"), unique("U-Y")];
-      await linkIdentity(pg.db, a, slack(x));
-      await linkIdentity(pg.db, b, slack(y));
-      const results = await Promise.all([linkIdentity(pg.db, a, slack(y)), linkIdentity(pg.db, b, slack(x))]);
+      await linkIdentity(pg.db, a, slack(x), linkRequestId());
+      await linkIdentity(pg.db, b, slack(y), linkRequestId());
+      const results = await Promise.all([linkIdentity(pg.db, a, slack(y), linkRequestId()), linkIdentity(pg.db, b, slack(x), linkRequestId())]);
       expect(results.map((r) => r.kind).sort(), `round ${round}: the second finds its account already freed by the first`).toEqual(["linked", "moved"]);
       expect([(await identitiesOf(pg.db, a)).map((l) => l.externalId), (await identitiesOf(pg.db, b)).map((l) => l.externalId)], `round ${round}`).toEqual([[y], [x]]);
     }
@@ -104,7 +127,7 @@ describeDb("identity links on Postgres", () => {
 
   test("linking for a user who does not exist throws and writes nothing", async () => {
     const externalId = unique("U-GHOST");
-    await expect(linkIdentity(pg.db, "no-such-user", slack(externalId))).rejects.toThrow("no user no-such-user");
+    await expect(linkIdentity(pg.db, "no-such-user", slack(externalId), linkRequestId())).rejects.toThrow("no user no-such-user");
     expect(await pg.db.select().from(identityLinks).where(eq(identityLinks.externalId, externalId))).toEqual([]);
   });
 
@@ -118,7 +141,7 @@ describeDb("identity links on Postgres", () => {
     const mona = await newUser("monalisa");
     await pg.db.insert(accounts).values({ id: unique("acc"), userId: mona, providerId: "github", accountId: "583999" });
     const externalId = unique("U-MONA");
-    await linkIdentity(pg.db, mona, slack(externalId, "Mona"));
+    await linkIdentity(pg.db, mona, slack(externalId, "Mona"), linkRequestId());
     expect(await principalOfExternal(pg.db, "slack", externalId, T1), "no seat yet").toBeNull();
     expect((await inviteMember(pg.db, { login: "monalisa", by: OWNER, requestId: randomUUID(), ownerLogin: "octocat", now: new Date() })).kind).toBe("invited");
     expect(await joinMember(pg.db, { login: "monalisa", githubId: "583999", githubLogin: "monalisa", atVersion: 1 })).toBe("joined");
@@ -141,23 +164,23 @@ describeDb("identity links on Postgres", () => {
   test("a link of a user with no GitHub account, or an unknown account, is no one", async () => {
     const stray = await newUser();
     const externalId = unique("U-STRAY");
-    await linkIdentity(pg.db, stray, slack(externalId));
+    await linkIdentity(pg.db, stray, slack(externalId), linkRequestId());
     expect(await principalOfExternal(pg.db, "slack", externalId, T1)).toBeNull();
     expect(await principalOfExternal(pg.db, "slack", unique("U-NOBODY"), T1)).toBeNull();
     const owners = unique("U-OWNER");
-    await linkIdentity(pg.db, OWNER_ID, slack(owners));
+    await linkIdentity(pg.db, OWNER_ID, slack(owners), linkRequestId());
     expect(await principalOfExternal(pg.db, "linear", owners, T1), "the provider is part of the identity").toBeNull();
-    await unlinkIdentity(pg.db, OWNER_ID, "slack");
+    await unlinkIdentity(pg.db, OWNER_ID, "slack", crypto.randomUUID());
   });
 
   test("unlinking removes only the caller's own link, and deleting the user deletes their links", async () => {
     const [mona, other] = [await newUser(), await newUser()];
     const [mine, theirs] = [unique("U-MINE"), unique("U-THEIRS")];
-    await linkIdentity(pg.db, mona, slack(mine));
-    await linkIdentity(pg.db, other, slack(theirs));
-    expect(await unlinkIdentity(pg.db, mona, "slack")).toBe(true);
-    expect(await unlinkIdentity(pg.db, mona, "slack")).toBe(false);
-    expect(await unlinkIdentity(pg.db, mona, "linear")).toBe(false);
+    await linkIdentity(pg.db, mona, slack(mine), linkRequestId());
+    await linkIdentity(pg.db, other, slack(theirs), linkRequestId());
+    expect(await unlinkIdentity(pg.db, mona, "slack", crypto.randomUUID())).toBe("unlinked");
+    expect(await unlinkIdentity(pg.db, mona, "slack", crypto.randomUUID())).toBe("not_linked");
+    expect(await unlinkIdentity(pg.db, mona, "linear", crypto.randomUUID())).toBe("not_linked");
     expect((await identitiesOf(pg.db, other)).map((l) => l.externalId)).toEqual([theirs]);
     await pg.db.delete(users).where(eq(users.id, other));
     expect(await pg.db.select().from(identityLinks).where(eq(identityLinks.externalId, theirs))).toEqual([]);
