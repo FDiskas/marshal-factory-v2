@@ -14,7 +14,7 @@ On a job page a person can stop the job, interrupt or steer the running turn, ta
 
 ## How to get to it (user POV)
 
-- Open a job page, then use the `Controls` region (`Steer the agent` form, `Interrupt`, `Stop job`) and the `Driver` region (`Take over`, `Hand back`).
+- Open a job page. `Take over` (the `Driver` region) and `Stop job` sit beside the title. The panel under the header is the job's one next action: the `Controls` region (`Steer the agent` form and `Interrupt`) on a job that takes a message, the `Question` on a waiting job, `Retry job` on a failed one. A held job shows the `Driver` strip (`Taken over by …`, `Hand back`) above that panel.
 - Choose the `Command`, `Diff` or `Files` tab in the job page's tab list.
 - Use `Retry job` on a failed job's page or its Inbox item.
 
@@ -29,8 +29,8 @@ Preconditions:
 - **Command.** Choose the `Command` tab. Fill the textbox in `getByRole("tabpanel", { name: "Command" })` and click `Run`. The list `Commands of this attempt` gains an item with the command as `code`, `Exit 0`, and the output under `Sandbox output, untrusted`. The events `command.requested`, `command.started`, `command.output` and `command.ended` (`outcome: ok`) are stored.
 - **Hand back.** Click `Hand back`. An `alertdialog` named `Hand the job back to the factory?` explains what happens next. Click its `Hand back`. The Driver region offers `Take over` again.
 - **Steer.** During a turn, fill the textbox of `getByRole("form", { name: "Steer the agent" })` and click `Steer`. The timeline shows `octocat sent a message` with `Recorded`. `control.delivered` and `control.received` are stored for its control id.
-- **Interrupt.** During a turn, click `Interrupt` in the `Controls` region. No dialog opens. The timeline shows `octocat interrupted the turn`, then `Turn <n> ended: interrupted`.
-- **Stop.** Click `Stop job`, then `Stop job` inside the `alertdialog` named `Stop this job?`. The stage becomes `failed`, the page offers the `Retry job` region, and the Inbox lists `Failed` with `Stopped.`
+- **Interrupt.** During a turn, click `Interrupt` in the `Controls` region, beside the message box's label. No dialog opens. The timeline shows `octocat interrupted the turn`, then `Turn <n> ended: interrupted`.
+- **Stop.** Click `Stop job` beside the title, then `Stop job` inside the `alertdialog` named `Stop this job?`. The stage becomes `failed`, the page offers the `Retry job` region, and the Inbox lists `Failed` with `Stopped.`
 - **Proof.** The Activity page lists `octocat stopped`, `interrupted`, `answered`, `handed back`, `ran a command` and `took over` for the job. `db.sh cursors <id>` prints nothing.
 
 ## Gotchas
@@ -39,4 +39,6 @@ Preconditions:
 - Steer is disabled until its textbox has text.
 - While a question is open, the hand back dialog takes no note. The answer starts the next turn.
 - A steer the agent has not applied is superseded by a later interrupt (`steer_unapplied`). That is expected with the recorded agent.
+- The `Driver` region moves: beside the title while nobody holds the job, as the strip above the next action while someone does. There is one at a time, so `getByRole("region", { name: "Driver" })` finds it either way.
+- On a merge or failed PR focus, the message box sits in the closed `Message the agent` row. Open it before you fill it.
 - The Diff and Files tabs show `The server answered 500.` locally, because the Lens calls Render. That failure is not a bug in the change under test.

@@ -1,7 +1,7 @@
 "use client";
 
 import { type JobActions, jobActions, NOTE_MAX } from "@factory/core";
-import { RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleXIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
 import { useActionState, useState } from "react";
 import { Who } from "@/components/activity/actor-names";
 import { useMe } from "@/components/me";
@@ -10,13 +10,20 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { type RetryJobState, retryJob } from "../../jobs/actions";
 import { NO_TEXT, retryRefusedText } from "../../jobs/refusals";
-import { actsOf, type JobView, retryAnswered } from "../../live/timeline";
+import { FAILURE_TEXT, outcomeText } from "../../live/format";
+import { actsOf, type JobView, latestTurn, retryAnswered } from "../../live/timeline";
+
+function failureLine(view: JobView): string {
+  if (!view.failedBy) return "The job failed.";
+  const outcome = latestTurn(view)?.outcome;
+  return view.failedBy === "turn_failed" && outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(outcome, view.repo)}.` : `${FAILURE_TEXT[view.failedBy]}.`;
+}
 
 function RetryUnderWay({ view }: { view: JobView }) {
   const retry = view.retry!;
   const next = retry.from + 1;
   return (
-    <section aria-label="Retry job" aria-live="polite" className="flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-sm">
+    <section aria-label="Retry job" aria-live="polite" className="flex flex-col gap-2 rounded-xl border px-3.5 py-2.5 text-[13px]">
       <p className="flex items-center gap-2 font-medium">
         <Spinner className="size-3.5" />
         Starting attempt {next}
@@ -55,9 +62,13 @@ export function RetryFormView({ job, view, state, pending, offer, action, reques
   const waiting = pending || (state.kind === "recorded" && !retryAnswered(view, state.requestId));
   const next = view.attempt + 1;
   return (
-    <section aria-label="Retry job" className="flex flex-col gap-3 rounded-lg border px-3 py-3 text-sm">
+    <section aria-label="Retry job" className="flex flex-col gap-3 rounded-xl border border-destructive/24 bg-destructive/6 px-3.5 py-3 text-[13px]">
+      <p className="flex items-center gap-2 font-medium text-destructive-foreground">
+        <CircleXIcon aria-hidden className="size-4 shrink-0" />
+        <span className="min-w-0 break-words">{failureLine(view)}</span>
+      </p>
       {view.retryRefused ? (
-        <p role="alert" className="flex gap-2 rounded-md border border-warning/40 bg-warning/5 px-2.5 py-2 text-pretty">
+        <p role="alert" className="flex gap-2 rounded-lg border border-warning/32 bg-warning/6 px-2.5 py-2 text-pretty">
           <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
           <span className="min-w-0 break-words">
             <span className="font-medium">The last retry was refused.</span> {retryRefusedText(view.retryRefused)}
@@ -80,6 +91,7 @@ export function RetryFormView({ job, view, state, pending, offer, action, reques
           rows={2}
           maxLength={NOTE_MAX}
           disabled={offer !== true || waiting}
+          className="bg-background"
           placeholder={`What should attempt ${next} do differently? (optional)`}
         />
         <div className="flex flex-wrap items-center justify-between gap-2">

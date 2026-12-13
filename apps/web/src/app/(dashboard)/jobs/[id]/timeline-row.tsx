@@ -58,12 +58,12 @@ function TurnSpend({ metering }: { metering: Extract<TurnMark, { phase: "ended" 
 
 function Row({ icon: Icon, tone, at, children }: { icon: LucideIcon; tone?: "muted" | "success" | "warning" | "destructive" | undefined; at: string; children: ReactNode }) {
   return (
-    <div className="flex gap-3 py-2">
-      <div className="flex w-5 shrink-0 justify-center pt-0.5">
+    <div className="flex gap-2.5 py-1.5">
+      <div className="flex w-4 shrink-0 justify-center pt-[3px]">
         <Icon
           aria-hidden
           className={cn(
-            "size-4",
+            "size-3.5",
             tone === "success" && "text-success-foreground",
             tone === "warning" && "text-warning-foreground",
             tone === "destructive" && "text-destructive-foreground",
@@ -71,8 +71,8 @@ function Row({ icon: Icon, tone, at, children }: { icon: LucideIcon; tone?: "mut
           )}
         />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 text-sm">{children}</div>
-      <LocalTime iso={at} className="shrink-0 pt-0.5 font-mono text-[11px] text-muted-foreground/70 tabular-nums" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1 text-[13px] leading-5">{children}</div>
+      <LocalTime iso={at} className="shrink-0 font-mono text-[11px] leading-5 text-muted-foreground/60 tabular-nums" />
     </div>
   );
 }
@@ -332,7 +332,7 @@ function Turn({ item }: { item: Of<"turn"> }) {
 function AttemptDivider({ item }: { item: Of<"attempt"> }) {
   const ended = item.failure === "turn_failed" && item.outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(item.outcome, null)}` : FAILURE_TEXT[item.failure];
   return (
-    <section aria-label={`Attempt ${item.n}`} className="flex flex-col gap-2 pt-6 pb-2">
+    <section aria-label={`Attempt ${item.n}`} className="flex flex-col gap-2 pt-4 pb-1.5">
       <div className="flex items-center gap-3">
         <span aria-hidden className="h-px flex-1 bg-border" />
         <h2 className="flex items-center gap-1.5 text-xs font-medium tracking-wide text-foreground uppercase">
@@ -341,7 +341,7 @@ function AttemptDivider({ item }: { item: Of<"attempt"> }) {
         </h2>
         <span aria-hidden className="h-px flex-1 bg-border" />
       </div>
-      <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">
+      <div className="flex flex-col gap-1.5 rounded-lg border bg-muted/40 px-3 py-2 text-[13px]">
         <p className="text-pretty text-muted-foreground">
           <Who actor={item.by} /> retried the job after attempt {item.n - 1} ended: {ended.toLowerCase()}.
           {item.pr ? (
