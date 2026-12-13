@@ -102,8 +102,8 @@ function Sources({ r, now }: { r: HealthReadings; now: Date }) {
 function Connections({ r, now }: { r: HealthReadings; now: Date }) {
   return (
     <Rows>
-      <dt>Claude Code</dt>
-      <dd data-server-key={r.serverKey}>{r.serverKey ? "Server key set" : "No server key"}</dd>
+      <dt>Claude Code server key</dt>
+      <dd data-server-key={r.serverKey}>{r.serverKey ? "Set" : "Not set"}</dd>
       {r.connections.map((c) => (
         <div key={c.provider} className="contents" data-provider={c.provider}>
           <dt>{HARNESSES[c.provider].label}</dt>
