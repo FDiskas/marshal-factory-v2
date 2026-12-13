@@ -3,7 +3,7 @@ import { controlRequested, deliveryRecorded, jobArchived, prOpened } from "@fact
 import { eq, type SQL, sql } from "drizzle-orm";
 import { loadBoardRow } from "./board";
 import type { Db, Queryable, Tx } from "./pool";
-import { attempts, jobs, jobWakes, merges, prunedJobs, prunedTurns, retentionCursor, turns } from "./schema";
+import { attempts, jobs, jobWakes, merges, prunedJobs, prunedTurns, retentionCursor, slackMessages, turns } from "./schema";
 import { jobSpends, meteringOfRow, prunedAwakeOf, prunedTurnMetering, turnSpendUsd } from "./spend";
 import { insertEvents } from "./store";
 import { jobStream } from "./streams";
@@ -106,6 +106,7 @@ async function pruneJob(tx: Tx, job: JobId, awake: readonly SettledWindow[]): Pr
   await tx.delete(attempts).where(eq(attempts.job, job));
   await tx.delete(turns).where(eq(turns.job, job));
   await tx.delete(jobWakes).where(eq(jobWakes.job, job));
+  await tx.delete(slackMessages).where(eq(slackMessages.job, job));
   await tx.delete(jobs).where(eq(jobs.id, job));
 }
 
