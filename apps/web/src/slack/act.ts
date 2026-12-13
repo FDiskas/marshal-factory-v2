@@ -1,4 +1,4 @@
-import { boardCard, inboxItemOf, type Principal, slackSyncKey } from "@factory/core";
+import { type BoardCard, boardCard, type InboxItem, inboxItemOf, type JobId, type Principal, slackSyncKey } from "@factory/core";
 import { type IntentRefusal, loadBoardRow, pressSlackMessage, slackMessageById, submitIntent } from "@factory/db";
 import { ephemeral, pendingText, pressRequestId, renderNotice, renderResolved, type SlackPress, slackIntent, type SlackReply } from "@factory/sources";
 import { dismissMessage, NO_TEXT, retryJobMessage } from "../jobs/refusals";
@@ -35,9 +35,7 @@ export async function actOnNotice(deps: SlackDeps, me: Principal, request: Act, 
     if (!row || row.state === "resolved") return answer(ephemeral("This notification is already settled. Open the dashboard for the job's current state."));
     if (row.state === "posting") return answer(ephemeral("The notification is still being posted. Press again in a moment."));
     const now = (deps.clock ?? (() => new Date()))();
-    const found = await loadBoardRow(deps.db, row.job);
-    const card = found && boardCard(found, now);
-    const item = card && inboxItemOf(card, now);
+    const { card, item } = await inboxNow(deps, row.job, now);
     if (!card || !item || item.key !== row.itemKey) {
       await kick(deps, request.triggerId);
       return answer(ephemeral("The job moved on since this message was sent. It updates in a moment."));
@@ -50,9 +48,13 @@ export async function actOnNotice(deps: SlackDeps, me: Principal, request: Act, 
     if (await pressSlackMessage(deps.db, row.id, now)) {
       const facts = { baseUrl: deps.baseUrl };
       const pending = renderNotice(item, facts, { kind: "pending", text: pendingText(request.press, me.login) });
+      const noticeNow = async () => {
+        const fresh = (await inboxNow(deps, row.job, now)).item;
+        return fresh?.key === row.itemKey ? renderNotice(fresh, facts) : null;
+      };
       const current = async () => {
         const latest = await slackMessageById(deps.db, row.id);
-        if (latest?.state === "open") return pending;
+        if (latest?.state === "open") return latest.pendingAt?.getTime() === now.getTime() ? pending : await noticeNow();
         return latest?.state === "resolved" && latest.resolution !== null ? renderResolved(latest, card, latest.resolution, facts) : null;
       };
       const shown = await current();
@@ -65,6 +67,12 @@ export async function actOnNotice(deps: SlackDeps, me: Principal, request: Act, 
     say("a slack press failed", { action: request.press.action, error: String(error) });
     await answer(ephemeral("The factory could not record that. Press again in a minute, or use the dashboard."));
   }
+}
+
+async function inboxNow(deps: SlackDeps, job: JobId, now: Date): Promise<{ card: BoardCard | null; item: InboxItem | null }> {
+  const found = await loadBoardRow(deps.db, job);
+  const card = found && boardCard(found, now);
+  return { card, item: card && inboxItemOf(card, now) };
 }
 
 async function kick(deps: SlackDeps, triggerId: string): Promise<void> {

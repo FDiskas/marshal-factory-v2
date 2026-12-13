@@ -220,6 +220,22 @@ describeDb("acting on slack notifications", () => {
     expect(JSON.stringify(reply)).not.toContain("Answered by");
   });
 
+  test("a message a sync edits while the press replies ends on the edited notice with its controls, not the pending line", async () => {
+    const { job } = await claim("Edited meanwhile");
+    await setJob(job, { stage: "pr", prState: "open", prNumber: 7, prUrl: "https://github.com/acme/web/pull/7", checks: { kind: "read", value: { kind: "success", names: ["test"] } }, decision: { headSha: "f".repeat(40), outcome: "handover", blockers: ["needs a human"], reasons: [] } });
+    const { rowId } = await notified(job);
+    const editedMeanwhile: SlackDeps["fetch"] = async (url, init) => {
+      if (String(url).includes("hooks.slack.com") && (await slackMessageById(pg.db, rowId))?.pendingAt) {
+        await pg.db.update(schema.slackMessages).set({ pendingAt: null, fingerprint: "edited" }).where(eq(schema.slackMessages.id, rowId));
+      }
+      return slack.fetch(url, init);
+    };
+    const { reply } = await press(OWNER, rowId, "request_changes", { text: "Rename the flag" }, triggerId(), editedMeanwhile);
+    expect(reply).toMatchObject({ replace_original: true });
+    expect(JSON.stringify(reply), "the controls are back").toContain("inbox:");
+    expect(JSON.stringify(reply)).not.toContain("@octocat");
+  });
+
   test("a press while the message is still being posted records nothing and asks to press again", async () => {
     const { rowId } = await question();
     await pg.db.update(schema.slackMessages).set({ state: "posting", ts: null }).where(eq(schema.slackMessages.id, rowId));
