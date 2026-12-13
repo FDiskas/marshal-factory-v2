@@ -293,6 +293,27 @@ describeDb("slackSync", () => {
     expect(slack.posts).toHaveLength(1);
   });
 
+  test("an app installed without channels:join still posts to a public channel, recovers a crashed post as a new one, and asks for a reinstall when it cannot resolve one", async () => {
+    await toChannel("C0OLDAPP");
+    slack.fail("conversations.join", "missing_scope");
+    await ask("the old manifest");
+    expect(await sync(), "chat:write.public posts without joining").toMatchObject({ done: 1, failed: 0 });
+    expect(slack.posts.map((p) => p.channel)).toEqual(["C0OLDAPP"]);
+
+    const crashed = await ask("the old manifest crash");
+    await crashedPost(crashed.job, "C0OLDAPP");
+    later(LEASE + 1_000);
+    expect(await sync(), "history needs membership, so the lost message is taken as never posted").toMatchObject({ done: 1, failed: 0 });
+    expect(await rows()).toMatchObject([{ state: "open" }, { state: "open" }]);
+
+    const gone = await ask("the old manifest resolve");
+    await crashedPost(gone.job, "C0OLDAPP");
+    await moveOn(gone.job);
+    later(LEASE + 1_000);
+    expect(await sync()).toMatchObject({ stopped: "destination" });
+    expect((await sourceConfig(pg.db, "slack"))?.config.notifyProblem).toContain("reinstall the app from the current manifest to add channels:join");
+  });
+
   test("a private channel the app is not in stops notifications with a reason until the destination is saved again", async () => {
     slack.privateChannel("C0SECRET", false);
     await toChannel("C0SECRET");

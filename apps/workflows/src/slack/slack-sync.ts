@@ -70,15 +70,20 @@ export type SlackSyncResult = { kind: "not_connected" } | { kind: "blocked"; why
 const RECOVERY_MARGIN_S = 60;
 const GONE = new Set(["message_not_found", "cant_update_message"]);
 const NOT_REACHABLE = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
+const JOIN_SKIPPED = new Set(["method_not_supported_for_channel_type", "already_in_channel", "missing_scope"]);
 
 class DestinationProblem extends Error {
   constructor(
     readonly channel: string,
-    code: string,
+    readonly code: string,
+    message = `The app cannot post notifications in ${channel}: Slack answered ${code}. Invite the app to the channel with /invite, or pick another channel, then save the destination again.`,
   ) {
-    super(`The app cannot post notifications in ${channel}: Slack answered ${code}. Invite the app to the channel with /invite, or pick another channel, then save the destination again.`);
+    super(message);
   }
 }
+
+const noJoinScope = (channel: string) =>
+  `The app cannot read the history of ${channel} to finish a notification, because it lacks the channels:join scope. On /setup/slack, reinstall the app from the current manifest to add channels:join, then save the destination again.`;
 
 export async function slackSync(deps: SlackSyncDeps, _input: SlackSyncInput): Promise<SlackSyncResult> {
   const outbound = await sourceOutbound(deps.db, deps.keys, "slack");
@@ -135,6 +140,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
   const notifyChannel = destination.kind === "channel" ? destination.channel : null;
   let dm: Promise<string> | undefined;
   const joined = new Map<string, Promise<void>>();
+  const unjoinable = new Set<string>();
 
   const target = (): Promise<string> =>
     destination.kind === "channel"
@@ -150,7 +156,11 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     }
   }
 
-  /** chat:write.public posts to a public channel the app is not in, but reading its history needs membership, so the app joins first. A private channel refuses the join and must have invited the app. */
+  /**
+   * chat:write.public posts to a public channel the app is not in, but reading its history needs membership, so the app joins first.
+   * A private channel refuses the join and must have invited the app. An app installed before the manifest asked for channels:join
+   * cannot join, so it still posts and only history recovery is lost.
+   */
   const join = (channel: string): Promise<void> => {
     if (channel.startsWith("D")) return Promise.resolve();
     let joining = joined.get(channel);
@@ -158,7 +168,8 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
       joining = call(channel, "conversations.join", {}).then(
         () => undefined,
         (error: unknown) => {
-          if (!(error instanceof SlackApiError && error.code === "method_not_supported_for_channel_type")) throw error;
+          if (!(error instanceof SlackApiError && JOIN_SKIPPED.has(error.code))) throw error;
+          if (error.code === "missing_scope") unjoinable.add(channel);
         },
       );
       joined.set(channel, joining);
@@ -166,12 +177,21 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     return joining;
   };
 
-  async function findPosted(channel: string, rowId: string, since: Date): Promise<string | null> {
+  /** A fresh post that cannot read history posts again, risking a duplicate; anything else needs the history and stops for a reinstall. */
+  async function findPosted(channel: string, rowId: string, since: Date, unreadable: "post_again" | "stop"): Promise<string | null> {
     await join(channel);
     const oldest = String(Math.floor(since.getTime() / 1000) - RECOVERY_MARGIN_S);
     let cursor: string | undefined;
     do {
-      const page = History.parse(await call(channel, "conversations.history", { oldest, limit: "200", include_all_metadata: "true", ...(cursor ? { cursor } : {}) }));
+      const params = { oldest, limit: "200", include_all_metadata: "true", ...(cursor ? { cursor } : {}) };
+      const page = History.parse(
+        await call(channel, "conversations.history", params).catch((error: unknown) => {
+          const notIn = (error instanceof SlackApiError || error instanceof DestinationProblem) && error.code === "not_in_channel";
+          if (!(notIn && unjoinable.has(channel))) throw error;
+          if (unreadable === "post_again") return { messages: [] };
+          throw new DestinationProblem(channel, "missing_scope", noJoinScope(channel));
+        }),
+      );
       const hit = page.messages.find((m) => m.metadata?.event_type === NOTICE_EVENT && m.metadata.event_payload.row === rowId);
       if (hit) return hit.ts;
       cursor = page.has_more ? page.response_metadata?.next_cursor || undefined : undefined;
@@ -215,7 +235,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     );
     if (claim.kind === "held") return false;
     const message = renderNotice(notice.item, facts);
-    const found = claim.kind === "reclaimed" ? await findPosted(claim.channel, id, claim.firstClaimedAt) : null;
+    const found = claim.kind === "reclaimed" ? await findPosted(claim.channel, id, claim.firstClaimedAt, "post_again") : null;
     const ts = found ? await deliver(claim.channel, id, found, notice, message) : await postNew(claim.channel, id, notice, message);
     return openOrDeleteDuplicate(id, claim.channel, ts, notice.fingerprint, ts !== found);
   }
@@ -242,7 +262,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     const question = row.kind === "question" ? itemKeyParts(row.itemKey, row.job)?.instance : undefined;
     const answered = question !== undefined && (await questionAnswered(deps.db, row.job, question));
     const resolution = resolutionOf(row.kind, row.itemKey, { card, questionAnswered: answered });
-    const ts = row.ts ?? (await findPosted(row.channel, row.id, row.firstClaimedAt));
+    const ts = row.ts ?? (await findPosted(row.channel, row.id, row.firstClaimedAt, "stop"));
     if (ts) {
       try {
         await call(row.channel, "chat.update", { ts, ...messageParams(renderResolved(row, card, resolution, facts)) });
