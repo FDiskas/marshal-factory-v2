@@ -28,19 +28,19 @@ interface JobTabsProps {
 
 export function JobTabs({ job, pr, tab, onTab, timeline, command, activity }: JobTabsProps) {
   return (
-    <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className="gap-6">
-      <TabsList variant="underline" className="w-full justify-start border-b pb-1">
+    <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className="gap-3">
+      <TabsList variant="underline" className="w-full justify-start border-b">
         {JOB_TABS.map((value) => {
           const { label, icon: Icon } = TAB[value];
           return (
-            <TabsTab key={value} value={value} className="flex-none px-2.5">
+            <TabsTab key={value} value={value} className="flex-none px-2.5 text-[13px] sm:text-[13px]">
               <Icon aria-hidden />
-              <span className="sr-only sm:not-sr-only">{label}</span>
+              <span className="sr-only @sm:not-sr-only">{label}</span>
             </TabsTab>
           );
         })}
       </TabsList>
-      <TabsPanel value="timeline" keepMounted className="flex flex-col gap-8">
+      <TabsPanel value="timeline" keepMounted className="flex flex-col gap-4">
         {timeline}
       </TabsPanel>
       <TabsPanel value="diff">

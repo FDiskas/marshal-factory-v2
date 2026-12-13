@@ -3,7 +3,7 @@
 import { type ActionState, jobActions, type JobActions, MESSAGE_TEXT_MAX } from "@factory/core";
 import { HandIcon, TerminalIcon, UndoDotIcon } from "lucide-react";
 import { useActionState, useState } from "react";
-import { Who } from "@/components/activity/actor-names";
+import { useActorName, Who } from "@/components/activity/actor-names";
 import { LocalTime } from "@/components/local-time";
 import { useMe } from "@/components/me";
 import {
@@ -21,8 +21,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { type DriverFormState, handBack, takeOver } from "../../jobs/actions";
+import { noText } from "../../jobs/refusals";
 import { actsOf, type DriverView, driverOfView, type JobView } from "../../live/timeline";
 import { Reason } from "./reason";
+
+const TAKE_OVER_HINT = "Taking over stops the factory from starting turns or merges on its own. Turns already running finish.";
 
 const commands = (n: number) => (n === 1 ? "1 command" : `${n} commands`);
 
@@ -160,6 +163,19 @@ export function HandBackButton({ job, acts, holder, forced }: { job: string; act
   );
 }
 
+function FreeDriver({ job, offer }: { job: string; offer: JobActions["takeOver"] }) {
+  const refusal = offer === true || offer === "force" ? null : offer;
+  const name = useActorName(refusal?.by ?? "");
+  const hint = refusal ? noText(refusal, refusal.by ? name : null) : TAKE_OVER_HINT;
+  return (
+    <section aria-label="Driver" className="flex items-center" title={hint}>
+      <TakeOverButton job={job} offer={offer} holder={null} />
+      <span className="sr-only">{hint}</span>
+    </section>
+  );
+}
+
+/** Nobody holds the job: one Take over button for the header. Held: a slim strip that says who drives and offers Hand back. */
 export function DriverBar({ job, view }: { job: string; view: JobView }) {
   const me = useMe();
   const acts = actsOf(view);
@@ -167,20 +183,9 @@ export function DriverBar({ job, view }: { job: string; view: JobView }) {
   const holder = driverOfView(view);
   const key = holder ? `${holder.by}:${holder.since}` : "free";
   if (!holder) {
-    if (can.takeOver !== true && can.takeOver !== "force" && can.takeOver.no === "terminal") return null;
-    return (
-      <section key={key} aria-label="Driver" className="flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <p className="font-medium">Drive this job yourself</p>
-          {can.takeOver === true || can.takeOver === "force" ? (
-            <p className="text-xs text-pretty text-muted-foreground">Taking over stops the factory from starting turns or merges on its own. Turns already running finish.</p>
-          ) : (
-            <Reason no={can.takeOver} />
-          )}
-        </div>
-        <TakeOverButton job={job} offer={can.takeOver} holder={null} />
-      </section>
-    );
+    const offer = can.takeOver;
+    if (offer !== true && offer !== "force" && offer.no === "terminal") return null;
+    return <FreeDriver key={key} job={job} offer={offer} />;
   }
   const mine = holder.by === me.actor;
   const notice = mine ? commandsNotice(acts) : null;
@@ -190,20 +195,18 @@ export function DriverBar({ job, view }: { job: string; view: JobView }) {
       key={key}
       aria-label="Driver"
       data-driver={mine ? "me" : "other"}
-      className={cn("flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-sm", mine ? "border-foreground/25 bg-muted/60" : "border-warning/40 bg-warning/5")}
+      className={cn("flex flex-col gap-1.5 rounded-xl border px-3.5 py-2.5 text-[13px]", mine ? "bg-muted/50" : "border-warning/32 bg-warning/6")}
     >
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 gap-2">
-          <HandIcon aria-hidden className={cn("mt-0.5 size-4 shrink-0", mine ? "text-foreground" : "text-warning-foreground")} />
-          <div className="flex min-w-0 flex-col gap-0.5">
-            <p className="font-medium text-pretty">
-              Taken over by {mine ? "you" : <Who actor={holder.by} />}. The factory starts nothing on its own.
-            </p>
-            <p className="text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 items-start gap-2">
+          <HandIcon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", mine ? "text-foreground" : "text-warning-foreground")} />
+          <p className="min-w-0 text-pretty">
+            <span className="font-medium">Taken over by {mine ? "you" : <Who actor={holder.by} />}. The factory starts nothing on its own.</span>{" "}
+            <span className="text-muted-foreground">
               Since <LocalTime iso={holder.since} className="tabular-nums" />
-              {mine ? ". Steer, answer and merge it from this page, then hand it back." : ". Only they can steer, answer or merge it. Stop stays open to everyone."}
-            </p>
-          </div>
+              {mine ? ". Hand it back when you are done." : ". Only they can steer, answer or merge it."}
+            </span>
+          </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-start justify-end gap-2">
           {can.takeOver === "force" ? <TakeOverButton job={job} offer={can.takeOver} holder={holder} /> : null}
