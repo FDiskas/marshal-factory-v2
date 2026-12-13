@@ -14,7 +14,7 @@ describe("setupChecklist", () => {
       ["github_app", "/setup/github-app"],
       ["install_app", "/setup/github-app"],
       ["provider", "/settings/harnesses"],
-      ["base_snapshot", "/"],
+      ["base_snapshot", "/health"],
       ["repo", "/repos"],
       ["first_job", "/"],
       ["linear", "/setup/linear"],

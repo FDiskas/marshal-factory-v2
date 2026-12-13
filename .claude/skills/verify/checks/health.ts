@@ -30,9 +30,16 @@ const expect = (ok: boolean, what: string, fact: Record<string, unknown> = {}) =
   if (!ok) failures.push(what);
 };
 
-const section = (d: Dashboard, name: string) => d.page.getByRole("region", { name });
-const level = (d: Dashboard, name: string) => section(d, name).getAttribute("data-level");
-const reasons = async (d: Dashboard, name: string) => (await section(d, name).locator("[data-reasons] li").allInnerTexts()).join(" | ");
+const row = (d: Dashboard, name: string) => d.page.getByRole("listbox", { name: "Checks" }).getByRole("option", { name: new RegExp(`^${name},`) });
+/** Selects the check's row, so its detail region is the one on screen. */
+async function section(d: Dashboard, name: string) {
+  await row(d, name).click();
+  const region = d.page.getByRole("region", { name });
+  await region.waitFor();
+  return region;
+}
+const level = (d: Dashboard, name: string) => row(d, name).getAttribute("data-level");
+const reasons = async (d: Dashboard, name: string) => (await (await section(d, name)).locator("[data-reasons] li").allInnerTexts()).join(" | ");
 
 let member: Dashboard | undefined;
 try {
@@ -43,9 +50,9 @@ try {
   await owner.page.getByRole("heading", { level: 1, name: "Health" }).waitFor();
   await owner.capture("01-owner-no-readings", "main");
   expect((await level(owner, "Reconcile")) === "error", "reconcile is a problem before any tick", { reasons: await reasons(owner, "Reconcile") });
-  expect((await section(owner, "Reconcile").locator("[data-tick]").getAttribute("data-tick")) === "never", "the last tick reads never");
+  expect((await (await section(owner, "Reconcile")).locator("[data-tick]").getAttribute("data-tick")) === "never", "the last tick reads never");
   expect((await level(owner, "Sandboxes")) === "warn", "sandboxes warn with no sweep reading");
-  expect((await section(owner, "Sources").locator("[data-hook]").getAttribute("data-hook")) === "missing", "the owner sees the App's webhook is missing");
+  expect((await (await section(owner, "Sources")).locator("[data-hook]").getAttribute("data-hook")) === "missing", "the owner sees the App's webhook is missing");
   expect((await level(owner, "Sources")) === "error", "a missing webhook is a problem", { reasons: await reasons(owner, "Sources") });
   expect((await level(owner, "Provider connections")) === "ok", "the server key alone makes connections ok");
   expect((await owner.page.locator("[data-fix]").count()) === 3, "the owner sees three fix links");
@@ -64,7 +71,7 @@ try {
   await recordHeartbeat(database.db, { name: "reconcile", detail: [{ name: "kicks", state: "ran" }, failedSweep(new Date(stale.getTime() - 10 * 60_000), stale), { name: "poll", state: "skipped" }] }, stale);
   await owner.page.reload();
   await owner.capture("02-owner-stale-and-full", "main");
-  const github = section(owner, "Sources").locator('[data-source="github"]');
+  const github = (await section(owner, "Sources")).locator('[data-source="github"]');
   expect((await github.innerText()).includes("discussion.created"), "the GitHub row shows the delivery just sent", { row: await github.innerText(), stored });
   expect((await level(owner, "Sources")) === "ok", "the webhook pointed here and a recorded delivery make sources ok", { reasons: await reasons(owner, "Sources") });
   expect((await level(owner, "Sandboxes")) === "error", "a full group is a problem", { reasons: await reasons(owner, "Sandboxes") });
@@ -74,7 +81,7 @@ try {
     "a stale tick warns and a step that keeps failing is a problem",
     { reasons: reconcileReasons },
   );
-  const ownerStep = await section(owner, "Reconcile").locator('[data-step="sweep"]').innerText();
+  const ownerStep = await (await section(owner, "Reconcile")).locator('[data-step="sweep"]').innerText();
   expect(ownerStep.includes("Failed query: select name from sandboxes"), "the owner sees the failed step's message", { row: ownerStep });
 
   const fresh = new Date(now);
@@ -83,7 +90,7 @@ try {
   await recordHeartbeat(database.db, { name: "sweep", detail: { listed: 9, group: { state: "counted", inGroup: 4, limit: 4 }, swept: {} } }, stale);
   await owner.page.reload();
   await owner.capture("03-owner-fresh", "main");
-  expect((await level(owner, "Sandboxes")) === "ok", "one of four live is ok, and the older write did not replace it", { text: await section(owner, "Sandboxes").innerText() });
+  expect((await level(owner, "Sandboxes")) === "ok", "one of four live is ok, and the older write did not replace it", { text: await (await section(owner, "Sandboxes")).innerText() });
   expect((await level(owner, "Reconcile")) === "ok", "a fresh tick with no failed step is ok", { reasons: await reasons(owner, "Reconcile") });
 
   const active = (await rows("select count(*) from members where login = 'hubot' and state = 'active'")) === "1";
@@ -103,7 +110,7 @@ try {
   await member.capture("04-member", "main");
   expect((await member.page.locator("[data-fix]").count()) === 0, "a member sees no fix links");
   expect((await member.page.locator("[data-hook]").count()) === 0, "a member's page does not ask GitHub for the webhook");
-  expect((await section(member, "Sources").locator('[data-source="github"]').innerText()).includes("discussion.created"), "a member sees the last delivery");
+  expect((await (await section(member, "Sources")).locator('[data-source="github"]').innerText()).includes("discussion.created"), "a member sees the last delivery");
   expect((await level(member, "Sandboxes")) === "ok" && (await level(member, "Reconcile")) === "ok", "a member sees the same readings");
 
   const later = new Date(Date.now());
@@ -111,7 +118,7 @@ try {
   await recordHeartbeat(database.db, { name: "reconcile", detail: [{ name: "kicks", state: "ran" }, failedSweep(later, later), { name: "poll", state: "skipped" }] }, later);
   await member.page.reload();
   await member.capture("05-member-failed-step", "main");
-  const memberStep = await section(member, "Reconcile").locator('[data-step="sweep"]').innerText();
+  const memberStep = await (await section(member, "Reconcile")).locator('[data-step="sweep"]').innerText();
   expect(memberStep.includes("DrizzleQueryError") && !memberStep.includes("Failed query"), "a member sees the failed step's kind but not its message", { row: memberStep });
   expect((await level(member, "Reconcile")) === "warn", "a step's first failure warns", { reasons: await reasons(member, "Reconcile") });
   expect((await level(member, "Sandboxes")) === "warn" && (await reasons(member, "Sandboxes")).includes("not in the Render workspace"), "a missing group warns instead of reading as ok", { reasons: await reasons(member, "Sandboxes") });
@@ -120,13 +127,19 @@ try {
   const firstFailure = new Date(later.getTime() - 10 * 60_000);
   await recordHeartbeat(database.db, { name: "reconcile", detail: [{ name: "kicks", state: "ran" }, { name: "sweep", state: "skipped", failure: sweepFailure(firstFailure, later) }, { name: "poll", state: "skipped" }] }, skippedAfter);
   await member.page.reload();
-  const skippedStep = await section(member, "Reconcile").locator('[data-step="sweep"]').innerText();
+  const skippedStep = await (await section(member, "Reconcile")).locator('[data-step="sweep"]').innerText();
   expect(skippedStep.includes("last run failed, DrizzleQueryError") && !skippedStep.includes("Failed query"), "a skipped minute still shows the step's last failure by kind", { row: skippedStep });
   expect(
     (await level(member, "Reconcile")) === "error" && (await reasons(member, "Reconcile")).includes("The sweep step has failed on every run for 10 minutes (DrizzleQueryError)."),
     "a step that failed on its last two runs stays a problem in the minutes it skips",
     { reasons: await reasons(member, "Reconcile") },
   );
+
+  await owner.page.goto("/health?base=not_started");
+  const opened = await owner.page.getByRole("listbox", { name: "Checks" }).getByRole("option", { selected: true }).getAttribute("aria-label");
+  const notice = owner.page.getByRole("region", { name: "Snapshots" }).getByRole("status");
+  expect(opened?.startsWith("Snapshots,") === true && (await notice.isVisible()) && (await notice.innerText()).includes("could not start"), "a base build notice opens the page on Snapshots, with the notice on screen", { opened });
+  await owner.capture("06-owner-base-notice", "main");
 
   const browserLog = [owner.evidence, member.evidence].map((dir) => join(dir, "browser.log")).map((file) => (existsSync(file) ? readFileSync(file, "utf8") : "")).join("");
   expect(!/pageerror|http 5\d\d/.test(browserLog), "no page error and no 5xx in either browser log", { browserLog: browserLog.slice(0, 2_000) });

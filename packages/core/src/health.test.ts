@@ -12,7 +12,7 @@ const HEALTHY: HealthReadings = {
   tick: { at: ago(30_000), steps: [{ name: "kicks", state: "ran" }, { name: "sweep", state: "skipped" }] },
   sweep: { at: ago(5 * 60_000), reading: { listed: 3, group: { state: "counted", inGroup: 2, limit: 10 }, swept: {} } },
   base: "ready",
-  warm: [{ repo: "acme/web", ready: true, newest: "ready" }],
+  warm: [{ repo: "acme/web", ready: true, newest: "ready", state: "ready" }],
 };
 
 const levels = (readings: HealthReadings) => Object.fromEntries(Object.entries(healthOf(readings, NOW)).map(([section, health]) => [section, health.level]));
@@ -102,8 +102,8 @@ describe("healthOf", () => {
 
   test("a failed or exhausted base is an error, a missing or building one warns, and a warm build that failed with nothing ready warns", () => {
     expect((["ready", "building", "not_started", "failed", "exhausted"] as const).map((base) => levels({ ...HEALTHY, base }).snapshots)).toEqual(["ok", "warn", "warn", "error", "error"]);
-    expect(levels({ ...HEALTHY, warm: [{ repo: "acme/web", ready: true, newest: "failed" }] }).snapshots, "an older ready snapshot still serves").toBe("ok");
-    expect(healthOf({ ...HEALTHY, warm: [{ repo: "acme/web", ready: false, newest: "failed" }] }, NOW).snapshots.level).toBe("warn");
+    expect(levels({ ...HEALTHY, warm: [{ repo: "acme/web", ready: true, newest: "failed", state: "failed" }] }).snapshots, "an older ready snapshot still serves").toBe("ok");
+    expect(healthOf({ ...HEALTHY, warm: [{ repo: "acme/web", ready: false, newest: "failed", state: "failed" }] }, NOW).snapshots.level).toBe("warn");
   });
 });
 

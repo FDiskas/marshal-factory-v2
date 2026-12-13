@@ -4,6 +4,7 @@ export { hashInviteToken, INVITE_TOKEN, inviteByToken, inviteMember, type Invite
 export { ownerPrincipal, principalOfGitHubUser, resolveActors } from "./actors";
 export * from "./base-snapshots";
 export * from "./warm-snapshots";
+export * from "./snapshot-history";
 export { dispatchFirstPr, dispatchTurn, isLatestTurn, type PrRetryBlock, prRetryBlock, type PrRevival, revivePr, reviveTurn } from "./dispatch";
 export { controlIntent, type ControlIntent, type Intent, type IntentRefusal, type IntentResult, type IntentState, questionAnswered, recordIntent, submitIntent } from "./intents";
 export { effectHasResult, failEffect, finishEffect, startEffect } from "./effects";
