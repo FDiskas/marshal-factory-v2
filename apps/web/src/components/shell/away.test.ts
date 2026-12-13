@@ -36,7 +36,7 @@ const priced = (usd: number) => ({ ...NO_JOB_SPEND, model: { ...NO_JOB_SPEND.mod
 const pr = { number: 7, url: "https://github.com/acme/web/pull/7" };
 
 describe("baselineFor", () => {
-  const visit = (at: number): Visit => ({ at, needsYou: 0, jobs: {} });
+  const visit = (at: number): Visit => ({ at, needsYou: 0, openPrs: 0, jobs: {} });
 
   test("a first visit compares against the board as it is, so nothing reads as news", () => {
     expect(baselineFor(null, visit(NOW))).toEqual({ baseline: visit(NOW), left: visit(NOW) });
@@ -67,7 +67,7 @@ describe("digestOf", () => {
     const digest = digestOf(baseline, cards, 3, NOW);
     expect(digest.merged).toMatchObject({ now: 2, since: 1 });
     expect(digest.failed).toMatchObject({ now: 1, since: 1 });
-    expect(digest.prs).toEqual({ open: 1, opened: 1 });
+    expect(digest.prs).toEqual({ then: 1, open: 1, opened: 1 });
     expect(digest.needsYou).toEqual({ then: 1, now: 3 });
     expect(digest.usd?.now).toBeCloseTo(1.75);
     expect(digest.usd?.added).toBeCloseTo(0.75);
@@ -76,6 +76,14 @@ describe("digestOf", () => {
   test("the merged line starts at the baseline's count and ends at the board's", () => {
     const { series } = digestOf(baseline, cards, 3, NOW).merged;
     expect([series[0], series.at(-1)]).toEqual([1, 2]);
+  });
+
+  test("the open PR line starts at the baseline's open count, even when PRs opened since have already merged", () => {
+    const before = [card(1, "waiting", NOW - 5 * HOUR, { pr }), card(2, "implementing", NOW - 5 * HOUR), card(3, "implementing", NOW - 5 * HOUR)];
+    const after = [card(1, "waiting", NOW - 5 * HOUR, { pr }), card(2, "merged", NOW - HOUR, { pr }), card(3, "merged", NOW - HOUR, { pr })];
+    const digest = digestOf(visitOf(before, 0, NOW - 3 * HOUR), after, 0, NOW);
+    expect(digest.prs).toEqual({ then: 1, open: 1, opened: 2 });
+    expect(digestRows(digest).find((row) => row.id === "prs")?.series).toEqual([1, 1]);
   });
 
   test("leaves spend out while no card carries a price", () => {

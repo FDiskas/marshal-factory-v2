@@ -5,6 +5,7 @@ import { z } from "zod";
 export const Visit = z.object({
   at: z.number(),
   needsYou: z.number(),
+  openPrs: z.number(),
   jobs: z.record(z.string(), z.object({ pr: z.boolean(), usd: z.number() })),
 });
 export type Visit = z.infer<typeof Visit>;
@@ -18,8 +19,12 @@ export const VISITS_KEY = "factory:visits";
 /** A gap this long out of sight counts as being away, so a reload or a tab switch does not wipe the digest. */
 export const AWAY_MS = 30 * 60_000;
 
+const FINISHED = new Set<BoardCard["stage"]>(["merged", "failed"]);
+
+const openPrsOf = (cards: readonly BoardCard[]) => cards.filter((card) => card.pr !== null && !FINISHED.has(card.stage)).length;
+
 export function visitOf(cards: readonly BoardCard[], needsYou: number, at: number): Visit {
-  return { at, needsYou, jobs: Object.fromEntries(cards.map((card) => [card.id, { pr: card.pr !== null, usd: card.spend.model.usd ?? 0 }])) };
+  return { at, needsYou, openPrs: openPrsOf(cards), jobs: Object.fromEntries(cards.map((card) => [card.id, { pr: card.pr !== null, usd: card.spend.model.usd ?? 0 }])) };
 }
 
 /** The baseline a visit opening at `now` compares against. With nothing stored there is no last visit, so the board itself is the baseline. */
@@ -34,7 +39,8 @@ export interface Digest {
   at: number;
   merged: { now: number; since: number; series: number[] };
   failed: { now: number; since: number; series: number[] };
-  prs: { open: number; opened: number };
+  /** `then` is the open count at the baseline; `opened` counts PRs gained since, some of which may have closed or merged by now. */
+  prs: { then: number; open: number; opened: number };
   needsYou: { then: number; now: number };
   /** Model spend added since the baseline; null while no card on the board carries a price. */
   usd: { now: number; added: number } | null;
@@ -51,8 +57,6 @@ function stageSeries(cards: readonly BoardCard[], since: number, at: number): nu
   });
 }
 
-const FINISHED = new Set<BoardCard["stage"]>(["merged", "failed"]);
-
 export function digestOf(baseline: Visit, cards: readonly BoardCard[], needsYou: number, at: number): Digest {
   const inStage = (stage: BoardCard["stage"]) => cards.filter((card) => card.stage === stage);
   const movedSince = (list: readonly BoardCard[]) => list.filter((card) => card.stageAt.getTime() > baseline.at).length;
@@ -65,7 +69,8 @@ export function digestOf(baseline: Visit, cards: readonly BoardCard[], needsYou:
     merged: { now: merged.length, since: movedSince(merged), series: stageSeries(merged, baseline.at, at) },
     failed: { now: failed.length, since: movedSince(failed), series: stageSeries(failed, baseline.at, at) },
     prs: {
-      open: cards.filter((card) => card.pr !== null && !FINISHED.has(card.stage)).length,
+      then: baseline.openPrs,
+      open: openPrsOf(cards),
       opened: cards.filter((card) => card.pr !== null && !baseline.jobs[card.id]?.pr).length,
     },
     needsYou: { then: baseline.needsYou, now: needsYou },
