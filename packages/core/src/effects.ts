@@ -18,7 +18,7 @@ export const COMMENT_EVENTS = ["decided", "merged", "stopped", "reverted", "reve
 const checkNames = z.array(z.string().min(1).max(200)).max(50);
 
 /** The state the factory last put a job's source thread in. */
-export const THREAD_STATES = ["working", "failed", "stopped", "done"] as const;
+export const THREAD_STATES = ["working", "failed", "stopped", "stopped_from_thread", "done"] as const;
 export type ThreadState = (typeof THREAD_STATES)[number];
 
 export const NOTE_LIMITS = { text: 2_000, option: 500, options: 3, failure: 1_000 } as const;
@@ -30,7 +30,7 @@ export const SourceNote = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("question"), questionId: QuestionId, text: z.string().max(NOTE_LIMITS.text), options: z.array(z.string().max(NOTE_LIMITS.option)).max(NOTE_LIMITS.options) }),
   /** `last`: the attempt was the job's last, so the thread is not told it can retry. Absent on notes written before it existed. */
   z.strictObject({ kind: z.literal("failed"), stageEventId: z.string().min(1).max(500), text: z.string().max(NOTE_LIMITS.failure), last: z.boolean().optional() }),
-  z.strictObject({ kind: z.literal("stopped"), stageEventId: z.string().min(1).max(500), last: z.boolean() }),
+  z.strictObject({ kind: z.literal("stopped"), stageEventId: z.string().min(1).max(500), last: z.boolean(), fromThread: z.literal(true).optional() }),
   z.strictObject({ kind: z.literal("merged"), number: z.number().int().positive(), url: z.url().max(300) }),
 ]);
 export type SourceNote = z.infer<typeof SourceNote>;
@@ -38,7 +38,9 @@ export type SourceNote = z.infer<typeof SourceNote>;
 const NOTE_MARK: Readonly<Record<SourceNote["kind"], ThreadState | null>> = { claimed: null, retried: "working", question: null, failed: "failed", stopped: "stopped", merged: "done" };
 
 /** The thread state a note moves its thread to, after the note is written. */
-export const markOf = (note: SourceNote): ThreadState | null => NOTE_MARK[note.kind];
+export const markOf = (note: SourceNote): ThreadState | null => (note.kind === "stopped" && note.fromThread ? "stopped_from_thread" : NOTE_MARK[note.kind]);
+
+export const writesComment = (note: SourceNote): boolean => !(note.kind === "stopped" && note.fromThread);
 
 export const Effect = z.discriminatedUnion("op", [
   z.strictObject({
@@ -88,6 +90,7 @@ export const EffectResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("blocked"), message: z.string().max(1_000) }),
   z.strictObject({ kind: z.literal("refused"), reasons }),
   z.strictObject({ kind: z.literal("commented"), commentId: z.union([z.number().int().positive(), z.string().min(1).max(100)]), action: z.enum(["created", "edited"]) }),
+  z.strictObject({ kind: z.literal("marked") }),
   z.strictObject({ kind: z.literal("closed"), commentId: z.number().int().positive() }),
   z.strictObject({ kind: z.literal("already_closed") }),
   z.strictObject({ kind: z.literal("already_merged") }),
@@ -96,7 +99,7 @@ export type EffectResult = z.infer<typeof EffectResult>;
 
 type ResultKinds = { merge_pr: "merged" | "head_moved" | "blocked" | "refused"; revert_pr: "revert_opened" | "refused"; merge_revert: "merged" | "blocked" | "refused"; pr_comment: "commented" | "refused";
   close_pr: "closed" | "already_closed" | "already_merged" | "refused";
-  source_note: "commented" | "refused";
+  source_note: "commented" | "marked" | "refused";
 };
 export type EffectResultOf<Op extends EffectOp> = Extract<EffectResult, { kind: ResultKinds[Op] }>;
 

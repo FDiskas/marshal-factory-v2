@@ -10,7 +10,7 @@ export interface SourceThread {
   open: boolean;
   /** Carries the factory label. */
   filed: boolean;
-  /** May file a job now: open and filed, and in a state the source files from. */
+  /** May file a new job now: open and filed, and in a state the source files from. */
   fileable: boolean;
   title: string;
   body: string;
@@ -109,4 +109,7 @@ export function defineLink<S extends ExternalSource>(source: S, impl: LinkImpl<S
 
 export * from "./github-link";
 export * from "./ingest";
+export * from "./poll";
 export * from "./poll-targets";
+export * from "./linear/client";
+export * from "./linear/link";

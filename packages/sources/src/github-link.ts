@@ -5,6 +5,7 @@ import type { SourceEvent } from "./events";
 import { FACTORY_LABEL, FAILED_LABEL, githubIssues } from "./github-issues";
 import { INGEST_REFUSALS, type IngestRefusal, refusalMarker } from "./ingest";
 import { defineLink, type PollTargets, type ScanOptions, type SourceLink } from "./link";
+import { byKey, POLL, type PollBudget, pollMeter, rotated } from "./poll";
 
 export type IssueClient = Pick<
   PrReader,
@@ -18,6 +19,7 @@ const THREAD: Record<ThreadState, { open?: boolean; add: string[]; remove: strin
   working: { open: true, add: [FACTORY_LABEL], remove: [FAILED_LABEL] },
   failed: { add: [FAILED_LABEL], remove: [FACTORY_LABEL] },
   stopped: { add: [], remove: [FACTORY_LABEL] },
+  stopped_from_thread: { add: [], remove: [] },
   done: { open: false, add: [], remove: [] },
 };
 
@@ -31,10 +33,6 @@ const RETRY_NOTE_PAGES = 3;
 const WRITERS: ReadonlySet<RepoRole> = new Set(["write", "maintain", "admin"]);
 
 const markerOf = (marker: string) => `<!-- factory:${marker} -->`;
-
-/** One scan reads at most `maxGets` pages and files or retries at most `maxNewClaims` issues. */
-export const POLL = { maxGets: 60, maxNewClaims: 10 } as const;
-export type PollBudget = { readonly maxGets: number; readonly maxNewClaims: number };
 
 const REFUSALS: Readonly<Record<IngestRefusal, (ref: GithubRef) => string>> = {
   repo_unavailable: (ref) => `The factory does not work on ${ref.repo}. Ask the factory's owner to add and enable the repository, then add the label again.`,
@@ -94,6 +92,7 @@ export function githubLink(client: IssueClient, db: Queryable, budget: PollBudge
     refusal: (reason, ref) => REFUSALS[reason](ref),
     async mark({ repo, number }, state) {
       const want = THREAD[state];
+      if (want.open === undefined && want.add.length === 0 && want.remove.length === 0) return;
       const issue = await client.issue(repo, number);
       if (want.open === true && !issue.open) await client.setIssueState(repo, number, "open");
       const add = want.add.filter((label) => !issue.labels.includes(label));
@@ -116,51 +115,20 @@ export function githubLink(client: IssueClient, db: Queryable, budget: PollBudge
   });
 }
 
-/** Starts one row further along each tick, so reads cut short by the budget reach every row within as many ticks as there are rows. */
-function rotated<T>(rows: readonly T[], tick: number): T[] {
-  const start = rows.length === 0 ? 0 : tick % rows.length;
-  return [...rows.slice(start), ...rows.slice(0, start)];
-}
-
-const byKey = <T>(key: (row: T) => string) => (a: T, b: T) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
-
 /**
  * Stateless: it derives every event from GitHub's current state and the factory's rows, and `ingest` dedupes each one
  * against what a webhook already applied. Events are built with `githubIssues.parse`, so they pass the webhook's filters.
  */
 async function* scanIssues(client: IssueClient, targets: PollTargets<GithubRef>, { tick, log }: ScanOptions, budget: PollBudget): AsyncGenerator<SourceEvent> {
-  let gets = 0;
-  let limit = budget.maxGets;
-  const unread = { repos: 0, stops: 0, labelers: 0, questions: 0 };
-  const room = () => Math.max(0, Math.min(limit, budget.maxGets) - gets);
-  /** Each later phase gets an even share of what is left, and a phase's unused share rolls on, so a standing cost in one phase cannot starve the next. */
-  const phase = (phasesLeft: number) => {
-    limit = gets + Math.ceil((budget.maxGets - gets) / phasesLeft);
-  };
-  const spend = (what: keyof typeof unread, pages = 1) => {
-    if (room() < pages) {
-      unread[what]++;
-      return false;
-    }
-    gets += pages;
-    return true;
-  };
-  const tried = async <T>(fields: Record<string, unknown>, read: () => Promise<T>): Promise<T | null> => {
-    try {
-      return await read();
-    } catch (error) {
-      log("poll read failed", { ...fields, error: error instanceof Error ? error.message : String(error) });
-      return null;
-    }
-  };
+  const meter = pollMeter("github", budget, ["repos", "stops", "labelers", "questions"], { tick, log });
 
   const lists = new Map<RepoFullName, { numbers: ReadonlySet<number>; complete: boolean }>();
   const ended = new Map(targets.failed.map((f) => [f.job, f.endedAt]));
   /** `endedAt`: set for a failed job's thread, which files again only by a label added after its attempt began to end. */
   const labeled: { ref: GithubRef; issue: FiledIssue; endedAt: Date | null }[] = [];
   for (const repo of rotated([...targets.repos].sort(), tick)) {
-    if (!spend("repos")) continue;
-    const listed = await tried({ repo }, () => client.filedIssues(repo, FACTORY_LABEL));
+    if (!meter.spend("repos")) continue;
+    const listed = await meter.tried({ repo }, () => client.filedIssues(repo, FACTORY_LABEL));
     if (!listed) continue;
     const issues = listed.issues.filter((i) => !i.isPr);
     lists.set(repo, { numbers: new Set(issues.map((i) => i.number)), complete: listed.complete });
@@ -174,41 +142,41 @@ async function* scanIssues(client: IssueClient, targets: PollTargets<GithubRef>,
   const open = [...targets.open].sort(byKey((o) => o.job));
 
   // Answers first: a person is waiting on each one.
-  phase(3);
+  meter.phase(3);
   for (const { ref, askedAt } of rotated(open.filter((o) => o.askedAt), tick)) {
     if (!askedAt) continue;
-    const maxPages = room();
+    const maxPages = meter.room();
     if (maxPages === 0) {
-      unread.questions++;
+      meter.unread("questions");
       continue;
     }
-    const read = await tried({ repo: ref.repo, number: ref.number }, () => client.issueCommentsSince(ref.repo, ref.number, askedAt, maxPages));
-    gets += read?.pages ?? 1;
+    const read = await meter.tried({ repo: ref.repo, number: ref.number }, () => client.issueCommentsSince(ref.repo, ref.number, askedAt, maxPages));
+    meter.charge(read?.pages ?? 1);
     for (const c of read?.items ?? []) {
       const event = githubIssues.parse({ kind: "comment", repo: ref.repo, number: ref.number, isPr: false, commentId: c.id, body: c.body, createdAt: c.createdAt, author: c.author });
       if (event.kind === "answer") yield event;
     }
   }
 
-  phase(2);
+  meter.phase(2);
   for (const { ref } of rotated(open, tick)) {
     const list = lists.get(ref.repo);
     if (!list || list.numbers.has(ref.number)) continue;
     // Past a full page the issue may still be filed; ingest reads it before it stops anything, so that read is charged here.
-    if (!list.complete && !spend("stops")) continue;
+    if (!list.complete && !meter.spend("stops")) continue;
     yield { kind: "stop", ref, why: "unfiled", by: null };
   }
 
-  phase(1);
+  meter.phase(1);
   let claims = 0;
   for (const { ref, issue, endedAt } of rotated(labeled.sort(byKey((f) => jobIdOf(f.ref))), tick)) {
-    const maxPages = room();
+    const maxPages = meter.room();
     if (claims >= budget.maxNewClaims || maxPages === 0) {
-      unread.labelers++;
+      meter.unread("labelers");
       continue;
     }
-    const timeline = await tried({ repo: ref.repo, number: ref.number }, () => client.labelTimeline(ref.repo, ref.number, FACTORY_LABEL, maxPages));
-    gets += timeline?.pages ?? 1;
+    const timeline = await meter.tried({ repo: ref.repo, number: ref.number }, () => client.labelTimeline(ref.repo, ref.number, FACTORY_LABEL, maxPages));
+    meter.charge(timeline?.pages ?? 1);
     // Null when the timeline outran the budget: a later label may name someone else, so only the webhook files it.
     if (!timeline?.labeled) continue;
     const labeledAt = Date.parse(timeline.labeled.at);
@@ -223,5 +191,5 @@ async function* scanIssues(client: IssueClient, targets: PollTargets<GithubRef>,
     yield event;
   }
 
-  if (Object.values(unread).some((n) => n > 0)) log("poll cut short by its budget", { tick, gets, unread });
+  meter.report();
 }

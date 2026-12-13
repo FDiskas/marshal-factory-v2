@@ -12,7 +12,7 @@ import { agentQuestionId, factoryQuestionId, type Question } from "./questions";
 import { type BranchPr, type ControlState, decideEffects, decideRetry, loopReasons, STOPPED_MERGE, wantedComment, JOB_LIMITS, type JobProgress, type JobStep, GITHUB_READS, type MergeView, OBSERVE_MAIN_GETS, EFFECT_GETS, MERGEABILITY_POLL, type PrView, type RunMemory, nextJobStep, type TurnView } from "./job-steps";
 import { MAX_ATTEMPTS, RetryRecord } from "./retry";
 import { RETIRED_CAUSES, STAGE_TRANSITIONS, type StoredCause } from "./stages";
-import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectResult, type EffectView, mergeEffectId, noteEffectId, type SourceNote } from "./effects";
+import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectResult, type EffectView, markOf, mergeEffectId, noteEffectId, type SourceNote, writesComment } from "./effects";
 import { BUGBOT_LATE, BUGBOT_PENDING, BUGBOT_WAIT_MS, FOREIGN_HEAD, mergeGate } from "./merge-decision";
 import { reviewEvidenceOf, steerPrompt, untrusted } from "./prompts";
 import { after, decided, fresh, HEAD, mergeView, observation, type Over, progress, prView, read, recorded, sandboxId, stageAt, turn, turnId } from "./progress-fixture";
@@ -1152,7 +1152,7 @@ describe("decideSourceNotes", () => {
     expect(noteOf(steps.decideSourceNotes({ ...claimed, attempt: { ...claimed.attempt, n: AttemptNumber.parse(2) } }, fresh, now)), "a retried attempt notes the retry, not the claim").toEqual({ kind: "retried", attempt: AttemptNumber.parse(2) });
   });
 
-  test("a failure is noted with why, a stop from the dashboard is noted, and a stop from the issue is not", () => {
+  test("a failure is noted with why, a stop from the dashboard is noted, and a stop from the issue only marks the thread stopped_from_thread", () => {
     const claimed = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
     const p = { ...claimed, job: { ...claimed.job, stage: "failed" as const, stageCause: "turn_failed" as const, stageEventId: `turn_failed:${turnId}` }, attempt: { ...claimed.attempt, turns: [turn({ state: "failed", outcome: "failed_agent" })] } };
     expect(noteOf(steps.decideSourceNotes(p, fresh, now))).toEqual({ kind: "failed", stageEventId: `turn_failed:${turnId}`, text: "a turn failed: the agent failed", last: false });
@@ -1165,7 +1165,10 @@ describe("decideSourceNotes", () => {
     const lastTry = { ...stopBy("owner"), attempt: { ...p.attempt, n: AttemptNumber.parse(MAX_ATTEMPTS) } };
     const retriedNoted = posted(lastTry, steps.decideSourceNotes(lastTry, fresh, now));
     expect(noteOf(steps.decideSourceNotes(retriedNoted, fresh, now)), "the last attempt offers no retry").toMatchObject({ kind: "stopped", last: true });
-    expect(steps.decideSourceNotes(stopBy("source"), fresh, now), "the person who stopped it from the issue already knows").toBeNull();
+    const fromThread = noteOf(steps.decideSourceNotes(stopBy("source"), fresh, now));
+    expect(fromThread).toEqual({ kind: "stopped", stageEventId: `stop:${issueJob}#1`, last: false, fromThread: true });
+    expect(writesComment(fromThread!), "the person who stopped it from the issue already knows").toBe(false);
+    expect(markOf(fromThread!)).toBe("stopped_from_thread");
   });
 
   test("a merge is noted with its pull request's URL, the recorded one when the numbers match", () => {
@@ -1232,6 +1235,13 @@ describe("decideSourceNotes", () => {
   test("a note on a job a person drives is still performed", () => {
     const held = sourced({ driver: { by: ActorId.parse("user:alice"), since: stageAt, lastActiveAt: stageAt } });
     expect(noteOf(nextJobStep({ ...held, attempt: { ...held.attempt, turns: [turn({ state: "done" })] } }, fresh, now))).toEqual({ kind: "claimed" });
+  });
+
+  test("a run's spent GitHub reads hold back a GitHub issue's note, and not a Linear issue's, which reads nothing from GitHub", () => {
+    const spent = { ...fresh, githubGets: GITHUB_READS.perRun };
+    expect(steps.decideSourceNotes(sourced(), spent, now)).toMatchObject({ kind: "wait", on: "effect" });
+    const linearJob = JobId.parse("linear:2b9c6c3e-4f1a-4b8e-9d2c-7a1e5f3b8c10");
+    expect(steps.decideSourceNotes(progress({ job: { id: linearJob } }), spent, now)).toMatchObject({ kind: "perform_effect", effect: { op: "source_note" } });
   });
 
   test("a note id past the EffectId limit is hashed", () => {

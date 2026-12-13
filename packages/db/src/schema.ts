@@ -423,6 +423,7 @@ export const sourceConnections = pgTable(
     config: jsonb("config").notNull(),
     inbound: text("inbound").notNull(),
     outbound: text("outbound").notNull(),
+    candidate: text("candidate"),
     state: text("state").$type<SourceConnectionState>().notNull(),
     detail: text("detail"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -1,5 +1,5 @@
 import { pollTick } from "@factory/core";
-import { ingest, type IngestOutcome, pollTargets } from "@factory/sources/link";
+import { ingest, type IngestOutcome, pollTargets, type SourceLink } from "@factory/sources/link";
 import { z } from "zod";
 import type { IngestSourceDeps } from "./ingest-source";
 
@@ -11,11 +11,16 @@ export interface PollSummary {
   failed: number;
 }
 
-/** Applies the events a missed webhook left behind. One event that fails is logged and the rest still apply. */
+/** Applies the events a missed webhook left behind. One event or one source that fails is logged and the rest still apply. */
 export async function pollSources(deps: IngestSourceDeps, input: PollSourcesInput): Promise<PollSummary> {
   const tick = pollTick(new Date(input.at));
   const summary: PollSummary = { outcomes: {}, failed: 0 };
-  for (const link of Object.values(deps.links)) {
+  for (const [source, linkOf] of Object.entries(deps.links)) {
+    const link: SourceLink | null = await linkOf().catch((error: unknown) => {
+      summary.failed++;
+      deps.log("poll source failed", { source, error: error instanceof Error ? error.message : String(error) });
+      return null;
+    });
     if (!link?.scan) continue;
     for await (const event of link.scan(await pollTargets(deps.db, link.source), { tick, log: deps.log })) {
       const ref = event.kind === "ignore" ? null : event.ref;

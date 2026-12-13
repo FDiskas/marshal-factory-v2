@@ -1,6 +1,6 @@
 import { type Effect, type EffectId, EFFECT_RETRY, type EffectResult, factoryEventId, type JobId, type JobProgress } from "@factory/core";
 import { attemptIfLater, clip, effectFailed, effectFinished, effectStarted, mergeRecorded, TITLE_MAX } from "@factory/events";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { mergeRecordedKey } from "./job-progress";
 import type { Db, Queryable, Tx } from "./pool";
 import { events } from "./schema";
@@ -81,12 +81,11 @@ export function failEffect(db: Db, p: JobProgress, effect: Effect, attempt: numb
   return appendKeyed(db, p.job.id, [event]);
 }
 
-/** Whether the effect did what it was for: it finished with a result GitHub did not refuse or block. One that gave up did not. */
-export async function effectLanded(db: Queryable, job: JobId, effect: EffectId): Promise<boolean> {
+export async function effectHasResult(db: Queryable, job: JobId, effect: EffectId): Promise<boolean> {
   const [row] = await db
     .select({ seq: events.seq })
     .from(events)
-    .where(and(eq(events.idempotencyKey, `effect-finished:${effect}`), eq(events.job, job), sql`${events.payload}->'result'->>'kind' not in ('refused', 'blocked')`))
+    .where(and(eq(events.idempotencyKey, `effect-finished:${effect}`), eq(events.job, job)))
     .limit(1);
   return row !== undefined;
 }

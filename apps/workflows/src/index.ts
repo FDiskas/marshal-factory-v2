@@ -28,7 +28,8 @@ import { OpenPrInput, openPr } from "./pr/open-pr";
 import { ReconcileInput, reconcile } from "./reconcile/reconcile";
 import { RetentionInput, retention } from "./ops/retention";
 import { SyncRepoInput, syncRepo } from "./repo/sync-repo";
-import { withChecksDeps, withCommandDeps, withConfigureWebhookDeps, withGitHubApp, withIngestDeps, withJobDeps, withPrDeps, withLoginDeps, withReconcileDeps, withRetentionDeps, withSpikeLensDeps, withSyncRepoDeps, withTurnDeps, withWarmBuildDeps } from "./services";
+import { withChecksDeps, withCommandDeps, withConfigureWebhookDeps, withConnectLinearDeps, withGitHubApp, withIngestDeps, withJobDeps, withPrDeps, withLoginDeps, withReconcileDeps, withRetentionDeps, withSpikeLensDeps, withSyncRepoDeps, withTurnDeps, withWarmBuildDeps } from "./services";
+import { ConnectLinearInput, connectLinear } from "./sources/connect-linear";
 import { IngestSourceInput, ingestSource } from "./sources/ingest-source";
 import { PollSourcesInput, pollSources } from "./sources/poll-sources";
 import { BuildWarmSnapshotInput, buildWarmSnapshot } from "./warm/build-warm-snapshot";
@@ -121,6 +122,10 @@ task({ name: "spikeLens", plan: "starter", timeoutSeconds: 2_700 }, (_ctx, input
 
 task({ name: "configureWebhook", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.configureWebhook, retry: RETRY.configureWebhook }, () =>
   withConfigureWebhookDeps((deps) => configureWebhook(deps)),
+);
+
+task({ name: "connectLinear", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectLinear, retry: RETRY.connectLinear }, (_ctx, input: unknown) =>
+  withConnectLinearDeps((deps) => connectLinear(deps, ConnectLinearInput.parse(input))),
 );
 
 task({ name: "connectLogin", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectLogin, retry: RETRY.connectLogin }, (_ctx, input: unknown) =>

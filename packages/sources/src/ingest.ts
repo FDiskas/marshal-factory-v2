@@ -1,5 +1,5 @@
 import { AS_FACTORY, AttemptNumber, can, type ExternalSource, externalIdOf, type JobId, jobIdOf, noteEffectId, parseAnswer, type SourceRef } from "@factory/core";
-import { effectLanded, type IntentState, isEnabledRepo, questionOf, schema, submitIntent } from "@factory/db";
+import { effectHasResult, type IntentState, isEnabledRepo, questionOf, schema, submitIntent } from "@factory/db";
 import { eq } from "drizzle-orm";
 import { type SourceEvent, taskOf } from "./events";
 import { uuidOf } from "./ids";
@@ -7,7 +7,7 @@ import { intake, type IntakeDeps } from "./intake";
 import type { SourceLink } from "./link";
 
 export interface IngestDeps extends IntakeDeps {
-  links: { readonly [S in ExternalSource]?: SourceLink<S> | null };
+  links: { readonly [S in ExternalSource]?: () => Promise<SourceLink<S> | null> };
 }
 
 export const INGEST_REFUSALS = ["repo_unavailable", "not_permitted", "no_repo", "job_pruned", "too_many_attempts"] as const;
@@ -17,14 +17,15 @@ export type IngestRefusal = (typeof INGEST_REFUSALS)[number];
 export const refusalMarker = (reason: IngestRefusal, ref: SourceRef): string => `refused:${reason}:${externalIdOf(ref)}`;
 
 /**
- * withdrawn: a file event's thread is not fileable by the time it is read. stale_filing: the thread's last filing on a
- * failed job is the factory's own or predates the attempt's end, so a late delivery of it retries nothing. retry_open: a
- * retry of the failed job is already asked for. stale_attempt: the job left the attempt the relabel read. still_filed: a stop event's thread is open
- * and filed again. marking: the factory has not yet put back the label a retry needs. stale_reply: the reply was written
- * before the question was asked.
+ * withdrawn: a file event's thread is not fileable by the time it is read, or for a retry not open and filed. not_a_retry: the event files only new jobs and
+ * the job failed. stale_filing: the thread's last filing on a failed job is the factory's own or predates the attempt's
+ * end, so a late delivery of it retries nothing. retry_open: a retry of the failed job is already asked for. stale_attempt: the job left the attempt the
+ * relabel read. still_filed: a stop event's thread is open and filed again. marking: the retry note that puts back the label
+ * a retry needs has no result yet. stale_reply: the reply was written before the question was asked.
  */
 export type DropReason =
   | "withdrawn"
+  | "not_a_retry"
   | "retry_open"
   | "stale_attempt"
   | "stale_filing"
@@ -51,7 +52,7 @@ const dropped = (why: DropReason): IngestOutcome => ({ kind: "dropped", why });
 /** Applies one source event. Safe to run twice: the claim, the stop key, the answer key and each refusal comment dedupe. */
 export async function ingest(deps: IngestDeps, event: SourceEvent): Promise<IngestOutcome> {
   if (event.kind === "ignore") return dropped("ignored");
-  const link = deps.links[event.ref.source];
+  const link: SourceLink | null = (await deps.links[event.ref.source]?.()) ?? null;
   if (!link) return dropped("not_connected");
   switch (event.kind) {
     case "file":
@@ -72,8 +73,9 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
   };
   const [row] = await deps.db.select({ stage: schema.jobs.stage, stageAt: schema.jobs.stageAt, stopRequestedAt: schema.jobs.stopRequestedAt, attempt: schema.jobs.attempt }).from(schema.jobs).where(eq(schema.jobs.id, job));
   const failed = row?.stage === "failed" ? row : null;
+  if (failed && event.newOnly) return dropped("not_a_retry");
   const thread = await link.current(ref);
-  if (!thread.fileable) return dropped("withdrawn");
+  if (!(failed ? thread.open && thread.filed : thread.fileable)) return dropped("withdrawn");
   const repo = thread.repo ?? event.repo;
   if (!repo) return refuse("no_repo");
   if (!(await isEnabledRepo(deps.db, repo))) return refuse("repo_unavailable");
@@ -104,9 +106,10 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
 
 /**
  * Read again before stopping, so a label removed and added back, delivered late, does not stop the job. A retry from the
- * dashboard runs before the factory puts the label back, so until its note has landed, a missing label the poll inferred
- * is the factory's own lag, not a person's stop. A note that gave up never put the label back, so the poll never stops that
- * attempt; a person still can, from the issue or the dashboard.
+ * dashboard runs before the factory puts the label back, so until its note has a result, a missing label the poll inferred
+ * is the factory's own lag, not a person's stop. A refused note, such as one on a deleted issue, will never put the label
+ * back, so the stop goes ahead. A note that gave up never put the label back, so the poll never stops that attempt; a
+ * person still can, from the issue or the dashboard.
  */
 async function stop(deps: IngestDeps, link: SourceLink, event: Of<"stop">): Promise<IngestOutcome> {
   const job = jobIdOf(event.ref);
@@ -116,7 +119,7 @@ async function stop(deps: IngestDeps, link: SourceLink, event: Of<"stop">): Prom
   if (thread.open && thread.filed) return dropped("still_filed");
   if (event.by === null && row.attempt > 1) {
     const retried = noteEffectId(job, { kind: "retried", attempt: AttemptNumber.parse(row.attempt) });
-    if (!(await effectLanded(deps.db, job, retried))) return dropped("marking");
+    if (!(await effectHasResult(deps.db, job, retried))) return dropped("marking");
   }
   const actor = event.by ? await link.verify(event.by, event.ref, "stop") : AS_FACTORY;
   if (!actor) return dropped("not_permitted");

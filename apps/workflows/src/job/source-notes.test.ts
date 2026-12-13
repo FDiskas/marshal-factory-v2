@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { advanceJob } from "./advance-job";
 import { noJobCrash } from "./crash";
 import type { JobDeps } from "./deps";
+import { sourceLinks } from "../sources/links";
 
 const repo = RepoFullName.parse("acme/web");
 const OWNER = { actor: actorOf("owner"), role: "owner" } as const;
@@ -57,6 +58,7 @@ describeDb("notes on a job's GitHub issue", () => {
     followTurn: async () => {},
     publicUrl: async () => "https://factory.test",
     prReader: async () => reader(),
+    links: sourceLinks(pg.db, { github: async () => reader(), linear: async () => null }),
     crash: noJobCrash,
     clock: () => new Date(),
     sleep: async () => {},
@@ -180,7 +182,7 @@ describeDb("notes on a job's GitHub issue", () => {
     expect(await admits(pg.db, unlabeled)).toBe(false);
     const polled = { kind: "stop", ref: { source: "github", repo, number: 507 }, why: "unfiled", by: null } as const;
     expect(await admits(pg.db, polled), "a poll that sees the issue unfiled starts no task for a failed job").toBe(false);
-    const ingestDeps = { db: pg.db, tasks: async () => deps().tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: NO_LIMIT }, links: { github: githubLink(reader(), pg.db) } };
+    const ingestDeps = { db: pg.db, tasks: async () => deps().tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: NO_LIMIT }, links: { github: async () => githubLink(reader(), pg.db) } };
     expect(await ingest(ingestDeps, unlabeled)).toEqual({ kind: "dropped", why: "ignored" });
     await ingest(ingestDeps, polled);
     expect(await stopsOf(f.job), "one stop, the owner's").toEqual(["owner"]);

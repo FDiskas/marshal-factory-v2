@@ -10,6 +10,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { advanceJob } from "../job/advance-job";
 import { noJobCrash } from "../job/crash";
 import type { JobDeps } from "../job/deps";
+import { NO_LINKS } from "../sources/links";
 import { RETENTION_BATCH, retention, type RetentionDeps } from "./retention";
 
 const DAY = 24 * 3_600_000;
@@ -122,6 +123,7 @@ describeDb("the retention task", () => {
       followTurn: async () => {},
       publicUrl: async () => null,
       prReader: async () => null,
+      links: NO_LINKS,
       crash: noJobCrash,
       clock: () => new Date(),
       sleep: async () => {},

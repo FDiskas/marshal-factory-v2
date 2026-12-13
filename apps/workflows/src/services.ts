@@ -18,7 +18,8 @@ import { migrate } from "@factory/db/migrate";
 import { authSecretValues, driverHost, type DriverHostOptions } from "@factory/driver/host";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AppCredentials, cloneAccess, gitHubApp, GitHubError, gitHubFetch, prReader, type PrReader, pullRequests, RATE_LIMIT_RETRY, type RetryPolicy, type Secret } from "@factory/github";
-import { sourceLinks } from "./sources/links";
+import { linearEndpoint } from "@factory/sources/link";
+import { linearConnection, sourceLinks } from "./sources/links";
 import { baseProvision, type NetworkPolicy, renderSandboxApi, renderTasks, resolveSandboxGroupId, resolveWorkspaceId, SandboxClient, webServiceUrl, workflowSlug } from "@factory/sandbox";
 import type { ChecksDeps } from "./checks/run-checks";
 import type { CommandCrashHook } from "./command/crash";
@@ -32,6 +33,7 @@ import type { PrDeps } from "./pr/open-pr";
 import type { ReconcileDeps } from "./reconcile/reconcile";
 import type { SyncRepoDeps } from "./repo/sync-repo";
 import type { WarmBuildDeps } from "./warm/build-warm-snapshot";
+import type { ConnectLinearDeps } from "./sources/connect-linear";
 import type { IngestSourceDeps } from "./sources/ingest-source";
 import type { SpikeLensDeps } from "./ops/spike-lens";
 import { type CrashHook, noCrash } from "./turn/crash";
@@ -201,6 +203,8 @@ export interface JobWiring extends SandboxWiring {
 
 export async function jobDepsOf(wiring: JobWiring, runId: string, crash: JobCrashHook, env: Env): Promise<JobDeps> {
   const host = (sandboxId: Parameters<typeof driverHost>[1]) => driverHost(wiring.sandboxes, sandboxId, wiring.driver);
+  let reader: Promise<PrReader | null> | undefined;
+  const prReader = () => (reader ??= wiring.prReader());
   return {
     db: wiring.db,
     runId,
@@ -214,7 +218,8 @@ export async function jobDepsOf(wiring: JobWiring, runId: string, crash: JobCras
     async followTurn(turn) {
       await runTurn(await wiring.turnDeps(), turn, { runId: `advanceJob:${turn}`, last: false });
     },
-    prReader: wiring.prReader,
+    prReader,
+    links: sourceLinks(wiring.db, { github: prReader, linear: () => linearConnection(wiring.db, sealingKeysFrom(env), { endpoint: linearEndpoint(env) }) }),
     publicUrl: wiring.publicUrl ?? (async () => env.FACTORY_PUBLIC_URL ?? null),
     crash,
     clock: () => new Date(),
@@ -281,6 +286,17 @@ export async function withConfigureWebhookDeps<T>(run: (deps: ConfigureWebhookDe
   const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
   try {
     return await run({ db: database.db, keys: sealingKeysFrom(env), publicUrl });
+  } finally {
+    await database.end();
+  }
+}
+
+export async function withConnectLinearDeps<T>(run: (deps: ConnectLinearDeps) => Promise<T>, env: Env = process.env): Promise<T> {
+  required(env, "DATABASE_URL", "RENDER_API_KEY", "FACTORY_ENCRYPTION_KEY");
+  const publicUrl = await webServiceUrl(env.RENDER_API_KEY as string, env);
+  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  try {
+    return await run({ db: database.db, keys: sealingKeysFrom(env), publicUrl, endpoint: linearEndpoint(env) });
   } finally {
     await database.end();
   }
@@ -354,12 +370,12 @@ export async function withIngestDeps<T>(run: (deps: IngestSourceDeps) => Promise
   const apiKey = env.RENDER_API_KEY as string;
   const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
   try {
-    const reader = await readerOf(database.db, env);
+    const links = sourceLinks(database.db, { github: () => readerOf(database.db, env), linear: () => linearConnection(database.db, sealingKeysFrom(env), { endpoint: linearEndpoint(env) }) });
     return await run({
       db: database.db,
       tasks: async () => renderTasks(apiKey, await workflowSlug(apiKey, env)),
       settings: await loadSettings(database.db),
-      links: sourceLinks(database.db, reader),
+      links,
       log: (msg, fields = {}) => console.error(JSON.stringify({ level: "info", component: "sources", msg, ...fields })),
     });
   } finally {
