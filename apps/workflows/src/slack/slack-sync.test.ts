@@ -6,12 +6,14 @@ import {
   type Database,
   linkIdentity,
   ownerPrincipal,
+  pressSlackMessage,
   recordIntent,
   saveSourceConnection,
   schema,
   sealingKeysFrom,
   seedRepo,
   slackDeliveryHealth,
+  slackMessageById,
   slackMessageRows,
   sourceConfig,
   updateSourceConfig,
@@ -323,6 +325,47 @@ describeDb("slackSync", () => {
     };
     expect(await sync({ fetch: savingMidRun })).toMatchObject({ stopped: "token" });
     expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "connected" });
+  });
+
+  test("a press's pending line gives way to the controls when the item changes", async () => {
+    const { job, turn } = await ask("the pressed question");
+    await sync();
+    const [row] = await rows();
+    expect(await pressSlackMessage(pg.db, row!.id, clock)).toBe(true);
+    await setQuestion(job, turn, "A reworded question", ["Up", "Down"]);
+    expect(await sync()).toMatchObject({ done: 1 });
+    expect(shownText(slack.posts[0]!)).toContain("A reworded question");
+    expect(shownText(slack.posts[0]!), "the changed question can be answered again").toContain("inbox:answer:0");
+    expect(await slackMessageById(pg.db, row!.id)).toMatchObject({ pendingAt: null });
+  });
+
+  test("a press whose item is still open after a few minutes gets its controls back, as after a change request or a refused retry", async () => {
+    await ask("the press that changed nothing");
+    await sync();
+    const [row] = await rows();
+    expect(await pressSlackMessage(pg.db, row!.id, clock)).toBe(true);
+    later(SLACK_SYNC.pendingMs - 1_000);
+    expect((await slackPlan(pg.db, clock)).ops, "inside the wait the pending line stays").toEqual([]);
+    later(2_000);
+    expect(await sync()).toMatchObject({ done: 1 });
+    expect(shownText(slack.posts[0]!)).toContain("inbox:answer:0");
+    expect(await slackMessageById(pg.db, row!.id)).toMatchObject({ pendingAt: null });
+    expect((await slackPlan(pg.db, clock)).ops).toEqual([]);
+  });
+
+  test("a press that lands while a sync edits the message keeps its pending line", async () => {
+    await ask("the press during an edit");
+    await sync();
+    const [row] = await rows();
+    expect(await pressSlackMessage(pg.db, row!.id, clock)).toBe(true);
+    later(SLACK_SYNC.pendingMs + 1_000);
+    const pressedAgain = new Date(clock.getTime());
+    const pressDuringEdit: SlackSyncDeps["fetch"] = async (url, init) => {
+      if (String(url).endsWith("chat.update")) expect(await pressSlackMessage(pg.db, row!.id, pressedAgain)).toBe(true);
+      return slack.fetch(url, init);
+    };
+    await sync({ fetch: pressDuringEdit });
+    expect(await slackMessageById(pg.db, row!.id)).toMatchObject({ pendingAt: pressedAgain });
   });
 
   test("a message someone deleted is posted again when it changes", async () => {

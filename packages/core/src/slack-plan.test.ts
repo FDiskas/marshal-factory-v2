@@ -21,6 +21,7 @@ const row = (key: string, over: Partial<SlackMessageRow> = {}): SlackMessageRow 
   firstClaimedAt: NOW,
   claimedAt: NOW,
   failures: 0,
+  pendingAt: null,
   ...over,
 });
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
@@ -36,6 +37,8 @@ describe("planSlack", () => {
     ["a resolved message whose item is back in the inbox is reopened", [notice("q1", "f2")], [row("q1", { state: "resolved" })], ["reopen:q1"]],
     ["an item that was waiting before notifications started is not posted", [notice("q1", "f1", new Date(FROM.getTime() - 1))], [], []],
     ["an older item that already has a message is still edited", [notice("q1", "f2", new Date(FROM.getTime() - 1))], [row("q1")], ["edit:q1"]],
+    ["a press inside its wait leaves the message alone", [notice("q1")], [row("q1", { pendingAt: ago(SLACK_SYNC.pendingMs - 1) })], []],
+    ["a press past its wait whose item is still open edits the controls back", [notice("q1")], [row("q1", { pendingAt: ago(SLACK_SYNC.pendingMs + 1) })], ["edit:q1"]],
     ["a row that failed too often is left alone", [notice("q1", "f2")], [row("q1", { failures: SLACK_SYNC.maxFailures })], []],
     ["a stuck row whose item left is left alone too", [], [row("q1", { failures: SLACK_SYNC.maxFailures })], []],
     ["a row that failed fewer times is tried again", [notice("q1", "f2")], [row("q1", { failures: SLACK_SYNC.maxFailures - 1 })], ["edit:q1"]],

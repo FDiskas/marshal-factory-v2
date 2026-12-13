@@ -26,6 +26,7 @@ export interface SlackMessageRow {
   firstClaimedAt: Date;
   claimedAt: Date;
   failures: number;
+  pendingAt: Date | null;
 }
 
 export type SlackOp =
@@ -34,9 +35,10 @@ export type SlackOp =
   | { op: "reopen"; row: SlackMessageRow; notice: SlackNotice }
   | { op: "resolve"; row: SlackMessageRow };
 
-export const SLACK_SYNC = { leaseMs: 2 * 60_000, opsPerRun: 20, maxFailures: 5 } as const;
+export const SLACK_SYNC = { leaseMs: 2 * 60_000, opsPerRun: 20, maxFailures: 5, pendingMs: 3 * 60_000 } as const;
 
 const stale = (row: SlackMessageRow, now: Date) => now.getTime() - row.claimedAt.getTime() > SLACK_SYNC.leaseMs;
+const pendingOver = (row: SlackMessageRow, now: Date) => row.pendingAt !== null && now.getTime() - row.pendingAt.getTime() > SLACK_SYNC.pendingMs;
 export const isStuck = (row: Pick<SlackMessageRow, "failures">) => row.failures >= SLACK_SYNC.maxFailures;
 
 export function planSlack(notices: readonly SlackNotice[], rows: readonly SlackMessageRow[], now: Date, notifyFrom: Date): SlackOp[] {
@@ -51,7 +53,7 @@ export function planSlack(notices: readonly SlackNotice[], rows: readonly SlackM
     }
     if (isStuck(row)) continue;
     if (row.state === "posting" && stale(row, now)) ops.push({ op: "post", notice });
-    else if (row.state === "open" && row.ts !== null && row.fingerprint !== notice.fingerprint) ops.push({ op: "edit", row: { ...row, ts: row.ts }, notice });
+    else if (row.state === "open" && row.ts !== null && (row.fingerprint !== notice.fingerprint || pendingOver(row, now))) ops.push({ op: "edit", row: { ...row, ts: row.ts }, notice });
     else if (row.state === "resolved") ops.push({ op: "reopen", row, notice });
   }
   for (const row of rows) {
