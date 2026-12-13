@@ -3,9 +3,9 @@
 import { type BoardCard, dismissibleItemOf, FAILURE_CAUSES, type FailureCause, INBOX_ACTIONS, type InboxItem, type JobActions, jobActions, MESSAGE_TEXT_MAX, NOTE_MAX } from "@factory/core";
 import { PR_FAILURE_HINTS, StoredPrFailure } from "@factory/events";
 import { ArrowUpRightIcon, EyeOffIcon, GitPullRequestIcon, RotateCcwIcon, SendIcon } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import Link from "next/link";
-import { type ReactNode, useActionState, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useActionState, useId, useState } from "react";
 import { MergeButton, QuestionCard, RetryRevertButton, StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { Who } from "@/components/activity/actor-names";
 import { HandBackButton } from "@/components/job/driver-bar";
@@ -234,27 +234,41 @@ function Actions({ item, now, at }: { item: InboxItem; now: number | null; at: D
   );
 }
 
+const panelOpen = { height: "auto", opacity: 1, display: "block" } as const;
+const panelClosed = { height: 0, opacity: 0, transitionEnd: { display: "none" } } as const;
+
 export interface InboxRowProps {
   item: InboxItem;
   now: number | null;
   at: Date;
   expanded: boolean;
+  /** Keeps a collapsed panel mounted but hidden, so a half-written answer survives collapsing the row. */
+  keepPanel?: boolean;
   onToggle?: () => void;
+  /** Follows the title link; Enter on the focused row button calls it once the row is expanded. */
+  onOpen?: () => void;
   titleRef?: (link: HTMLAnchorElement | null) => void;
   itemProps?: Partial<ListItemProps>;
 }
 
 /** One dense line per item. The overlay button expands the row; the title stays a link to the job. */
-export function InboxRow({ item, now, at, expanded, onToggle, titleRef, itemProps }: InboxRowProps) {
+export function InboxRow({ item, now, at, expanded, keepPanel = false, onToggle, onOpen, titleRef, itemProps }: InboxRowProps) {
   const { card } = item;
   const { icon: Icon, tone } = KIND[item.kind];
   const panelId = useId();
   const active = itemProps?.["data-active"] === true;
+  const age = now === null ? "" : shortAge(now - item.since.getTime());
+  const reason = reasonOf(item);
+  const onButtonKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (event.key !== "Enter" || !expanded || !onOpen || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    onOpen();
+  };
   return (
-    <li {...itemProps} data-item={item.key} data-kind={item.kind} data-expanded={expanded || undefined} className={cn("rounded-md", expanded && "bg-accent/40")}>
+    <li {...itemProps} data-item={item.key} data-kind={item.kind} data-expanded={expanded || undefined} className={cn("scroll-mt-12 scroll-mb-12 rounded-md outline-none", expanded && "bg-accent/40")}>
       <div className={cn("relative flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-colors duration-150 hover:bg-accent/60", active && !expanded && "bg-accent/60")}>
         {active ? <motion.span layoutId="inbox-cursor" transition={spring} aria-hidden className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary" /> : null}
-        <button type="button" onClick={onToggle} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-label={`Details for ${card.title}`} className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        <button type="button" onClick={onToggle} onKeyDown={onButtonKeyDown} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-label={`Details for ${card.title}`} className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" />
         <Icon aria-hidden className={cn("pointer-events-none relative size-3.5 shrink-0", TONE_TEXT[tone])} />
         <span className="pointer-events-none relative min-w-0 flex-1 truncate">
           <Link ref={titleRef} href={jobPath(card.id)} className="pointer-events-auto font-medium underline-offset-4 hover:underline">
@@ -262,18 +276,19 @@ export function InboxRow({ item, now, at, expanded, onToggle, titleRef, itemProp
           </Link>
         </span>
         <span className="pointer-events-none relative hidden w-40 shrink-0 truncate text-right font-mono @3xl:w-52 text-xs text-muted-foreground/72 @xl:block">{card.repo}</span>
-        <span className="pointer-events-none relative hidden h-5 shrink-0 items-center rounded-full border px-2 text-[11px] text-muted-foreground @xs:inline-flex">{reasonOf(item)}</span>
-        <span className="pointer-events-none relative w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums" title="Waiting this long">
-          {now === null ? "" : shortAge(now - item.since.getTime())}
+        <span className="sr-only @xl:hidden">{card.repo}</span>
+        <span className="pointer-events-none relative hidden h-5 shrink-0 items-center rounded-full border px-2 text-[11px] text-muted-foreground @xs:inline-flex">{reason}</span>
+        <span className="sr-only @xs:hidden">{reason}</span>
+        <span className="pointer-events-none relative w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+          {age === "" ? null : <span className="sr-only">waiting </span>}
+          {age}
         </span>
       </div>
-      <AnimatePresence initial={false}>
-        {expanded ? (
-          <motion.div key="actions" id={panelId} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={reveal} className="overflow-hidden">
-            <Actions item={item} now={now} at={at} />
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+      {expanded || keepPanel ? (
+        <motion.div id={panelId} initial={{ height: 0, opacity: 0 }} animate={expanded ? panelOpen : panelClosed} transition={reveal} inert={!expanded} className="overflow-hidden">
+          <Actions item={item} now={now} at={at} />
+        </motion.div>
+      ) : null}
     </li>
   );
 }
