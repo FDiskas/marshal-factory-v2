@@ -231,7 +231,8 @@ export const StageReport = z.discriminatedUnion("stage", [
                    question: z.strictObject({ text: z.string().max(SUMMARY_MAX), options: z.array(z.string().max(TITLE_MAX)).min(2).max(3) }) }),
   ...REPORTED_STAGES.filter((s) => s !== "waiting").map((stage) => z.strictObject({ stage: z.literal(stage), summary: z.string().max(SUMMARY_MAX) })),
 ]);
-export const PrRequest = z.strictObject({ title: z.string().min(1).max(200), body: z.string().max(TEXT_MAX) });
+export const PrRequest = z.strictObject({ title: z.string().min(1).max(200), body: z.string().max(TEXT_MAX), assessment: PrAssessment.optional(),
+                                         screenshots: ScreenshotClaims.optional() }); // claims only: { file: bare PNG name, caption }, at most 6; the bytes never ride the line
 
 export const sessionReady   = defineEvent("turn", "session.ready", 1, z.strictObject({ harness: z.enum(HARNESS_IDS), harness_version: id, session_id: id, resumed: z.boolean(), mode: id }));
 export const promptSent     = defineEvent("turn", "prompt.sent", 1, z.strictObject({ input_id: id, source: z.enum(["turn", "steer"]), text: z.string().max(TEXT_MAX) }));
@@ -274,7 +275,8 @@ export const workspacePrepared = defineEvent("attempt", "workspace.prepared", 1,
 export const turnStarted     = defineEvent("attempt", "turn.started", 1, z.strictObject({ turn_id: TurnId, run_id: id, sandbox_id: SandboxId, deadline: z.iso.datetime({ offset: true }) }));
 export const turnEnded       = defineEvent("attempt", "turn.ended", 1, z.strictObject({ turn_id: TurnId, outcome: TurnOutcome, last_seq: count, cost_usd: z.number().nonnegative().nullable() }));
 export const prDispatched    = defineEvent("attempt", "pr.dispatched", 1, z.strictObject({ turn_id: TurnId, request_seq: z.number().int().positive().nullable(), run_id: id }));
-export const prOpened        = defineEvent("attempt", "pr.opened", 1, z.strictObject({ turn_id: TurnId, number: z.number().int().positive(), url: z.url(), head_sha: z.string().regex(/^[0-9a-f]{40}$/) })); // step 7
+export const prOpened        = defineEvent("attempt", "pr.opened", 1, z.strictObject({ turn_id: TurnId, number: z.number().int().positive(), url: z.url(), head_sha: z.string().regex(/^[0-9a-f]{40}$/),
+                                evidence: PrEvidence.optional() })); // step 7; evidence: the turn's screenshots under the create-only refs/factory/evidence/<turn>/<commit> and the claimed ones left out, with a SCREENSHOT_REJECTIONS reason
 ```
 
 ```ts

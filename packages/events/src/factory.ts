@@ -1,5 +1,5 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/events/catalog.ts@21ce196
-import { ActorId, ComputeRate, CONNECTED_SOURCES, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError } from "@factory/core";
+import { ActorId, ComputeRate, CONNECTED_SOURCES, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError, SCREENSHOT_CAPTION_MAX, SCREENSHOT_LIMITS, SCREENSHOT_REF_PREFIX, SCREENSHOT_REJECTIONS, ScreenshotName } from "@factory/core";
 import { z } from "zod";
 import { defineEvent } from "./define";
 import { ID_MAX, MODEL_MAX, TEXT_MAX, TITLE_MAX } from "./limits";
@@ -205,11 +205,43 @@ export const PR_FAILURE_HINTS: Record<StoredPrFailure, string> = {
 export const prFailureQuestion = (reason: StoredPrFailure, detail: string): string | null =>
   isRetriablePrFailure(reason) || reason === "pr_gone" ? null : `${PR_FAILURE_TEXT[reason]} (${detail}). ${PR_FAILURE_HINTS[reason]}`;
 
+const StoredScreenshot = z.strictObject({
+  file: ScreenshotName,
+  caption: z.string().min(1).max(SCREENSHOT_CAPTION_MAX),
+  blob_sha: sha,
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  bytes: z.number().int().positive().max(SCREENSHOT_LIMITS.fileBytes),
+  width: z.number().int().positive().max(SCREENSHOT_LIMITS.maxEdge),
+  height: z.number().int().positive().max(SCREENSHOT_LIMITS.maxEdge),
+});
+
+export const PrEvidence = z
+  .strictObject({
+    ref: z
+      .string()
+      .refine((ref) => {
+        const name = ref.slice(SCREENSHOT_REF_PREFIX.length);
+        const slash = name.lastIndexOf("/");
+        return ref.startsWith(SCREENSHOT_REF_PREFIX) && TurnId.safeParse(name.slice(0, slash)).success && /^[0-9a-f]{40}$/.test(name.slice(slash + 1));
+      }, "expected refs/factory/evidence/<turn>/<commit>")
+      .nullable(),
+    commit_sha: sha.nullable(),
+    shots: z.array(StoredScreenshot).max(SCREENSHOT_LIMITS.count),
+    rejected: z.array(z.strictObject({ file: ScreenshotName, reason: z.enum(SCREENSHOT_REJECTIONS) })).max(SCREENSHOT_LIMITS.count),
+  })
+  .refine(({ ref, commit_sha, shots }) => (ref === null) === (commit_sha === null) && (commit_sha !== null || shots.length === 0), "stored shots need the ref and commit that hold them")
+  .refine(({ ref, commit_sha }) => ref === null || ref.endsWith(`/${commit_sha}`), "the ref is named for the commit it holds")
+  .refine(({ shots, rejected }) => {
+    const files = [...shots, ...rejected].map((s) => s.file);
+    return files.length <= SCREENSHOT_LIMITS.count && new Set(files).size === files.length;
+  }, "each claimed screenshot appears once");
+export type PrEvidence = z.infer<typeof PrEvidence>;
+
 export const prOpened = defineEvent(
   "attempt",
   "pr.opened",
   1,
-  z.strictObject({ turn_id: TurnId, number: z.number().int().positive(), url: HttpsUrl, head_sha: sha }),
+  z.strictObject({ turn_id: TurnId, number: z.number().int().positive(), url: HttpsUrl, head_sha: sha, evidence: PrEvidence.optional() }),
 );
 
 export const prPushing = defineEvent("attempt", "pr.pushing", 1, z.strictObject({ turn_id: TurnId, head_sha: sha, base_sha: sha.optional() }));
