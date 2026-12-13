@@ -256,7 +256,8 @@ export async function performEffect(deps: JobDeps, p: JobProgress, step: Extract
     return reads;
   }
   const started = deps.clock().getTime();
-  const githubGets = async () => (await deps.prReader())?.reads().gets ?? reads.githubGets;
+  const readsGitHub = effect.op !== "source_note" || sourceRefOf(p.job.id)?.source === "github";
+  const githubGets = async () => (readsGitHub ? (await deps.prReader())?.reads().gets : undefined) ?? reads.githubGets;
   let result: EffectResult;
   try {
     result = await runner.run();

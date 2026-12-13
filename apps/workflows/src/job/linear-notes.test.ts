@@ -280,6 +280,14 @@ describeDb("notes on a job's Linear issue", () => {
     expect(await retried(f.job)).toEqual([expect.objectContaining({ error: "linear is not connected to the factory", next_at: expect.any(String) })]);
   });
 
+  test("a Linear note never makes the run mint a GitHub reader", async () => {
+    const f = await filed();
+    let minted = 0;
+    await run(f.job, { prReader: async () => (minted++, null) });
+    expect(notesOn(f.issue)).toEqual([expect.stringContaining("is working on this issue")]);
+    expect(minted).toBe(0);
+  });
+
   test("a note goes out whatever the last check said, with no GitHub App, so long as a key and its workspace are stored", async () => {
     await connected("connecting");
     const f = await filed();
