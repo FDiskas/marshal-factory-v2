@@ -54,7 +54,7 @@ const SLACK: Record<SetupFacts["slack"], Progress> = {
 
 const STEPS: readonly { id: SetupStepId; title: string; href?: string; optional?: boolean; progress: (facts: SetupFacts) => Progress }[] = [
   { id: "sign_in", title: "Sign in as the owner", progress: () => ({ state: "done" }) },
-  { id: "passkey", title: "Add a passkey", href: "/account", progress: (facts) => doneWhen(facts.passkey, "Open your account and click Add passkey. It signs you in when GitHub is unavailable.") },
+  { id: "passkey", title: "Add a passkey", href: "/settings/account", progress: (facts) => doneWhen(facts.passkey, "Open your account and click Add passkey. It signs you in when GitHub is unavailable.") },
   { id: "github_app", title: "Create the GitHub App", href: "/setup/github-app", progress: (facts) => doneWhen(facts.gitHubApp, "Click Create GitHub App and confirm on GitHub.") },
   {
     id: "install_app",
@@ -66,7 +66,7 @@ const STEPS: readonly { id: SetupStepId; title: string; href?: string; optional?
   {
     id: "provider",
     title: "Connect a provider",
-    href: "/connect",
+    href: "/settings/harnesses",
     progress: (facts) => doneWhen(facts.providerConnected || facts.serverKey, "Connect a provider with an API key or a subscription login, or set ANTHROPIC_API_KEY on factory-web."),
   },
   { id: "base_snapshot", title: "Wait for the base sandbox snapshot", href: "/", progress: (facts) => BASE_SNAPSHOT[facts.baseSnapshot] },

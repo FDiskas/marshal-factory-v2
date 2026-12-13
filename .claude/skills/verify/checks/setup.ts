@@ -47,7 +47,7 @@ try {
   expectStates("fresh", await statesOnSetup(), FRESH);
   await capture("02-setup-fresh");
 
-  await page.goto("/connect");
+  await page.goto("/settings/harnesses");
   await page.getByRole("link", { name: "Setup" }).click();
   await page.waitForURL(/\/setup$/);
   note({ step: "header link reaches /setup", ok: true });
@@ -59,7 +59,7 @@ try {
   });
   await page.goto("/setup");
   await page.getByRole("link", { name: "Add a passkey" }).click();
-  await page.waitForURL((url) => url.pathname === "/account");
+  await page.waitForURL((url) => url.pathname === "/settings/account");
   note({ step: "the passkey step links to /account", ok: true });
   await page.getByRole("button", { name: "Add passkey" }).click();
   await page.getByRole("list", { name: "Passkeys" }).waitFor();
@@ -115,7 +115,7 @@ try {
   await capture("07-home-complete", "main");
   note({ step: "home hides the setup line once complete", ok: true });
 
-  await page.goto("/account");
+  await page.goto("/settings/account");
   await page.getByRole("button", { name: /^Remove / }).click();
   await page.getByText("No passkeys yet.").waitFor();
   expectStates("passkey removed", await statesOnSetup(), { ...started, passkey: "todo", github_app: "done", install_app: "done", base_snapshot: "done", first_job: "done" });

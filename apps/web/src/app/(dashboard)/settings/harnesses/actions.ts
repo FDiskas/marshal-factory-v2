@@ -5,8 +5,8 @@ import { cancelLogin, deleteConnection, endLogin, openLogin, saveConnection } fr
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { redirect } from "next/navigation";
-import { requireCan } from "../../../principal";
-import { db, sealingKey, tasks } from "../../../services";
+import { requireCan } from "../../../../principal";
+import { db, sealingKey, tasks } from "../../../../services";
 import { CONNECT_PATH, type KeyFormState } from "./result";
 
 export async function saveApiKey(_previous: KeyFormState, form: FormData): Promise<KeyFormState> {

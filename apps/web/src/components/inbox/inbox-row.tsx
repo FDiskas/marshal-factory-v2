@@ -1,10 +1,11 @@
 "use client";
 
-import { type BoardCard, dismissibleItemOf, FAILURE_CAUSES, type FailureCause, INBOX_ACTIONS, type InboxItem, type InboxKind, type JobActions, jobActions, MESSAGE_TEXT_MAX, NOTE_MAX } from "@factory/core";
+import { type BoardCard, dismissibleItemOf, FAILURE_CAUSES, type FailureCause, INBOX_ACTIONS, type InboxItem, type JobActions, jobActions, MESSAGE_TEXT_MAX, NOTE_MAX } from "@factory/core";
 import { PR_FAILURE_HINTS, StoredPrFailure } from "@factory/events";
-import { CircleAlertIcon, EyeOffIcon, GitPullRequestIcon, HandIcon, type LucideIcon, MessageCircleQuestionIcon, PauseIcon, RotateCcwIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
+import { ArrowUpRightIcon, EyeOffIcon, GitPullRequestIcon, RotateCcwIcon, SendIcon } from "lucide-react";
+import { motion } from "motion/react";
 import Link from "next/link";
-import { useActionState, useId, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useActionState, useId, useState } from "react";
 import { MergeButton, QuestionCard, RetryRevertButton, StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { Who } from "@/components/activity/actor-names";
 import { HandBackButton } from "@/components/job/driver-bar";
@@ -18,15 +19,8 @@ import { type ControlFormState, controlJob, type DismissState, dismissItem, type
 import { jobPath } from "@factory/core";
 import { NO_TEXT } from "../../jobs/refusals";
 import { FAILURE_TEXT, formatElapsed, outcomeText } from "../../live/format";
-
-const KIND: Record<InboxKind, { label: string; icon: LucideIcon; tone: string }> = {
-  question: { label: "Question", icon: MessageCircleQuestionIcon, tone: "text-warning-foreground" },
-  review: { label: "Review", icon: GitPullRequestIcon, tone: "text-foreground" },
-  failed: { label: "Failed", icon: CircleAlertIcon, tone: "text-destructive-foreground" },
-  revert_failed: { label: "Revert failed", icon: TriangleAlertIcon, tone: "text-destructive-foreground" },
-  idle: { label: "Interrupted", icon: PauseIcon, tone: "text-muted-foreground" },
-  held_idle: { label: "Held and idle", icon: HandIcon, tone: "text-warning-foreground" },
-};
+import type { ListItemProps } from "../kit/use-list-keys";
+import { KIND, reasonOf, shortAge, type Tone, TONE_BANNER, TONE_TEXT } from "./inbox-meta";
 
 const isFailureCause = (cause: string | null): cause is FailureCause => (FAILURE_CAUSES as readonly string[]).includes(cause ?? "");
 
@@ -41,34 +35,45 @@ function failedDetail(card: BoardCard): string {
   return isFailureCause(card.stageCause) ? `${FAILURE_TEXT[card.stageCause]}.` : "The job failed.";
 }
 
-function Detail({ item }: { item: InboxItem }) {
-  const me = useMe();
+function explanationOf(item: InboxItem, me: ReturnType<typeof useMe>): { tone: Tone; text: ReactNode } | null {
   const { card } = item;
   const attention = card.attention;
   if (item.kind === "held_idle" && attention?.kind === "taken_over") {
-    return (
-      <p className="text-pretty text-muted-foreground">
-        Taken over by {attention.by === me.actor ? "you" : <Who actor={attention.by} />}, idle since <LocalTime iso={attention.activeAt.toISOString()} className="tabular-nums" />. The factory starts nothing on its own until the job is handed back.
-      </p>
-    );
+    return {
+      tone: "warning",
+      text: (
+        <>
+          Taken over by {attention.by === me.actor ? "you" : <Who actor={attention.by} />}, idle since <LocalTime iso={attention.activeAt.toISOString()} className="tabular-nums" />. The factory starts nothing on its own until the job is handed back.
+        </>
+      ),
+    };
   }
-  if (item.kind === "failed") return <p className="text-pretty text-muted-foreground">{failedDetail(card)}</p>;
+  if (item.kind === "failed") return { tone: "destructive", text: failedDetail(card) };
   if (attention?.kind === "pr_failed") {
     const reason = StoredPrFailure.safeParse(attention.reason);
-    return (
-      <p className="text-pretty text-muted-foreground">
-        {reason.success ? PR_FAILURE_HINTS[reason.data] : "The PR could not be opened."}{" "}
-        <Link href={jobPath(card.id)} className="font-medium text-foreground underline-offset-4 hover:underline">
-          Retry the PR on the job page
-        </Link>
-      </p>
-    );
+    return {
+      tone: "warning",
+      text: (
+        <>
+          {reason.success ? PR_FAILURE_HINTS[reason.data] : "The PR could not be opened."}{" "}
+          <Link href={jobPath(card.id)} className="font-medium text-foreground underline underline-offset-4">
+            Retry the PR on the job page
+          </Link>
+        </>
+      ),
+    };
   }
-  if (attention?.kind === "handover") return <p className="text-pretty text-warning-foreground">{attention.reason}</p>;
-  if (attention?.kind === "would_merge") return <p className="text-pretty text-muted-foreground">Nothing blocks this merge. Autonomy is trial, so the factory waits for you.</p>;
-  if (attention?.kind === "revert_failed") return <p className="break-words text-pretty text-destructive-foreground">Main is red, and the revert failed: {attention.reason}</p>;
-  if (attention?.kind === "interrupted") return <p className="text-pretty text-muted-foreground">The turn was interrupted and nobody moved the job on. Send a message to continue.</p>;
+  if (attention?.kind === "handover") return { tone: "warning", text: attention.reason };
+  if (attention?.kind === "would_merge") return { tone: "info", text: "Nothing blocks this merge. Autonomy is trial, so the factory waits for you." };
+  if (attention?.kind === "revert_failed") return { tone: "destructive", text: `Main is red, and the revert failed: ${attention.reason}` };
+  if (attention?.kind === "interrupted") return { tone: "neutral", text: "The turn was interrupted and nobody moved the job on. Send a message to continue." };
   return null;
+}
+
+function Explanation({ item }: { item: InboxItem }) {
+  const explanation = explanationOf(item, useMe());
+  if (!explanation) return null;
+  return <p className={cn("rounded-md border px-3 py-2 text-pretty break-words", TONE_BANNER[explanation.tone])}>{explanation.text}</p>;
 }
 
 function Dismiss({ item, offer }: { item: InboxItem; offer: JobActions["dismiss"] }) {
@@ -185,59 +190,110 @@ function Merge({ card, offer }: { card: BoardCard; offer: JobActions["merge"] })
   return <MergeButton key={offer.headSha} job={card.id} headSha={offer.headSha} />;
 }
 
-export function InboxRow({ item, now, at }: { item: InboxItem; now: number | null; at: Date }) {
+const spring = { type: "spring", duration: 0.3, bounce: 0 } as const;
+const reveal = { duration: 0.2, ease: [0.23, 1, 0.32, 1] } as const;
+
+function Actions({ item, now, at }: { item: InboxItem; now: number | null; at: Date }) {
   const { card } = item;
   const can = jobActions({ ...card.acts, dismissible: dismissibleItemOf(card, at) }, useMe());
   const actions = INBOX_ACTIONS[item.kind];
-  const { label, icon: Icon, tone } = KIND[item.kind];
   const question = card.attention?.kind === "question" ? card.attention : null;
+  const handBack = actions.includes("hand_back") && card.driver && (can.handBack === true || can.handBack === "force");
   return (
-    <li data-item={item.key} data-kind={item.kind} className="flex flex-col gap-3 rounded-lg border bg-card p-3 text-sm shadow-xs">
-      <div className="flex items-start gap-3">
-        <span aria-hidden className={cn("mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted", tone)}>
-          <Icon className="size-3.5" />
-        </span>
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <p className="flex flex-wrap items-baseline gap-x-2">
-            <span className={cn("text-xs font-medium", tone)}>{label}</span>
-            <Link href={jobPath(card.id)} className="min-w-0 font-medium leading-snug text-pretty underline-offset-4 hover:underline">
-              {card.title}
-            </Link>
-          </p>
-          <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-            <span className="truncate font-mono">{card.repo}</span>
-            <span className="font-mono">{card.key}</span>
-            {card.attempt > 1 ? <span className="rounded-sm bg-muted px-1.5 py-px font-medium text-foreground">Attempt {card.attempt}</span> : null}
-            {card.pr ? (
-              <a href={card.pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline">
-                <GitPullRequestIcon className="size-3" aria-hidden />#{card.pr.number}
-              </a>
-            ) : null}
-            <span className="tabular-nums" title="Waiting this long">
-              {now === null ? "" : formatElapsed(now - item.since.getTime())}
-            </span>
-          </p>
-        </div>
-        {actions.includes("dismiss") ? <Dismiss item={item} offer={can.dismiss} /> : null}
-      </div>
-      <Detail item={item} />
+    <div className="flex flex-col gap-3 pt-1 pb-3 ps-3 pe-3 text-sm @md:ps-9">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        <span className="font-mono">{card.key}</span>
+        <span className="truncate font-mono">{card.repo}</span>
+        {card.attempt > 1 ? <span className="tabular-nums">Attempt {card.attempt}</span> : null}
+        {card.pr ? (
+          <a href={card.pr.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline">
+            <GitPullRequestIcon className="size-3" aria-hidden />#{card.pr.number}
+          </a>
+        ) : null}
+        {now === null ? null : <span className="tabular-nums">Waiting {formatElapsed(now - item.since.getTime())}</span>}
+        <Link href={jobPath(card.id)} className="ms-auto inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline">
+          Open job
+          <ArrowUpRightIcon aria-hidden className="size-3" />
+        </Link>
+      </p>
+      <Explanation item={item} />
       {question ? <QuestionCard job={card.id} question={question} answered={undefined} /> : null}
-      {actions.includes("approve_merge") || actions.includes("retry_revert") || actions.includes("hand_back") ? (
-        <div className="flex flex-wrap items-start justify-end gap-2">
-          {actions.includes("approve_merge") ? <Merge card={card} offer={can.merge} /> : null}
-          {actions.includes("retry_revert") && can.retryRevert === true ? <RetryRevertButton job={card.id} /> : null}
-          {actions.includes("hand_back") && card.driver && (can.handBack === true || can.handBack === "force") ? <HandBackButton job={card.id} acts={card.acts} holder={card.driver.by} forced={can.handBack === "force"} /> : null}
-        </div>
-      ) : null}
       {actions.includes("request_changes") ? <Message job={card.id} offer={can.steer} label="Request changes" placeholder="Tell the agent what to change in the PR" button="Request changes" /> : null}
       {actions.includes("steer") ? <Message job={card.id} offer={can.steer} label="Send a message" placeholder="Tell the agent how to continue" button="Send" /> : null}
-      {actions.includes("stop") && can.stop === true ? (
-        <div className="flex justify-end">
-          <StopButton job={card.id} />
-        </div>
-      ) : null}
       {actions.includes("retry_job") ? <Retry card={card} offer={can.retryJob} /> : null}
-    </li>
+      <div className="flex flex-wrap items-start gap-2">
+        {actions.includes("dismiss") ? <Dismiss item={item} offer={can.dismiss} /> : null}
+        <div className="ms-auto flex flex-wrap items-start justify-end gap-2">
+          {actions.includes("stop") && can.stop === true ? <StopButton job={card.id} /> : null}
+          {actions.includes("retry_revert") && can.retryRevert === true ? <RetryRevertButton job={card.id} /> : null}
+          {handBack && card.driver ? <HandBackButton job={card.id} acts={card.acts} holder={card.driver.by} forced={can.handBack === "force"} /> : null}
+          {actions.includes("approve_merge") ? <Merge card={card} offer={can.merge} /> : null}
+        </div>
+      </div>
+    </div>
   );
 }
 
+const panelOpen = { height: "auto", opacity: 1, display: "block" } as const;
+const panelClosed = { height: 0, opacity: 0, transitionEnd: { display: "none" } } as const;
+
+export interface InboxRowProps {
+  item: InboxItem;
+  now: number | null;
+  at: Date;
+  expanded: boolean;
+  /** Keeps a collapsed panel mounted but hidden, so a half-written answer survives collapsing the row. */
+  keepPanel?: boolean;
+  onToggle?: () => void;
+  /** Follows the title link; Enter on the focused row button calls it once the row is expanded. */
+  onOpen?: () => void;
+  titleRef?: (link: HTMLAnchorElement | null) => void;
+  itemProps?: Partial<ListItemProps>;
+}
+
+/** One dense line per item. The overlay button expands the row; the title stays a link to the job. */
+export function InboxRow({ item, now, at, expanded, keepPanel = false, onToggle, onOpen, titleRef, itemProps }: InboxRowProps) {
+  const { card } = item;
+  const { icon: Icon, tone } = KIND[item.kind];
+  const panelId = useId();
+  const active = itemProps?.["data-active"] === true;
+  const age = now === null ? "" : shortAge(now - item.since.getTime());
+  const reason = reasonOf(item);
+  const onButtonKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    // A held Enter repeats, and each repeat would click the button again or open the job it just expanded.
+    if (event.key === "Enter" && event.repeat) {
+      event.preventDefault();
+      return;
+    }
+    if (event.key !== "Enter" || !expanded || !onOpen || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    onOpen();
+  };
+  return (
+    <li {...itemProps} data-item={item.key} data-kind={item.kind} data-expanded={expanded || undefined} className={cn("scroll-mt-12 scroll-mb-12 rounded-md outline-none", expanded && "bg-accent/40")}>
+      <div className={cn("relative flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-colors duration-150 hover:bg-accent/60", active && !expanded && "bg-accent/60")}>
+        {active ? <motion.span layoutId="inbox-cursor" transition={spring} aria-hidden className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary" /> : null}
+        <button type="button" onClick={onToggle} onKeyDown={onButtonKeyDown} aria-expanded={expanded} aria-controls={expanded ? panelId : undefined} aria-label={`Details for ${card.title}`} className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+        <Icon aria-hidden className={cn("pointer-events-none relative size-3.5 shrink-0", TONE_TEXT[tone])} />
+        <span className="pointer-events-none relative min-w-0 flex-1 truncate">
+          <Link ref={titleRef} href={jobPath(card.id)} className="pointer-events-auto font-medium underline-offset-4 hover:underline">
+            {card.title}
+          </Link>
+        </span>
+        <span className="pointer-events-none relative hidden w-40 shrink-0 truncate text-right font-mono @3xl:w-52 text-xs text-muted-foreground/72 @xl:block">{card.repo}</span>
+        <span className="sr-only @xl:hidden">{card.repo}</span>
+        <span className="pointer-events-none relative hidden h-5 shrink-0 items-center rounded-full border px-2 text-[11px] text-muted-foreground @xs:inline-flex">{reason}</span>
+        <span className="sr-only @xs:hidden">{reason}</span>
+        <span className="pointer-events-none relative w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
+          {age === "" ? null : <span className="sr-only">waiting </span>}
+          {age}
+        </span>
+      </div>
+      {expanded || keepPanel ? (
+        <motion.div id={panelId} initial={{ height: 0, opacity: 0 }} animate={expanded ? panelOpen : panelClosed} transition={reveal} inert={!expanded} className="overflow-hidden">
+          <Actions item={item} now={now} at={at} />
+        </motion.div>
+      ) : null}
+    </li>
+  );
+}

@@ -30,7 +30,7 @@ async function save(owner: Dashboard, values: { harness?: string; model?: string
   if (values.maxRunning !== undefined) await form.getByRole("spinbutton", { name: "Max running jobs" }).fill(values.maxRunning);
   if (values.rate !== undefined) await form.getByRole("spinbutton", { name: "Compute rate (USD an hour)" }).fill(values.rate);
   await form.getByRole("button", { name: "Save" }).click();
-  const outcome = form.locator("[role=status]:not(svg), [role=alert]");
+  const outcome = form.locator("[data-save-bar] [role=status]:not(svg)").filter({ hasNotText: /unsaved changes/i });
   await outcome.waitFor();
   return outcome.innerText();
 }
@@ -106,7 +106,7 @@ try {
   expect(line.some((row) => row.includes("Compute rate: $0.158/h → $0.316/h")), "the rate change has its own activity row");
   await owner.capture("05-activity", "main");
 
-  await page.goto("/members");
+  await page.goto("/settings/members");
   await page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
   await page.getByRole("button", { name: "Invite" }).click();
   const link = await page.getByTestId("invite-link").inputValue();
@@ -123,7 +123,7 @@ try {
   await save(owner, { model: "", maxRunning: "3", rate: "0.158" });
   expect((await settingsRow()) === "claude|-|3|0.158", "the check puts the defaults back for later checks");
 
-  await page.goto("/members");
+  await page.goto("/settings/members");
   const seat = page.getByRole("table", { name: "Members" }).locator('tr[data-login="hubot"]');
   await seat.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();

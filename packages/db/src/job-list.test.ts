@@ -143,6 +143,7 @@ describeDb("the jobs list and the spend summary", () => {
         [web, 1, 0],
         [api, 2, 1],
       ]);
+      expect(summary.series.points.reduce((n, p) => n + p.line.turns, 0), "each turn lands on the UTC day it ended").toBe(3);
     });
 
     test("over a period that holds every job, the compute equals the jobs list's per-job compute", async () => {

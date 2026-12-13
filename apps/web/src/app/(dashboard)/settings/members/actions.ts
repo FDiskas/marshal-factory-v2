@@ -4,15 +4,15 @@ import type { JobId } from "@factory/core";
 import { type InviteResult, invitePath, inviteMember, kickJobs, removeMember } from "@factory/db";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { authConfig } from "../../../auth";
-import { requireCan } from "../../../principal";
-import { db, tasks } from "../../../services";
+import { authConfig } from "../../../../auth";
+import { requireCan } from "../../../../principal";
+import { db, tasks } from "../../../../services";
 
 export type InviteState = { kind: "idle" } | { kind: "invited"; login: string; path: string; expiresAt: string } | { kind: "error"; message: string };
 
 export type RemoveState = { kind: "idle" } | { kind: "removed" } | { kind: "error"; message: string };
 
-const MEMBERS_PATH = "/members";
+const MEMBERS_PATH = "/settings/members";
 
 const SeatForm = z.strictObject({ login: z.string().max(100), requestId: z.uuid() });
 const seatForm = (form: FormData) => SeatForm.safeParse({ login: String(form.get("login") ?? ""), requestId: form.get("requestId") });

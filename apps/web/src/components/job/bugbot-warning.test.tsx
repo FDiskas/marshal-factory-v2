@@ -63,7 +63,7 @@ describe("the owner's Merge while a required Bugbot has not reviewed", () => {
     };
     const item = inboxItemOf(card, NOW);
     if (!item) throw new Error("a handover is an inbox item");
-    const html = asOwner(<InboxRow item={item} now={NOW.getTime()} at={NOW} />);
+    const html = asOwner(<InboxRow item={item} now={NOW.getTime()} at={NOW} expanded />);
     expect(text(html)).toContain(BUGBOT_LATE);
     expect(html).toMatch(mergeButton);
   });

@@ -23,10 +23,14 @@ export function SettingsRows({ children, className }: { children: ReactNode; cla
   return <div className={cn("divide-y overflow-hidden rounded-xl border bg-card", className)}>{children}</div>;
 }
 
-/** One setting: label and help on the left, the control on the right. Pass `htmlFor` when the control is a single labelable element; otherwise the controls are grouped under the label. */
+/** The id of the help text in the row whose `htmlFor` is `controlId`. Set it as the control's `aria-describedby`. */
+export const settingsHelpId = (controlId: string) => `${controlId}-help`;
+
+/** One setting: label and help on the left, the control on the right. Pass `htmlFor` when the control is a single labelable element, and describe it with `settingsHelpId(htmlFor)`; otherwise the controls are grouped under the label and described by the help. */
 export function SettingsRow({ label, help, htmlFor, children, wide = false }: { label: ReactNode; help?: ReactNode; htmlFor?: string; children?: ReactNode; wide?: boolean }) {
   const labelId = useId();
-  const helpId = useId();
+  const groupHelpId = useId();
+  const helpId = htmlFor === undefined ? groupHelpId : settingsHelpId(htmlFor);
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3.5">
       <div className="min-w-0 flex-1 basis-44">
@@ -47,7 +51,7 @@ export function SettingsRow({ label, help, htmlFor, children, wide = false }: { 
         <div
           role={htmlFor === undefined ? "group" : undefined}
           aria-labelledby={htmlFor === undefined ? labelId : undefined}
-          aria-describedby={present(help) ? helpId : undefined}
+          aria-describedby={htmlFor === undefined && present(help) ? helpId : undefined}
           className={cn("flex shrink-0 items-center gap-2", wide && "w-full sm:w-64")}
         >
           {children}

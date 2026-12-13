@@ -1,8 +1,8 @@
 import type { ConnectedSource } from "@factory/core";
 import { Button } from "@/components/ui/button";
-import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { LinkOutcome } from "../../../identity-links/link-flow";
-import type { LinkRow } from "../../../identity-links/link-rows";
+import { SettingsRows, SettingsSection } from "@/components/kit/settings";
+import type { LinkOutcome } from "../../../../identity-links/link-flow";
+import type { LinkRow } from "../../../../identity-links/link-rows";
 import { disconnectIdentity, startLinking } from "./actions";
 
 const LABELS: Record<ConnectedSource, string> = { linear: "Linear", slack: "Slack" };
@@ -40,44 +40,42 @@ function ProviderForm({ action, provider, label, children }: { action: (form: Fo
 
 export function LinkedAccounts({ rows, notice }: { rows: LinkRow[]; notice: string | null }) {
   return (
-    <Card id="linked-accounts">
-      <CardHeader>
-        <CardTitle>Linked accounts</CardTitle>
-        <CardDescription>A linked account acts as you when you file, answer or act from that tool. It never signs you in to the factory.</CardDescription>
-      </CardHeader>
-      <CardPanel className="flex flex-col gap-4">
+    <div id="linked-accounts" className="scroll-mt-16">
+      <SettingsSection title="Linked accounts" description="A linked account acts as you when you file, answer or act from that tool. It never signs you in to the factory.">
         {notice && (
-          <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm">
+          <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
             {notice}
           </p>
         )}
-        <ul aria-label="Linked accounts" className="flex flex-col divide-y rounded-lg border">
-          {rows.map((row) => {
-            const label = LABELS[row.provider];
-            const offerLink = row.connection === "linkable" && !row.link?.inConnectedWorkspace;
-            return (
-              <li key={row.provider} data-provider={row.provider} className="flex items-center justify-between gap-3 px-3 py-2">
-                <div className="flex min-w-0 flex-col">
-                  <span className="text-sm font-medium">{label}</span>
-                  <span className="truncate text-xs text-muted-foreground">{statusOf(row)}</span>
-                </div>
-                <div className="flex gap-2">
-                  {offerLink && (
-                    <ProviderForm action={startLinking} provider={row.provider} label={`${row.link ? "Reconnect" : "Connect"} ${label}`}>
-                      {row.link ? "Reconnect" : `Connect ${label}`}
-                    </ProviderForm>
-                  )}
-                  {row.link && (
-                    <ProviderForm action={disconnectIdentity} provider={row.provider} label={`Disconnect ${label}`}>
-                      Disconnect
-                    </ProviderForm>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </CardPanel>
-    </Card>
+        <SettingsRows>
+          <ul aria-label="Linked accounts" className="divide-y">
+            {rows.map((row) => {
+              const label = LABELS[row.provider];
+              const offerLink = row.connection === "linkable" && !row.link?.inConnectedWorkspace;
+              return (
+                <li key={row.provider} data-provider={row.provider} className="flex items-center justify-between gap-3 px-4 py-3">
+                  <div className="flex min-w-0 flex-col">
+                    <span className="font-medium text-sm">{label}</span>
+                    <span className="truncate text-muted-foreground text-xs">{statusOf(row)}</span>
+                  </div>
+                  <div className="flex gap-2">
+                    {offerLink && (
+                      <ProviderForm action={startLinking} provider={row.provider} label={`${row.link ? "Reconnect" : "Connect"} ${label}`}>
+                        {row.link ? "Reconnect" : `Connect ${label}`}
+                      </ProviderForm>
+                    )}
+                    {row.link && (
+                      <ProviderForm action={disconnectIdentity} provider={row.provider} label={`Disconnect ${label}`}>
+                        Disconnect
+                      </ProviderForm>
+                    )}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </SettingsRows>
+      </SettingsSection>
+    </div>
   );
 }

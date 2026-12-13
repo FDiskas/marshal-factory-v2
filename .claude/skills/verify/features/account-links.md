@@ -1,8 +1,8 @@
 # Linked accounts
 
-A signed-in owner or member links their own Slack or Linear account on `/account`. The provider proves the account: Sign in with Slack (OpenID Connect) or Linear OAuth with the `read` scope. The factory stores the external user id, the workspace and a display name in `identity_links`, and stores no provider token. A link names who acts when a later Slack or Linear feature reads that account. It never signs anyone in. The card lists only sources the owner has connected (a `source_connections` row). A connected source without an OAuth client tells the person to ask the owner.
+A signed-in owner or member links their own Slack or Linear account on `/settings/account`. The provider proves the account: Sign in with Slack (OpenID Connect) or Linear OAuth with the `read` scope. The factory stores the external user id, the workspace and a display name in `identity_links`, and stores no provider token. A link names who acts when a later Slack or Linear feature reads that account. It never signs anyone in. The card lists only sources the owner has connected (a `source_connections` row). A connected source without an OAuth client tells the person to ask the owner.
 
-The flow lives in `apps/web/src/identity-links/`. The `Connect <Provider>` button posts to the `startLinking` server action, which issues a state bound to the session and to `link:<provider>`, with a single-use nonce in `verifications` that lives ten minutes, and redirects the browser to the provider. `GET /account/link/<provider>` only redirects to `/account#linked-accounts`. `GET /account/link/<provider>/callback` checks and consumes the state, exchanges the code, checks the workspace against the connection, calls `linkIdentity`, and redirects to `/account?link=<outcome>&provider=<provider>`. The action and the callback call `requirePrincipal()`.
+The flow lives in `apps/web/src/identity-links/`. The `Connect <Provider>` button posts to the `startLinking` server action, which issues a state bound to the session and to `link:<provider>`, with a single-use nonce in `verifications` that lives ten minutes, and redirects the browser to the provider. `GET /account/link/<provider>` only redirects to `/settings/account#linked-accounts`. `GET /account/link/<provider>/callback` checks and consumes the state, exchanges the code, checks the workspace against the connection, calls `linkIdentity`, and redirects to `/account?link=<outcome>&provider=<provider>`. The action and the callback call `requirePrincipal()`.
 
 ## Sub-features
 
@@ -15,12 +15,12 @@ The flow lives in `apps/web/src/identity-links/`. The `Connect <Provider>` butto
 - `link-activity` records each link as `identity.linked` and each Disconnect as `identity.unlinked` on the person's `account:<user id>` stream, and `/activity` lists `<login> linked an account` with `<Provider> · <name>`, or `<login> disconnected an account`. A refused link records nothing. Local.
 - `link-member` lets a member link their own accounts the same way. Local.
 - `link-linear-revoke` revokes the Linear token right after the viewer read. Local (the fake counts revoked tokens).
-- `link-return` sends a signed-out visit to `/account#linked-accounts`, where Slack's `Link your account` button points, to `/sign-in?next=%2Faccount`, and sign-in returns there. A signed-in visit to `/account/link/slack` lands on `/account`. Local for the redirects; the return through GitHub's callback uses the `next` value as Better Auth's `callbackURL`.
+- `link-return` sends a signed-out visit to `/settings/account#linked-accounts`, where Slack's `Link your account` button points, to `/sign-in?next=%2Faccount`, and sign-in returns there. A signed-in visit to `/account/link/slack` lands on `/settings/account`. Local for the redirects; the return through GitHub's callback uses the `next` value as Better Auth's `callbackURL`.
 - `link-resolve` makes a linked account act as the owner or an active member through `principalOfExternal`. A removed member's link stops resolving and a re-invite restores it. Covered by `packages/db/src/identity-links.test.ts`; nothing in the UI reads it yet.
 
 ## How to get to it (user POV)
 
-- Open the account menu (the login at the bottom of the sidebar) and choose `Account`. Under `Linked accounts`, choose `Connect Slack` or `Connect Linear`, approve on the provider's page, and land back on `/account`.
+- Open the account menu (the login at the bottom of the sidebar) and choose `Account`. Under `Linked accounts`, choose `Connect Slack` or `Connect Linear`, approve on the provider's page, and land back on `/settings/account`.
 - Choose `Disconnect Slack` to remove the link.
 
 ## Driving it with Playwright
@@ -33,7 +33,7 @@ Preconditions:
 
 Steps the check takes, each paired with `db.sh rows` on `identity_links`:
 
-- `getByRole("list", { name: "Linked accounts" }).locator('li[data-provider="slack"]')` holds the row. Click `getByRole("button", { name: "Connect Slack" })` and wait for `/account?link=linked`.
+- `getByRole("list", { name: "Linked accounts" }).locator('li[data-provider="slack"]')` holds the row. Click `getByRole("button", { name: "Connect Slack" })` and wait for `/settings/account?link=linked`.
 - Read `getByRole("status")` for the outcome notice.
 - Replay the recorded callback URL and expect the `The Slack link expired` notice.
 - Click `getByRole("button", { name: "Disconnect Slack" })` and wait for the `Connect Slack` button again.

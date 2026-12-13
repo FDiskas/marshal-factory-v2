@@ -47,7 +47,7 @@ const wrap = (node: ReactNode, me: Actor = { actor: ME, role: "owner" }) =>
     </ComputeRateProvider>,
   );
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&rsquo;/g, "'");
-const row = (c: BoardCard, at: Date = NOW) => wrap(<InboxRow item={inboxItemOf(c, at)!} now={at.getTime()} at={at} />);
+const row = (c: BoardCard, at: Date = NOW) => wrap(<InboxRow item={inboxItemOf(c, at)!} now={at.getTime()} at={at} expanded />);
 
 describe("the held_idle inbox row", () => {
   test("says whose hold went idle and offers Hand back and Dismiss", () => {

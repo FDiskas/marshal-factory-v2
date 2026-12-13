@@ -3,14 +3,14 @@
 import type { ProviderId } from "@factory/core";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
+import { SettingsRow, settingsHelpId } from "@/components/kit/settings";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { saveApiKey, saveSetupToken } from "../../app/(dashboard)/connect/actions";
+import { saveApiKey, saveSetupToken } from "../../app/(dashboard)/settings/harnesses/actions";
 
 const FORMS = {
-  api_key: { action: saveApiKey, field: "apiKey", slug: "api-key", label: "API key", replacing: "Replace with an API key", placeholder: (label: string) => `${label} API key`, help: null },
+  api_key: { action: saveApiKey, field: "apiKey", slug: "api-key", label: "API key", replacing: "Replace with an API key", placeholder: (label: string) => `${label} API key`, help: "Sealed when saved and never shown again." },
   setup_token: {
     action: saveSetupToken,
     field: "token",
@@ -27,13 +27,13 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
   const [state, action, pending] = useActionState(form.action, { error: null });
   const id = `${provider}-${form.slug}`;
   return (
-    <form action={action} data-credential-form={kind}>
-      <input type="hidden" name="provider" value={provider} />
-      <Field invalid={Boolean(state.error)}>
-        <FieldLabel htmlFor={id}>{replacing ? form.replacing : form.label}</FieldLabel>
+    <SettingsRow label={replacing ? form.replacing : form.label} htmlFor={id} help={form.help} wide>
+      <form action={action} data-credential-form={kind} className="flex w-full flex-col gap-1.5">
+        <input type="hidden" name="provider" value={provider} />
         <div className="flex gap-2">
           <Input
             id={id}
+            aria-describedby={settingsHelpId(id)}
             name={form.field}
             type="password"
             required
@@ -48,9 +48,8 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
             Save
           </Button>
         </div>
-        {form.help ? <FieldDescription>{form.help}</FieldDescription> : null}
-        {state.error ? <FormError>{state.error}</FormError> : null}
-      </Field>
-    </form>
+        {state.error ? <FormError className="text-xs">{state.error}</FormError> : null}
+      </form>
+    </SettingsRow>
   );
 }
