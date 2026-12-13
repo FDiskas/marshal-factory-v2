@@ -1,15 +1,18 @@
-import type { BoardCard } from "@factory/core";
+export type StarterIcon = "bug" | "test" | "feature" | "upgrade";
 
-export const RECENT_TASKS_MAX = 4;
+/** Starting points for the composer. Each fills the task box; the reader replaces the bracketed part. */
+export const STARTERS: readonly { label: string; icon: StarterIcon; text: string }[] = [
+  { label: "Fix a bug", icon: "bug", text: "Fix [what is broken]. Find the cause first, keep the change small, and add a test that fails without the fix." },
+  { label: "Add tests", icon: "test", text: "Add tests for [module or behaviour], covering the edge cases. Do not change the code under test." },
+  { label: "Build a feature", icon: "feature", text: "Add [the feature]. It should [what the user sees]. Keep it behind the existing patterns of this repo." },
+  { label: "Upgrade a dependency", icon: "upgrade", text: "Upgrade [package] to its latest version, fix what breaks, and note any behaviour change in the PR." },
+];
 
-/** The newest distinct titles of jobs filed from the dashboard, to start again from. */
-export function recentTasks(cards: readonly BoardCard[]): string[] {
-  const titles = [...cards]
-    .filter((card) => card.id.startsWith("dashboard:"))
-    .sort((a, b) => b.stageAt.getTime() - a.stageAt.getTime())
-    .map((card) => card.title.trim())
-    .filter((title) => title !== "");
-  return [...new Set(titles)].slice(0, RECENT_TASKS_MAX);
+/** The first bracketed placeholder in a starter, so the composer can select it for the reader to type over. */
+export function placeholderRange(text: string): [number, number] | null {
+  const start = text.indexOf("[");
+  const end = text.indexOf("]", start);
+  return start === -1 || end === -1 ? null : [start, end + 1];
 }
 
 export type DayPart = "morning" | "afternoon" | "evening";

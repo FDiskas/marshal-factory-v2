@@ -4,20 +4,19 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
 import { TASK_MAX } from "@factory/events";
-import { ArrowUpIcon, ArrowUpRightIcon, CheckIcon, GitBranchIcon, HistoryIcon } from "lucide-react";
+import { ArrowUpIcon, ArrowUpRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, SquarePlusIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormError } from "@/components/form-error";
 import { FadeScroller } from "@/components/home/fade-scroller";
 import { Greeting } from "@/components/home/greeting";
-import { recentTasks } from "@/components/home/home-model";
+import { placeholderRange, STARTERS, type StarterIcon } from "@/components/home/home-model";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Button } from "@/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
-import { useBoard } from "../../live/board-provider";
 import { type ActionState, createJob } from "../../jobs/actions";
 
 // Ids this tab has submitted. A soft Back remounts the form with the server's old id, so it must not reuse one.
@@ -69,7 +68,6 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     spent.add(String(form.get("submissionId")));
     return createJob(previous, form);
   }, { error: null });
-  const recent = recentTasks(useBoard().cards);
   const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const typing = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -131,18 +129,26 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     setTask(value);
   };
 
+  const selectPlaceholder = (text: string) => {
+    const range = placeholderRange(text);
+    if (range) requestAnimationFrame(() => textarea.current?.setSelectionRange(range[0], range[1]));
+  };
   const reuse = (title: string) => {
     if (typing.current) clearInterval(typing.current);
     textarea.current?.focus();
     if (reduce) {
       setTask(title);
+      selectPlaceholder(title);
       return;
     }
     let shown = 0;
     typing.current = setInterval(() => {
       shown = Math.min(title.length, shown + 6);
       setTask(title.slice(0, shown));
-      if (shown >= title.length && typing.current) clearInterval(typing.current);
+      if (shown >= title.length && typing.current) {
+        clearInterval(typing.current);
+        selectPlaceholder(title);
+      }
     }, 16);
   };
 
@@ -302,22 +308,21 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
             {state.error}
           </FormError>
         ) : null}
-        {recent.length > 0 ? (
-          <div role="group" aria-label="Recent tasks" className="mt-6 flex flex-wrap justify-center gap-2">
-            {recent.map((title, i) => (
+        {task === "" ? (
+          <div role="group" aria-label="Starting points" className="mt-6 flex flex-wrap justify-center gap-2">
+            {STARTERS.map((starter, i) => (
               <motion.button
-                key={title}
+                key={starter.label}
                 type="button"
-                title={title}
-                onClick={() => reuse(title)}
+                onClick={() => reuse(starter.text)}
                 initial={{ opacity: 0, y: 6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ ...softSpring, delay: 0.04 + 0.03 * Math.min(i, 6) }}
                 whileTap={{ scale: 0.97 }}
                 className="inline-flex h-8 max-w-full cursor-pointer items-center gap-2 rounded-full border bg-background px-3 text-muted-foreground text-xs outline-none transition-[background-color,border-color,color] duration-150 ease-out hover:border-input hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
               >
-                <HistoryIcon aria-hidden className="size-3.5 shrink-0" />
-                <span className="max-w-56 truncate">{title}</span>
+                <StarterGlyph icon={starter.icon} />
+                <span className="max-w-56 truncate">{starter.label}</span>
               </motion.button>
             ))}
           </div>
@@ -325,4 +330,16 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
       </form>
     </MotionConfig>
   );
+}
+
+const STARTER_ICONS: Record<StarterIcon, { Icon: LucideIcon; tone: string }> = {
+  bug: { Icon: BugIcon, tone: "text-destructive-foreground" },
+  test: { Icon: FlaskConicalIcon, tone: "text-success-foreground" },
+  feature: { Icon: SquarePlusIcon, tone: "text-info-foreground" },
+  upgrade: { Icon: PackageIcon, tone: "text-warning-foreground" },
+};
+
+function StarterGlyph({ icon }: { icon: StarterIcon }) {
+  const { Icon, tone } = STARTER_ICONS[icon];
+  return <Icon aria-hidden className={cn("size-3.5 shrink-0", tone)} />;
 }

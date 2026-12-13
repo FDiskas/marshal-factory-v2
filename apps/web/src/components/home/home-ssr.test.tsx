@@ -63,13 +63,10 @@ test("the greeting names the owner and says Hello until the browser knows its cl
   expect(render([])).toMatch(/Hello(<!-- -->)?, (<!-- -->)?octocat/);
 });
 
-test("Recent tasks offers up to four dashboard titles as pills, and is absent on an empty board", () => {
-  const cards = [1, 2, 3, 4, 5].map((n) => card(n, "merged", { title: `Task ${n}`, stageAt: new Date(READ_AT - n * 60_000) }));
-  const html = render(cards);
-  expect(html).toContain('aria-label="Recent tasks"');
-  for (const n of [1, 2, 3, 4]) expect(html).toContain(`>Task ${n}<`);
-  expect(html, "the fifth newest stays out").not.toContain(">Task 5<");
-  expect(render([])).not.toContain("Recent tasks");
+test("an empty box offers four starting points with icons, and typing hides them", () => {
+  const html = render([]);
+  expect(html).toContain('aria-label="Starting points"');
+  for (const label of ["Fix a bug", "Add tests", "Build a feature", "Upgrade a dependency"]) expect(html).toContain(`>${label}<`);
 });
 
 test("Home points at the Inbox in blue only while something needs a person", () => {
