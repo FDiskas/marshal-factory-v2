@@ -1,5 +1,5 @@
 import { type ActorId, type ConnectedSource, RepoFullName } from "@factory/core";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Queryable } from "./pool";
 import { type SourceConnectionState, sourceConnections } from "./schema";
@@ -54,11 +54,11 @@ const WORKSPACE: { [S in ConnectedSource]: (config: SourceConfig[S]) => string |
 /** The Linear organization or Slack team the factory is connected to, or null until the connect task has read it. */
 export const workspaceOf = <S extends ConnectedSource>(source: S, config: SourceConfig[S]): string | null => (WORKSPACE[source] as (config: SourceConfig[S]) => string | null)(config);
 
-export async function saveSourceConnection<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S, input: SourceConnectionInput<S>, by: ActorId): Promise<{ updatedAt: Date }> {
+function sealedRow<S extends ConnectedSource>(keys: SealingKeys, source: S, input: SourceConnectionInput<S>, by: ActorId) {
   const config = CONFIG[source].parse(input.config);
   const inbound = INBOUND[source].parse(input.inbound);
   if ((config.oauthClientId === null) !== (inbound.oauthClientSecret === null)) throw new Error(`the ${source} OAuth client needs both its id and its secret, or neither`);
-  const row = {
+  return {
     config,
     inbound: seal(keys, purpose(source, "inbound"), JSON.stringify(inbound)),
     outbound: seal(keys, purpose(source, "outbound"), JSON.stringify(OUTBOUND[source].parse(input.outbound))),
@@ -67,10 +67,30 @@ export async function saveSourceConnection<S extends ConnectedSource>(db: Querya
     updatedAt: new Date(),
     updatedBy: by,
   };
+}
+
+export async function saveSourceConnection<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S, input: SourceConnectionInput<S>, by: ActorId): Promise<{ updatedAt: Date }> {
+  const row = { ...sealedRow(keys, source, input, by), candidate: null };
   const [saved] = await db
     .insert(sourceConnections)
     .values({ source, ...row })
     .onConflictDoUpdate({ target: sourceConnections.source, set: row })
+    .returning({ updatedAt: sourceConnections.updatedAt });
+  if (!saved) throw new Error(`the ${source} connection was not written`);
+  return saved;
+}
+
+/**
+ * Saves the connection with its outbound secret as a candidate: a stored connection keeps writing with its working secret
+ * until the connect task checks the candidate and promotes it (`promoteCandidate`). A first save has no working secret to
+ * keep, so its secret is stored as the working one.
+ */
+export async function saveSourceCandidate<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S, input: SourceConnectionInput<S>, by: ActorId): Promise<{ updatedAt: Date }> {
+  const { outbound, ...row } = sealedRow(keys, source, input, by);
+  const [saved] = await db
+    .insert(sourceConnections)
+    .values({ source, ...row, outbound, candidate: null })
+    .onConflictDoUpdate({ target: sourceConnections.source, set: { ...row, candidate: outbound } })
     .returning({ updatedAt: sourceConnections.updatedAt });
   if (!saved) throw new Error(`the ${source} connection was not written`);
   return saved;
@@ -119,6 +139,8 @@ export interface SourcePatch<S extends ConnectedSource> {
   state?: SourceConnectionState;
   detail?: string | null;
   config?: SourceConfigPatch<S>;
+  /** Makes the checked candidate secret the working one. */
+  promoteCandidate?: true;
 }
 
 const savedAtMatches = (row: { updatedAt: Date }, savedAt: Date | null) => savedAt === null || row.updatedAt.getTime() === savedAt.getTime();
@@ -131,7 +153,12 @@ export async function patchSourceConnection<S extends ConnectedSource>(db: Query
     const config = patch.config ? CONFIG[source].parse({ ...current, ...patch.config, oauthClientId: current.oauthClientId }) : current;
     await tx
       .update(sourceConnections)
-      .set({ config, ...(patch.state && { state: patch.state }), ...(patch.detail !== undefined && { detail: patch.detail }) })
+      .set({
+        config,
+        ...(patch.state && { state: patch.state }),
+        ...(patch.detail !== undefined && { detail: patch.detail }),
+        ...(patch.promoteCandidate && { outbound: sql`coalesce(${sourceConnections.candidate}, ${sourceConnections.outbound})`, candidate: null }),
+      })
       .where(eq(sourceConnections.source, source));
     return true;
   });
@@ -169,23 +196,26 @@ export async function sourceInbound<S extends ConnectedSource>(db: Queryable, ke
   return row ? (INBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "inbound"), row.inbound))) as SourceInbound[S]) : null;
 }
 
-export async function sourceOutbound<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S): Promise<SourceOutbound[S] | null> {
-  const [row] = await db.select({ outbound: sourceConnections.outbound }).from(sourceConnections).where(eq(sourceConnections.source, source));
-  return row ? (OUTBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "outbound"), row.outbound))) as SourceOutbound[S]) : null;
+/** `candidate`: the secret a save asked to check, else the working one. */
+export async function sourceOutbound<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S, which: "working" | "candidate" = "working"): Promise<SourceOutbound[S] | null> {
+  const [row] = await db.select({ outbound: sourceConnections.outbound, candidate: sourceConnections.candidate }).from(sourceConnections).where(eq(sourceConnections.source, source));
+  if (!row) return null;
+  const sealed = which === "candidate" ? (row.candidate ?? row.outbound) : row.outbound;
+  return OUTBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "outbound"), sealed))) as SourceOutbound[S];
 }
 
 export async function resealSourceConnections(db: Queryable, keys: SealingKeys): Promise<Partial<Record<ConnectedSource, "resealed" | "current">>> {
-  const rows = await db.select({ source: sourceConnections.source, inbound: sourceConnections.inbound, outbound: sourceConnections.outbound }).from(sourceConnections);
+  const rows = await db.select({ source: sourceConnections.source, inbound: sourceConnections.inbound, outbound: sourceConnections.outbound, candidate: sourceConnections.candidate }).from(sourceConnections);
   const result: Partial<Record<ConnectedSource, "resealed" | "current">> = {};
   for (const row of rows) {
-    if (!needsReseal(keys, row.inbound) && !needsReseal(keys, row.outbound)) {
+    if (!needsReseal(keys, row.inbound) && !needsReseal(keys, row.outbound) && !(row.candidate && needsReseal(keys, row.candidate))) {
       result[row.source] = "current";
       continue;
     }
-    const reseal = (column: "inbound" | "outbound") => seal(keys, purpose(row.source, column), unseal(keys, purpose(row.source, column), row[column]));
+    const reseal = (column: "inbound" | "outbound", sealed: string) => seal(keys, purpose(row.source, column), unseal(keys, purpose(row.source, column), sealed));
     const updated = await db
       .update(sourceConnections)
-      .set({ inbound: reseal("inbound"), outbound: reseal("outbound") })
+      .set({ inbound: reseal("inbound", row.inbound), outbound: reseal("outbound", row.outbound), candidate: row.candidate && reseal("outbound", row.candidate) })
       .where(eq(sourceConnections.inbound, row.inbound))
       .returning({ source: sourceConnections.source });
     if (updated.length !== 1) throw new Error(`the ${row.source} connection changed while it was being re-sealed; run reseal again`);

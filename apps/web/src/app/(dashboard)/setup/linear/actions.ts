@@ -1,7 +1,7 @@
 "use server";
 
 import { connectLinearKey, RepoFullName } from "@factory/core";
-import { isEnabledRepo, lockSourceConnection, patchSourceConnection, saveSourceConnection, sourceConfig } from "@factory/db";
+import { isEnabledRepo, lockSourceConnection, patchSourceConnection, saveSourceCandidate, sourceConfig } from "@factory/db";
 import { revalidatePath } from "next/cache";
 import { requireCan } from "../../../../principal";
 import { db, sealingKey, tasks } from "../../../../services";
@@ -40,7 +40,7 @@ export async function saveLinear(_previous: LinearFormState, form: FormData): Pr
     const clientSecret = oauthClientId ? (oauthClientSecret ?? (sameClient ? (current?.inbound.oauthClientSecret ?? null) : null)) : null;
     if (oauthClientId && !clientSecret) return { kind: "error", message: "Paste the OAuth client secret that goes with the client id." };
     const config = current?.config;
-    const { updatedAt } = await saveSourceConnection(
+    const { updatedAt } = await saveSourceCandidate(
       tx,
       sealingKey(),
       "linear",

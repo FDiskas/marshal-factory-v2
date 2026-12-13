@@ -56,7 +56,7 @@ const duplicateDetail = (duplicates: number, url: string) =>
 
 export async function connectLinear(deps: ConnectLinearDeps, input: ConnectLinearInput): Promise<ConnectLinearResult> {
   const savedAt = new Date(input.savedAt);
-  const [info, outbound] = await Promise.all([sourceConfig(deps.db, "linear"), sourceOutbound(deps.db, deps.keys, "linear")]);
+  const [info, outbound] = await Promise.all([sourceConfig(deps.db, "linear"), sourceOutbound(deps.db, deps.keys, "linear", "candidate")]);
   if (!info || !outbound) throw new Refused("Linear is not saved; save it on /setup/linear");
   if (info.updatedAt.getTime() !== savedAt.getTime()) return { kind: "superseded" };
   const settle = (patch: SourcePatch<"linear">) => patchSourceConnection(deps.db, "linear", savedAt, patch);
@@ -66,7 +66,7 @@ export async function connectLinear(deps: ConnectLinearDeps, input: ConnectLinea
     const { organization } = await client.viewer();
     const previous = info.config.organizationId;
     if (previous && previous !== organization.id && (await pollTargets(deps.db, "linear")).open.length > 0) {
-      return fail(`This key belongs to the ${organization.name} workspace, but jobs from the workspace the factory was connected to are still open. Stop or finish them first, or paste a key from that workspace.`);
+      return fail(`This key belongs to the ${organization.name} workspace, but jobs from the workspace the factory was connected to are still open, so the factory keeps using the key it had. Stop or finish them first, or paste a key from that workspace.`);
     }
     const secret = await ensureLinearWebhookSecret(deps.db, deps.keys, savedAt, randomBytes(32).toString("hex"));
     if (!secret) return { kind: "superseded" };
@@ -74,7 +74,7 @@ export async function connectLinear(deps: ConnectLinearDeps, input: ConnectLinea
     const webhook = await publishWebhook(client, url, secret);
     await ensureLabels(client, organization.id);
     const config = { organizationId: organization.id, organizationName: organization.name, urlKey: organization.urlKey, webhookId: webhook.id, webhookUrl: url };
-    if (!(await settle({ state: "connected", detail: webhook.duplicates > 0 ? duplicateDetail(webhook.duplicates, url) : null, config }))) return { kind: "superseded" };
+    if (!(await settle({ state: "connected", detail: webhook.duplicates > 0 ? duplicateDetail(webhook.duplicates, url) : null, config, promoteCandidate: true }))) return { kind: "superseded" };
     return { kind: "connected", organization: organization.name, webhookId: webhook.id };
   } catch (error) {
     if (!(error instanceof LinearError) || error.kind === "outage") throw error;

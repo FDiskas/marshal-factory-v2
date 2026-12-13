@@ -1,5 +1,5 @@
 import { actorOf, linearActor, RepoFullName } from "@factory/core";
-import { claimJob, createDatabase, type Database, saveSourceConnection, type SealingKeys, schema, sealingKeysFrom, seedRepo, sourceConfig, sourceInbound, sourceOutbound } from "@factory/db";
+import { claimJob, createDatabase, type Database, saveSourceCandidate, type SealingKeys, schema, sealingKeysFrom, seedRepo, sourceConfig, sourceInbound, sourceOutbound } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { LinearError } from "@factory/sources/link";
 import { describeDb, FakeLinear, freshDatabase, type TestDatabase } from "@factory/testing";
@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { randomBytes } from "node:crypto";
 import { connectLinear, type ConnectLinearDeps, linearWebhookUrl } from "./connect-linear";
+import { linearConnection } from "./links";
 
 const PUBLIC_URL = "https://factory-web.onrender.com";
 const OWNER = actorOf("owner1");
@@ -34,7 +35,7 @@ describeDb("connectLinear", () => {
   });
 
   async function saved(apiKey: string, over: { organizationId?: string; webhookSecret?: string } = {}) {
-    const { updatedAt } = await saveSourceConnection(
+    const { updatedAt } = await saveSourceCandidate(
       pg.db,
       keys,
       "linear",
@@ -134,6 +135,21 @@ describeDb("connectLinear", () => {
     expect(linear.webhooks.size).toBe(0);
     await pg.db.update(schema.jobs).set({ stopRequestedAt: new Date() }).where(eq(schema.jobs.id, claimed.job));
     expect(await connectLinear(deps(), await saved(linear.apiKey, { organizationId: before }))).toMatchObject({ kind: "connected" });
+  });
+
+  test("a new key from another workspace that is refused leaves the working key in use, and a key from the right workspace replaces it", async () => {
+    await connectLinear(deps(), await saved(linear.apiKey));
+    await claimJob(pg.db, { source: "linear", externalId: crypto.randomUUID(), task: "Fix it", repo, claimedBy: linearActor(crypto.randomUUID(), "Alice"), harness: "claude", model: null }, 1_000);
+    const other = new FakeLinear();
+    expect(await connectLinear(deps(other.fetch), await saved(other.apiKey, { organizationId: linear.organization.id }))).toMatchObject({ kind: "failed", detail: expect.stringContaining("keeps using the key it had") });
+    expect(await sourceOutbound(pg.db, keys, "linear"), "notes and the poll keep the key that works").toEqual({ apiKey: linear.apiKey });
+    const connection = await linearConnection(pg.db, keys, { fetch: linear.fetch });
+    expect(connection?.config.organizationId).toBe(linear.organization.id);
+    expect((await connection!.client.viewer()).organization.id).toBe(linear.organization.id);
+    const rotated = new FakeLinear(`${linear.apiKey}-rotated`);
+    Object.assign(rotated, { organization: linear.organization });
+    expect(await connectLinear(deps(rotated.fetch), await saved(rotated.apiKey, { organizationId: linear.organization.id }))).toMatchObject({ kind: "connected" });
+    expect(await sourceOutbound(pg.db, keys, "linear"), "a checked key is promoted").toEqual({ apiKey: rotated.apiKey });
   });
 
   test("a key Linear refuses fails the connection with the reason the page shows", async () => {

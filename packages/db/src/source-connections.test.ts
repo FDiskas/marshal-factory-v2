@@ -12,6 +12,7 @@ import {
   linearWebhookSecret,
   patchSourceConnection,
   resealSourceConnections,
+  saveSourceCandidate,
   saveSourceConnection,
   setSourceState,
   sourceConfig,
@@ -99,6 +100,22 @@ describeDb("source connections on Postgres", () => {
     expect(await sourceOutbound(pg.db, fresh, "slack")).toEqual(slack.outbound);
     expect(await sourceOutbound(pg.db, fresh, "linear")).toEqual(linear.outbound);
     await expect(sourceInbound(pg.db, old, "linear")).rejects.toThrow();
+  });
+
+  test("a candidate save keeps the working secret until the connect task promotes it, and a reseal moves the candidate too", async () => {
+    const old = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "o".repeat(32) });
+    await saveSourceCandidate(pg.db, old, "linear", linear, OWNER);
+    expect(await sourceOutbound(pg.db, old, "linear"), "a first save has no working secret to keep").toEqual(linear.outbound);
+    const { updatedAt } = await saveSourceCandidate(pg.db, old, "linear", { ...linear, outbound: { apiKey: "lin_api_new" } }, OWNER);
+    expect(await sourceOutbound(pg.db, old, "linear")).toEqual(linear.outbound);
+    expect(await sourceOutbound(pg.db, old, "linear", "candidate")).toEqual({ apiKey: "lin_api_new" });
+    const rotated = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "n".repeat(32), FACTORY_ENCRYPTION_KEY_PREVIOUS: "o".repeat(32) });
+    expect(await resealSourceConnections(pg.db, rotated)).toEqual({ linear: "resealed" });
+    const fresh = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "n".repeat(32) });
+    expect(await sourceOutbound(pg.db, fresh, "linear", "candidate")).toEqual({ apiKey: "lin_api_new" });
+    expect(await patchSourceConnection(pg.db, "linear", updatedAt, { state: "connected", promoteCandidate: true })).toBe(true);
+    expect(await sourceOutbound(pg.db, fresh, "linear")).toEqual({ apiKey: "lin_api_new" });
+    expect(await sourceOutbound(pg.db, fresh, "linear", "candidate"), "with no candidate left, the working secret").toEqual({ apiKey: "lin_api_new" });
   });
 
   test("inbound or outbound secrets of the wrong shape are refused before anything is written", async () => {
