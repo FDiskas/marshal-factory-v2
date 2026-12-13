@@ -1,10 +1,10 @@
 # Base snapshot
 
-The dashboard home shows a `Base sandbox snapshot` card above the job form. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready.
+The dashboard home shows a one-line `Base sandbox snapshot` status row above the composer, for the owner. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
 
 ## Sub-features
 
-- `base-card` shows the state as the card's `data-base-snapshot` attribute (`not_started`, `building`, `failed`, `exhausted`, `ready`) and as a badge. Local, with seeded rows.
+- `base-card` shows the state as the row's `data-base-snapshot` attribute (on the `Base sandbox snapshot` region) (`not_started`, `building`, `failed`, `exhausted`, `ready`) and as a badge with a short time or retry line. A failed build's error shows in a block under the row. Local, with seeded rows.
 - `base-again` starts `buildBaseSnapshot` from the `Build again` button when reconcile stopped retrying. Local only for the refusal path: the local workflows server lacks the task, so the page reads `The build could not start. Try again.`. The started path is Render only.
 - `base-reconcile` starts the build from the minute tick. Render only, because the local workflows server does not register `reconcile` or `buildBaseSnapshot`.
 
@@ -25,5 +25,5 @@ Preconditions:
 
 ## Gotchas
 
-- The dashboard cannot hash `base.sh`, so the card describes the newest row's provision. After a deploy that changes `base.sh`, it shows the old provision until reconcile starts the new build, within a minute.
+- The dashboard cannot hash `base.sh`, so the row describes the newest row's provision. After a deploy that changes `base.sh`, it shows the old provision until reconcile starts the new build, within a minute.
 - Seeding rows breaks the README rule that a proof takes the owner's path. Report the card states as proven from seeded rows, and the reconcile start as not verified locally.

@@ -3,7 +3,7 @@
 import { ANSWER_TEXT_MAX, answerText, type CardQuestion, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
 import { PR_FAILURE_HINTS } from "@factory/events";
 import { CircleDotIcon, GitMergeIcon, MessageCircleQuestionIcon, RotateCcwIcon, SendIcon, SquareIcon, Undo2Icon } from "lucide-react";
-import { useActionState, useState } from "react";
+import { type ReactNode, useActionState, useState } from "react";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -20,6 +20,7 @@ import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, approveMerge, type ControlFormState, controlJob, type MergeFormState, type RevertFormState, retryPr, retryRevert } from "../../../../jobs/actions";
 import { actsOf, canInterrupt, type GivenAnswer, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
 
@@ -43,7 +44,7 @@ export function PrControls({ view }: { view: JobView }) {
   if (pr?.result?.kind !== "failed") return null;
   const retriable = retriablePrTurn(view);
   return (
-    <div className="flex flex-col gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2.5 text-sm sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-xl border border-destructive/24 bg-destructive/6 px-3.5 py-2.5 text-[13px] sm:flex-row sm:items-center sm:justify-between">
       {pr.retrying ? (
         <p className="flex items-center gap-2 text-muted-foreground" aria-live="polite">
           <Spinner className="size-3.5" />
@@ -87,9 +88,9 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
   const done = answered !== undefined || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const locked = pending || done || blocked !== null;
   return (
-    <section aria-label="Question" className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/5 px-3 py-3 text-sm">
+    <section aria-label="Question" className="flex flex-col gap-3 rounded-xl border border-primary/24 bg-primary/5 px-3.5 py-3 text-sm">
       <p className="flex gap-2 font-medium text-pretty">
-        <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
+        <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
         <span className="min-w-0 break-words whitespace-pre-wrap">{question.text}</span>
       </p>
       <form action={action} className="flex flex-col gap-3">
@@ -99,7 +100,7 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
         {question.options.length > 0 ? (
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {question.options.map((option, i) => (
-              <Button key={i} type="submit" name="option" value={i} variant="outline" disabled={locked} className="press h-auto min-h-8 justify-start py-1.5 text-left whitespace-normal">
+              <Button key={i} type="submit" name="option" value={i} variant="outline" disabled={locked} className="press h-auto min-h-8 justify-start bg-background py-1.5 text-left whitespace-normal">
                 {option}
               </Button>
             ))}
@@ -108,6 +109,7 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
         <Textarea
           name="text"
           rows={2}
+          className="bg-background"
           maxLength={ANSWER_TEXT_MAX}
           disabled={locked}
           aria-label={question.options.length > 0 ? "A note with the option, or an answer of your own" : "Your answer"}
@@ -139,7 +141,7 @@ function ControlError({ state }: { state: ControlFormState }) {
   ) : null;
 }
 
-function MessageBox({ job, route, blocked }: { job: string; route: MessageRoute; blocked: No | null }) {
+function MessageBox({ job, route, blocked, beside }: { job: string; route: MessageRoute; blocked: No | null; beside: ReactNode }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [text, setText] = useState("");
   const [state, action, pending] = useActionState(async (previous: ControlFormState, form: FormData) => {
@@ -152,23 +154,28 @@ function MessageBox({ job, route, blocked }: { job: string; route: MessageRoute;
   }, { kind: "idle" });
   const { label, hint, button } = ROUTE_TEXT[route];
   return (
-    <form action={action} className="flex flex-col gap-2" aria-label={label}>
-      <input type="hidden" name="job" value={job} />
-      <input type="hidden" name="action" value="message" />
-      <input type="hidden" name="requestId" value={requestId} />
-      <label htmlFor="control-message" className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm font-medium">
-        {label}
-        <span className="text-xs font-normal text-muted-foreground">{hint}</span>
-      </label>
-      <Textarea id="control-message" name="text" rows={2} maxLength={MESSAGE_TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} disabled={pending || blocked !== null} placeholder="Tell the agent what to do" />
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {blocked ? <Reason no={blocked} /> : <ControlError state={state} />}
-        <Button type="submit" size="sm" disabled={pending || blocked !== null || text.trim() === ""} className="press ms-auto">
-          {pending ? <Spinner /> : <SendIcon />}
-          {button}
-        </Button>
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <label htmlFor="control-message" className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
+          {label}
+          <span className="text-xs font-normal text-muted-foreground">{hint}</span>
+        </label>
+        {beside}
       </div>
-    </form>
+      <form action={action} className="flex flex-col gap-2" aria-label={label}>
+        <input type="hidden" name="job" value={job} />
+        <input type="hidden" name="action" value="message" />
+        <input type="hidden" name="requestId" value={requestId} />
+        <Textarea id="control-message" name="text" rows={2} maxLength={MESSAGE_TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} disabled={pending || blocked !== null} placeholder="Tell the agent what to do" />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {blocked ? <Reason no={blocked} /> : <ControlError state={state} />}
+          <Button type="submit" size="sm" disabled={pending || blocked !== null || text.trim() === ""} className="press ms-auto">
+            {pending ? <Spinner /> : <SendIcon />}
+            {button}
+          </Button>
+        </div>
+      </form>
+    </>
   );
 }
 
@@ -204,7 +211,7 @@ export function StopButton({ job }: { job: string }) {
   return (
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
-        <AlertDialogTrigger render={<Button variant="destructive" size="sm" disabled={pending} className="press" />}>
+        <AlertDialogTrigger render={<Button variant="destructive-outline" size="sm" disabled={pending} className="press" />}>
           {pending ? <Spinner /> : <SquareIcon />}
           Stop job
         </AlertDialogTrigger>
@@ -235,12 +242,12 @@ function heldOr(offer: true | No, shown: boolean): No | null | "hidden" {
   return offer.no === "held_by" ? offer : "hidden";
 }
 
-/** The message box, Interrupt and Stop. Their states come from the facts in the view, never from an action's return value. */
+/** The message box and Interrupt. Their states come from the facts in the view, never from an action's return value. Stop lives in the job's header. */
 export function JobControls({ job, view }: { job: string; view: JobView }) {
   const can = jobActions(actsOf(view), useMe());
   if (isStopping(view)) {
     return (
-      <p className="flex items-center gap-2 rounded-lg border px-3 py-2.5 text-sm text-muted-foreground" aria-live="polite">
+      <p className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] text-muted-foreground" aria-live="polite">
         <Spinner className="size-3.5" />
         Stopping. The turn ends, then the job fails and its sandbox is released.
       </p>
@@ -249,15 +256,17 @@ export function JobControls({ job, view }: { job: string; view: JobView }) {
   const route = messageRoute(view);
   const steer = heldOr(can.steer, route !== null);
   const interrupt = heldOr(can.interrupt, canInterrupt(view));
-  const stoppable = can.stop === true;
-  if ((!route || steer === "hidden") && !stoppable) return null;
+  const interruptButton = interrupt !== "hidden" ? <InterruptButton key={latestTurn(view)?.id} job={job} blocked={interrupt} /> : null;
+  if (!route || steer === "hidden") {
+    return interruptButton ? (
+      <section aria-label="Controls" className="flex justify-end rounded-xl border px-3.5 py-2.5">
+        {interruptButton}
+      </section>
+    ) : null;
+  }
   return (
-    <section aria-label="Controls" className="flex flex-col gap-3 rounded-lg border px-3 py-3">
-      {route && steer !== "hidden" ? <MessageBox job={job} route={route} blocked={steer} /> : null}
-      <div className="flex flex-wrap items-start justify-end gap-2">
-        {interrupt !== "hidden" ? <InterruptButton key={latestTurn(view)?.id} job={job} blocked={interrupt} /> : null}
-        {stoppable ? <StopButton job={job} /> : null}
-      </div>
+    <section aria-label="Controls" className="flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3">
+      <MessageBox job={job} route={route} blocked={steer} beside={interruptButton} />
     </section>
   );
 }
@@ -327,7 +336,7 @@ function WatchPanel({ job, view }: { job: string; view: JobView }) {
   const detail = watch.state === null ? (passed ? null : "The factory reads main's checks at the merge for 60 minutes, and reverts the merge if it turned main red.") : watch.detail;
   const busy = (watch.state === null && !passed) || watch.state === "reverting" || watch.state === "retrying";
   return (
-    <section aria-label="Watch" className={`flex flex-col gap-1 rounded-lg border px-3 py-2.5 text-sm ${failed ? "border-destructive/40 bg-destructive/5" : ""}`}>
+    <section aria-label="Watch" className={cn("flex flex-col gap-1 rounded-xl border px-3.5 py-2.5 text-[13px]", failed && "border-destructive/24 bg-destructive/6")}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className={`flex items-center gap-1.5 font-medium ${failed ? "text-destructive-foreground" : ""}`}>
           {busy ? <Spinner className="size-3.5" /> : null}
@@ -348,9 +357,9 @@ export function MergePanel({ job, view }: { job: string; view: JobView }) {
   const { decision, merging, prState } = view.merge;
   if (view.stage !== "pr" || prState !== "open" || !decision) return null;
   const offer = "no" in merge ? null : merge;
-  const handover = decision.outcome === "handover";
+  const tint = merging ? "" : decision.outcome === "handover" ? "border-warning/32 bg-warning/6" : offer ? "border-primary/24 bg-primary/5" : "";
   return (
-    <section aria-label="Merge" className={`flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-sm ${handover ? "border-warning/40 bg-warning/5" : ""}`}>
+    <section aria-label="Merge" className={cn("flex flex-col gap-2 rounded-xl border px-3.5 py-2.5 text-[13px]", tint)}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex min-w-0 flex-col gap-1">
           <p className="font-medium">

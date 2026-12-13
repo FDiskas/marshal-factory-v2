@@ -90,6 +90,8 @@ try {
   await page.goto(`/jobs/${encodeURIComponent(job)}`);
   const panel = page.getByRole("region", { name: "Recipe checks" });
   await panel.getByText(`Checks failed at ${shortSha(sha)}: 1/2 passed`).waitFor({ timeout: 30_000 });
+  const toggle = panel.getByRole("button", { name: /Recipe checks/ });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
   await panel.getByRole("listitem").filter({ hasText: "Tests" }).getByText("passed", { exact: false }).waitFor();
   await panel.getByLabel("Lint output").getByText("lint saw [redacted]").waitFor();
   check(!(await page.content()).includes(VALUE), "the job page holds the secret value");
@@ -98,8 +100,8 @@ try {
   await capture("02-timeline-checks-row", "main");
   note({ step: "the PR stage panel and the timeline show each check and the scrubbed lint tail" });
 
-  await page.goto("/");
-  const card = page.locator(`[data-job="${job}"]`);
+  await page.goto("/jobs");
+  const card = page.locator(`li[data-job="${job}"]`);
   await card.getByText(`Checks failed at ${shortSha(sha)} · 1/2 checks`).waitFor({ timeout: 30_000 });
   await card.scrollIntoViewIfNeeded();
   await capture("03-board-card-evidence", "main");

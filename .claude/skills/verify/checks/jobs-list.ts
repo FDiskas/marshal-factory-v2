@@ -64,7 +64,7 @@ try {
   await page.getByRole("table", { name: "Jobs" }).waitFor();
   note({ step: "unreadable parameters read as unset" });
 
-  await page.getByRole("link", { name: first }).click();
+  await page.getByRole("table", { name: "Jobs" }).getByRole("link", { name: first }).click();
   await page.waitForURL((url) => decodeURIComponent(url.pathname) === `/jobs/${firstJob}`);
   note({ step: "row opens the job page", url: page.url() });
 

@@ -1,4 +1,4 @@
-import { AttemptNumber, awakeSeconds, clockWith, earliestClockFactFor, jobAwake, type JobId, type JobSpend, meteringOf, modelSpendOf, NO_SANDBOX_CLOCK, type Period, type RepoFullName, type SandboxClock, SettledWindow, type SpendSummary, summarizeSpend, type TurnTokens } from "@factory/core";
+import { AttemptNumber, clockWith, earliestClockFactFor, jobAwake, type JobId, type JobSpend, meteringOf, modelSpendOf, NO_SANDBOX_CLOCK, type Period, type RepoFullName, type SandboxClock, SettledWindow, type SpendSummary, summarizeSpend, type TurnTokens } from "@factory/core";
 import { CLOCK_KEYS, CLOCK_TYPES, clockEventOf, clockFactsOf } from "@factory/events";
 import { and, eq, gt, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -97,7 +97,7 @@ export function spendSummary(db: Db, period: Period, now = new Date()): Promise<
 async function readSpendSummary(db: Tx, { from, to }: Period, now: Date): Promise<SpendSummary> {
   const until = Math.min(to.getTime(), now.getTime());
   const turnRows = await db
-    .select({ harness: jobs.harness, model: sql<string | null>`coalesce(${turns.model}, ${jobs.model})`, repo: sql<RepoFullName>`${jobs.repo}`, ...turnMetering })
+    .select({ harness: jobs.harness, model: sql<string | null>`coalesce(${turns.model}, ${jobs.model})`, repo: sql<RepoFullName>`${jobs.repo}`, endedAt: sql<Date>`${turns.endedAt}`.mapWith(turns.endedAt), ...turnMetering })
     .from(turns)
     .innerJoin(jobs, eq(jobs.id, turns.job))
     .where(and(gte(turns.endedAt, from), lt(turns.endedAt, to), isNotNull(turns.startedAt)));
@@ -112,17 +112,18 @@ async function readSpendSummary(db: Tx, { from, to }: Period, now: Date): Promis
   const subjects = new Map(clockRows.map((r) => [r.job, { harness: r.harness, model: r.model, repo: r.repo }]));
 
   const prunedTurnRows = await db
-    .select({ harness: prunedTurns.harness, model: prunedTurns.model, repo: prunedTurns.repo, ...prunedTurnMetering })
+    .select({ harness: prunedTurns.harness, model: prunedTurns.model, repo: prunedTurns.repo, endedAt: sql<Date>`${prunedTurns.endedAt}`.mapWith(prunedTurns.endedAt), ...prunedTurnMetering })
     .from(prunedTurns)
     .where(and(gte(prunedTurns.endedAt, from), lt(prunedTurns.endedAt, to), isNotNull(prunedTurns.startedAt)));
   const prunedJobRows = await db.select({ harness: prunedJobs.harness, model: prunedJobs.model, repo: prunedJobs.repo, awake: prunedJobs.awake }).from(prunedJobs).where(gt(prunedJobs.awakeUntil, from));
 
   return summarizeSpend(
-    [...turnRows, ...prunedTurnRows].map((t) => ({ harness: t.harness, model: t.model, repo: t.repo, metering: meteringOfRow(t) })),
+    [...turnRows, ...prunedTurnRows].map((t) => ({ harness: t.harness, model: t.model, repo: t.repo, endedAt: t.endedAt.getTime(), metering: meteringOfRow(t) })),
     [
-      ...[...subjects].map(([job, subject]) => ({ ...subject, secondsInPeriod: awakeSeconds(jobAwake([...(clocks.get(job)?.values() ?? [])]), until, from.getTime()) })),
-      ...prunedJobRows.map(({ awake, ...subject }) => ({ ...subject, secondsInPeriod: awakeSeconds(prunedAwakeOf(awake), until, from.getTime()) })),
+      ...[...subjects].map(([job, subject]) => ({ ...subject, awake: jobAwake([...(clocks.get(job)?.values() ?? [])]) })),
+      ...prunedJobRows.map(({ awake, ...subject }) => ({ ...subject, awake: prunedAwakeOf(awake) })),
     ],
+    { from: from.getTime(), until },
     (await loadSettings(db)).computeUsdPerHour,
   );
 }

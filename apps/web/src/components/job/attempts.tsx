@@ -9,6 +9,7 @@ import { Spend } from "@/components/spend";
 import { FAILURE_TEXT, outcomeText } from "../../live/format";
 import { type AttemptRow, attemptsOf, type JobView } from "../../live/timeline";
 import { useNow } from "../../live/use-now";
+import { DetailRow } from "./detail-row";
 
 function Sandbox({ until, now }: { until: string | null; now: number }) {
   if (until === null) return null;
@@ -31,13 +32,12 @@ export function Attempts({ view, readAt }: { view: JobView; readAt: number }) {
   const now = useNow() ?? readAt;
   if (view.earlier.length === 0) return null;
   return (
-    <section aria-label="Attempts" className="flex flex-col rounded-lg border text-sm">
-      <h2 className="px-3 pt-2.5 pb-1.5 text-xs font-medium text-muted-foreground">Attempts</h2>
-      <ol className="flex flex-col divide-y">
+    <DetailRow label="Attempts" summary={<span className="tabular-nums">{view.attempt} attempts</span>}>
+      <ol className="flex flex-col divide-y rounded-lg border">
         {attemptsOf(view).map((row) => {
           const current = row.n === view.attempt;
           return (
-            <li key={row.n} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-xs", current && "bg-muted/40")}>
+            <li key={row.n} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-1.5 text-xs", current && "bg-muted/40")}>
               <span className="w-20 shrink-0 font-medium text-foreground">Attempt {row.n}</span>
               {current ? <StageBadge stage={view.stage} /> : null}
               <Ended row={row} repo={view.repo} />
@@ -55,6 +55,6 @@ export function Attempts({ view, readAt }: { view: JobView; readAt: number }) {
           );
         })}
       </ol>
-    </section>
+    </DetailRow>
   );
 }

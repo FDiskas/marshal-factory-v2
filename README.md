@@ -66,7 +66,7 @@ Open **Setup** in the dashboard header to follow along. The `/setup` page lists 
 3. Open **GitHub App** in the header. Click **Create GitHub App** and confirm on GitHub.
 4. On the same page, install the App on the repositories the factory may work on and click **Configure webhook**.
 5. Open **Connect** in the header and connect at least one provider with an API key or a subscription login. Claude Code runs on `ANTHROPIC_API_KEY` and needs no step here. To run it on your own login instead, run `claude setup-token` on your machine and paste the token on this page. A saved Claude key or token wins over `ANTHROPIC_API_KEY`.
-6. Wait until the **Base sandbox snapshot** card on the dashboard home shows **Ready**. The factory starts the build by itself within a minute of the first deploy. If the card shows **Failed** after three tries, read the error and click **Build again**.
+6. Wait until the **Base sandbox snapshot** row on the dashboard home shows **Ready**. The factory starts the build by itself within a minute of the first deploy. If the row shows **Failed** after three tries, read the error and click **Build again**.
 7. Open **Repositories** in the header and click **Add** next to a repository the GitHub App is installed on. Or set `FACTORY_DEMO_REPO` to `owner/name` on `factory-web` in Render, and Render redeploys the service and registers the repository.
 8. File your first job with the form on the dashboard home page.
 

@@ -11,11 +11,11 @@ const dashboard = await openDashboard("takeover");
 const { page, note, capture } = dashboard;
 const timeline = page.getByRole("list", { name: "Timeline" });
 const driver = page.getByRole("region", { name: "Driver" });
-const question = page
+const item = page
   .getByRole("region", { name: "Inbox items" })
   .getByRole("listitem")
-  .filter({ has: page.getByRole("link", { name: task }) })
-  .getByRole("region", { name: "Question" });
+  .filter({ has: page.getByRole("link", { name: task }) });
+const question = item.getByRole("region", { name: "Question" });
 try {
   await page.goto("/");
   await page.getByRole("textbox", { name: "Task" }).fill(task);
@@ -26,7 +26,8 @@ try {
   note({ step: "filed", job });
 
   await page.goto("/inbox");
-  await question.waitFor({ timeout: TURN_BUDGET_MS });
+  await item.getByRole("button", { name: "Details for" }).click({ timeout: TURN_BUDGET_MS });
+  await question.waitFor();
   note({ step: "turn 1 ended in a question", question: await question.getByRole("paragraph").first().innerText() });
   await capture("01-inbox-question", "main");
 
@@ -52,6 +53,7 @@ try {
   note({ step: "handed back" });
 
   await page.goto("/inbox");
+  await item.getByRole("button", { name: "Details for" }).click();
   await question.getByRole("textbox", { name: "Your answer" }).fill("Continue as before.");
   await question.getByRole("button", { name: "Send answer" }).click();
   await page.goto(jobUrl);

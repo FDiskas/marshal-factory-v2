@@ -4,7 +4,7 @@ import type { ProviderId } from "@factory/core";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/form-error";
-import { SettingsRow } from "@/components/kit/settings";
+import { SettingsRow, settingsHelpId } from "@/components/kit/settings";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { saveApiKey, saveSetupToken } from "../../app/(dashboard)/settings/harnesses/actions";
@@ -33,6 +33,7 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
         <div className="flex gap-2">
           <Input
             id={id}
+            aria-describedby={settingsHelpId(id)}
             name={form.field}
             type="password"
             required

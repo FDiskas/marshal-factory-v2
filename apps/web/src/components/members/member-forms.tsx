@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { FormError } from "@/components/form-error";
-import { SettingsRow, SettingsRows } from "@/components/kit/settings";
+import { SettingsRow, SettingsRows, settingsHelpId } from "@/components/kit/settings";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { invite, type InviteState, remove, type RemoveState } from "../../app/(dashboard)/settings/members/actions";
@@ -70,7 +70,7 @@ export function InviteForm() {
         <SettingsRow label="GitHub login" htmlFor={id} help="Inviting a login that already has an open invite replaces its link." wide>
           <div className="flex w-full flex-col gap-1.5">
             <div className="flex gap-2">
-              <Input id={id} name="login" required autoComplete="off" spellCheck={false} placeholder="hubot" aria-invalid={state.kind === "error" ? true : undefined} />
+              <Input id={id} aria-describedby={settingsHelpId(id)} name="login" required autoComplete="off" spellCheck={false} placeholder="hubot" aria-invalid={state.kind === "error" ? true : undefined} />
               <Button type="submit" disabled={pending} className="shrink-0">
                 {pending ? <Spinner /> : <UserPlusIcon />}
                 Invite

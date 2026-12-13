@@ -1,16 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import { RepoFullName } from "./ids";
-import { type SpendCompute, type SpendTurn, summarizeSpend } from "./spend-report";
+import { SPEND_SERIES_MAX, type SpendCompute, type SpendTurn, type SpendWindow, summarizeSpend as summarizeIn } from "./spend-report";
 import { SANDBOX_USD_PER_HOUR as RATE } from "./usage";
 
 const web = RepoFullName.parse("acme/web");
 const api = RepoFullName.parse("acme/api");
 const tokens = { input: 100, output: 20, cacheRead: 0, cacheWrite: 0 };
 
-const priced = (usd: number, over: Partial<SpendTurn> = {}): SpendTurn => ({ harness: "claude", model: null, repo: web, metering: { kind: "cost", usd, tokens }, ...over });
-const counted = (over: Partial<SpendTurn> = {}): SpendTurn => ({ harness: "codex", model: "gpt-6.2-sol", repo: api, metering: { kind: "tokens", tokens }, ...over });
-const unmetered = (over: Partial<SpendTurn> = {}): SpendTurn => ({ harness: "cursor", model: null, repo: api, metering: { kind: "not_metered" }, ...over });
-const awake = (secondsInPeriod: number, over: Partial<SpendCompute> = {}): SpendCompute => ({ harness: "claude", model: null, repo: web, secondsInPeriod, ...over });
+const DAY = 86_400_000;
+const day1 = Date.UTC(2026, 5, 10);
+const PERIOD: SpendWindow = { from: day1, until: day1 + DAY };
+const summarizeSpend = (turns: SpendTurn[], computes: SpendCompute[], rate: number) => summarizeIn(turns, computes, PERIOD, rate);
+const at = (ms: number) => day1 + ms;
+
+const priced = (usd: number, over: Partial<SpendTurn> = {}): SpendTurn => ({ harness: "claude", model: null, repo: web, metering: { kind: "cost", usd, tokens }, endedAt: at(1000), ...over });
+const counted = (over: Partial<SpendTurn> = {}): SpendTurn => ({ harness: "codex", model: "gpt-6.2-sol", repo: api, metering: { kind: "tokens", tokens }, endedAt: at(1000), ...over });
+const unmetered = (over: Partial<SpendTurn> = {}): SpendTurn => ({ harness: "cursor", model: null, repo: api, metering: { kind: "not_metered" }, endedAt: at(1000), ...over });
+const awake = (seconds: number, over: Partial<SpendCompute> = {}): SpendCompute => ({ harness: "claude", model: null, repo: web, awake: [{ from: at(0), to: at(seconds * 1000) }], ...over });
 
 describe("summarizeSpend", () => {
   test("the total adds every turn's model spend, tokens and turn count, and the awake time", () => {
@@ -53,7 +59,68 @@ describe("summarizeSpend", () => {
     expect(rank(0.05), "an hour at $0.05 does not").toEqual([web, api]);
   });
 
-  test("nothing in the period is an empty summary with an unknown price", () => {
-    expect(summarizeSpend([], [], RATE)).toEqual({ total: { model: { usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 0 }, computeSeconds: 0, turns: 0 }, byHarness: [], byModel: [], byRepo: [] });
+  test("nothing in the period is an empty summary with an unknown price, and one empty day", () => {
+    const empty = { model: { usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 0 }, computeSeconds: 0, turns: 0 };
+    expect(summarizeSpend([], [], RATE)).toEqual({ total: empty, byHarness: [], byModel: [], byRepo: [], series: { bucket: "day", points: [{ start: day1, line: empty }], firstPartial: false, clipped: false } });
+  });
+
+  test("compute counts only the awake time inside the period, and a window still open runs to the period's end", () => {
+    const window = { from: day1 + 6 * 3_600_000, until: day1 + 8 * 3_600_000 };
+    const summary = summarizeIn([], [awake(0, { awake: [{ from: day1, to: day1 + 7 * 3_600_000 }, { from: day1 + 7.5 * 3_600_000, to: null }] })], window, RATE);
+    expect(summary.total.computeSeconds).toBe(3600 + 1800);
+  });
+});
+
+describe("summarizeSpend over time", () => {
+  const window: SpendWindow = { from: day1 + 12 * 3_600_000, until: day1 + 2 * DAY + 3_600_000 };
+  const iso = (at: number) => new Date(at).toISOString().slice(0, 10);
+
+  test("every UTC day the period touches gets a line, empty days included, oldest first, and a period starting mid-day marks the first day partial", () => {
+    const { series } = summarizeIn([], [], window, RATE);
+    expect(series.bucket).toBe("day");
+    expect(series.points.map((p) => iso(p.start))).toEqual(["2026-06-10", "2026-06-11", "2026-06-12"]);
+    expect(series.points.every((p) => p.line.turns === 0 && p.line.model.usd === null && p.line.computeSeconds === 0)).toBe(true);
+    expect([series.firstPartial, series.clipped]).toEqual([true, false]);
+    expect(summarizeIn([], [], { from: day1, until: day1 + 30 * DAY }, RATE).series, "a period from UTC midnight has no partial first day").toMatchObject({ bucket: "day", firstPartial: false, clipped: false });
+  });
+
+  test(`a period over ${SPEND_SERIES_MAX} days buckets by ISO week, starting on Monday`, () => {
+    const { series } = summarizeIn([priced(0.5, { endedAt: day1 + 1000 })], [], { from: day1, until: day1 + 200 * DAY }, RATE);
+    expect(series.bucket).toBe("week");
+    expect(series.points.length).toBeLessThanOrEqual(SPEND_SERIES_MAX);
+    expect(series.points.every((p) => new Date(p.start).getUTCDay() === 1)).toBe(true);
+    expect(iso(series.points[0]?.start ?? 0), "2026-06-10 is a Wednesday, so its week starts on Monday 2026-06-08").toBe("2026-06-08");
+    expect(series.firstPartial).toBe(true);
+    expect(series.points[0]?.line.model.usd).toBe(0.5);
+  });
+
+  test("a window from year 1 stays bounded: monthly buckets, only the newest shown, totals untouched", () => {
+    const until = day1 + DAY;
+    const ancient = priced(0.25, { endedAt: Date.UTC(1990, 0, 5) });
+    const summary = summarizeIn([ancient, priced(0.5)], [awake(600)], { from: Date.parse("0001-01-01T00:00:00Z"), until }, RATE);
+    expect(summary.series).toMatchObject({ bucket: "month", clipped: true, firstPartial: false });
+    expect(summary.series.points).toHaveLength(SPEND_SERIES_MAX);
+    expect(iso(summary.series.points.at(-1)?.start ?? 0)).toBe("2026-06-01");
+    expect(summary.series.points.reduce((n, p) => n + p.line.turns, 0), "the series shows only the newest months").toBe(1);
+    expect(summary.series.points.at(-1)?.line.computeSeconds).toBe(600);
+    expect(summary.total.turns, "the totals still cover the whole window").toBe(2);
+    expect(summary.total.model.usd).toBe(0.75);
+  });
+
+  test("a turn counts on the UTC day it ended, and awake time splits at UTC midnight", () => {
+    const evening = day1 + 23 * 3_600_000;
+    const summary = summarizeIn(
+      [priced(0.5, { endedAt: day1 + 20 * 3_600_000 }), priced(0.25, { endedAt: day1 + DAY + 1000 }), counted({ endedAt: day1 + DAY + 2000 })],
+      [awake(0, { awake: [{ from: evening, to: evening + 2 * 3_600_000 }] }), awake(0, { repo: api, awake: [{ from: day1 + 2 * DAY, to: null }] })],
+      window,
+      RATE,
+    );
+    expect(summary.series.points.map((p) => [p.line.turns, p.line.model.usd, p.line.computeSeconds])).toEqual([
+      [1, 0.5, 3600],
+      [2, 0.25, 3600],
+      [0, null, 3600],
+    ]);
+    expect(summary.series.points.reduce((n, p) => n + p.line.turns, 0), "the days lose no turn").toBe(summary.total.turns);
+    expect(summary.series.points.reduce((n, p) => n + p.line.computeSeconds, 0), "the days lose no compute").toBe(summary.total.computeSeconds);
   });
 });
