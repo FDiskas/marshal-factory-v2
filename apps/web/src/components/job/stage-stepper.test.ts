@@ -27,6 +27,13 @@ describe("the stage path", () => {
     expect(path.halt).toBe("failed");
   });
 
+  test("moves the agent caused count through its stage reports, so a stopped job points at its last reported stage", () => {
+    const report = (stage: "implementing" | "verifying", n: number): TimelineItem => ({ key: `200-${n}`, at: new Date(1_700_000_000_000 + n).toISOString(), kind: "report", turn: "t1" as never, report: { stage, summary: "" } });
+    const items = [move("queued", "queued", 0), report("implementing", 1), report("verifying", 2), move("waiting", "failed", 3)];
+    expect(states("failed", items).verifying).toBe("current");
+    expect(states("failed", items).queued).toBe("done");
+  });
+
   test("a merged job has every step done", () => {
     expect(Object.values(states("merged")).every((s) => s === "done")).toBe(true);
   });
