@@ -31,7 +31,7 @@ export default async function JobPage({ params, searchParams }: { params: Promis
   }
   const names = await resolveActors(db().db, [...new Set(view.activity.map((a) => a.actor))]);
   return (
-    <Page parent={JOBS} crumb={view.title ?? "Job"}>
+    <Page parent={JOBS} crumb={view.title ?? "Job"} bleed>
       <ActorNamesProvider names={names}>
         <JobLive job={job.data} initial={view} initialTab={jobTabOf((await searchParams).tab)} readAt={readAt.getTime()} />
       </ActorNamesProvider>

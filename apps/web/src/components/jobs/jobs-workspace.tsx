@@ -28,7 +28,6 @@ interface WorkspaceProps {
   panelOk: boolean;
   /** A server action that renders the panel for a job the request did not open. */
   loadPanel: LoadPanel;
-  filterBar: ReactNode;
   /** Shown under the list: the pager, or the empty state when no job matches. */
   listFooter: ReactNode;
 }
@@ -155,7 +154,7 @@ function useSeenCards(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
   return seen;
 }
 
-export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected, panel, panelOk, loadPanel, filterBar, listFooter }: WorkspaceProps) {
+export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected, panel, panelOk, loadPanel, listFooter }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
@@ -224,7 +223,6 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
   return (
     <div className={cn("-mx-4 -my-8 grid h-[calc(100dvh-5.25rem)] min-h-0", shown !== null && "md:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
       <div className="flex min-h-0 min-w-0 flex-col">
-        {filterBar}
         {layout === "list" ? (
           <div className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
             {groups.length > 0 ? <JobsList groups={groups} collapsed={collapsed} onToggle={(group) => setCollapsed((s) => toggled(s, group))} now={now} nav={nav} /> : null}
