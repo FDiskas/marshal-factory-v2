@@ -93,9 +93,13 @@ function Breakdown({ title, rows, usdPerHour }: { title: string; rows: { key: st
             <TableBody>
               {rows.map(({ key, name, line }) => (
                 <TableRow key={key} data-key={key}>
-                  <TableCell className="min-w-44">
-                    <span className="block truncate font-medium">{name}</span>
-                    <span aria-hidden className="mt-1 block h-0.5 rounded-full bg-foreground/16" style={{ width: `${top > 0 ? Math.max(2, (weight(line) / top) * 100) : 0}%` }} />
+                  <TableCell className="min-w-48">
+                    <span className="flex items-center gap-3">
+                      <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
+                      <span aria-hidden className="h-1 w-16 shrink-0">
+                        <span className="block h-full rounded-full bg-foreground/16" style={{ width: `${top > 0 ? Math.max(4, (weight(line) / top) * 100) : 0}%` }} />
+                      </span>
+                    </span>
                   </TableCell>
                   <ModelPriceCell model={line.model} />
                   <ComputeCell seconds={line.computeSeconds} />

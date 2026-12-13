@@ -43,7 +43,7 @@ function useWidth() {
 
 /** A monochrome bar per UTC day. The hidden table carries the same numbers for screen readers. */
 export function SpendChart({ days, usdPerHour }: { days: readonly SpendDay[]; usdPerHour: number }) {
-  const [metric, setMetric] = useState<Metric>("model");
+  const [metric, setMetric] = useState<Metric>(() => (Object.keys(METRICS) as Metric[]).find((m) => days.some((d) => METRICS[m].valueOf(d, usdPerHour) > 0)) ?? "model");
   const [hover, setHover] = useState<number | null>(null);
   const [ref, width] = useWidth();
   const { label, valueOf, format } = METRICS[metric];
