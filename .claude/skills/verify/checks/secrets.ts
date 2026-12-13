@@ -4,7 +4,7 @@ import { $ } from "bun";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
-import { openDashboard, repoPill } from "../scripts/drive";
+import { openDashboard, repoPill, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const TURN_BUDGET_MS = 600_000;
@@ -58,14 +58,14 @@ const rowOf = (repo: string) => page.getByRole("list", { name: "Registered repos
 const secretsOf = (repo: string) => page.getByRole("region", { name: `Secrets of ${repo}` });
 
 async function addRepo(repo: string, short: string) {
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Add ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} added.`).waitFor();
-  await reloadUntil(page, "/repos", rowOf(repo).getByText(`Recipe ${short}.`), `Recipe ${short}.`);
+  await reloadUntil(page, reposPath(repo), rowOf(repo).getByText(`Recipe ${short}.`), `Recipe ${short}.`);
 }
 
 async function saveSecret(repo: string, name: string, value: string) {
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await secretsOf(repo).getByLabel(`Value of ${name} of ${repo}`, { exact: true }).fill(value);
   await secretsOf(repo).getByRole("button", { name: `Save ${name} of ${repo}` }).click();
   await page.getByRole("status").getByText(`${name} saved for ${repo}.`).waitFor();
@@ -92,6 +92,7 @@ async function proveLog(job: string, name: string) {
 try {
   for (const kind of Object.keys(RECIPES) as (keyof typeof RECIPES)[]) await addRepo(repos[kind], shortOf(RECIPES[kind]));
   const okSecrets = secretsOf(repos.ok);
+  await page.goto(reposPath(repos.ok));
   await okSecrets.getByRole("listitem", { name: "API_TOKEN" }).getByText("Missing", { exact: true }).waitFor();
   await okSecrets.getByText("Missing required: API_TOKEN.").waitFor();
   await capture("01-secrets-missing", "main");
@@ -106,7 +107,7 @@ try {
   const savedAria = await capture("02-secret-saved", "main");
   holdsNoValue(savedAria, "the ARIA snapshot after Save");
   holdsNoValue(await page.content(), "the page HTML after Save");
-  await page.goto("/repos");
+  await page.goto(reposPath(...Object.values(repos)));
   holdsNoValue(await page.content(), "/repos reloaded");
   holdsNoValue(await capture("03-repos-reloaded", "main"), "the ARIA snapshot of /repos reloaded");
   await saveSecret(repos.echoes, "API_TOKEN", VALUES.echoed);
@@ -169,7 +170,7 @@ try {
   check(sealed === `${repos.echoes}|API_TOKEN|v2.\n${repos.ok}|API_TOKEN|v2.`, `repo_secrets reads ${sealed}`);
   note({ step: "no table holds either value as text; repo_secrets holds sealed v2 values", tables: tables.length });
 
-  await page.goto("/repos");
+  await page.goto(reposPath(repos.echoes));
   await secretsOf(repos.echoes).getByRole("button", { name: `Delete API_TOKEN of ${repos.echoes}` }).click();
   await page.getByRole("status").getByText(`API_TOKEN deleted from ${repos.echoes}.`).waitFor();
   await secretsOf(repos.echoes).getByRole("listitem", { name: "API_TOKEN" }).getByText("Missing", { exact: true }).waitFor();
@@ -201,7 +202,7 @@ try {
   note({ step: "projections equal a replay", rebuildExit: rebuild.exitCode });
 
   for (const repo of Object.values(repos)) {
-    await page.goto("/repos");
+    await page.goto(reposPath(repo));
     await page.getByRole("button", { name: `Disable ${repo}` }).click();
     await page.getByRole("status").getByText(`${repo} disabled.`).waitFor();
   }

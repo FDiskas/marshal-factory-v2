@@ -77,6 +77,9 @@ if (import.meta.main) {
   }
 }
 
+/** `/repos` with these repositories' cards expanded, so their recipe, snapshot, policy and secrets are on the page. */
+export const reposPath = (...repos: string[]) => `/repos?${repos.map((repo) => `open=${encodeURIComponent(repo)}`).join("&")}`;
+
 /** The Home composer's `Repository` choice, the pill the owner clicks. */
 export const repoPill = (page: Page, repo: string) => page.getByRole("radiogroup", { name: "Repository" }).getByRole("radio", { name: repo, exact: true });
 

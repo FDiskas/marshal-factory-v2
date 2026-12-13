@@ -30,6 +30,7 @@ Preconditions:
 - A fake GitHub serves the run's `FACTORY_LOCAL_GITHUB_API_URL`. Start it in the check with `serveFakeGitHub(repos)` from `scripts/fake-github.ts`. It also stores the factory's GitHub App with the fake's key and a known webhook secret, replacing any App stored earlier in the run.
 
 - **Empty.** Before any fake runs, open `/repos`. It reads `No GitHub App yet`.
+- **Folded cards.** Each registered repository is a card that shows its name, `Enabled` or `Disabled`, and one summary line (recipe, warm snapshot, autonomy, secrets; what needs you is in the warning tone). Its Recipe, Warm snapshot, Policy and Secrets fold behind `getByRole("button", { name: "Details of <repo>" })`. The open cards live in the URL as `?open=<repo>` (repeat it for more; an empty `open=` means every card closed), so open `reposPath(repo)` from `scripts/drive.ts` to read a card's fields. Without `open`, the repository an action just redirected about (`?repo=`) and the first one that needs attention start open.
 - **List.** Open `/repos`. `getByRole("list", { name: "Repositories available to add" })` holds a `listitem` named after each seeded repository.
 - **Add.** Click `getByRole("button", { name: "Add <repo>" })`. A status reads `<repo> added. New jobs can use it.`, and `getByRole("list", { name: "Registered repositories" })` shows the repository with `Enabled`.
 - **Toggle.** Click `Disable <repo>`, then `Enable <repo>`. The status and the badge follow each click. The `Repository` select on `/` offers the repository only while it is enabled.

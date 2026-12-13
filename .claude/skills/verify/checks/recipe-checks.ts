@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
-import { openDashboard, repoPill } from "../scripts/drive";
+import { openDashboard, repoPill, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const TURN_BUDGET_MS = 600_000;
@@ -52,11 +52,11 @@ const dashboard = await openDashboard("recipe-checks");
 const { page, note, capture } = dashboard;
 
 try {
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Add ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} added.`).waitFor();
   const row = page.getByRole("list", { name: "Registered repositories" }).getByRole("listitem", { name: repo, exact: true });
-  await reloadUntil(page, "/repos", row.getByText(`Recipe ${short}.`), `Recipe ${short}.`);
+  await reloadUntil(page, reposPath(repo), row.getByText(`Recipe ${short}.`), `Recipe ${short}.`);
   const secrets = page.getByRole("region", { name: `Secrets of ${repo}` });
   await secrets.getByLabel(`Value of API_TOKEN of ${repo}`, { exact: true }).fill(VALUE);
   await secrets.getByRole("button", { name: `Save API_TOKEN of ${repo}` }).click();
@@ -127,7 +127,7 @@ try {
   check(rebuild.exitCode === 0, `rebuild-check exited ${rebuild.exitCode}`);
   note({ step: "projections equal a replay", rebuildExit: rebuild.exitCode });
 
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Disable ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} disabled.`).waitFor();
   console.log(JSON.stringify({ ok: true, job, sha, evidence: dashboard.evidence }));

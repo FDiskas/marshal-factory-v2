@@ -2,7 +2,7 @@ import { $ } from "bun";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { composerPreset, type Dashboard, openDashboard, repoPill } from "../scripts/drive";
+import { composerPreset, type Dashboard, openDashboard, repoPill, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
@@ -28,7 +28,7 @@ type ActionPost = { action: string; contentType: string; body: string };
 /** Starts from a fresh /repos, so no earlier save's message is read as this one's. Returns the status and the action post the page sent. */
 async function save(owner: Dashboard, values: { autonomy?: string; maxRunning?: string; harness?: string; model?: string; bugbot?: boolean }): Promise<{ outcome: string; post: ActionPost | null }> {
   const { page } = owner;
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   const form = page.locator(POLICY_FORM);
   if (values.autonomy !== undefined) await form.getByRole("combobox", { name: "Autonomy" }).selectOption(values.autonomy);
   if (values.maxRunning !== undefined) await form.getByRole("spinbutton", { name: "Max running jobs" }).fill(values.maxRunning);
@@ -65,7 +65,7 @@ const expect = (ok: boolean, what: string, fact: Record<string, unknown> = {}) =
 let member: Dashboard | undefined;
 try {
   const { page } = owner;
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Add ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} added.`).waitFor();
   expect((await policyRow()) === "auto|-|-|-|false", "a new repo starts at auto with no cap, the workspace's harness and no Bugbot requirement", { row: await policyRow() });
@@ -97,6 +97,7 @@ try {
   const bugbotFact = await rows(`select payload->'changes' from events where stream = 'repo:${repo}' and type = 'repo.policy_changed' order by seq desc limit 1`);
   expect(Bun.deepEquals(JSON.parse(bugbotFact), { require_bugbot: { from: false, to: true } }), "repo.policy_changed names only require_bugbot", { fact: bugbotFact });
   expect(await form.getByRole("checkbox", { name: "Require Bugbot review" }).isChecked(), "after the save the toggle shows the saved requirement");
+  await form.getByRole("button", { name: "Learn more" }).click();
   const bugbotHelp = await form.getByText(/If Bugbot never reviews a pull request/).innerText();
   expect(bugbotHelp.includes("hands it to you 10 minutes after its latest commit"), "the toggle's help says a pull request Bugbot never reviews is handed over after 10 minutes", { bugbotHelp });
 
@@ -136,7 +137,7 @@ try {
   expect(joined.ok, "hubot joins as a member through an invite", { output: joined.output });
 
   member = await openDashboard("repo-policy-hubot", { as: "hubot" });
-  const response = await member.page.goto("/repos");
+  const response = await member.page.goto(reposPath(repo));
   expect(response?.status() === 404, "/repos answers 404 to a member", { status: response?.status() });
   await member.capture("05-member-repos-404");
   const refused = await replay(member, saved.post, "auto");

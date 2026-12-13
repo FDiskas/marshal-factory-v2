@@ -3,7 +3,7 @@ import { $ } from "bun";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
-import { openDashboard } from "../scripts/drive";
+import { openDashboard, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const db = join(import.meta.dir, "../scripts/db.sh");
@@ -19,7 +19,7 @@ const check = (ok: boolean, message: string) => {
 async function reloadUntil(page: Page, state: Locator, kind: string, timeoutMs = 90_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    await page.goto("/repos");
+    await page.goto(reposPath(repo));
     if ((await state.getAttribute("data-onboarding")) === kind) return;
     if (Date.now() > deadline) throw new Error(`${repo} never reached ${kind}; the line reads ${JSON.stringify(await state.textContent())}`);
     await Bun.sleep(1_000);
@@ -30,7 +30,7 @@ const served = await serveFakeGitHub({ [repo]: { installation: 7, files: { "READ
 const dashboard = await openDashboard("onboarding");
 const { page, note, capture } = dashboard;
 try {
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Add ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} added.`).waitFor();
   const state = page.getByRole("region", { name: `Onboarding of ${repo}` });

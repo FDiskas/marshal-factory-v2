@@ -3,6 +3,7 @@
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
@@ -85,7 +86,13 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
           <div className="flex flex-1 flex-col gap-0.5 leading-snug">
             <FieldLabel htmlFor={`${id}-bugbot`}>Require Bugbot review</FieldLabel>
             <FieldDescription>
-              Holds the factory&apos;s own merge until Bugbot reviews the latest commit. Your Merge is never held and shows a warning instead. If Bugbot never reviews a pull request, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
+              Holds the factory&apos;s own merge until Bugbot reviews the latest commit.{" "}
+              <Collapsible render={<span />}>
+                <CollapsibleTrigger className="cursor-pointer rounded-sm underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-panel-open:hidden">Learn more</CollapsibleTrigger>
+                <CollapsiblePanel render={<span />} className="block">
+                  Your Merge is never held and shows a warning instead. If Bugbot never reviews a pull request, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
+                </CollapsiblePanel>
+              </Collapsible>
             </FieldDescription>
           </div>
         </Field>

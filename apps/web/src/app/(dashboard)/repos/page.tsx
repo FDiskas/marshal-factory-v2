@@ -1,4 +1,4 @@
-import { jobPath, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
+import { AUTONOMY_LABEL, jobPath, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
 import { newestOnboardingJobs, listRepoRecipes, listRepos, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
 import type { ReachableRepo } from "@factory/github";
 import { PlugIcon } from "lucide-react";
@@ -10,7 +10,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
-import { ConnectionCard, ConnectionHeader } from "@/components/kit/connection";
+import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
+import { OPEN_PARAM } from "@/components/repos/open-param";
+import { RepoDisclosure, RepoDisclosureTrigger } from "@/components/repos/repo-disclosure";
 import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { RepoPolicyForm } from "@/components/repos/repo-policy-form";
@@ -23,9 +25,11 @@ import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
-export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[] }> }) {
+const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
+
+export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[]; [OPEN_PARAM]?: string | string[] }> }) {
   await requireCan("change_settings");
-  const { result, repo, name } = await searchParams;
+  const { result, repo, name, [OPEN_PARAM]: open } = await searchParams;
   const notice = noticeOf(result, repo, name);
   const warmOnCurrentBase = async () => warmSnapshotOverviews(db().db, (await newestBaseSnapshotOverview(db().db))?.newest ?? null);
   const [registered, recipes, secrets, warm, reach, onboarding] = await Promise.all([
@@ -47,7 +51,7 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
           {notice}
         </p>
       ) : null}
-      <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} />
+      <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} open={open === undefined ? null : listOf(open).filter(Boolean)} acted={listOf(repo)} />
       <Available repos={registered} reach={reach} />
     </Page>
   );
@@ -60,7 +64,11 @@ function Registered({
   warm,
   reach,
   onboarding,
+  open,
+  acted,
 }: {
+  open: string[] | null;
+  acted: string[];
   repos: RepoRow[];
   recipes: RepoRecipe[];
   secrets: RepoSecretInfo[];
@@ -69,6 +77,16 @@ function Registered({
   onboarding: Map<RepoFullName, OnboardingJobView>;
 }) {
   const lost = (repo: RepoRow) => reach.kind === "listed" && !reach.repos.some((r) => sameRepo(r.fullName, repo.fullName));
+  const summaries = new Map(
+    repos.map((repo) => {
+      const read = recipes.find((r) => r.repo === repo.fullName) ?? null;
+      return [repo.fullName, summaryOf(repo, read, onboarding.get(repo.fullName) ?? null, warm.find((w) => w.repo === repo.fullName) ?? null, secrets.filter((s) => s.repo === repo.fullName))] as const;
+    }),
+  );
+  // With no explicit `open`, the repository an action just touched and the first one that needs attention start open.
+  const firstAttention = repos.find((repo) => summaries.get(repo.fullName)?.attention)?.fullName;
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const startsOpen = (name: string) => (open !== null ? open.some((o) => same(o, name)) : acted.some((a) => same(a, name)) || name === firstAttention);
   return (
     <SettingsSection title="Registered" action={<span className="text-muted-foreground text-xs tabular-nums">{repos.filter((repo) => repo.enabled).length} of {repos.length} enabled</span>}>
       {repos.length === 0 ? (
@@ -78,15 +96,18 @@ function Registered({
           {repos.map((repo) => {
             const recipe = recipes.find((r) => r.repo === repo.fullName) ?? null;
             const noAccess = lost(repo);
+            const summary = summaries.get(repo.fullName) ?? { parts: [], tone: "off" as const, attention: false };
             return (
               <li key={repo.fullName} aria-label={repo.fullName}>
-                <ConnectionCard
+                <RepoDisclosure
+                  repo={repo.fullName}
+                  defaultOpen={startsOpen(repo.fullName)}
                   header={
                     <ConnectionHeader
                       label={<span className="font-mono text-[13px]">{repo.fullName}</span>}
                       mark={repo.fullName}
-                      tone={noAccess ? "failed" : repo.enabled ? "on" : "off"}
-                      status={repo.enabled ? "Enabled for new jobs" : "Disabled"}
+                      tone={noAccess ? "failed" : summary.tone}
+                      status={<SummaryLine enabled={repo.enabled} parts={summary.parts} />}
                     >
                       {noAccess ? <Badge variant="destructive">GitHub App has no access</Badge> : null}
                       <form action={setRepositoryEnabled}>
@@ -97,6 +118,7 @@ function Registered({
                           {repo.enabled ? "Disable" : "Enable"}
                         </Button>
                       </form>
+                      <RepoDisclosureTrigger repo={repo.fullName} />
                     </ConnectionHeader>
                   }
                 >
@@ -117,13 +139,63 @@ function Registered({
                   <WarmState repo={repo.fullName} hasRecipe={Boolean(recipe?.recipe)} overview={warm.find((w) => w.repo === repo.fullName) ?? null} />
                   <RepoPolicyForm repo={repo.fullName} policy={repo.policy} />
                   <Secrets repo={repo.fullName} recipe={recipe?.recipe?.recipe ?? null} saved={secrets.filter((s) => s.repo === repo.fullName)} />
-                </ConnectionCard>
+                </RepoDisclosure>
               </li>
             );
           })}
         </ul>
       )}
     </SettingsSection>
+  );
+}
+
+type SummaryPart = { text: string; warn?: true };
+
+const RECIPE_SUMMARY: Record<ReturnType<typeof onboardingStateOf>["kind"], SummaryPart> = {
+  unread: { text: "Recipe not read" },
+  ready: { text: "Recipe ready" },
+  invalid: { text: "Recipe invalid", warn: true },
+  needs_recipe: { text: "Needs a recipe", warn: true },
+  writing: { text: "Writing the recipe" },
+  needs_answer: { text: "Onboarding needs you", warn: true },
+  pr_open: { text: "Recipe PR open" },
+  landing: { text: "Recipe PR merged" },
+  failed: { text: "Onboarding failed", warn: true },
+};
+
+const WARM_SUMMARY: Record<WarmStateKind, SummaryPart | null> = {
+  none: null,
+  building: { text: "snapshot building" },
+  ready: { text: "warm snapshot ready" },
+  stale: { text: "snapshot stale" },
+  failed: { text: "snapshot failed", warn: true },
+};
+
+/** The one line a folded repository card shows: recipe, warm snapshot, autonomy and secrets, with what needs the owner marked. */
+function summaryOf(repo: RepoRow, read: RepoRecipe | null, job: OnboardingJobView | null, overview: WarmSnapshotOverview | null, saved: RepoSecretInfo[]): { parts: SummaryPart[]; tone: ConnectionTone; attention: boolean } {
+  const recipe = onboardingStateOf(read && { hash: read.recipe?.hash ?? null, error: read.error, readAt: read.readAt }, job);
+  const missing = missingEnv(read?.recipe?.recipe ?? undefined, saved.map((s) => s.name));
+  const parts = [
+    RECIPE_SUMMARY[recipe.kind],
+    WARM_SUMMARY[warmStateOf(overview)],
+    { text: AUTONOMY_LABEL[repo.policy.autonomy] },
+    missing.length > 0 ? ({ text: `${missing.length} ${missing.length === 1 ? "secret" : "secrets"} missing`, warn: true } as const) : saved.length > 0 ? { text: `${saved.length} ${saved.length === 1 ? "secret" : "secrets"}` } : null,
+  ].filter((part): part is SummaryPart => part !== null);
+  const attention = parts.some((part) => part.warn);
+  return { parts, attention, tone: attention ? "partial" : repo.enabled ? "on" : "off" };
+}
+
+function SummaryLine({ enabled, parts }: { enabled: boolean; parts: SummaryPart[] }) {
+  return (
+    <>
+      <span className="text-foreground">{enabled ? "Enabled" : "Disabled"}</span>
+      {parts.map((part) => (
+        <span key={part.text} className={part.warn ? "text-warning-foreground" : undefined}>
+          {" · "}
+          {part.text}
+        </span>
+      ))}
+    </>
   );
 }
 
@@ -339,6 +411,15 @@ const ON_BASE = "Jobs start from the base snapshot.";
  * built on an older base is shown as stale, since jobs never start from it. Jobs run setup either way, so a warm snapshot
  * only makes setup faster.
  */
+type WarmStateKind = "none" | "building" | "ready" | "stale" | "failed";
+
+function warmStateOf(overview: WarmSnapshotOverview | null): WarmStateKind {
+  if (overview?.newest?.status === "building") return "building";
+  if (overview?.newest?.status === "failed") return "failed";
+  if (overview?.ready) return "ready";
+  return overview?.stale ? "stale" : "none";
+}
+
 function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecipe: boolean; overview: WarmSnapshotOverview | null }) {
   const newest = overview?.newest ?? null;
   const ready = overview?.ready ?? null;
@@ -354,27 +435,23 @@ function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecip
     </>
   ) : null;
   const inUse = readyLine ?? staleLine ?? ON_BASE;
-  let state: "none" | "building" | "ready" | "stale" | "failed" = "none";
+  const state = warmStateOf(overview);
   let line: ReactNode = hasRecipe ? `No warm snapshot yet. ${ON_BASE}` : `No recipe, so no warm snapshot. ${ON_BASE}`;
   if (newest?.status === "building") {
-    state = "building";
     line = (
       <>
         Building since <LocalTime iso={newest.startedAt.toISOString()} /> at main <span className="font-mono">{newest.mainSha.slice(0, 7)}</span>. {inUse}
       </>
     );
   } else if (newest?.status === "failed") {
-    state = "failed";
     line = (
       <>
         Last build failed <LocalTime iso={newest.finishedAt.toISOString()} />. {inUse}
       </>
     );
   } else if (ready) {
-    state = "ready";
     line = readyLine;
   } else if (stale) {
-    state = "stale";
     line = staleLine;
   }
   return (
