@@ -1,7 +1,7 @@
 import type { ExternalSource } from "@factory/core";
 import type { ScanOptions } from "./link";
 
-/** One scan reads at most `maxGets` pages and files at most `maxNewClaims` issues. */
+/** One scan reads at most `maxGets` pages and files or retries at most `maxNewClaims` issues. */
 export const POLL = { maxGets: 60, maxNewClaims: 10 } as const;
 export type PollBudget = { readonly maxGets: number; readonly maxNewClaims: number };
 

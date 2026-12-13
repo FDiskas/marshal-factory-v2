@@ -75,10 +75,13 @@ describe("linearIssues.parse", () => {
     expect(parse(linear.issueDelivery(created.id, "update", alice, { title: "Old title" })), "a title edit").toEqual({ kind: "ignore", why: "other_label" });
   });
 
-  test("an issue moved back to an unstarted state while labeled files again", () => {
+  test("an issue moved back to an unstarted state while labeled files only a new job, so the move never retries a failed one", () => {
     const { linear, alice, parse } = world();
     const issue = linear.seedIssue({ labels: ["factory"], state: "Backlog" });
-    expect(parse(linear.issueDelivery(issue.id, "update", alice, linear.move(issue.id, "Todo", alice).updatedFrom))).toMatchObject({ kind: "file" });
+    expect(parse(linear.issueDelivery(issue.id, "update", alice, linear.move(issue.id, "Todo", alice).updatedFrom))).toMatchObject({ kind: "file", newOnly: true });
+    const relabeled = linear.seedIssue({ labels: ["factory"] });
+    linear.unlabel(relabeled.id, "factory", alice);
+    expect(parse(linear.issueDelivery(relabeled.id, "update", alice, linear.label(relabeled.id, "factory", alice).updatedFrom)), "the label added again may retry").not.toHaveProperty("newOnly");
   });
 
   test("a label change that leaves the issue without the factory label reads as a stop, since the payload names only the labels now", () => {

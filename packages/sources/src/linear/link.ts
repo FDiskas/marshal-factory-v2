@@ -1,4 +1,4 @@
-import { type Actor, jobIdOf, linearActor, type RefOf, type RepoFullName, type SourceNote } from "@factory/core";
+import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type SourceNote } from "@factory/core";
 import { listRepos, principalOfExternal, type Queryable } from "@factory/db";
 import { neutralize } from "@factory/github";
 import { type SourceEvent, taskOf, type UserOf } from "../events";
@@ -23,11 +23,15 @@ const REFUSALS: Readonly<Record<IngestRefusal, string>> = {
   repo_unavailable: "The factory does not work on the repository this issue names. Ask the factory's owner to add and enable it, then remove and add the `factory` label again.",
   not_permitted: "The person who added the `factory` label may not file jobs with the factory. Guests and apps cannot, and neither can a member whose linked factory account has a role that cannot file.",
   no_repo: `The factory could not tell which repository this issue belongs to. Add one label from the \`${REPOSITORY_GROUP}\` group, or ask the factory's owner to set a default repository, then remove and add the \`factory\` label again.`,
+  job_pruned: "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
+  too_many_attempts: `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
 };
+
+const LAST_ATTEMPT = `That was the factory's last attempt at this issue, so it cannot be retried.`;
 
 const quoted = (text: string) => neutralize(text).split("\n").map((line) => `> ${line}`).join("\n");
 
-function noteBody(note: SourceNote, jobUrl: string | null): string | null {
+function noteBody(note: SourceNote, jobUrl: string | null): string {
   switch (note.kind) {
     case "claimed":
       return [
@@ -39,10 +43,17 @@ function noteBody(note: SourceNote, jobUrl: string | null): string | null {
       const ask = options.length > 0 ? "Answer with a comment on this issue: an option number, or your answer in your own words." : "Answer with a comment on this issue.";
       return ["**Marshal Factory** has a question:", quoted(note.text), ...(options.length > 0 ? [options.join("\n")] : []), ask].join("\n\n");
     }
+    case "retried":
+      return `**Marshal Factory** is trying this issue again: attempt ${note.attempt}, on a new branch.${jobUrl ? ` Follow the job at ${jobUrl}.` : ""}`;
     case "failed":
-      return `**Marshal Factory** could not finish this issue because ${note.text}.${jobUrl ? ` The owner can retry it from the dashboard at ${jobUrl}.` : ""}`;
-    case "stage":
-      return null;
+      return [
+        `**Marshal Factory** could not finish this issue because ${note.text}.`,
+        note.last ? LAST_ATTEMPT : `Remove the \`factory\` label and add it again to retry it${jobUrl ? `, or retry it from ${jobUrl}` : ""}.`,
+      ].join("\n\n");
+    case "stopped":
+      return [`**Marshal Factory** stopped working on this issue: the job was stopped${jobUrl ? ` at ${jobUrl}` : ""}.`, note.last ? LAST_ATTEMPT : "Remove the `factory` label and add it again to start a new attempt."].join("\n\n");
+    case "merged":
+      return `**Marshal Factory** merged ${note.url} for this issue.`;
   }
 }
 
@@ -74,10 +85,11 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
     return issue;
   }
 
-  async function labelerFromHistory(ref: LinearRef): Promise<UserOf<"linear"> | null> {
+  /** Null when the issue has no factory label, or its history shows no person adding it. */
+  async function lastLabeled(ref: LinearRef): Promise<{ at: Date; by: UserOf<"linear"> } | null> {
     const label = factoryLabelOf((await client.issue(ref.issue))?.labels ?? []);
     const labeled = label ? (await client.labeling(ref.issue, label.id, [])).labeled : null;
-    return labeled ? linearUser(labeled.by) : null;
+    return labeled && { at: new Date(labeled.at), by: linearUser(labeled.by) };
   }
 
   async function post(ref: LinearRef, marker: string, body: string): Promise<Posted> {
@@ -96,7 +108,7 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
 
   return defineLink("linear", {
     async verify(user, ref, act): Promise<Actor | null> {
-      const person = act === "file" ? ((await labelerFromHistory(ref)) ?? user) : user;
+      const person = act === "file" ? ((await lastLabeled(ref))?.by ?? user) : user;
       const principal = await principalOfExternal(db, "linear", person.id, config.organizationId);
       if (principal) return { actor: principal.actor, role: principal.role };
       if (act === "stop") return { actor: linearActor(person.id, person.name), role: "member" };
@@ -111,11 +123,19 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
       return { open, filed, fileable: open && filed && issue.stateType === "unstarted", title: issue.title, body: issue.body, repo: await routeOf(issue) };
     },
     post: (ref, marker, body) => post(ref, marker, body),
-    async note(ref, marker, note, { jobUrl }) {
-      const body = noteBody(note, jobUrl);
-      return body === null ? null : post(ref, marker, body);
-    },
+    note: (ref, marker, note, { jobUrl }) => post(ref, marker, noteBody(note, jobUrl)),
+    mark: async () => {},
     refusal: (reason) => REFUSALS[reason],
+    async lastFiled(ref) {
+      const labeled = await lastLabeled(ref);
+      return labeled && { ...labeled, bot: false };
+    },
+    async retryNote(ref, by, since) {
+      const { comments } = await client.commentsSince(ref.issue, since, null);
+      const latest = comments.filter((c) => c.author?.id === by.id && !isFactoryCommentId(c.id)).sort(byCreatedAt).at(-1);
+      const note = latest?.body.trim() ?? "";
+      return note ? clipText(note, NOTE_MAX) : null;
+    },
     scan: (targets, options) => scanIssues(client, targets, options, budget, readIssue),
   });
 }

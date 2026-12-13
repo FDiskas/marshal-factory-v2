@@ -18,7 +18,8 @@ export type IgnoreWhy = z.infer<typeof IgnoreWhy>;
 
 /** JSON-safe, because it travels as a task argument. */
 export const SourceEvent = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("file"), ref: SourceRef, repo: RepoFullName.nullable(), task: z.string(), by: SourceUser }),
+  /** `newOnly`: the event can file only a thread with no job, such as a Linear issue moved into an unstarted state with its label kept, so it never retries a failed one. */
+  z.strictObject({ kind: z.literal("file"), ref: SourceRef, repo: RepoFullName.nullable(), task: z.string(), by: SourceUser, newOnly: z.literal(true).optional() }),
   z.strictObject({ kind: z.literal("stop"), ref: SourceRef, why: z.enum(["unlabeled", "closed", "unfiled"]), by: SourceUser.nullable() }),
   z.strictObject({ kind: z.literal("answer"), ref: SourceRef, replyId: z.string(), body: z.string(), at: z.iso.datetime({ offset: true }), by: SourceUser }),
   z.strictObject({ kind: z.literal("ignore"), why: IgnoreWhy }),

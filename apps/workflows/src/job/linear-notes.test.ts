@@ -140,12 +140,12 @@ describeDb("notes on a job's Linear issue", () => {
     expect(question).toContain("@​alice");
   });
 
-  test("a failed job gets one failure note pointing to the dashboard retry", async () => {
+  test("a failed job gets one failure note that says how to retry by relabeling", async () => {
     const f = await filed();
     await record(f.turn, [{ kind: "turn_ended", outcome: "failed_agent", lastSeq: 0, costUsd: null }]);
     await run(f.job);
     await run(f.job);
-    expect(notesOn(f.issue)).toEqual([expect.stringContaining("is working on this issue"), expect.stringContaining("could not finish this issue because a turn failed: the agent failed. The owner can retry it from the dashboard")]);
+    expect(notesOn(f.issue)).toEqual([expect.stringContaining("is working on this issue"), expect.stringContaining("could not finish this issue because a turn failed: the agent failed.\n\nRemove the `factory` label and add it again to retry it, or retry it from https://")]);
   });
 
   test("a crash between the comment and effect.finished edits the comment on the replay instead of posting another", async () => {

@@ -36,7 +36,6 @@ function labelAdded(payload: LinearPayload, labelId: string): boolean {
   return Array.isArray(before) && !before.includes(labelId);
 }
 
-const filingChange = (payload: LinearPayload, labelId: string) => payload.action === "create" || labelAdded(payload, labelId) || changed(payload, "stateId");
 
 function issueEvent(payload: LinearPayload): SourceEvent {
   const issue = LinearIssueData.safeParse(payload.data);
@@ -48,9 +47,12 @@ function issueEvent(payload: LinearPayload): SourceEvent {
   if (state && CLOSED_STATE_TYPES.has(state) && changed(payload, "stateId")) return { kind: "stop", ref, why: "closed", by };
   const label = factoryLabelOf(issue.data.labels);
   if (!label) return changed(payload, "labelIds") ? { kind: "stop", ref, why: "unlabeled", by } : ignore("other_label");
-  if (state !== "unstarted" || !filingChange(payload, label.id)) return ignore("other_label");
+  const relabeled = labelAdded(payload, label.id);
+  if (state !== "unstarted" || !(relabeled || payload.action === "create" || changed(payload, "stateId"))) return ignore("other_label");
   if (!by) return ignore("bot");
-  return { kind: "file", ref, repo: null, task: taskOf(issue.data.title, issue.data.description ?? ""), by };
+  const task = taskOf(issue.data.title, issue.data.description ?? "");
+  // Only a label newly added retries a failed job, so a failed job's issue can move back to an unstarted state without retrying it.
+  return relabeled ? { kind: "file", ref, repo: null, task, by } : { kind: "file", ref, repo: null, task, by, newOnly: true };
 }
 
 function commentEvent(payload: LinearPayload): SourceEvent {

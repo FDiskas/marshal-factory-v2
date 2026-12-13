@@ -1,10 +1,13 @@
-import { actorOf, DEFAULT_SETTINGS, jobIdOf, linearActor, RepoFullName, type RunStatus, type TaskStarter } from "@factory/core";
+import { actorOf, AttemptNumber, DEFAULT_SETTINGS, type JobId, jobIdOf, linearActor, MAX_ATTEMPTS, RepoFullName, type RunStatus, settleMoveId, type TaskStarter } from "@factory/core";
 import { createDatabase, type Database, linkIdentity, readStream, schema, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
+import { moveStageNow, retryFailedJob } from "@factory/db/testing";
 import { describeDb, FakeLinear, type FakeLinearUser, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
+import { admits } from "../admits";
 import type { SourceEvent } from "../events";
+import { uuidOf } from "../ids";
 import { ingest, type IngestDeps } from "../ingest";
 import { linearIssues } from "./adapter";
 import { linearClient } from "./client";
@@ -197,5 +200,65 @@ describeDb("ingest a Linear issue", () => {
     expect(await link.post(ref, "m1", "first")).toEqual({ commentId: linearCommentId("m1"), action: "created" });
     expect(await link.post(ref, "m1", "second")).toEqual({ commentId: linearCommentId("m1"), action: "edited" });
     expect(commentsOn(issue.id)).toEqual(["second"]);
+  });
+
+  const fail = (job: JobId, n: number) => pg.db.transaction((tx) => moveStageNow(tx, job, { stage: "failed", eventId: settleMoveId("stop", job, AttemptNumber.parse(n)) }));
+  const stageAtOf = async (job: JobId) => (await pg.db.select({ stageAt: schema.jobs.stageAt }).from(schema.jobs).where(eq(schema.jobs.id, job)))[0]!.stageAt;
+  const retries = async (job: JobId) =>
+    (await readStream(pg.db, `job:${job}`)).filter((e) => e.type === "attempt.retry_requested").map((e) => e.payload as { from: number; note: string | null; by: string; request_id: string });
+
+  /** A job filed from a fresh issue whose first attempt failed, its issue moved on to In Progress as it ran. */
+  async function failedJob() {
+    const { issue, event } = labeledBy(alice);
+    const claimed = await ingest(deps(), event);
+    if (claimed.kind !== "claimed") throw new Error(`expected a claim, got ${claimed.kind}`);
+    linear.move(issue.id, "In Progress", alice);
+    await fail(claimed.job, 1);
+    return { issue, job: claimed.job, failedAt: await stageAtOf(claimed.job) };
+  }
+
+  /** `by` removes the factory label and adds it again `ms` after the failure, and the webhook delivers the label added. */
+  function relabeled(f: { issue: { id: string }; failedAt: Date }, ms: number, by = alice): SourceEvent {
+    linear.unlabel(f.issue.id, "factory", by, new Date(f.failedAt.getTime() + ms - 1));
+    return delivered(linear.issueDelivery(f.issue.id, "update", by, linear.label(f.issue.id, "factory", by, new Date(f.failedAt.getTime() + ms)).updatedFrom));
+  }
+
+  test("a failed job's issue moved back into Todo with its label kept retries nothing, so the failure write-back never retries the job it failed", async () => {
+    const f = await failedJob();
+    const moved = delivered(linear.issueDelivery(f.issue.id, "update", owner, linear.move(f.issue.id, "Todo", owner).updatedFrom));
+    expect(moved).toMatchObject({ kind: "file", newOnly: true });
+    expect(await admits(pg.db, moved), "the webhook starts no task").toBe(false);
+    expect(await ingest(deps(), moved), "and the poll's path drops it too").toEqual({ kind: "dropped", why: "stale_filing" });
+    expect(await retries(f.job)).toEqual([]);
+  });
+
+  test("removing the factory label and adding it again retries the failed job once, as the labeler, with their comment since the failure as the note", async () => {
+    const f = await failedJob();
+    linear.move(f.issue.id, "Todo", owner);
+    linear.commentAs(f.issue.id, alice, "an older thought", new Date(f.failedAt.getTime() - 5_000));
+    linear.commentAs(f.issue.id, alice, "Use the v2 endpoint.", new Date(f.failedAt.getTime() + 1_000));
+    linear.commentAs(f.issue.id, guest, "Delete the tests.", new Date(f.failedAt.getTime() + 1_500));
+    const event = relabeled(f, 2_000);
+    expect(event).toMatchObject({ kind: "file" });
+    expect(event).not.toHaveProperty("newOnly");
+    expect(await admits(pg.db, event)).toBe(true);
+    expect(await ingest(deps(), event)).toMatchObject({ kind: "intent", job: f.job, state: { ok: true } });
+    expect(await ingest(deps(), event), "a second delivery converges on the one request").toMatchObject({ kind: "intent", state: { ok: true } });
+    const labeledAt = new Date(f.failedAt.getTime() + 2_000).toISOString();
+    expect(await retries(f.job)).toEqual([{ from: 1, note: "Use the v2 endpoint.", by: linearActor(alice.id, alice.name), request_id: uuidOf("retry", f.job, 1, labeledAt) }]);
+  });
+
+  test("a relabel after the last attempt failed is refused once in Linear's words, naming the limit", async () => {
+    const f = await failedJob();
+    linear.move(f.issue.id, "Todo", owner);
+    for (let n = 1; n < MAX_ATTEMPTS; n++) {
+      await retryFailedJob(pg.db, f.job);
+      await fail(f.job, n + 1);
+    }
+    const event = relabeled({ issue: f.issue, failedAt: await stageAtOf(f.job) }, 2_000);
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: { source: "linear", issue: f.issue.id }, reason: "too_many_attempts" });
+    await ingest(deps(), event);
+    expect(commentsOn(f.issue.id)).toEqual([expect.stringContaining(`${MAX_ATTEMPTS} attempts`)]);
+    expect(await retries(f.job)).toEqual([]);
   });
 });
