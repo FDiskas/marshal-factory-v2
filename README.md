@@ -48,7 +48,9 @@ The steps take about 15 minutes. Most of that time is the first build and the sa
 
 ### Point sign-in at your dashboard
 
-GitHub OAuth apps have no manifest flow and no API, and Render picks the dashboard URL when it creates the service, often with a random suffix. So the OAuth app can only name the real URL after the first deploy.
+GitHub sends the sign-in callback only to the URL registered on the OAuth app. Render picks the dashboard URL when it creates the service, often with a random suffix, and GitHub OAuth apps have no manifest flow and no API. So you can register the real URL only after the first deploy. You do this edit once.
+
+Signing in through the GitHub App instead would not remove this step. The App is private to your account, and GitHub lets only the account that owns a private App authorize it, so the people you invite could not sign in. [Why sign-in keeps its own OAuth app](docs/architecture.md#why-sign-in-keeps-its-own-oauth-app) has the details.
 
 1. Open the OAuth app in [GitHub developer settings](https://github.com/settings/developers).
 2. Set **Homepage URL** to the dashboard URL.

@@ -623,6 +623,17 @@ The GitHub App is created with the manifest flow from the owner-only page `/setu
 
 An App made before the factory read issues lacks the issues permission and the two issue events. The setup page lists what is missing. The App owner adds `issues: write` and ticks `issues` and `issue_comment` in the App's settings, because no API changes an App's events. Then each installation's owner approves the new permission on GitHub. Until then the factory files no issue.
 
+### Why sign-in keeps its own OAuth app
+
+After the first deploy, the deployer edits the sign-in OAuth app on GitHub so its callback URL names the dashboard. A GitHub App created from a manifest could carry that URL itself in `callback_urls`, because the setup page derives every URL in the manifest from the base URL. Sign-in through the App's user authorization would then remove the edit. The factory does not do this, for four reasons:
+
+- **Members could not sign in.** The manifest makes the App private (`public: false`), and the callback refuses an App that the signed-in owner's personal account does not own (`wrong_owner`). GitHub lets only the owning account, or members of the owning organization, authorize a private App ([GitHub docs](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/making-a-github-app-public-or-private)). So GitHub would refuse every invited member. A public App lets any GitHub account install it and send the factory webhooks. An App owned by an organization breaks the owner check, because the callback cannot tell which person in the organization created it.
+- **The App would have to exist before anyone signs in.** `/setup/github-app` calls `requireCan("change_settings")`, so the first App would need an unauthenticated manifest flow that is open while no owner is bound. That flow is safe only if its callback stores nothing unless the App's owner matches `FACTORY_OWNER_GITHUB_LOGIN` and `FACTORY_OWNER_GITHUB_ID`. It adds an unauthenticated write path in front of the owner binding.
+- **Sign-in would depend on sealed secrets.** The App's client secret is sealed in `github_app`. If `FACTORY_ENCRYPTION_KEY` is lost, the App is deleted, or its secret is regenerated on GitHub, nobody without a passkey can sign in, and no code path replaces the stored App. Today the same loss costs the App, and the owner still signs in through the OAuth app.
+- **Existing deploys keep the OAuth app anyway.** Their Apps have no callback URL, and no GitHub API adds one. The web app would carry two sign-in paths, and `createAuth` would read its GitHub credentials from a database row instead of the environment.
+
+Removing the edit needs all of these: a way for members to authorize the App (a public App that ignores installations on repos the factory does not track), the owner-checked bootstrap, a sign-in config read from `github_app` with the environment as a fallback, and a way to replace a broken App. That is a larger auth change than one edit per deploy is worth.
+
 ## 11. Future: the terminal
 
 Not part of V2. The design keeps the door open:
