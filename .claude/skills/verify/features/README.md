@@ -13,7 +13,7 @@ This directory is the maintained source for verifying the dashboard's user-facin
 
 - Navigate with paths relative to `VERIFY_BASE_URL`. Encode job ids with `encodeURIComponent`, because they contain a colon.
 - Use roles and accessible names, as each feature file lists them. Run `bun .claude/skills/verify/scripts/drive.ts <path>` to read the live ARIA tree when a name has changed.
-- The sidebar is the page's `banner` landmark, so scope a nav link with `getByRole("banner").getByRole("link", { name })`. Below the `md` breakpoint it moves into a sheet that `Open navigation` opens. `Sign out` and `Account` sit in the menu that the `Account menu for <login>` button opens.
+- The sidebar is the page's `banner` landmark, so scope a nav link with `getByRole("banner").getByRole("link", { name })`. Below the `md` breakpoint it moves into a sheet that `Open navigation` opens. `Sign out` and `Account` (`/settings/account`) sit in the menu that the `Account menu for <login>` button opens. Settings pages scope their section links with `getByRole("navigation", { name: "Settings sections" })`.
 - Wait on visible text or a role, not on a fixed delay. A turn on the default fixture takes about 30 s at 400 ms per frame.
 - Pair each UI proof with a read through `scripts/db.sh`.
 
@@ -36,12 +36,12 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Inbox and activity](./inbox-and-activity.md) covers the Inbox items and the activity log of what people did.
 - [Sign-in and the owner gate](./auth.md) covers signed-out redirects, 401s on streams, the owner binding, refused accounts and passkeys.
 - [Slack](./slack.md) covers `/setup/slack`, the optional checklist step, and the signed `/factory` and shortcut requests.
-- [Linked accounts](./account-links.md) covers linking a Slack or Linear account on `/account`, the fake identity provider, and what a link never does.
+- [Linked accounts](./account-links.md) covers linking a Slack or Linear account on `/settings/account`, the fake identity provider, and what a link never does.
 - [Linear connection](./linear.md) covers connecting Linear on `/setup/linear`, the optional setup step, and the Linear webhook route against a fake Linear.
 - [Members and invites](./members.md) covers inviting by GitHub login, joining through the link, what a member may do, revoking, removing and the seat rows in the activity log.
-- [Connections](./connections.md) covers the Connect page for harness credentials.
+- [Connections](./connections.md) covers the Harnesses settings page (`/settings/harnesses`) for harness credentials.
 - [Repositories](./repositories.md) covers adding, disabling and enabling repositories, each repository's policy (autonomy, cap, default harness), the recipe read from each repository's main, and the webhook that disables a repository the GitHub App lost.
-- [Workspace settings](./settings.md) covers the `/settings` page, the `settings` row and its `settings.changed` facts, the New job form's preset and the member's 404.
+- [Workspace settings](./settings.md) covers the Settings area and its section nav, the General section on `/settings`, the `settings` row and its `settings.changed` facts, the New job form's preset and the member's 404.
 - [Spend](./spend.md) covers the model spend, tokens and not metered per turn, and the sandbox compute estimate, on the board card and the job page, and the `/spend` page by agent, model and repository.
 - [Jobs list](./jobs-list.md) covers the `/jobs` table, its filters in the URL, its pages and `jobs.claimed_at`.
 - [Base snapshot](./base-snapshot.md) covers the dashboard card for the base sandbox snapshot and its `Build again` button.

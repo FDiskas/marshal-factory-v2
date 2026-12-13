@@ -71,7 +71,7 @@ function description(spec: HarnessSpec, connection: ConnectionInfo | null): Reac
   if (spec.serverKey) {
     return <span data-server-key>Without a connection, {spec.label} runs on the factory&apos;s server key through the model proxy, which meters every call.</span>;
   }
-  return "Not connected";
+  return null;
 }
 
 export function ProviderCard({ spec, provider, connection, login, now }: { spec: HarnessSpec; provider: ProviderId; connection: ConnectionInfo | null; login: LoginRow | null; now: Date }) {

@@ -88,7 +88,7 @@ try {
 
   const active = (await rows("select count(*) from members where login = 'hubot' and state = 'active'")) === "1";
   const invite = active ? null : await (async () => {
-    await owner.page.goto("/members");
+    await owner.page.goto("/settings/members");
     await owner.page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
     await owner.page.getByRole("button", { name: "Invite" }).click();
     return new URL(await owner.page.getByTestId("invite-link").inputValue()).pathname.split("/").at(-1) ?? "";

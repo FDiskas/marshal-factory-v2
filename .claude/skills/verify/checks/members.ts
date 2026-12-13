@@ -9,7 +9,7 @@ const RUN_DIR = realpathSync(process.env.VERIFY_RUN_DIR ?? join(REPO_ROOT, ".ver
 const db = join(import.meta.dir, "../scripts/db.sh");
 const signInScript = join(import.meta.dir, "../scripts/sign-in.ts");
 const task = `verify members ${new Date().toISOString()}`;
-const OWNER_ONLY = ["/connect", "/setup/github-app", "/members", "/repos", "/settings"];
+const OWNER_ONLY = ["/settings", "/settings/harnesses", "/settings/members", "/settings/integrations", "/setup/github-app", "/repos"];
 
 /** Runs sign-in.ts with only the run's env, as up.sh does, and returns where GitHub's callback sent the browser. */
 async function signIn(who: string, out: string, invite?: string): Promise<{ ok: boolean; output: string }> {
@@ -23,7 +23,7 @@ const rows = async (query: string) => (await $`${db} rows ${query}`.text()).trim
 
 async function inviteOnMembersPage(owner: Dashboard, login: string, step: string): Promise<string> {
   const { page, capture } = owner;
-  await page.goto("/members");
+  await page.goto("/settings/members");
   await page.getByRole("textbox", { name: "GitHub login" }).fill(login);
   await page.getByRole("button", { name: "Invite" }).click();
   const link = await page.getByTestId("invite-link").inputValue();
@@ -34,7 +34,7 @@ async function inviteOnMembersPage(owner: Dashboard, login: string, step: string
 const tokenOf = (link: string) => new URL(link).pathname.split("/").at(-1) ?? "";
 
 async function seatRow(owner: Dashboard, login: string) {
-  await owner.page.goto("/members");
+  await owner.page.goto("/settings/members");
   return owner.page.getByRole("table", { name: "Members" }).locator(`tr[data-login="${login}"]`);
 }
 
@@ -113,6 +113,10 @@ try {
     expect(response?.status() === 404, `${path} answers 404 to a member`, { status: response?.status() });
   }
   await member.capture("07-hubot-owner-page-404");
+  const account = await page.goto("/settings/account");
+  expect(account?.status() === 200, "a member opens their own account settings", { status: account?.status() });
+  expect((await page.getByRole("navigation", { name: "Settings sections" }).count()) === 0, "a member's settings show no section nav, since Account is their only section");
+  await member.capture("07b-hubot-account-settings", "main");
 
   await removeOnMembersPage(owner, "hubot", "Remove", "08-owner-removed-hubot");
   expect((await rows("select count(*) from sessions s join accounts a on a.user_id = s.user_id where a.account_id = '480938'")) === "0", "hubot has no session left");

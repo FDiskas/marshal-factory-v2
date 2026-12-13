@@ -1,6 +1,6 @@
 # Connections
 
-The Connect page lists the harnesses a job can run on and lets the owner save an API key, paste a Claude `claude setup-token` token, or start a subscription sign-in for each provider. Saved keys are sealed and never shown again. The job form disables a harness that has no connection.
+The Harnesses settings page (`/settings/harnesses`) lists the harnesses a job can run on and lets the owner save an API key, paste a Claude `claude setup-token` token, or start a subscription sign-in for each provider. Saved keys are sealed and never shown again. The job form disables a harness that has no connection.
 
 ## Sub-features
 
@@ -12,7 +12,7 @@ The Connect page lists the harnesses a job can run on and lets the owner save an
 
 ## How to get to it (user POV)
 
-- Choose `Connect` in the sidebar.
+- Choose `Settings` in the sidebar, then `Harnesses`. `/connect` redirects there.
 
 ## Driving it with Playwright
 
@@ -20,7 +20,7 @@ Preconditions:
 
 - Baseline from the README.
 
-- **List.** Open `/connect`. The Claude card (`[data-harness="claude"]`) reads `Server key`, and each other provider reads `Not connected`.
+- **List.** Open `/settings/harnesses`. The Claude card (`[data-harness="claude"]`) reads `Server key`, and each other provider reads `Not connected`.
 - **Token.** In the Claude card fill `#claude-setup-token` with `sk-ant-oat01-` plus at least 20 characters and click `Save` in `form[data-credential-form="setup_token"]`. A status reads `Claude Code subscription token saved.`, and the card has `data-connected="subscription"`. A pasted `sk-ant-api…` value is refused with `That is an Anthropic API key.`
 - **Save a key.** Fill the `API key` textbox in the Codex section (placeholder `Codex API key`) with a fake value, and click the `Save` button in the same form. A status reads `Codex API key saved.`, and the section reads `API key · key ending <last 4> Connected`.
 - **Form.** Open `/`. The `Harness` combobox lists `Codex` without `(not connected)`, and it is enabled.

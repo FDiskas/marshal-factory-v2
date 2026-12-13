@@ -128,7 +128,7 @@ try {
   expect((await policyRow()).startsWith("off|"), "the replayed action post works for the owner", { status: ownerReplay.status(), row: await policyRow() });
   const factsBeforeMember = await policyFacts();
 
-  await page.goto("/members");
+  await page.goto("/settings/members");
   await page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
   await page.getByRole("button", { name: "Invite" }).click();
   const link = await page.getByTestId("invite-link").inputValue();
@@ -149,7 +149,7 @@ try {
   await page.getByRole("button", { name: `Disable ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} disabled.`).waitFor();
 
-  await page.goto("/members");
+  await page.goto("/settings/members");
   const seat = page.getByRole("table", { name: "Members" }).locator('tr[data-login="hubot"]');
   await seat.getByRole("button", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
