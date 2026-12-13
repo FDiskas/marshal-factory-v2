@@ -1,6 +1,6 @@
 # Members and invites
 
-The owner invites a teammate by GitHub login on `/members` and copies a link that is shown once. The teammate opens the link, signs in with GitHub as that login, and becomes a member: they file, answer, steer, take over and merge, but `/connect`, `/setup/github-app`, `/members`, `/repos` and `/settings` answer 404 and the sidebar shows none of those links. The owner can revoke an open invite, remove a member, or make a new link for an invited or removed login. Removing a member signs them out at once and hands back every job they drive. Every invite, join, revoke and removal is a row in the activity log.
+The owner invites a teammate by GitHub login on `/settings/members` and copies a link that is shown once. The teammate opens the link, signs in with GitHub as that login, and becomes a member: they file, answer, steer, take over and merge, but `/settings`, `/settings/harnesses`, `/settings/members`, `/settings/integrations`, `/setup/github-app` and `/repos` answer 404 and the sidebar shows none of those links. A member opens `/settings/account` from the account menu and sees no section nav, because Account is their only section. The owner can revoke an open invite, remove a member, or make a new link for an invited or removed login. Removing a member signs them out at once and hands back every job they drive. Every invite, join, revoke and removal is a row in the activity log.
 
 ## Sub-features
 
@@ -14,7 +14,7 @@ The owner invites a teammate by GitHub login on `/members` and copies a link tha
 
 ## How to get to it (user POV)
 
-- As the owner, choose `Members` in the sidebar, type a GitHub login and choose `Invite`. Copy the link and send it.
+- As the owner, choose `Settings` in the sidebar, then `Members`, type a GitHub login and choose `Invite`. Copy the link and send it.
 - As the invitee, open the link and choose `Sign in with GitHub`.
 - As the owner, choose `Revoke`, `Remove` or `New link` on a row.
 
@@ -31,7 +31,7 @@ Preconditions:
 
 ## Gotchas
 
-- The token is never stored, not even in the OAuth state (`verifications` holds its sha256), so a reload of `/members` no longer shows the link. Use `New link` for another one; it replaces the old token.
+- The token is never stored, not even in the OAuth state (`verifications` holds its sha256), so a reload of `/settings/members` no longer shows the link. Use `New link` for another one; it replaces the old token.
 - A removed member's sessions are deleted with the removal, so their next request lands on `/sign-in` (signed out), not on `/sign-in/error`. The refusal shows on their next sign-in.
-- `FACTORY_OWNER_GITHUB_LOGIN` (`octocat` locally) cannot be invited. Its row on `/members` comes from the setting, not from a seat.
+- `FACTORY_OWNER_GITHUB_LOGIN` (`octocat` locally) cannot be invited. Its row on `/settings/members` comes from the setting, not from a seat.
 - The hand back commits with the removal, so the job's `driver` is null as soon as the row says `removed`. `db.sh sql "select id, driver from jobs"` shows it; there is no second step to wait for.

@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { redirect } from "next/navigation";
-import * as services from "../../../services";
+import * as services from "../../../../services";
 
 const keys = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: randomBytes(32).toString("base64") });
 let signedIn: { id: string } | null = null;
@@ -13,10 +13,10 @@ let database: Database | undefined;
 const started: { task: string; args: unknown[]; key: string }[] = [];
 let startFails = false;
 
-mock.module("../../../principal", () => ({
+mock.module("../../../../principal", () => ({
   requireCan: async () => signedIn ?? redirect("/sign-in"),
 }));
-mock.module("../../../services", () => ({
+mock.module("../../../../services", () => ({
   ...services,
   db: () => {
     if (!database) throw new Error("the action reached the database");
@@ -86,7 +86,7 @@ describeDb("the Connect screen's saveApiKey action", () => {
     signedIn = { id: "owner-1" };
     const location = await redirectOf(saveApiKey({ error: null }, keyForm("  sk-test-p4-savedkey00004f2a\n")));
 
-    expect(location).toBe("/connect?result=saved&provider=codex");
+    expect(location).toBe("/settings/harnesses?result=saved&provider=codex");
     expect(await listConnections(database!.db)).toEqual([{ provider: "codex", method: "api_key", hint: "key ending 4f2a", updatedAt: expect.any(Date) }]);
     const [row] = await database!.db.select().from(schema.connections);
     expect<string | undefined>(row?.updatedBy).toBe("user:owner-1");
@@ -114,13 +114,13 @@ describeDb("the Connect screen's saveApiKey action", () => {
 
   test("an owner's setup token is saved as Claude's subscription and only its hint comes back", async () => {
     signedIn = { id: "owner-1" };
-    expect(await redirectOf(saveSetupToken({ error: null }, tokenForm(`  ${TOKEN}\n`)))).toBe("/connect?result=token_saved&provider=claude");
+    expect(await redirectOf(saveSetupToken({ error: null }, tokenForm(`  ${TOKEN}\n`)))).toBe("/settings/harnesses?result=token_saved&provider=claude");
     expect(await listConnections(database!.db)).toEqual([{ provider: "claude", method: "subscription", hint: "token ending 8b2e", updatedAt: expect.any(Date) }]);
   });
 
   test("startLogin starts no device sign-in for Claude", async () => {
     signedIn = { id: "owner-1" };
-    expect(await redirectOf(startLogin(providerForm("claude")))).toBe("/connect");
+    expect(await redirectOf(startLogin(providerForm("claude")))).toBe("/settings/harnesses");
     expect(started).toEqual([]);
     expect(await database!.db.select().from(schema.connectionLogins)).toEqual([]);
   });
@@ -137,9 +137,9 @@ describeDb("the Connect screen's saveApiKey action", () => {
     expect(started).toEqual([]);
 
     signedIn = { id: "owner-1" };
-    expect(await redirectOf(startLogin(providerForm("grok")))).toBe("/connect");
+    expect(await redirectOf(startLogin(providerForm("grok")))).toBe("/settings/harnesses");
     startFails = true;
-    expect(await redirectOf(startLogin(providerForm("grok")))).toBe("/connect");
+    expect(await redirectOf(startLogin(providerForm("grok")))).toBe("/settings/harnesses");
     const logins = await database!.db.select().from(schema.connectionLogins);
     expect(logins).toHaveLength(1);
     const id = logins[0]!.id;
@@ -149,11 +149,11 @@ describeDb("the Connect screen's saveApiKey action", () => {
     startFails = false;
     const cancel = new FormData();
     cancel.set("login", id);
-    expect(await redirectOf(cancelSignIn(cancel))).toBe("/connect");
+    expect(await redirectOf(cancelSignIn(cancel))).toBe("/settings/harnesses");
     expect((await database!.db.select().from(schema.connectionLogins))[0]?.state).toBe("cancelled");
 
     startFails = true;
-    expect(await redirectOf(startLogin(providerForm("grok")))).toBe("/connect");
+    expect(await redirectOf(startLogin(providerForm("grok")))).toBe("/settings/harnesses");
     const [fresh] = await database!.db.select().from(schema.connectionLogins).where(eq(schema.connectionLogins.state, "failed"));
     expect(fresh, "the press that opened the row ends it when the task will not start").toMatchObject({ provider: "grok", error: "The sign-in could not start. Try again." });
   });

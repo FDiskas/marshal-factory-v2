@@ -2,6 +2,8 @@
 
 The owner sets the factory-wide defaults on `/settings`: the default harness, the default model, the most jobs that may run at once, and the compute rate. A job whose request names no harness, such as one filed from a GitHub issue with no `agent:` or `model:` label in a repo with no default, runs on the default harness and model, and the New job form starts on them. A job past the cap waits at queued until a running one ends. Each save that changes something is one `settings.changed` fact and one row in the activity log. A member gets 404 on `/settings` and sees no Settings link.
 
+`/settings` is the General section of one Settings area. `apps/web/src/app/(dashboard)/settings/layout.tsx` frames every section, and `SETTINGS_SECTIONS` in `apps/web/src/components/settings/sections.ts` lists them with the permission each needs: General (`/settings`), Harnesses (`/settings/harnesses`, see [Connections](./connections.md)), Members (`/settings/members`, see [Members](./members.md)), Integrations (`/settings/integrations`) and Account (`/settings/account`, open to everyone). The section nav is a column on wide screens and a row of pills under `md`; a person with one section sees no nav. Integrations lists the GitHub App, Linear and Slack with a status from the setup checklist's steps and a link to each setup page. `/connect`, `/members` and `/account` redirect to their sections (`apps/web/next.config.ts`).
+
 ## Sub-features
 
 - `settings-save` writes the `settings` row and appends one `settings.changed` on the `settings:workspace` stream, naming only the changed settings as `from` and `to`. Local.
@@ -13,6 +15,7 @@ The owner sets the factory-wide defaults on `/settings`: the default harness, th
 - `settings-cap` holds a job at queued when the row's cap is reached. Covered by `packages/sources/src/intake.test.ts`; locally every turn replays the same recording, so a check would only restate that test.
 - `settings-activity` lists `octocat changed the settings` with the changes as its detail. Local.
 - `settings-owner-only` gives a member 404 on `/settings` and no sidebar link. Local, with hubot signed in through an invite.
+- `settings-save-bar` is the sticky bar at the foot of the General form. It reads `Unsaved changes` with `Discard` once a field differs from the saved row, so switching a field away and back clears it, and holds the save result otherwise. Save stays enabled, so a save with nothing changed still answers. Local.
 
 ## How to get to it (user POV)
 
@@ -26,7 +29,7 @@ Preconditions:
 - Baseline from the README, on a fresh run: `up.sh`'s `db:migrate` creates the row as `claude`, no model, 3 jobs. `bun .claude/skills/verify/checks/settings.ts` runs every local sub-feature in about 10 s, and puts the defaults back at the end.
 
 - **Form.** `getByRole("form", { name: "Settings" })` holds `getByRole("combobox", { name: "Default harness" })`, `getByRole("combobox", { name: "Default model" })` (its empty value is `Harness default`), `getByRole("spinbutton", { name: "Max running jobs" })`, `getByRole("spinbutton", { name: "Compute rate (USD an hour)" })` and `getByRole("button", { name: "Save" })`.
-- **Result.** `Saved.` or `Nothing changed.` is a `status` span; a refusal is the form's `alert`. The Save button's spinner is an `svg` with role `status`, so read `[role=status]:not(svg)`.
+- **Result.** The save bar holds one `status` paragraph whose text changes: `No unsaved changes`, `Unsaved changes`, then `Saved.`, `Nothing changed.` or the refusal. A refusal keeps the edits and `Discard`. Read the result as `[data-save-bar] [role=status]:not(svg)` filtered to text without `unsaved changes`; the Save button's spinner is an `svg` with role `status`.
 - **Database.** `db.sh rows "select default_harness, default_model, max_running, compute_usd_per_hour from settings"` and `db.sh sql "select stream_version, payload from events where stream = 'settings:workspace'"`.
 
 ## Gotchas

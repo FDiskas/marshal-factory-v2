@@ -102,7 +102,7 @@ try {
   expect(composer.status === 200 && JSON.stringify(composerBody).includes(`"value":"${REPO}"`), "a signed /factory from the linked owner answers with the composer, through the public path", { status: composer.status });
   const prompt = await post(slack.command("U0STRANGER", "let me in"));
   const promptBody = (await prompt.json()) as Record<string, unknown>;
-  expect(JSON.stringify(promptBody).includes("/account#linked-accounts") && !JSON.stringify(promptBody).includes("U0STRANGER"), "an unlinked user gets the link prompt, without their Slack id");
+  expect(JSON.stringify(promptBody).includes("/settings/account#linked-accounts") && !JSON.stringify(promptBody).includes("U0STRANGER"), "an unlinked user gets the link prompt, without their Slack id");
   expect((await post(slack.command("U0OCTO", "", { secret: "f".repeat(32) }))).status === 401, "a bad signature is refused");
   expect((await fetch(new URL("/api/slack/commands", env.VERIFY_BASE_URL), { method: "POST", body: "command=%2Ffactory" })).status === 401, "an unsigned request is refused");
   await page.goto("/health");

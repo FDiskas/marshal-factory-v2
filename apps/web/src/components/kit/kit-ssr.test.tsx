@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { KbdHint } from "./kbd-hint";
-import { SettingsRow, SettingsRows, SettingsSection } from "./settings";
+import { SettingsRow, SettingsRows, SettingsSection, settingsHelpId } from "./settings";
 import { Stat, StatsStrip } from "./stats";
 
 describe("StatsStrip", () => {
@@ -49,6 +49,29 @@ describe("SettingsRow", () => {
     expect(html).toMatch(/<label[^>]*for="model"[^>]*>Model<\/label>/);
     expect(html).toContain("Used when a job names none.");
     expect(html).toMatch(/<p[^>]*>Plain row<\/p><\/div><\/div>/);
+  });
+
+  test("the control it names is described by the help", () => {
+    const html = renderToStaticMarkup(
+      <SettingsRow help="Used when a job names none." htmlFor="model" label="Model">
+        <input id="model" aria-describedby={settingsHelpId("model")} />
+      </SettingsRow>,
+    );
+    const describedBy = html.match(/<input[^>]*aria-describedby="([^"]+)"/)?.[1];
+    expect(describedBy).toBeDefined();
+    expect(html).toContain(`id="${describedBy}" class="mt-0.5 text-pretty text-muted-foreground text-xs">Used when a job names none.</div>`);
+    expect(html.match(/aria-describedby=/g)).toHaveLength(1);
+  });
+
+  test("a grouped row describes the group by its help", () => {
+    const html = renderToStaticMarkup(
+      <SettingsRow help="Deletes the stored credential." label="Disconnect">
+        <button type="button">Disconnect</button>
+      </SettingsRow>,
+    );
+    const describedBy = html.match(/role="group"[^>]*aria-describedby="([^"]+)"/)?.[1];
+    expect(describedBy).toBeDefined();
+    expect(html).toContain(`id="${describedBy}"`);
   });
 });
 

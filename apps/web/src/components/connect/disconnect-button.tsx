@@ -12,7 +12,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { disconnect } from "../../app/(dashboard)/connect/actions";
+import { disconnect } from "../../app/(dashboard)/settings/harnesses/actions";
 
 export function DisconnectButton({ provider, label }: { provider: ProviderId; label: string }) {
   return (

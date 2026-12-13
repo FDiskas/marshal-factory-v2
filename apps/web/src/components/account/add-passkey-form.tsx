@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
+import { SettingsRow, settingsHelpId } from "@/components/kit/settings";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { authClient } from "@/lib/auth-client";
@@ -35,18 +35,17 @@ export function AddPasskeyForm() {
   }
 
   return (
-    <form onSubmit={add}>
-      <Field invalid={Boolean(error)}>
-        <FieldLabel htmlFor="passkey-name">Passkey name (optional)</FieldLabel>
+    <SettingsRow label="Passkey name (optional)" htmlFor="passkey-name" help="Your browser or password manager stores the passkey." wide>
+      <form onSubmit={add} className="flex w-full flex-col gap-1.5">
         <div className="flex gap-2">
-          <Input id="passkey-name" name="name" autoComplete="off" placeholder="Work laptop" aria-invalid={error ? true : undefined} />
+          <Input id="passkey-name" aria-describedby={settingsHelpId("passkey-name")} name="name" autoComplete="off" placeholder="Work laptop" aria-invalid={error ? true : undefined} />
           <Button type="submit" disabled={pending} className="shrink-0">
             {pending ? <Spinner /> : null}
             Add passkey
           </Button>
         </div>
-        {error ? <FormError>{error}</FormError> : null}
-      </Field>
-    </form>
+        {error ? <FormError className="text-xs">{error}</FormError> : null}
+      </form>
+    </SettingsRow>
   );
 }

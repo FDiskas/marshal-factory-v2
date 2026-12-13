@@ -128,7 +128,7 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
         <CardHeader>
           <CardTitle>3. Everyone links their Slack account</CardTitle>
           <CardDescription>
-            Slack only acts as a factory user whose account is linked. Each owner or member opens <a className="underline underline-offset-4" href="/account#linked-accounts">Account</a> and
+            Slack only acts as a factory user whose account is linked. Each owner or member opens <a className="underline underline-offset-4" href="/settings/account#linked-accounts">Account</a> and
             clicks <em>Connect Slack</em>. Anyone else who runs <code>/factory</code> or presses a button gets a link to do that first, and nothing happens until they have.
           </CardDescription>
         </CardHeader>

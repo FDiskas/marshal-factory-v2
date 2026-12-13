@@ -1,5 +1,5 @@
 import { type Action, can, type Role } from "@factory/core";
-import { ActivityIcon, FolderGitIcon, HeartPulseIcon, HouseIcon, InboxIcon, KeyRoundIcon, ListChecksIcon, ListIcon, type LucideIcon, PlugIcon, ReceiptIcon, SlidersHorizontalIcon, UsersIcon } from "lucide-react";
+import { ActivityIcon, FolderGitIcon, HeartPulseIcon, HouseIcon, InboxIcon, ListChecksIcon, ListIcon, type LucideIcon, ReceiptIcon, SlidersHorizontalIcon } from "lucide-react";
 
 /** The dashboard layout reads this cookie, so the server renders the rail in the state the person left it. */
 export const SIDEBAR_COOKIE = "sidebar_state";
@@ -12,6 +12,7 @@ export interface NavItem {
   icon: LucideIcon;
   badge?: NavBadge;
   can?: Action;
+  untilSetupDone?: true;
 }
 
 export interface NavGroup {
@@ -40,21 +41,20 @@ export const NAV: readonly NavGroup[] = [
     label: "Configure",
     items: [
       { href: "/repos", label: "Repositories", icon: FolderGitIcon, can: "change_settings" },
-      { href: "/connect", label: "Connect", icon: KeyRoundIcon, can: "change_settings" },
-      { href: "/members", label: "Members", icon: UsersIcon, can: "manage_members" },
       { href: "/settings", label: "Settings", icon: SlidersHorizontalIcon, can: "change_settings" },
-      { href: "/setup", label: "Setup", icon: ListChecksIcon, can: "change_settings" },
-      { href: "/setup/github-app", label: "GitHub App", icon: PlugIcon, can: "change_settings" },
+      { href: "/setup", label: "Setup", icon: ListChecksIcon, can: "change_settings", untilSetupDone: true },
     ],
   },
 ];
 
-export const navFor = (role: Role): NavGroup[] =>
-  NAV.map((group) => ({ ...group, items: group.items.filter((item) => item.can === undefined || can(role, item.can)) })).filter((group) => group.items.length > 0);
+const shown = (item: NavItem, role: Role, setupDone: boolean) => (item.can === undefined || can(role, item.can)) && !(item.untilSetupDone && setupDone);
+
+export const navFor = (role: Role, setupDone: boolean): NavGroup[] =>
+  NAV.map((group) => ({ ...group, items: group.items.filter((item) => shown(item, role, setupDone)) })).filter((group) => group.items.length > 0);
 
 const covers = (href: string, pathname: string) => pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
 
-/** The longest href that covers the path, so /setup/github-app wins over /setup and /jobs/<id> lights Jobs. */
+/** The longest href that covers the path, so /jobs/<id> lights Jobs and /settings/<section> lights Settings. */
 export const activeHref = (groups: readonly NavGroup[], pathname: string): string | null =>
   groups
     .flatMap((group) => group.items.map((item) => item.href))

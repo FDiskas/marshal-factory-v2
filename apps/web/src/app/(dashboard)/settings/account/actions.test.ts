@@ -4,29 +4,29 @@ import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, linkRequestId, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { redirect } from "next/navigation";
-import type { LinkClient } from "../../../identity-links/link-flow";
-import { linkProviders } from "../../../identity-links/providers";
-import * as services from "../../../services";
+import type { LinkClient } from "../../../../identity-links/link-flow";
+import { linkProviders } from "../../../../identity-links/providers";
+import * as services from "../../../../services";
 
 let signedIn = false;
 const deleted: { id: string }[] = [];
 let database: Database | undefined;
 let client: LinkClient | null = null;
 
-mock.module("../../../principal", () => ({
+mock.module("../../../../principal", () => ({
   requirePrincipal: async () => (signedIn ? { id: "user-1", sessionId: "session-1" } : redirect("/sign-in")),
 }));
-mock.module("../../../auth", () => ({
+mock.module("../../../../auth", () => ({
   auth: () => ({ api: { deletePasskey: async ({ body }: { body: { id: string } }) => void deleted.push(body) } }),
 }));
-mock.module("../../../services", () => ({
+mock.module("../../../../services", () => ({
   ...services,
   db: () => {
     if (!database) throw new Error("the action reached the database");
     return database;
   },
 }));
-mock.module("../../../identity-links/deps", () => ({
+mock.module("../../../../identity-links/deps", () => ({
   linkDeps: async (provider: "slack" | "linear") => ({
     db: database!.db,
     secret: "better-auth-secret-for-tests-0123456789",
@@ -128,7 +128,7 @@ describeDb("starting a link", () => {
   test("sends a signed-in person to the provider with a fresh state, and issues nothing for a signed-out one or an unconnected source", async () => {
     expect((await thrownBy(startLinking(formOf({ provider: "slack" }))))?.digest).toStartWith("NEXT_REDIRECT;replace;/sign-in;");
     signedIn = true;
-    expect((await thrownBy(startLinking(formOf({ provider: "slack" }))))?.digest).toStartWith("NEXT_REDIRECT;replace;/account?link=not_connected&provider=slack;");
+    expect((await thrownBy(startLinking(formOf({ provider: "slack" }))))?.digest).toStartWith("NEXT_REDIRECT;replace;/settings/account?link=not_connected&provider=slack;");
     expect(await states()).toEqual([]);
 
     client = { clientId: "slack-client", clientSecret: "slack-secret", workspaceId: "T1" };

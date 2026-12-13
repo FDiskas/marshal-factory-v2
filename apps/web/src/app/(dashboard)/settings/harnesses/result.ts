@@ -1,6 +1,6 @@
 import { HARNESSES, isProviderId } from "@factory/core";
 
-export const CONNECT_PATH = "/connect";
+export const CONNECT_PATH = "/settings/harnesses";
 
 export type KeyFormState = { error: string | null };
 

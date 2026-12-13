@@ -1,18 +1,20 @@
-import { ConnectedSource } from "@factory/core";
+import { ConnectedSource, type Role } from "@factory/core";
 import { headers } from "next/headers";
 import { AddPasskeyForm } from "@/components/account/add-passkey-form";
+import { SettingsRow, SettingsRows, SettingsSection } from "@/components/kit/settings";
 import { Button } from "@/components/ui/button";
-import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { auth } from "../../../auth";
-import { LINK_OUTCOMES } from "../../../identity-links/link-flow";
-import { linkRows } from "../../../identity-links/link-rows";
-import { requirePrincipal } from "../../../principal";
-import { db } from "../../../services";
+import { Badge } from "@/components/ui/badge";
+import { auth } from "../../../../auth";
+import { LINK_OUTCOMES } from "../../../../identity-links/link-flow";
+import { linkRows } from "../../../../identity-links/link-rows";
+import { requirePrincipal } from "../../../../principal";
+import { db } from "../../../../services";
 import { removePasskey } from "./actions";
 import { LinkedAccounts, noticeOf } from "./linked-accounts";
-import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
+
+const ROLE_LABEL: Record<Role, string> = { owner: "Owner", member: "Member" };
 
 type Search = Promise<{ link?: string | string[]; provider?: string | string[] }>;
 
@@ -29,25 +31,26 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
   const rows = await linkRows(db().db, me.id);
   const notice = await linkNotice(searchParams);
   return (
-    <Page title="Account">
-      <header className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">Signed in as {me.login}.</p>
-      </header>
-      <Card>
-        <CardHeader>
-          <CardTitle>Passkeys</CardTitle>
-          <CardDescription>A passkey signs you in without GitHub. It stops working if you lose access to this factory.</CardDescription>
-        </CardHeader>
-        <CardPanel className="flex flex-col gap-4">
+    <>
+      <SettingsSection title="Signed in">
+        <SettingsRows>
+          <SettingsRow label="GitHub login" help="You sign in with this GitHub account.">
+            <span className="font-mono text-[13px]">{me.login}</span>
+            <Badge variant="secondary">{ROLE_LABEL[me.role]}</Badge>
+          </SettingsRow>
+        </SettingsRows>
+      </SettingsSection>
+      <SettingsSection title="Passkeys" description="A passkey signs you in without GitHub. It stops working if you lose access to this factory.">
+        <SettingsRows>
           {passkeys.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No passkeys yet.</p>
+            <p className="px-4 py-3.5 text-muted-foreground text-sm">No passkeys yet.</p>
           ) : (
-            <ul aria-label="Passkeys" className="flex flex-col divide-y rounded-lg border">
+            <ul aria-label="Passkeys" className="divide-y">
               {passkeys.map((passkey) => (
-                <li key={passkey.id} data-passkey={passkey.id} className="flex items-center justify-between gap-3 px-3 py-2">
+                <li key={passkey.id} data-passkey={passkey.id} className="flex items-center justify-between gap-3 px-4 py-3">
                   <div className="flex min-w-0 flex-col">
-                    <span className="truncate text-sm font-medium">{passkey.name || "Unnamed passkey"}</span>
-                    <span className="text-xs text-muted-foreground">
+                    <span className="truncate font-medium text-sm">{passkey.name || "Unnamed passkey"}</span>
+                    <span className="text-muted-foreground text-xs tabular-nums">
                       Added <time dateTime={new Date(passkey.createdAt).toISOString()}>{new Date(passkey.createdAt).toISOString().slice(0, 10)}</time>
                     </span>
                   </div>
@@ -62,9 +65,9 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
             </ul>
           )}
           <AddPasskeyForm />
-        </CardPanel>
-      </Card>
+        </SettingsRows>
+      </SettingsSection>
       {(rows.length > 0 || notice) && <LinkedAccounts rows={rows} notice={notice} />}
-    </Page>
+    </>
   );
 }

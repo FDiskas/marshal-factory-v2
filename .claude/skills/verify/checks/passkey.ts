@@ -45,7 +45,7 @@ try {
   await page.goto("/");
   await accountMenu().click();
   await page.getByRole("menuitem", { name: "Account" }).click();
-  await page.waitForURL((url) => url.pathname === "/account");
+  await page.waitForURL((url) => url.pathname === "/settings/account");
   await capture("account-empty", "main");
   assert((await page.getByText("No passkeys yet.").count()) === 1, "the account page starts with no passkeys");
 
@@ -68,7 +68,7 @@ try {
   assert((await accountMenu().getAttribute("aria-label")) === "Account menu for octocat", "the sidebar names octocat after the passkey sign-in");
   assert(Number(sql("select count(*) from sessions")) === Number(sessionsBefore) + 1, "the passkey sign-in created one session", { sessionsBefore });
 
-  await page.goto("/account");
+  await page.goto("/settings/account");
   await page.getByRole("button", { name: `Remove ${NAME}` }).click();
   await page.getByText("No passkeys yet.").waitFor();
   await capture("account-removed", "main");
