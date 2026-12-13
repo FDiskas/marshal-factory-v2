@@ -18,12 +18,12 @@ export const COMMENT_EVENTS = ["decided", "merged", "stopped", "reverted", "reve
 const checkNames = z.array(z.string().min(1).max(200)).max(50);
 
 /** The state the factory last put a job's source thread in. */
-export const THREAD_STATES = ["working", "failed", "stopped", "stopped_from_thread", "done"] as const;
+export const THREAD_STATES = ["started", "working", "review", "failed", "stopped", "stopped_from_thread", "done"] as const;
 export type ThreadState = (typeof THREAD_STATES)[number];
 
 export const NOTE_LIMITS = { text: 2_000, option: 500, options: 3, failure: 1_000 } as const;
 
-/** What the factory writes back to the job's source thread: that it took the job or retries it, a question, why the job failed or stopped, or its merge. */
+/** What the factory writes back to the job's source thread: that it took the job or retries it, a question, its pull request, why the job failed or stopped, or its merge. */
 export const SourceNote = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("claimed") }),
   z.strictObject({ kind: z.literal("retried"), attempt: AttemptNumber }),
@@ -31,11 +31,12 @@ export const SourceNote = z.discriminatedUnion("kind", [
   /** `last`: the attempt was the job's last, so the thread is not told it can retry. Absent on notes written before it existed. */
   z.strictObject({ kind: z.literal("failed"), stageEventId: z.string().min(1).max(500), text: z.string().max(NOTE_LIMITS.failure), last: z.boolean().optional() }),
   z.strictObject({ kind: z.literal("stopped"), stageEventId: z.string().min(1).max(500), last: z.boolean(), fromThread: z.literal(true).optional() }),
+  z.strictObject({ kind: z.literal("pr"), number: z.number().int().positive(), url: z.url().max(300) }),
   z.strictObject({ kind: z.literal("merged"), number: z.number().int().positive(), url: z.url().max(300) }),
 ]);
 export type SourceNote = z.infer<typeof SourceNote>;
 
-const NOTE_MARK: Readonly<Record<SourceNote["kind"], ThreadState | null>> = { claimed: null, retried: "working", question: null, failed: "failed", stopped: "stopped", merged: "done" };
+const NOTE_MARK: Readonly<Record<SourceNote["kind"], ThreadState | null>> = { claimed: "started", retried: "working", question: null, pr: "review", failed: "failed", stopped: "stopped", merged: "done" };
 
 /** The thread state a note moves its thread to, after the note is written. */
 export const markOf = (note: SourceNote): ThreadState | null => (note.kind === "stopped" && note.fromThread ? "stopped_from_thread" : NOTE_MARK[note.kind]);
@@ -124,12 +125,14 @@ function noteTail(note: SourceNote): string {
     case "failed":
     case "stopped":
       return `${note.kind}:${note.stageEventId}`;
+    case "pr":
+      return `pr:${note.number}`;
     case "merged":
       return "merged";
   }
 }
 
-/** One note per job for the claim and the merge, per attempt, per question, and per failure or stop. An id past the EffectId limit is hashed. */
+/** One note per job for the claim and the merge, per attempt, per question, per pull request, and per failure or stop. An id past the EffectId limit is hashed. */
 export function noteEffectId(job: JobId, note: SourceNote): EffectId {
   const tail = noteTail(note);
   const id = `note:${job}:${tail}`;

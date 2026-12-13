@@ -211,7 +211,11 @@ describeDb("notes on a job's GitHub issue", () => {
     await run(f.job);
     await run(f.job, { clock: later });
     expect(await stage(f.job)).toBe("merged");
-    expect(notesOn(509)).toEqual([expect.stringContaining("is working on this issue"), expect.stringContaining("merged https://github.com/acme/web/pull/1 for this issue.")]);
+    expect(notesOn(509)).toEqual([
+      expect.stringContaining("is working on this issue"),
+      expect.stringContaining("opened a pull request for this issue: https://github.com/acme/web/pull/1."),
+      expect.stringContaining("merged https://github.com/acme/web/pull/1 for this issue."),
+    ]);
     expect(issueOf(509)).toMatchObject({ state: "closed", stateReason: "completed", labels: ["factory"] });
   });
 

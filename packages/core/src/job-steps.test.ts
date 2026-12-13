@@ -1173,19 +1173,30 @@ describe("decideSourceNotes", () => {
 
   test("a merge is noted with its pull request's URL, the recorded one when the numbers match", () => {
     const claimed = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
-    const merged = (number: number) => ({ ...claimed, job: { ...claimed.job, stage: "merged" as const, stageCause: "merged" as const }, pr: prView(), merge: mergeView({ via: "human", number }) });
+    const merged = (number: number) => {
+      const p: JobProgress = { ...claimed, job: { ...claimed.job, stage: "merged", stageCause: "merged" }, pr: prView(), merge: mergeView({ via: "human", number }) };
+      return posted(p, steps.decideSourceNotes(p, fresh, now));
+    };
     expect(noteOf(steps.decideSourceNotes(merged(7), fresh, now))).toEqual({ kind: "merged", number: 7, url: "https://github.com/ski043/marshal-factory-demo/pull/7" });
     expect(noteOf(steps.decideSourceNotes(merged(9), fresh, now))).toEqual({ kind: "merged", number: 9, url: `https://github.com/${claimed.job.repo}/pull/9` });
   });
 
-  test("a merge note waits for a failure note no longer wanted while another run may still be writing it", () => {
+  test("an open pull request is noted once, after the claim and before how the attempt ends, and marks the thread for review", () => {
     const claimed = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
+    const inReview: JobProgress = { ...claimed, job: { ...claimed.job, stage: "pr" }, pr: prView() };
+    const step = steps.decideSourceNotes(inReview, fresh, now);
+    expect(noteOf(step)).toEqual({ kind: "pr", number: 7, url: prView().url });
+    expect(markOf(noteOf(step)!)).toBe("review");
+    expect(steps.decideSourceNotes(posted(inReview, step), fresh, now), "noted once").toBeNull();
+  });
+
+  test("a merge note waits for a failure note no longer wanted while another run may still be writing it", () => {
+    const first = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
+    const atMerge: JobProgress = { ...first, job: { ...first.job, stage: "merged", stageCause: "merged" }, pr: prView(), merge: mergeView({ via: "human", number: 7 }) };
+    const claimed = posted(atMerge, steps.decideSourceNotes(atMerge, fresh, now));
     const failure = { kind: "failed", stageEventId: "turn_failed:t1", text: "a turn failed", last: false } as const;
     const failing = (leaseUntil: Date): JobProgress => ({
       ...claimed,
-      job: { ...claimed.job, stage: "merged", stageCause: "merged" },
-      pr: prView(),
-      merge: mergeView({ via: "human", number: 7 }),
       effects: new Map([...claimed.effects, [noteEffectId(issueJob, failure), { effect: { op: "source_note", id: noteEffectId(issueJob, failure), note: failure }, startedAt: stageAt, state: { state: "in_flight", attempt: 1, runId: "run-other", leaseUntil } }]]),
     });
     expect(steps.decideSourceNotes(failing(after(600_000)), fresh, now), "its labels could land after the merge closes the issue").toEqual({ kind: "wait", until: after(600_000), on: "effect" });

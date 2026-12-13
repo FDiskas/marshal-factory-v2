@@ -288,6 +288,8 @@ describeDb("ingest a Linear issue", () => {
       await link.mark(ref, state);
       return { state: linear.stateOf(issue.id).name, labels: linear.labelNamesOf(issue.id).sort() };
     };
+    expect(await at("started")).toEqual({ state: "In Progress", labels: ["factory"] });
+    expect(await at("review")).toEqual({ state: "In Review", labels: ["factory"] });
     expect(await at("failed")).toEqual({ state: "Todo", labels: ["factory", "factory-failed"] });
     const writes = linear.writesTo(issue.id).length;
     expect(await at("failed"), "a repeat").toEqual({ state: "Todo", labels: ["factory", "factory-failed"] });
@@ -324,6 +326,7 @@ describeDb("ingest a Linear issue", () => {
     await link.mark(ref, "failed");
     await link.mark(ref, "stopped");
     await link.mark(ref, "stopped_from_thread");
+    await link.mark(ref, "review");
     expect(linear.stateOf(issue.id).name).toBe("Canceled");
     await link.mark(ref, "done");
     expect(linear.stateOf(issue.id).name).toBe("Done");
@@ -333,12 +336,14 @@ describeDb("ingest a Linear issue", () => {
     expect(linear.writesTo(archived.id), "an archived issue is left alone").toEqual([]);
   });
 
-  test("a team that renamed its states gets the first state of each type", async () => {
+  test("a team with no In Review state leaves the issue where it is when the pull request opens", async () => {
     const link = linkFor();
     const team = linear.addTeam("OPS", [["Ready", "unstarted"], ["Doing", "started"], ["Shipped", "completed"]]);
     const issue = linear.seedIssue({ labels: ["factory"], state: "Ready", teamId: team.id });
     const ref = { source: "linear", issue: issue.id } as const;
-    await link.mark(ref, "working");
+    await link.mark(ref, "started");
+    expect(linear.stateOf(issue.id).name).toBe("Doing");
+    await link.mark(ref, "review");
     expect(linear.stateOf(issue.id).name).toBe("Doing");
     await link.mark(ref, "done");
     expect(linear.stateOf(issue.id).name).toBe("Shipped");

@@ -763,8 +763,8 @@ const failureOf = (v: EffectView): string | null => {
 
 /**
  * In the order the thread should read them: the claim on attempt 1 or the retry on a later one, the question while it
- * waits, then how the attempt ended. A failure says why. A stop the person made from the thread writes no comment, since
- * they already know, and only marks the thread. A merge links its pull request.
+ * waits, the pull request once it is open, then how the attempt ended. A failure says why. A stop the person made from
+ * the thread writes no comment, since they already know, and only marks the thread. A merge links its pull request.
  */
 function wantedNotes(p: JobProgress): SourceNote[] {
   const notes: SourceNote[] = [p.attempt.n === 1 ? { kind: "claimed" } : { kind: "retried", attempt: p.attempt.n }];
@@ -773,6 +773,7 @@ function wantedNotes(p: JobProgress): SourceNote[] {
     const options = question.options.slice(0, NOTE_LIMITS.options).map((o) => clipText(o, NOTE_LIMITS.option));
     notes.push({ kind: "question", questionId: question.id, text: clipText(question.text, NOTE_LIMITS.text), options });
   }
+  if ((p.job.stage === "pr" || p.job.stage === "merged") && p.pr) notes.push({ kind: "pr", number: p.pr.number, url: p.pr.url });
   const stageEventId = p.job.stageEventId;
   const last = p.attempt.n >= MAX_ATTEMPTS;
   if (p.job.stage === "failed" && stageEventId) {

@@ -53,6 +53,8 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
       ].join("\n\n");
     case "stopped":
       return [`**Marshal Factory** stopped working on this issue: the job was stopped${jobUrl ? ` at ${jobUrl}` : ""}.`, note.last ? LAST_ATTEMPT : "Remove the `factory` label and add it again to start a new attempt."].join("\n\n");
+    case "pr":
+      return `**Marshal Factory** opened a pull request for this issue: ${note.url}. Review and merge it on GitHub.`;
     case "merged":
       return `**Marshal Factory** merged ${note.url} for this issue.`;
   }
@@ -60,7 +62,9 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
 
 /** The `factory` label stays on through a failure, so only a label added again retries. */
 const MOVES: Readonly<Record<ThreadState, { state: WantedState; evenIfClosed: boolean; restoreFactoryLabel: boolean; failed: "add" | "remove" | null }>> = {
+  started: { state: "in_progress", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   working: { state: "in_progress", evenIfClosed: true, restoreFactoryLabel: true, failed: "remove" },
+  review: { state: "in_review", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   failed: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: "add" },
   stopped: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   stopped_from_thread: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },

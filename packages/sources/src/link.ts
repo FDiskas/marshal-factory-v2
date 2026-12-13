@@ -56,7 +56,7 @@ export interface SourceLink<S extends ExternalSource = ExternalSource> {
   post(ref: SourceRef, marker: string, body: string, since?: Date | null): Promise<Posted>;
   /** Writes a job's note in the source's own words, under `marker` as `post` does. */
   note(ref: SourceRef, marker: string, note: SourceNote, context: NoteContext): Promise<Posted>;
-  /** Moves the thread to the state the job implies. Reads first, so a repeat finds it there and writes nothing. */
+  /** Moves the thread to the state the job implies. A repeat writes nothing. */
   mark(ref: SourceRef, state: ThreadState): Promise<void>;
   refusal(reason: IngestRefusal, ref: SourceRef): string;
   /**
