@@ -75,6 +75,10 @@ try {
   expect(JSON.stringify(promptBody).includes("/account#linked-accounts") && !JSON.stringify(promptBody).includes("U0STRANGER"), "an unlinked user gets the link prompt, without their Slack id");
   expect((await post(slack.command("U0OCTO", "", { secret: "f".repeat(32) }))).status === 401, "a bad signature is refused");
   expect((await fetch(new URL("/api/slack/commands", env.VERIFY_BASE_URL), { method: "POST", body: "command=%2Ffactory" })).status === 401, "an unsigned request is refused");
+  await page.goto("/health");
+  const slackSource = await page.locator('li[data-source="slack"]').innerText();
+  expect(slackSource.includes("Last delivery") && slackSource.includes("slack.command"), "/health lists the Slack requests as Slack deliveries", { slackSource });
+  await capture("07-health-slack-deliveries", "main");
   await Bun.write(join(dashboard.evidence, "composer.json"), JSON.stringify(composerBody, null, 2));
   await Bun.write(join(dashboard.evidence, "link-prompt.json"), JSON.stringify(promptBody, null, 2));
 

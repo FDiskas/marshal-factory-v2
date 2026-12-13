@@ -89,7 +89,7 @@ bun .claude/skills/verify/checks/spend-page.ts    # turn ends → /spend totals 
 bun .claude/skills/verify/checks/jobs-list.ts     # two jobs → /jobs newest first with spend → Stage and Source filters → custom range → row opens the job → claimed_at equals job.claimed → rebuild-check
 bun .claude/skills/verify/checks/retention.ts     # job stopped → retention task archives it → /jobs Archived, not Failed → prune → not listed, summary page keeps spend → /spend and spendSummary unchanged → rebuild-check
 bun .claude/skills/verify/checks/health.ts     # no readings → errors and owner fix links → delivery and stale, full readings → fresh readings → hubot sees the same, no fix links, no hook
-bun .claude/skills/verify/checks/slack.ts      # /setup/slack: manifest → save credentials → connectSlack with the fake Slack → connected, checklist done → destination → signed /factory: composer, link prompt, 401
+bun .claude/skills/verify/checks/slack.ts      # /setup/slack: manifest → save credentials → connectSlack with the fake Slack → connected, checklist done → destination → signed /factory: composer, link prompt, 401 → /health lists the Slack deliveries
 ```
 
 A check waits on visible rows, so its run time follows `FACTORY_LOCAL_AGENT_DELAY_MS`. At the default 400 ms a turn takes about 30 s.

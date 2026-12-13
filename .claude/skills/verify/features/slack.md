@@ -10,6 +10,7 @@ The owner connects a Slack app on `/setup/slack`: the page shows the app manifes
 - `slack-connected` shows `[data-slack-state="connected"]` and the workspace name. Local.
 - `slack-destination` changes only `config.notify` with `Save destination`. Local.
 - `slack-command` answers a signed `/factory` from a linked user with the composer, an unlinked user with the link prompt (no Slack id in it), and a bad signature with 401. Local, by posting signed requests to the public routes.
+- `slack-health` lists the recorded requests on `/health` as the Slack source's deliveries (`delivery:slack:<trigger id>`), with `slack.command` as the last event. Local.
 - `slack-file` files the job as the linked user and replaces the composer through the `response_url`. Covered by `apps/web/src/slack/handler.test.ts`: locally the reply would go to `hooks.slack.com`, which the check does not call.
 - Real Slack (the manifest accepted, the slash command, the shortcut, Sign in with Slack) is not verifiable locally. The PR's manual check covers it.
 
