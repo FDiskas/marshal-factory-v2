@@ -157,7 +157,7 @@
   --stage-queued: color-mix(in srgb, var(--muted-foreground) 50%, transparent);
   --stage-triage: var(--color-sky-500);
   --stage-investigating: var(--color-violet-500);
-  --stage-implementing: var(--color-blue-500);
+  --stage-implementing: var(--color-teal-500);
   --stage-verifying: var(--color-amber-500);
   --stage-pr: var(--color-indigo-500);
   --stage-waiting: var(--primary);
@@ -211,7 +211,7 @@
 
   --stage-triage: var(--color-sky-400);
   --stage-investigating: var(--color-violet-400);
-  --stage-implementing: var(--color-blue-400);
+  --stage-implementing: var(--color-teal-400);
   --stage-verifying: var(--color-amber-400);
   --stage-pr: var(--color-indigo-400);
 }
