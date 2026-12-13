@@ -76,9 +76,13 @@ export const platformOf = (name: string): Platform => (/mac|iphone|ipad/i.test(n
 
 export type LayerKey = "palette" | "shortcuts";
 
-/** ⌘K or Ctrl+K opens the palette even from a text field, as in most apps. `?` opens the shortcuts only outside one, so it can still be typed. */
-export function layerKeyOf(event: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, typing: boolean): LayerKey | null {
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") return "palette";
+/**
+ * ⌘K on a Mac, Ctrl+K elsewhere, opens the palette even from a text field, as in most apps. Ctrl+K on a Mac stays the
+ * native delete-to-end-of-line. `?` opens the shortcuts only outside a field, so it can still be typed.
+ */
+export function layerKeyOf(event: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, typing: boolean, platform: Platform = "mac"): LayerKey | null {
+  const mod = platform === "mac" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+  if (mod && !event.altKey && !event.shiftKey && event.key.toLowerCase() === "k") return "palette";
   if (event.key === "?" && !event.metaKey && !event.ctrlKey && !event.altKey && !typing) return "shortcuts";
   return null;
 }

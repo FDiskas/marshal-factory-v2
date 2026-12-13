@@ -139,7 +139,7 @@ function SearchButton({ collapsed, onNavigate }: { collapsed: boolean; onNavigat
       <button
         type="button"
         aria-label="Search"
-        aria-keyshortcuts="Meta+K Control+K"
+        aria-keyshortcuts={platform === "mac" ? "Meta+K" : "Control+K"}
         onClick={() => {
           onNavigate?.();
           openPalette();

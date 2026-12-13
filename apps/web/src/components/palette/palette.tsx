@@ -91,7 +91,7 @@ function CommandPalette({ open, onOpenChange, sources, onRun }: { open: boolean;
   const groups = useMemo(() => paletteGroups(query, sources), [query, sources]);
   const restoreFocus = useRef(true);
   const run = (item: PaletteItem) => {
-    restoreFocus.current = item.kind === "action" && item.action !== "new-job";
+    restoreFocus.current = item.kind === "action" && item.action !== "new-job" && item.action !== "shortcuts";
     onOpenChange(false);
     onRun(item);
   };
@@ -195,11 +195,15 @@ export interface PaletteLayersProps {
 export function PaletteLayers({ sources, navigate, act, children }: PaletteLayersProps) {
   const [layer, setLayer] = useState<Layer>(null);
   const platform = usePlatform();
+  const platformRef = useRef(platform);
+  useEffect(() => {
+    platformRef.current = platform;
+  }, [platform]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing) return;
-      const key = layerKeyOf(event, isTyping(event.target));
+      if (event.defaultPrevented || event.isComposing || event.repeat) return;
+      const key = layerKeyOf(event, isTyping(event.target), platformRef.current);
       if (key === null) return;
       const foreign = insideLayer(event.target);
       if (key === "palette") {
@@ -207,7 +211,7 @@ export function PaletteLayers({ sources, navigate, act, children }: PaletteLayer
         setLayer((current) => (current === "palette" ? null : current === null && foreign ? null : "palette"));
         return;
       }
-      if (foreign || event.repeat) return;
+      if (foreign) return;
       event.preventDefault();
       setLayer((current) => current ?? "shortcuts");
     };

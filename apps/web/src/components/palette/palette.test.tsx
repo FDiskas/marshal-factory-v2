@@ -54,7 +54,7 @@ test("⌘K opens the palette, typing filters, Enter opens the job, and Escape cl
   const { navigate } = mount();
   expect(palette()).toBeNull();
 
-  await press("k", document.body, { metaKey: true });
+  await press("k", document.body, { ctrlKey: true });
   await waitFor(() => expect(palette()).not.toBeNull());
   expect(optionNames()[0]).toBe("Fix the login redirect, d-job2, PR · CI");
 
@@ -73,7 +73,7 @@ test("⌘K opens the palette, typing filters, Enter opens the job, and Escape cl
 
 test("arrow keys move the highlight before Enter runs an action", async () => {
   const { act: run, navigate } = mount();
-  await press("k", document.body, { metaKey: true });
+  await press("k", document.body, { ctrlKey: true });
   await waitFor(() => expect(palette()).not.toBeNull());
   await type("dark mode");
   await waitFor(() => expect(optionNames()[0]).toBe("Dark mode"));
@@ -88,7 +88,7 @@ test("⌘K opens from inside a textarea, but ? there is typed, not a shortcut", 
   await press("?", task, { shiftKey: true });
   expect(sheet()).toBeNull();
 
-  await press("k", task, { metaKey: true });
+  await press("k", task, { ctrlKey: true });
   await waitFor(() => expect(palette()).not.toBeNull());
 });
 
@@ -107,7 +107,7 @@ test("keys pressed inside another dialog or menu are left to it", async () => {
   const item = document.createElement("button");
   menu.append(item);
   document.body.append(menu);
-  await press("k", item, { metaKey: true });
+  await press("k", item, { ctrlKey: true });
   await press("?", item, { shiftKey: true });
   expect(palette()).toBeNull();
   expect(sheet()).toBeNull();
