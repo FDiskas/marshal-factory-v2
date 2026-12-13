@@ -9,6 +9,7 @@ import {
   linkIdentity,
   loadBoardRow,
   openSlackMessage,
+  principalOfExternal,
   removeMember,
   saveSourceConnection,
   schema,
@@ -17,13 +18,13 @@ import {
   seedRepo,
 } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
-import { inboxActionId, NO_LONGER_NEEDED, pressRequestId, slackNoticeOf, slackRowId } from "@factory/sources";
+import { inboxActionId, NO_LONGER_NEEDED, pressRequestId, type SlackReply, slackNoticeOf, slackRowId } from "@factory/sources";
 import { describeDb, FakeSlack, freshDatabase, NO_LIMIT, started, type TestDatabase, triggerId } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import type { SlackDeps } from "./context";
-import { refusalText } from "./act";
+import { actOnNotice, refusalText } from "./act";
 import { handleSlack } from "./handler";
 
 const REPO = RepoFullName.parse("acme/web");
@@ -242,6 +243,22 @@ describeDb("acting on slack notifications", () => {
     const early = await press(OWNER, rowId, "answer", { option: 0 });
     expect(await recorded(early.requestId)).toEqual([]);
     expect(early.reply).toMatchObject({ response_type: "ephemeral", text: expect.stringContaining("still being posted") });
+  });
+
+  test("a press whose reply fails after it was recorded is not reported as failed", async () => {
+    const { rowId } = await question();
+    const trigger = triggerId();
+    const me = (await principalOfExternal(pg.db, "slack", OWNER, slack.team.id))!;
+    const deps: SlackDeps = { db: pg.db, tasks: async () => recordingTasks(), signingSecret: async () => slack.signingSecret, baseUrl: "https://factory.example", afterResponse: () => {}, log: () => {} };
+    const replies: SlackReply[] = [];
+    const answer = async (message: SlackReply) => {
+      replies.push(message);
+      if (message.replace_original) throw new Error("the response_url refused the reply");
+    };
+    const request = { kind: "act" as const, who: { team: slack.team.id, user: OWNER }, triggerId: trigger, responseUrl: slack.responseUrl(), rowId, press: { action: "answer" as const, option: 0, text: null } };
+    await actOnNotice(deps, me, request, answer);
+    expect(await recorded(pressRequestId(trigger))).toEqual(["answer.recorded by user:owner1"]);
+    expect(JSON.stringify(replies)).not.toContain("could not record");
   });
 
   test("a merge refused because the PR changed says so", () => {
