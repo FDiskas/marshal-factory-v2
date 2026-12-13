@@ -353,6 +353,21 @@ describeDb("slackSync", () => {
     expect((await slackPlan(pg.db, clock)).ops).toEqual([]);
   });
 
+  test("a press that lands while a sync edits the message keeps its pending line", async () => {
+    await ask("the press during an edit");
+    await sync();
+    const [row] = await rows();
+    expect(await pressSlackMessage(pg.db, row!.id, clock)).toBe(true);
+    later(SLACK_SYNC.pendingMs + 1_000);
+    const pressedAgain = new Date(clock.getTime());
+    const pressDuringEdit: SlackSyncDeps["fetch"] = async (url, init) => {
+      if (String(url).endsWith("chat.update")) expect(await pressSlackMessage(pg.db, row!.id, pressedAgain)).toBe(true);
+      return slack.fetch(url, init);
+    };
+    await sync({ fetch: pressDuringEdit });
+    expect(await slackMessageById(pg.db, row!.id)).toMatchObject({ pendingAt: pressedAgain });
+  });
+
   test("a message someone deleted is posted again when it changes", async () => {
     const { job, turn } = await ask("the deleted message");
     await sync();

@@ -297,7 +297,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
     const now = await slackMessageById(deps.db, row.id);
     if (now?.state !== "open" || now.ts !== row.ts || now.fingerprint !== row.fingerprint || now.pendingAt?.getTime() !== row.pendingAt?.getTime()) return false;
     const ts = await deliver(row.channel, row.id, row.ts, notice, renderNotice(notice.item, facts));
-    if (await editSlackMessage(deps.db, row.id, { ts: row.ts, fingerprint: row.fingerprint }, { ts, fingerprint: notice.fingerprint }, deps.clock())) return true;
+    if (await editSlackMessage(deps.db, row.id, { ts: row.ts, fingerprint: row.fingerprint, pendingAt: row.pendingAt }, { ts, fingerprint: notice.fingerprint }, deps.clock())) return true;
     if (ts !== row.ts) await call(row.channel, "chat.delete", { ts });
     else await putBackWinner(row.id, { kind: "notice", fingerprint: notice.fingerprint });
     return false;

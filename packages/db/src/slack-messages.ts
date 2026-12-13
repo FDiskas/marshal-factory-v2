@@ -86,11 +86,12 @@ export interface SlackShown {
   fingerprint: string;
 }
 
-export async function editSlackMessage(db: Queryable, id: string, expected: SlackShown, shown: SlackShown, now: Date): Promise<boolean> {
+
+export async function editSlackMessage(db: Queryable, id: string, expected: SlackShown & { pendingAt: Date | null }, shown: SlackShown, now: Date): Promise<boolean> {
   const edited = await db
     .update(t)
     .set({ ...shown, pendingAt: null, failures: 0, lastError: null, updatedAt: now })
-    .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.ts, expected.ts), eq(t.fingerprint, expected.fingerprint)))
+    .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.ts, expected.ts), eq(t.fingerprint, expected.fingerprint), expected.pendingAt === null ? isNull(t.pendingAt) : eq(t.pendingAt, expected.pendingAt)))
     .returning({ id: t.id });
   return edited.length > 0;
 }
