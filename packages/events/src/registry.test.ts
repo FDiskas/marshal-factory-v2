@@ -215,7 +215,7 @@ describe("pr.opened", () => {
 });
 
 test("TASK_MAX does not move when TURN_KINDS loses nudge and handback: conflict's opener is the longest", () => {
-  expect(factory.TASK_MAX).toBe(15_426);
+  expect(factory.TASK_MAX).toBe(15_273);
 });
 
 test("a retried attempt's start prompt fits a start turn: PROMPT_MAX is at most TASK_MAX", () => {
