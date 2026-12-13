@@ -232,7 +232,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     const now = deps.clock();
     const found = await loadBoardRow(deps.db, row.job);
     const card = found && boardCard(found, now);
-    const question = row.kind === "question" ? itemKeyParts(row.itemKey)?.instance : undefined;
+    const question = row.kind === "question" ? itemKeyParts(row.itemKey, row.job)?.instance : undefined;
     const answered = question !== undefined && (await questionAnswered(deps.db, row.job, question));
     const resolution = resolutionOf(row.kind, row.itemKey, { card, questionAnswered: answered });
     const ts = row.ts ?? (await findPosted(row.channel, row.id, row.firstClaimedAt));

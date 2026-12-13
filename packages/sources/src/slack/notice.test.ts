@@ -101,6 +101,7 @@ describe("resolutionOf", () => {
     ["a review sent back with changes", "review", KEY, card({ stage: "implementing", attention: null, stageCause: "changes" }), false, "↩️ Changes requested"],
     ["a review whose PR just moved on", "review", KEY, card({ stage: "pr", attention: null }), false, NO_LONGER_NEEDED],
     ["a failed job retried", "failed", FAILED_KEY, card({ stage: "queued", attention: null, attempt: 2 }), false, "🔁 Retried"],
+    ["a stopped job retried, whose key holds # in its instance", "failed", ItemKey.parse("failed:dashboard:a#1:stop:dashboard:a#1"), card({ stage: "queued", attention: null, attempt: 2 }), false, "🔁 Retried"],
     ["a failed job that left the inbox in the same attempt", "failed", FAILED_KEY, card({ stage: "failed", attention: null, stageCause: "stop" }), false, NO_LONGER_NEEDED],
     ["a failed revert being retried", "revert_failed", KEY, card({ stage: "merged", attention: { kind: "reverting" } }), false, "🔁 Retrying the revert"],
   ] as const)("%s reads as %#", (_, kind, key, now, answered, expected) => {

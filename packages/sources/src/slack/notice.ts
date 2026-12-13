@@ -103,7 +103,7 @@ export function resolutionOf(kind: SlackKind, key: ItemKey, { card, questionAnsw
       if (failed) return "❌ Failed";
       return card.stage !== "pr" && card.stageCause === "changes" ? "↩️ Changes requested" : NO_LONGER_NEEDED;
     case "failed":
-      return card.attempt > (itemKeyParts(key)?.attempt ?? card.attempt) ? "🔁 Retried" : NO_LONGER_NEEDED;
+      return card.attempt > (itemKeyParts(key, card.id)?.attempt ?? card.attempt) ? "🔁 Retried" : NO_LONGER_NEEDED;
     case "revert_failed":
       return card.attention?.kind === "reverting" ? "🔁 Retrying the revert" : NO_LONGER_NEEDED;
   }
