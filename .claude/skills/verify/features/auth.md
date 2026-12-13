@@ -8,7 +8,7 @@ One admission check decides this. `admit()` in `apps/web/src/auth.ts` runs in th
 
 - `auth-redirect` sends every dashboard page to `/sign-in?next=<path>` when signed out, and sign-in returns to that path. Local.
 - `auth-401` answers 401 on `/api/board/stream`, `/api/activity/stream`, `/api/jobs/<id>/stream` and `/api/jobs/<id>/lens/<kind>` when signed out. Local.
-- `auth-public` leaves `/api/health` and `/api/github/webhook` public. Local.
+- `auth-public` leaves `/api/health`, `/api/github/webhook` and the app icons `/icon.svg` and `/apple-icon.png` public, so the sign-in tab shows the favicon. Local.
 - `auth-bind` binds the owner on first sign-in. Local (`up.sh` does it, and `doctor.sh` checks the binding).
 - `auth-refuse` refuses a GitHub account that is neither the owner nor a member and leaves no session behind. Local.
 - `auth-no-linking` refuses a GitHub account whose verified email matches an existing user with `account_not_linked`, instead of attaching it to that user. Covered by `apps/web/src/auth.test.ts`; the local sign-in script cannot set a GitHub email.

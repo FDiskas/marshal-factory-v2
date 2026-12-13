@@ -6,6 +6,12 @@ test.each(["/sign-in", "/sign-in/error", "/api/auth/callback/github", "/api/heal
   expect(isPublicPath(path)).toBe(true);
 });
 
+test("the app icons are public, so the sign-in tab shows the favicon", () => {
+  expect(isPublicPath("/icon.svg")).toBe(true);
+  expect(isPublicPath("/apple-icon.png")).toBe(true);
+  expect(isPublicPath("/icon.svg/extra")).toBe(false);
+});
+
 test("slack's two request urls are public, and nothing else under /api/slack", () => {
   expect(isPublicPath("/api/slack/commands")).toBe(true);
   expect(isPublicPath("/api/slack/interactions")).toBe(true);
