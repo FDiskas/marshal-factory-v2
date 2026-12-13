@@ -92,6 +92,17 @@ try {
   expect(deliveries.includes(`filing ${issue.id}`), "the delivery shows on the page with its verdict", { deliveries });
   await owner.capture("05-linear-delivery", "main");
 
+  const sealedKeys = () => rows("select md5(outbound) || ' ' || coalesce(md5(candidate), '-') from source_connections where source = 'linear'");
+  const [working] = (await sealedKeys()).split(" ");
+  await save({ apiKey: "lin_api_other" });
+  expect(await settle("failed"), "a new key Linear refuses ends in failed");
+  const [kept, candidate] = (await sealedKeys()).split(" ");
+  expect(kept === working && candidate !== "-", "the refused key waits as the candidate, and the working key stays in use", { kept, candidate });
+  await owner.capture("05b-linear-new-key-refused", "main");
+  await save({ apiKey: API_KEY });
+  expect(await settle("connected"), "the right key connects again");
+  expect((await sealedKeys()).endsWith(" -"), "a checked key is promoted and leaves no candidate");
+
   await page.goto("/setup");
   expect((await page.locator('[data-step="linear"]').getAttribute("data-state")) === "done", "the setup step is done once Linear is connected");
   expect(await remainingCountsOnlyRequiredSteps(), "the steps left still count only the required steps");
