@@ -50,7 +50,7 @@ import { prReader } from "@factory/github";
 import { inboxActionId, slackNoticeOf, slackRowId } from "@factory/sources";
 import { githubLink, linearClient, linearLink } from "@factory/sources/link";
 import { SandboxClient } from "@factory/sandbox";
-import { describeDb, FAKE_DEFAULT_GROUP, FakeGitHub, FakeLinear, FakeSandboxApi, FakeSlack, freshDatabase, NO_LIMIT, started, type TestDatabase, triggerId, webhookRequest } from "@factory/testing";
+import { describeDb, FAKE_DEFAULT_GROUP, FakeGitHub, FakeLinear, FakeSandboxApi, FakeSlack, freshDatabase, linkRequestId, NO_LIMIT, started, type TestDatabase, triggerId, webhookRequest } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -498,8 +498,8 @@ async function slackWorld() {
   await db.insert(schema.ownerBinding).values({ githubId: "583231", githubLogin: "octocat" });
   await inviteMember(db, { login: "monalisa", by: actorOf("owner1"), requestId: randomUUID(), ownerLogin: "octocat", now: new Date() });
   await joinMember(db, { login: "monalisa", githubId: "583999", githubLogin: "monalisa", atVersion: 1 });
-  await linkIdentity(db, "owner1", { provider: "slack", externalId: OWNER_SLACK, workspaceId: slack.team.id, displayName: "Octo Cat" });
-  await linkIdentity(db, "mona1", { provider: "slack", externalId: MONA_SLACK, workspaceId: slack.team.id, displayName: "Mona" });
+  await linkIdentity(db, "owner1", { provider: "slack", externalId: OWNER_SLACK, workspaceId: slack.team.id, displayName: "Octo Cat" }, linkRequestId());
+  await linkIdentity(db, "mona1", { provider: "slack", externalId: MONA_SLACK, workspaceId: slack.team.id, displayName: "Mona" }, linkRequestId());
   const config = { teamId: slack.team.id, teamName: slack.team.name, botUserId: slack.botUserId, oauthClientId: null, notify: { kind: "owner_dm" as const } };
   await saveSourceConnection(db, keys, "slack", { config, inbound: { signingSecret: slack.signingSecret, oauthClientSecret: null }, outbound: { botToken: slack.botToken }, state: "connected" }, actorOf("owner1"));
 
