@@ -6,7 +6,6 @@ import { uuidOf } from "./ids";
 import { intake, type IntakeDeps } from "./intake";
 import type { SourceLink } from "./link";
 
-/** Each source's link is built only when an event needs it, so a source whose credentials fail holds up no other. */
 export interface IngestDeps extends IntakeDeps {
   links: { readonly [S in ExternalSource]?: () => Promise<SourceLink<S> | null> };
 }

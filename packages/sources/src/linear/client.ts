@@ -284,7 +284,6 @@ export function linearClient(apiKey: string, { fetch: fetchImpl = fetch, sleep =
       return new Map(data.issues.nodes.map((n) => [n.id, issueOf(n)]));
     },
 
-    /** `skip`: issues the caller already knows, left out so they never fill the pages it can afford to read. */
     async readyIssues(label: string, failed: string, skip: readonly string[], after: string | null): Promise<{ issues: LinearIssue[]; next: string | null }> {
       const data = await gql(
         "ReadyIssues",

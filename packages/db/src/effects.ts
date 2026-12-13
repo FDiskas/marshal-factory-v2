@@ -81,7 +81,6 @@ export function failEffect(db: Db, p: JobProgress, effect: Effect, attempt: numb
   return appendKeyed(db, p.job.id, [event]);
 }
 
-/** Whether the effect finished with a result, whatever it was. One that runs, waits to retry or gave up has none. */
 export async function effectHasResult(db: Queryable, job: JobId, effect: EffectId): Promise<boolean> {
   const [row] = await db
     .select({ seq: events.seq })

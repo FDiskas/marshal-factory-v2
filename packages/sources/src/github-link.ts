@@ -19,7 +19,7 @@ const THREAD: Record<ThreadState, { open?: boolean; add: string[]; remove: strin
   working: { open: true, add: [FACTORY_LABEL], remove: [FAILED_LABEL] },
   failed: { add: [FAILED_LABEL], remove: [FACTORY_LABEL] },
   stopped: { add: [], remove: [FACTORY_LABEL] },
-  released: { add: [], remove: [] },
+  stopped_from_thread: { add: [], remove: [] },
   done: { open: false, add: [], remove: [] },
 };
 

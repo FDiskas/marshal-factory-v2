@@ -80,11 +80,6 @@ export async function saveSourceConnection<S extends ConnectedSource>(db: Querya
   return saved;
 }
 
-/**
- * Saves the connection with its outbound secret as a candidate: a stored connection keeps writing with its working secret
- * until the connect task checks the candidate and promotes it (`promoteCandidate`). A first save has no working secret to
- * keep, so its secret is stored as the working one.
- */
 export async function saveSourceCandidate<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S, input: SourceConnectionInput<S>, by: ActorId): Promise<{ updatedAt: Date }> {
   const { outbound, ...row } = sealedRow(keys, source, input, by);
   const [saved] = await db
@@ -195,7 +190,6 @@ export async function sourceInbound<S extends ConnectedSource>(db: Queryable, ke
   return row ? (INBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "inbound"), row.inbound))) as SourceInbound[S]) : null;
 }
 
-/** `candidate`: the secret a save asked to check, else the working one. */
 export async function sourceOutbound<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S, which: "working" | "candidate" = "working"): Promise<SourceOutbound[S] | null> {
   const [row] = await db.select({ outbound: sourceConnections.outbound, candidate: sourceConnections.candidate }).from(sourceConnections).where(eq(sourceConnections.source, source));
   if (!row) return null;

@@ -58,15 +58,12 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
   }
 }
 
-/**
- * The `factory` label stays on through a failure, so only a label added again retries. `working` puts back a label a
- * person removed, so the poll does not stop a dashboard retry.
- */
+/** The `factory` label stays on through a failure, so only a label added again retries. */
 const MOVES: Readonly<Record<ThreadState, { state: WantedState; evenIfClosed: boolean; restoreFactoryLabel: boolean; failed: "add" | "remove" | null }>> = {
   working: { state: "in_progress", evenIfClosed: true, restoreFactoryLabel: true, failed: "remove" },
   failed: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: "add" },
   stopped: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
-  released: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
+  stopped_from_thread: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   done: { state: "done", evenIfClosed: true, restoreFactoryLabel: false, failed: null },
 };
 

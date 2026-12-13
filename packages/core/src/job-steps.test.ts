@@ -1152,7 +1152,7 @@ describe("decideSourceNotes", () => {
     expect(noteOf(steps.decideSourceNotes({ ...claimed, attempt: { ...claimed.attempt, n: AttemptNumber.parse(2) } }, fresh, now)), "a retried attempt notes the retry, not the claim").toEqual({ kind: "retried", attempt: AttemptNumber.parse(2) });
   });
 
-  test("a failure is noted with why, a stop from the dashboard is noted, and a stop from the issue only marks the thread released", () => {
+  test("a failure is noted with why, a stop from the dashboard is noted, and a stop from the issue only marks the thread stopped_from_thread", () => {
     const claimed = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
     const p = { ...claimed, job: { ...claimed.job, stage: "failed" as const, stageCause: "turn_failed" as const, stageEventId: `turn_failed:${turnId}` }, attempt: { ...claimed.attempt, turns: [turn({ state: "failed", outcome: "failed_agent" })] } };
     expect(noteOf(steps.decideSourceNotes(p, fresh, now))).toEqual({ kind: "failed", stageEventId: `turn_failed:${turnId}`, text: "a turn failed: the agent failed", last: false });
@@ -1168,7 +1168,7 @@ describe("decideSourceNotes", () => {
     const fromThread = noteOf(steps.decideSourceNotes(stopBy("source"), fresh, now));
     expect(fromThread).toEqual({ kind: "stopped", stageEventId: `stop:${issueJob}#1`, last: false, fromThread: true });
     expect(writesComment(fromThread!), "the person who stopped it from the issue already knows").toBe(false);
-    expect(markOf(fromThread!)).toBe("released");
+    expect(markOf(fromThread!)).toBe("stopped_from_thread");
   });
 
   test("a merge is noted with its pull request's URL, the recorded one when the numbers match", () => {
