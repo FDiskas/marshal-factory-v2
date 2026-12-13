@@ -24,6 +24,8 @@ interface WorkspaceProps {
   /** The job the request's URL opened, and the server's render of its panel. */
   selected: JobId | null;
   panel: ReactNode;
+  /** False when the server's panel only explains why there is no job to show. */
+  panelOk: boolean;
   /** A server action that renders the panel for a job the request did not open. */
   loadPanel: LoadPanel;
   filterBar: ReactNode;
@@ -31,7 +33,7 @@ interface WorkspaceProps {
   listFooter: ReactNode;
 }
 
-type LoadPanel = (job: JobId) => Promise<ReactNode>;
+type LoadPanel = (job: JobId) => Promise<{ ok: boolean; body: ReactNode }>;
 
 /** Walking the list loads a panel only once the walk pauses. */
 const PANEL_LOAD_DELAY_MS = 150;
@@ -96,30 +98,32 @@ function useOpenJob(selected: JobId | null) {
   return { shown: job, landed, go };
 }
 
-type PanelLoad = { job: JobId; visit: number } & ({ ok: true; content: ReactNode } | { ok: false });
+type PanelLoad = { job: JobId; visit: number; ok: boolean; content: ReactNode | null };
 
 /**
  * The panel's body for `shown`: the server's render when the request opened it, otherwise loaded once the walk pauses.
  * A failed load shows its error until the next visit to that job or "Try again", which both load it again.
  */
-function usePanelContent(shown: JobId | null, selected: JobId | null, panel: ReactNode, loadPanel: LoadPanel) {
+function usePanelContent(shown: JobId | null, selected: JobId | null, panel: ReactNode, panelOk: boolean, loadPanel: LoadPanel) {
   const [visit, setVisit] = useState({ job: shown, n: 0 });
   if (visit.job !== shown) setVisit({ job: shown, n: visit.n + 1 });
   const retry = useCallback(() => setVisit((v) => ({ ...v, n: v.n + 1 })), []);
   const [loaded, setLoaded] = useState<PanelLoad | null>(null);
+  // The newest job body that loaded, from the server or a load, carried over while the next job loads.
   const [lastGood, setLastGood] = useState<ReactNode>(null);
+  if (shown !== null && shown === selected && panelOk && lastGood !== panel) setLastGood(panel);
   const settled = loaded !== null && loaded.job === shown && (loaded.ok || loaded.visit === visit.n);
   useEffect(() => {
     if (shown === null || shown === selected || settled) return;
     let current = true;
     const timer = setTimeout(() => {
       loadPanel(shown).then(
-        (content) => {
+        (result) => {
           if (!current) return;
-          setLoaded({ job: shown, visit: visit.n, ok: true, content });
-          setLastGood(content);
+          setLoaded({ job: shown, visit: visit.n, ok: result.ok, content: result.body });
+          if (result.ok) setLastGood(result.body);
         },
-        () => current && setLoaded({ job: shown, visit: visit.n, ok: false }),
+        () => current && setLoaded({ job: shown, visit: visit.n, ok: false, content: null }),
       );
     }, PANEL_LOAD_DELAY_MS);
     return () => {
@@ -132,16 +136,14 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
       loaded.content
     ) : (
       <div className="flex flex-col items-start gap-2">
-        <PanelMessage>This job could not be loaded.</PanelMessage>
+        {loaded.content ?? <PanelMessage>This job could not be loaded.</PanelMessage>}
         <Button variant="outline" size="sm" onClick={retry}>
           Try again
         </Button>
       </div>
     );
   const own = shown === null ? null : shown === selected ? panel : settled ? loadedContent : null;
-  // While the next job loads, the last job that loaded stays in place, dimmed, instead of a blank panel. A failure belongs
-  // to the job it was for, so the carry-over is always the last successful body, never an error.
-  return { content: own ?? lastGood ?? panel ?? null, pending: shown !== null && own == null };
+  return { content: own ?? lastGood ?? null, pending: shown !== null && own == null };
 }
 
 /** Every card seen since the page was read; a new read of the page starts over. */
@@ -153,12 +155,12 @@ function useSeenCards(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
   return seen;
 }
 
-export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected, panel, loadPanel, filterBar, listFooter }: WorkspaceProps) {
+export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected, panel, panelOk, loadPanel, filterBar, listFooter }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
   const { shown, landed, go } = useOpenJob(selected);
-  const { content, pending } = usePanelContent(shown, selected, panel, loadPanel);
+  const { content, pending } = usePanelContent(shown, selected, panel, panelOk, loadPanel);
   const fullScreen = useCallback((job: JobId) => router.push(jobPath(job)), [router]);
   usePanelKeys(shown, fullScreen);
 

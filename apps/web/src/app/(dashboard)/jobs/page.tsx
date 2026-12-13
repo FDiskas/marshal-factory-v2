@@ -76,7 +76,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         boardFilter={{ repo: view.filter.repo, harness: view.filter.harness }}
         stageGroup={view.filter.group}
         selected={location.job}
-        panel={panel}
+        panel={panel?.body ?? null}
+        panelOk={panel?.ok ?? false}
         loadPanel={loadJobPanel}
         filterBar={<FilterBar location={location} read={view.readParams} choice={view.choice} repos={repos.map((repo) => repo.fullName)} />}
         listFooter={
