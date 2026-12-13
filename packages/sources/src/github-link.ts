@@ -40,7 +40,7 @@ const REFUSALS: Readonly<Record<IngestRefusal, (ref: GithubRef, detail: RefusalD
   repo_unavailable: (ref, { repo }) => `The factory does not work on ${repo ?? ref.repo}. Ask the factory's owner to add and enable the repository, then add the label again.`,
   not_permitted: (ref, { repo }) => `Only people with write access to ${repo && repo !== ref.repo ? `${ref.repo} and ${repo}` : ref.repo} can file an issue with the factory.`,
   no_repo: (ref) => `The factory could not tell which repository ${ref.repo}#${ref.number} belongs to. A \`repo:\` label names a registered repository by its full name or its name.`,
-  bad_label: (_, { note }) => `The factory could not read this issue's labels. ${note} Fix the labels, then add the \`factory\` label again.`,
+  bad_label: (_, { note }) => `The factory could not read this issue's labels. ${neutralize(note ?? "")} Fix the labels, then add the \`factory\` label again.`,
   job_pruned: () => "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
   too_many_attempts: () => `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
 };

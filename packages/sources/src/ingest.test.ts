@@ -153,6 +153,15 @@ describeDb("ingest a GitHub issue", () => {
     expect(await jobOf(event.ref)).toBeUndefined();
   });
 
+  test("a label's text quoted in a refusal mentions no one", async () => {
+    github.seedIssue(repo, 134, { labels: ["factory", "agent:@acme/everyone"] });
+    const event = labeled(repo, 134, "write");
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "bad_label" });
+    const [refusal] = commentsOn(134);
+    expect(refusal?.body).toContain("agent:@​acme/everyone");
+    expect(refusal?.body).not.toContain("@acme");
+  });
+
   test("a repo: label files the issue's job in another enabled repo when the filer may write to both", async () => {
     github.seedIssue(repo, 132, { labels: ["factory", "repo:api"] });
     github.setRole(api, alice.login, "write");
