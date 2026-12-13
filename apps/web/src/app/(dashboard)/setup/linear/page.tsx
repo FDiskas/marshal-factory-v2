@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 const STATE = {
   connecting: { label: "Checking", variant: "outline" },
-  connected: { label: "Connected", variant: "default" },
+  connected: { label: "Connected", variant: "success" },
   failed: { label: "Failed", variant: "destructive" },
 } as const;
 

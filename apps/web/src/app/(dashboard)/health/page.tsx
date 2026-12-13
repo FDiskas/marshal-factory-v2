@@ -8,9 +8,9 @@ import { requirePrincipal } from "../../../principal";
 
 export const dynamic = "force-dynamic";
 
-const LEVEL: Record<HealthLevel, { label: string; variant: "secondary" | "outline" | "destructive" }> = {
-  ok: { label: "OK", variant: "secondary" },
-  warn: { label: "Warning", variant: "outline" },
+const LEVEL: Record<HealthLevel, { label: string; variant: "success" | "warning" | "destructive" }> = {
+  ok: { label: "OK", variant: "success" },
+  warn: { label: "Warning", variant: "warning" },
   error: { label: "Problem", variant: "destructive" },
 };
 

@@ -85,7 +85,7 @@ function Registered({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-sm">{repo.fullName}</span>
-                    {repo.enabled ? <Badge>Enabled</Badge> : <Badge variant="outline">Disabled</Badge>}
+                    {repo.enabled ? <Badge variant="success">Enabled</Badge> : <Badge variant="outline">Disabled</Badge>}
                     {lost(repo) ? <Badge variant="destructive">GitHub App has no access</Badge> : null}
                   </div>
                   <div className="flex items-center gap-2">
@@ -165,7 +165,7 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-mono text-xs">{name}</span>
         {required ? <Badge variant="secondary">Required</Badge> : null}
-        {saved ? <Badge>Set</Badge> : required ? <Badge variant="destructive">Missing</Badge> : <Badge variant="outline">Not set</Badge>}
+        {saved ? <Badge variant="success">Set</Badge> : required ? <Badge variant="destructive">Missing</Badge> : <Badge variant="outline">Not set</Badge>}
         {saved ? (
           <span className="text-xs text-muted-foreground">
             Updated <LocalTime iso={saved.updatedAt.toISOString()} />.

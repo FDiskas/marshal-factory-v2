@@ -45,7 +45,7 @@ function SignIn({ provider, label, login, now }: { provider: LoginProviderId; la
 }
 
 function ConnectionState({ spec, connection }: { spec: HarnessSpec; connection: ConnectionInfo | null }) {
-  if (connection) return <Badge>Connected</Badge>;
+  if (connection) return <Badge variant="success">Connected</Badge>;
   return spec.serverKey ? <Badge variant="secondary">Server key</Badge> : <Badge variant="outline">Not connected</Badge>;
 }
 

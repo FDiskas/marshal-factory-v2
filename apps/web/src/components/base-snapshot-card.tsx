@@ -16,7 +16,7 @@ function shownOf(overview: BaseSnapshotOverview | null): Shown {
   const { state, newest } = overview;
   switch (state.kind) {
     case "ready":
-      return { state: "ready", badge: <Badge>Ready</Badge>, description: newest.status === "ready" ? <>Ready since <LocalTime iso={newest.finishedAt.toISOString()} />.</> : "Ready." };
+      return { state: "ready", badge: <Badge variant="success">Ready</Badge>, description: newest.status === "ready" ? <>Ready since <LocalTime iso={newest.finishedAt.toISOString()} />.</> : "Ready." };
     case "building":
       return { state: "building", badge: <Badge variant="secondary">Building</Badge>, description: <>Building since <LocalTime iso={newest.startedAt.toISOString()} />. {NEEDED}</> };
     case "missing":
