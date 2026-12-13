@@ -22,7 +22,7 @@ type PageProps = Heading & {
 export function Page({ title, crumb, parent, actions, summary, width = "3xl", children }: PageProps) {
   return (
     <>
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b px-2 md:px-4">
+      <div className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
         <NavButton />
         <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-sm md:ps-0">
           {parent ? (
@@ -37,10 +37,10 @@ export function Page({ title, crumb, parent, actions, summary, width = "3xl", ch
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="flex-1">
         <main className={cn("mx-auto flex w-full flex-col gap-6 px-4 py-8", WIDTH[width])}>{children}</main>
       </div>
-      <footer className="flex h-10 shrink-0 items-center gap-3 border-t px-4 text-xs text-muted-foreground">
+      <footer className="sticky bottom-0 z-10 flex h-10 shrink-0 items-center gap-3 border-t bg-background px-4 text-xs text-muted-foreground">
         {summary ? <span className="min-w-0 truncate tabular-nums">{summary}</span> : null}
         <span className="ms-auto flex items-center gap-4">
           <LiveStatus />

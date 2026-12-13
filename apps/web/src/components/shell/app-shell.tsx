@@ -98,11 +98,12 @@ function AccountMenu({ login, collapsed }: { login: string; collapsed: boolean }
   );
 }
 
-function SetupCard({ setup }: { setup: SetupProgress }) {
+function SetupCard({ setup, onNavigate }: { setup: SetupProgress; onNavigate?: (() => void) | undefined }) {
   const percent = Math.round((setup.done / setup.total) * 100);
   return (
     <Link
       href="/setup"
+      onClick={onNavigate}
       aria-label={`${setup.done} of ${setup.total} steps set up, open the checklist`}
       data-setup-card
       className="mx-1.5 mb-2 flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
@@ -187,7 +188,7 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
           </div>
         ))}
       </nav>
-      {setup && !collapsed ? <SetupCard setup={setup} /> : null}
+      {setup && !collapsed ? <SetupCard setup={setup} onNavigate={onNavigate} /> : null}
       {onToggle && collapsed ? (
         <div className="flex h-10 shrink-0 items-center justify-center border-t">
           <RailTip collapsed label={<ToggleTip collapsed />}>
@@ -228,18 +229,27 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  useEffect(() => {
+    const desktop = window.matchMedia("(min-width: 48rem)");
+    const closeOnDesktop = () => {
+      if (desktop.matches) setNavOpen(false);
+    };
+    desktop.addEventListener("change", closeOnDesktop);
+    return () => desktop.removeEventListener("change", closeOnDesktop);
+  }, []);
+
   const sidebar = { role, login, setup };
   return (
     <MotionConfig reducedMotion="user">
       <Shell value={{ openNav: () => setNavOpen(true) }}>
-        <div className="flex h-dvh min-h-0 w-full overflow-hidden bg-background">
+        <div className="flex min-h-dvh w-full bg-background">
           <LayoutGroup id="sidebar">
             <motion.header
               animate={{ width: collapsed ? 48 : 232 }}
               initial={false}
               transition={spring}
               data-collapsed={collapsed || undefined}
-              className="hidden shrink-0 overflow-hidden border-e md:block"
+              className="sticky top-0 hidden h-dvh shrink-0 self-start overflow-hidden border-e md:block"
             >
               <Sidebar {...sidebar} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
             </motion.header>
@@ -254,7 +264,7 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
               </LayoutGroup>
             </SheetPopup>
           </Sheet>
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+          <div className="flex min-w-0 flex-1 flex-col">{children}</div>
         </div>
       </Shell>
     </MotionConfig>
