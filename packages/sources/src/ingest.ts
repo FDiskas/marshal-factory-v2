@@ -1,17 +1,23 @@
-import { AS_FACTORY, AttemptNumber, can, type ExternalSource, externalIdOf, type JobId, jobIdOf, noteEffectId, parseAnswer, type SourceRef } from "@factory/core";
-import { effectHasResult, type IntentState, isEnabledRepo, questionOf, schema, submitIntent } from "@factory/db";
+import { AS_FACTORY, AttemptNumber, can, type ExternalSource, externalIdOf, type HarnessChoice, type JobId, jobIdOf, noteEffectId, parseAnswer, parseOverrides, RepoFullName, routeRepo, type SourceRef } from "@factory/core";
+import { type Db, effectHasResult, type IntentState, isEnabledRepo, listRepos, questionOf, schema, submitIntent } from "@factory/db";
 import { eq } from "drizzle-orm";
 import { type SourceEvent, taskOf } from "./events";
 import { uuidOf } from "./ids";
 import { intake, type IntakeDeps } from "./intake";
-import type { SourceLink } from "./link";
+import type { SourceLink, SourceThread } from "./link";
 
 export interface IngestDeps extends IntakeDeps {
   links: { readonly [S in ExternalSource]?: () => Promise<SourceLink<S> | null> };
 }
 
-export const INGEST_REFUSALS = ["repo_unavailable", "not_permitted", "no_repo", "job_pruned", "too_many_attempts"] as const;
+export const INGEST_REFUSALS = ["repo_unavailable", "not_permitted", "no_repo", "bad_label", "job_pruned", "too_many_attempts"] as const;
 export type IngestRefusal = (typeof INGEST_REFUSALS)[number];
+
+/** `repo`: the repo a filing routed to, when it has one. `note`: what is wrong with a `bad_label`. */
+export interface RefusalDetail {
+  repo: RepoFullName | null;
+  note: string | null;
+}
 
 /** One per thread and reason, so a repeat edits the refusal instead of posting another. */
 export const refusalMarker = (reason: IngestRefusal, ref: SourceRef): string => `refused:${reason}:${externalIdOf(ref)}`;
@@ -64,26 +70,41 @@ export async function ingest(deps: IngestDeps, event: SourceEvent): Promise<Inge
   }
 }
 
+type Route = { kind: "routed"; repo: RepoFullName; label: HarnessChoice | null } | { kind: "refused"; reason: "no_repo" | "bad_label"; note: string | null };
+
+/** A ticket's labels apply when it is first filed. A retry keeps the job's repo and harness. */
+async function routeFiling(db: Db, thread: SourceThread, fallback: RepoFullName | null): Promise<Route> {
+  const overrides = parseOverrides(thread.labels);
+  if (overrides.kind === "refused") return { kind: "refused", reason: "bad_label", note: overrides.note };
+  const named = overrides.repo;
+  const repo = named === null ? fallback : (routeRepo(named, (await listRepos(db)).map((r) => r.fullName)) ?? RepoFullName.safeParse(named).data ?? null);
+  return repo ? { kind: "routed", repo, label: overrides.harness } : { kind: "refused", reason: "no_repo", note: null };
+}
+
 async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Promise<IngestOutcome> {
   const { ref } = event;
   const job = jobIdOf(ref);
-  const refuse = async (reason: IngestRefusal): Promise<IngestOutcome> => {
-    await link.post(ref, refusalMarker(reason, ref), link.refusal(reason, ref));
+  const refuse = async (reason: IngestRefusal, detail: RefusalDetail = { repo: null, note: null }): Promise<IngestOutcome> => {
+    await link.post(ref, refusalMarker(reason, ref), link.refusal(reason, ref, detail));
     return { kind: "refused", ref, reason };
   };
-  const [row] = await deps.db.select({ stage: schema.jobs.stage, stageAt: schema.jobs.stageAt, stopRequestedAt: schema.jobs.stopRequestedAt, attempt: schema.jobs.attempt }).from(schema.jobs).where(eq(schema.jobs.id, job));
+  const [row] = await deps.db
+    .select({ stage: schema.jobs.stage, stageAt: schema.jobs.stageAt, stopRequestedAt: schema.jobs.stopRequestedAt, attempt: schema.jobs.attempt, repo: schema.jobs.repo })
+    .from(schema.jobs)
+    .where(eq(schema.jobs.id, job));
   const failed = row?.stage === "failed" ? row : null;
   if (failed && event.newOnly) return dropped("not_a_retry");
   const thread = await link.current(ref);
   if (!(failed ? thread.open && thread.filed : thread.fileable)) return dropped("withdrawn");
-  const repo = thread.repo ?? event.repo;
-  if (!repo) return refuse("no_repo");
-  if (!(await isEnabledRepo(deps.db, repo))) return refuse("repo_unavailable");
+  const route: Route = failed ? { kind: "routed", repo: RepoFullName.parse(failed.repo), label: null } : await routeFiling(deps.db, thread, thread.defaultRepo ?? event.repo);
+  if (route.kind === "refused") return refuse(route.reason, { repo: null, note: route.note });
+  const { repo } = route;
+  if (!(await isEnabledRepo(deps.db, repo))) return refuse("repo_unavailable", { repo, note: null });
   const endedAt = failed && (failed.stopRequestedAt ?? failed.stageAt);
   const filing = endedAt && link.lastFiled ? await link.lastFiled(ref) : null;
   if (endedAt && filing && (filing.bot || filing.at <= endedAt)) return dropped("stale_filing");
-  const actor = await link.verify(event.by, ref, "file");
-  if (!actor || !can(actor.role, failed ? "retry_job" : "file")) return refuse("not_permitted");
+  const actor = await link.verify(event.by, ref, "file", repo);
+  if (!actor || !can(actor.role, failed ? "retry_job" : "file")) return refuse("not_permitted", { repo, note: null });
   if (failed && endedAt) {
     const from = AttemptNumber.parse(failed.attempt);
     const note = (await link.retryNote?.(ref, event.by, endedAt)) ?? null;
@@ -100,8 +121,8 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
         return { kind: "intent", job, state };
     }
   }
-  const result = await intake(deps, { source: ref.source, externalId: externalIdOf(ref), task: taskOf(thread.title, thread.body), repo, by: actor.actor });
-  return result.kind === "claimed" ? { kind: "claimed", job: result.claimed.job } : refuse(result.reason);
+  const result = await intake(deps, { source: ref.source, externalId: externalIdOf(ref), task: taskOf(thread.title, thread.body), repo, by: actor.actor, label: route.label });
+  return result.kind === "claimed" ? { kind: "claimed", job: result.claimed.job } : refuse(result.reason, { repo, note: null });
 }
 
 /**
@@ -130,11 +151,11 @@ async function stop(deps: IngestDeps, link: SourceLink, event: Of<"stop">): Prom
 /** The reply answers the job's one open question. The first answer wins, from the dashboard or the thread. */
 async function answer(deps: IngestDeps, link: SourceLink, event: Of<"answer">): Promise<IngestOutcome> {
   const job = jobIdOf(event.ref);
-  const [row] = await deps.db.select({ stage: schema.jobs.stage, question: schema.jobs.question }).from(schema.jobs).where(eq(schema.jobs.id, job));
+  const [row] = await deps.db.select({ stage: schema.jobs.stage, question: schema.jobs.question, repo: schema.jobs.repo }).from(schema.jobs).where(eq(schema.jobs.id, job));
   const question = row?.stage === "waiting" ? questionOf(row.question) : null;
-  if (!question) return dropped("no_open_question");
+  if (!row || !question) return dropped("no_open_question");
   if (Date.parse(event.at) <= question.askedAt.getTime()) return dropped("stale_reply");
-  const actor = await link.verify(event.by, event.ref, "answer");
+  const actor = await link.verify(event.by, event.ref, "answer", RepoFullName.parse(row.repo));
   if (!actor) return dropped("not_permitted");
   const { option, text } = parseAnswer(question, event.body);
   if (option === null && text === "") return dropped("empty_reply");

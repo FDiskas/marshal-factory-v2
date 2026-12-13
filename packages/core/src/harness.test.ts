@@ -101,6 +101,12 @@ describe("resolveHarness", () => {
     expect(resolveHarness(layers(null, null))).toEqual({ ...workspace, from: "workspace" });
   });
 
+  test("a choice with no model takes it from the first lower layer on the same harness, else the harness default", () => {
+    const label = (harness: "codex" | "claude") => [{ from: "label", value: { harness } }, ...layers(null, repo)] as const;
+    expect(resolveHarness(label("codex"))).toEqual({ harness: "codex", model: "gpt-6.2-sol", from: "label" });
+    expect(resolveHarness(label("claude"))).toEqual({ harness: "claude", model: null, from: "label" });
+  });
+
   test("no layer that names a harness means Claude Code on its default model, from the factory default", () => {
     expect(resolveHarness([{ from: "repo", value: null }])).toEqual({ harness: "claude", model: null, from: "default" });
     expect(resolveHarness([])).toEqual({ harness: "claude", model: null, from: "default" });
