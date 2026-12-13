@@ -19,7 +19,7 @@ function memoryLink() {
   const posts: { issue: string; marker: string; body: string }[] = [];
   const link = defineLink("linear", {
     verify: async (user) => ({ actor: linearActor(user.id, user.name), role: "member" }),
-    current: async (ref) => threads.get(ref.issue) ?? { open: false, filed: false, fileable: false, title: "", body: "", repo: null },
+    current: async (ref) => threads.get(ref.issue) ?? { open: false, filed: false, fileable: false, title: "", body: "", labels: [], defaultRepo: null },
     post: async (ref, marker, body) => {
       posts.push({ issue: ref.issue, marker, body });
       return { commentId: randomUUID(), action: "created" };
@@ -51,13 +51,13 @@ describeDb("ingest through the source seam", () => {
   };
   const issue = (): RefOf<"linear"> => ({ source: "linear", issue: randomUUID() });
   const filing = (ref: SourceRef): SourceEvent => ({ kind: "file", ref, repo: null, task: "as delivered", by: jan });
-  const thread = (over: Partial<SourceThread> = {}): SourceThread => ({ open: true, filed: true, fileable: true, title: "Fix the login bug", body: "", repo, ...over });
+  const thread = (over: Partial<SourceThread> = {}): SourceThread => ({ open: true, filed: true, fileable: true, title: "Fix the login bug", body: "", labels: [], defaultRepo: repo, ...over });
   const jobOf = async (ref: SourceRef) => (await pg.db.select().from(schema.jobs).where(eq(schema.jobs.id, jobIdOf(ref))))[0];
 
   test("a thread that routes to no repo is refused in the source's words, once per thread, and nothing is claimed", async () => {
     const w = world();
     const ref = issue();
-    w.threads.set(ref.issue, thread({ repo: null }));
+    w.threads.set(ref.issue, thread({ defaultRepo: null }));
     expect(await ingest(w.deps, filing(ref))).toEqual({ kind: "refused", ref, reason: "no_repo" });
     expect(w.posts).toEqual([{ issue: ref.issue, marker: `refused:no_repo:${ref.issue}`, body: "refused: no_repo" }]);
     expect(await jobOf(ref)).toBeUndefined();

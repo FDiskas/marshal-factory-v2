@@ -3,7 +3,7 @@ import { principalOfGitHubUser, type Queryable } from "@factory/db";
 import { type FiledIssue, type LabelSpec, neutralize, type PrReader, type RepoRole } from "@factory/github";
 import type { SourceEvent } from "./events";
 import { FACTORY_LABEL, FAILED_LABEL, githubIssues } from "./github-issues";
-import { INGEST_REFUSALS, type IngestRefusal, refusalMarker } from "./ingest";
+import { INGEST_REFUSALS, type IngestRefusal, type RefusalDetail, refusalMarker } from "./ingest";
 import { defineLink, type PollTargets, type ScanOptions, type SourceLink } from "./link";
 import { byKey, POLL, type PollBudget, pollMeter, rotated } from "./poll";
 
@@ -36,10 +36,11 @@ const WRITERS: ReadonlySet<RepoRole> = new Set(["write", "maintain", "admin"]);
 
 const markerOf = (marker: string) => `<!-- factory:${marker} -->`;
 
-const REFUSALS: Readonly<Record<IngestRefusal, (ref: GithubRef) => string>> = {
-  repo_unavailable: (ref) => `The factory does not work on ${ref.repo}. Ask the factory's owner to add and enable the repository, then add the label again.`,
-  not_permitted: (ref) => `Only people with write access to ${ref.repo} can file an issue with the factory.`,
-  no_repo: (ref) => `The factory could not tell which repository ${ref.repo}#${ref.number} belongs to.`,
+const REFUSALS: Readonly<Record<IngestRefusal, (ref: GithubRef, detail: RefusalDetail) => string>> = {
+  repo_unavailable: (ref, { repo }) => `The factory does not work on ${repo ?? ref.repo}. Ask the factory's owner to add and enable the repository, then add the label again.`,
+  not_permitted: (ref, { repo }) => `Only people with write access to ${repo && repo !== ref.repo ? `${ref.repo} and ${repo}` : ref.repo} can file an issue with the factory.`,
+  no_repo: (ref) => `The factory could not tell which repository ${ref.repo}#${ref.number} belongs to. A \`repo:\` label names a registered repository by its full name or its name.`,
+  bad_label: (_, { note }) => `The factory could not read this issue's labels. ${neutralize(note ?? "")} Fix the labels, then add the \`factory\` label again.`,
   job_pruned: () => "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
   too_many_attempts: () => `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
 };
@@ -79,21 +80,23 @@ function noteBody(note: CommentNote, jobUrl: string | null): string {
 export function githubLink(client: IssueClient, db: Queryable, budget: PollBudget = POLL): SourceLink<"github"> {
   const post = (ref: GithubRef, marker: string, body: string, since?: Date | null) => client.upsertIssueComment(ref.repo, ref.number, markerOf(marker), `${body}\n\n${markerOf(marker)}`, since);
   return defineLink("github", {
-    async verify(user, ref, act) {
+    async verify(user, ref, act, repo) {
       const principal = await principalOfGitHubUser(db, user.id);
       const actor: Actor = principal ? { actor: principal.actor, role: principal.role } : { actor: githubActor(user.id, user.login), role: "member" };
       // GitHub already asked for triage to remove a label, and for triage or authorship to close.
       if (act === "stop") return actor;
-      return WRITERS.has(await client.repoRole(ref.repo, user.login)) ? actor : null;
+      const repos = new Set([ref.repo, repo ?? ref.repo]);
+      for (const r of repos) if (!WRITERS.has(await client.repoRole(r, user.login))) return null;
+      return actor;
     },
     async current(ref) {
       const issue = await client.issue(ref.repo, ref.number);
       const filed = issue.labels.includes(FACTORY_LABEL);
-      return { open: issue.open, filed, fileable: issue.open && filed, title: issue.title, body: issue.body, repo: ref.repo };
+      return { open: issue.open, filed, fileable: issue.open && filed, title: issue.title, body: issue.body, labels: issue.labels, defaultRepo: ref.repo };
     },
     post,
     note: (ref, marker, note, { jobUrl, since }) => post(ref, marker, noteBody(note, jobUrl), since),
-    refusal: (reason, ref) => REFUSALS[reason](ref),
+    refusal: (reason, ref, detail) => REFUSALS[reason](ref, detail),
     async mark({ repo, number }, state) {
       const want = THREAD[state];
       if (want.open === undefined && want.add.length === 0 && want.remove.length === 0) return;

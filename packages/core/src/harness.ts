@@ -108,14 +108,41 @@ export interface JobHarness {
 
 export const DEFAULT_JOB_HARNESS: JobHarness = { harness: "claude", model: null };
 
-/** The first layer that names a harness wins, and its model travels with it. Layers run most specific first: a label, the repo, then the workspace. */
-export const chooseHarness = (layers: readonly (JobHarness | null)[]): JobHarness => layers.find((layer) => layer !== null) ?? DEFAULT_JOB_HARNESS;
+export const HARNESS_FROM = ["label", "picked", "repo", "workspace", "default"] as const;
+export type HarnessFrom = (typeof HARNESS_FROM)[number];
+
+/** A choice that leaves `model` out takes it from the first lower layer on the same harness, else the harness's default. */
+export interface HarnessChoice {
+  harness: HarnessId;
+  model?: string | null;
+}
+
+export interface HarnessLayer {
+  from: HarnessFrom;
+  value: HarnessChoice | null;
+}
+
+export interface ResolvedHarness extends JobHarness {
+  from: HarnessFrom;
+}
+
+/** Layers run most specific first: a label or the person's pick, the repo, then the workspace. The first that names a harness wins, and its model travels with it. */
+export function resolveHarness(layers: readonly HarnessLayer[]): ResolvedHarness {
+  const at = layers.findIndex((l) => l.value !== null);
+  const layer = layers[at];
+  if (!layer?.value) return { ...DEFAULT_JOB_HARNESS, from: "default" };
+  const { harness, model } = layer.value;
+  const inherited = () => layers.slice(at + 1).find((l) => l.value?.harness === harness)?.value?.model ?? null;
+  return { harness, model: model === undefined ? inherited() : model, from: layer.from };
+}
 
 export const offersModel = (harness: HarnessId, model: string | null) => model === null || HARNESSES[harness].models.some((m) => m.id === model);
 
 export const harnessLabel = (harness: string): string => HARNESSES[harness as HarnessId]?.label ?? harness;
 
 export const modelLabel = (model: string): string => Object.values(HARNESSES).flatMap((h) => h.models).find((m) => m.id === model)?.label ?? model;
+
+export const HARNESS_FROM_TEXT: Record<HarnessFrom, string> = { label: "from label", picked: "picked when filed", repo: "from repo default", workspace: "from workspace default", default: "factory default" };
 
 export const harnessLine = ({ harness, model }: JobHarness): string => {
   const spec = HARNESSES[harness];

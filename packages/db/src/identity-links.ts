@@ -1,8 +1,14 @@
-import type { ConnectedSource, Principal } from "@factory/core";
+import { actorOf, type ConnectedSource, type Principal } from "@factory/core";
+import { clip, type EventSpec, identityLinked, identityUnlinked } from "@factory/events";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
+import type { z } from "zod";
 import { principalOfGitHubUser } from "./actors";
 import type { Db, Queryable, Tx } from "./pool";
+import { streamHead } from "./read";
+import { wasRecorded } from "./repos";
 import { accounts, identityLinks, users } from "./schema";
+import { insertEvents } from "./store";
+import { accountStream } from "./streams";
 
 export interface ExternalIdentity {
   provider: ConnectedSource;
@@ -23,11 +29,20 @@ const serializeLinksOf = (tx: Tx, identity: ExternalIdentity) =>
 
 const lockUsersInIdOrder = (tx: Tx, ids: string[]) => tx.select({ id: users.id }).from(users).where(inArray(users.id, ids)).orderBy(asc(users.id)).for("update");
 
+const DISPLAY_NAME_MAX = 100;
+
+/** Appends to the user's own `account:<id>` stream. The caller holds the user's row lock, so the head cannot move under it. */
+async function recordAccountFact<S extends z.ZodType>(tx: Tx, userId: string, type: EventSpec<string, S, "account">, payload: z.input<S>, key: string): Promise<void> {
+  const stream = accountStream(userId);
+  await insertEvents(tx, stream, [{ type, source: "web", payload, idempotencyKey: key }], { expectedVersion: await streamHead(tx, stream) });
+}
+
 /**
- * Binds an external account to a user. The provider just proved the user controls it, so a link another user held moves here,
- * and the user's earlier link for the provider is replaced.
+ * Binds an external account to a user and records `identity.linked`. The provider just proved the user controls it, so a link
+ * another user held moves here, and the user's earlier link for the provider is replaced. `requestId` is the sha256 of the
+ * single-use link state.
  */
-export async function linkIdentity(db: Db, userId: string, identity: ExternalIdentity, now = new Date()): Promise<LinkResult> {
+export async function linkIdentity(db: Db, userId: string, identity: ExternalIdentity, requestId: string, now = new Date()): Promise<LinkResult> {
   const t = identityLinks;
   const account = and(eq(t.provider, identity.provider), eq(t.externalId, identity.externalId));
   return db.transaction(async (tx) => {
@@ -45,17 +60,29 @@ export async function linkIdentity(db: Db, userId: string, identity: ExternalIde
       .insert(t)
       .values({ provider: identity.provider, externalId: identity.externalId, ...row })
       .onConflictDoUpdate({ target: [t.provider, t.externalId], set: row });
-    if (holder && holder.userId !== userId) return { kind: "moved", from: holder.userId };
+    const movedFrom = holder && holder.userId !== userId ? holder.userId : null;
+    const payload = { by: actorOf(userId), request_id: requestId, provider: identity.provider, display_name: clip(identity.displayName || identity.externalId, DISPLAY_NAME_MAX), moved_from: movedFrom && actorOf(movedFrom) };
+    await recordAccountFact(tx, userId, identityLinked, payload, `identity.linked:${requestId}`);
+    if (movedFrom) return { kind: "moved", from: movedFrom };
     return holder || replaced.length > 0 ? { kind: "relinked" } : { kind: "linked" };
   });
 }
 
-export async function unlinkIdentity(db: Queryable, userId: string, provider: ConnectedSource): Promise<boolean> {
-  const deleted = await db
-    .delete(identityLinks)
-    .where(and(eq(identityLinks.userId, userId), eq(identityLinks.provider, provider)))
-    .returning({ externalId: identityLinks.externalId });
-  return deleted.length > 0;
+export type UnlinkResult = "unlinked" | "not_linked" | "repeated";
+
+export async function unlinkIdentity(db: Db, userId: string, provider: ConnectedSource, requestId: string): Promise<UnlinkResult> {
+  const key = `identity.unlinked:${userId}:${provider}:${requestId}`;
+  return db.transaction(async (tx) => {
+    await lockUsersInIdOrder(tx, [userId]);
+    if (await wasRecorded(tx, key)) return "repeated";
+    const deleted = await tx
+      .delete(identityLinks)
+      .where(and(eq(identityLinks.userId, userId), eq(identityLinks.provider, provider)))
+      .returning({ externalId: identityLinks.externalId });
+    if (deleted.length === 0) return "not_linked";
+    await recordAccountFact(tx, userId, identityUnlinked, { by: actorOf(userId), request_id: requestId, provider }, key);
+    return "unlinked";
+  });
 }
 
 export async function identitiesOf(db: Queryable, userId: string): Promise<IdentityLink[]> {

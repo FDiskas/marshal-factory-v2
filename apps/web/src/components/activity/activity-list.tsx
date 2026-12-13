@@ -10,6 +10,7 @@ import {
   GitMergeIcon,
   HandIcon,
   KeyRoundIcon,
+  LinkIcon,
   type LucideIcon,
   MessageCircleReplyIcon,
   MessageSquareIcon,
@@ -19,6 +20,7 @@ import {
   RotateCcwIcon,
   SlidersHorizontalIcon,
   TerminalIcon,
+  UnlinkIcon,
   UserCheckIcon,
   UserMinusIcon,
   UserPlusIcon,
@@ -56,7 +58,12 @@ const ACTION: Record<ActivityAction, { verb: string; icon: LucideIcon }> = {
   disabled_repo: { verb: "disabled", icon: PowerOffIcon },
   saved_secret: { verb: "saved a secret of", icon: KeyRoundIcon },
   removed_secret: { verb: "removed a secret of", icon: KeyRoundIcon },
+  linked_account: { verb: "linked an account", icon: LinkIcon },
+  unlinked_account: { verb: "disconnected an account", icon: UnlinkIcon },
+  saved_source: { verb: "saved the connection to", icon: KeyRoundIcon },
 };
+
+const SOURCE_LABEL = { linear: "Linear", slack: "Slack" } as const;
 
 /** A job page's own activity has no subject: every row is about that job. */
 export type ActivityEntry = Activity & { subject?: ActivitySubject };
@@ -67,6 +74,8 @@ function Subject({ entry }: { entry: ActivityEntry }) {
   if (subject.kind === "member") return entry.action === "joined" ? null : <span className="font-medium text-foreground">{subject.login}</span>;
   if (subject.kind === "settings") return <span className="font-medium text-foreground">settings</span>;
   if (subject.kind === "repo") return <span className="font-mono font-medium text-foreground">{subject.repo}</span>;
+  if (subject.kind === "account") return null;
+  if (subject.kind === "source") return <span className="font-medium text-foreground">{SOURCE_LABEL[subject.source]}</span>;
   return (
     <Link href={jobPath(subject.job)} className="font-medium text-foreground underline-offset-4 hover:underline">
       {subject.title ?? subject.job}

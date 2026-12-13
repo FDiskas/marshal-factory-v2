@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardFooter } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -13,11 +13,19 @@ import { checkLinearAgain, type LinearFormState, saveLinear } from "../../app/(d
 const STATUS: Partial<Record<LinearFormState["kind"], string>> = { checking: "Saved. Checking the key with Linear; reload in a few seconds.", saved: "Saved." };
 
 export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved: boolean; repos: readonly string[]; defaultRepo: string | null; oauthClientId: string | null }) {
-  const [state, action, pending] = useActionState(saveLinear, { kind: "idle" });
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [state, action, pending] = useActionState(async (previous: LinearFormState, form: FormData) => {
+    try {
+      return await saveLinear(previous, form);
+    } finally {
+      setRequestId(crypto.randomUUID());
+    }
+  }, { kind: "idle" });
   return (
     <Card>
       <form action={action} aria-label="Linear connection" className="flex flex-col gap-6">
         <CardPanel>
+          <input type="hidden" name="requestId" value={requestId} />
           <div className="flex w-full flex-col gap-5">
             <Field>
               <FieldLabel htmlFor="apiKey">API key</FieldLabel>

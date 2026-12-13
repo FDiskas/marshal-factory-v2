@@ -1,4 +1,4 @@
-import { AttemptNumber, CommandId, HARNESS_IDS, type JobId, jobId, RepoFullName, Source, TurnId } from "@factory/core";
+import { AttemptNumber, CommandId, HARNESS_FROM, HARNESS_IDS, type JobId, jobId, RepoFullName, Source, TurnId } from "@factory/core";
 import { clip, jobClaimed, MODEL_MAX, TASK_MAX, TITLE_MAX } from "@factory/events";
 import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
@@ -39,6 +39,7 @@ export const JobDraft = z.strictObject({
   claimedBy: z.string().min(1),
   harness: z.enum(HARNESS_IDS).default("claude"),
   model: z.string().min(1).max(MODEL_MAX).nullish(),
+  harnessFrom: z.enum(HARNESS_FROM).nullish(),
 });
 export type JobDraft = z.input<typeof JobDraft>;
 
@@ -64,7 +65,7 @@ export async function claimJob(db: Db, input: JobDraft, max: number, holds?: (tx
     if (holds && !(await holds(tx))) throw new ClaimSuperseded(job);
     const [existing] = await tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, job)).for("update");
     if (!existing && (await isPruned(tx, job))) throw new JobPruned(job);
-    await append(tx, jobStream(job), [{ type: jobClaimed, source: draft.claimedBy, payload: { key: jobKeyOf(job), title, repo: draft.repo, task: draft.task, harness: draft.harness, model: draft.model ?? null }, idempotencyKey: `job-claimed:${job}` }]);
+    await append(tx, jobStream(job), [{ type: jobClaimed, source: draft.claimedBy, payload: { key: jobKeyOf(job), title, repo: draft.repo, task: draft.task, harness: draft.harness, model: draft.model ?? null, harness_from: draft.harnessFrom ?? null }, idempotencyKey: `job-claimed:${job}` }]);
     const opened = await openAttempt(tx, job, attempt, null, draft.claimedBy);
     const at = { job: { id: job }, attempt: { n: attempt, version: opened === "already" ? 1 : opened.version } };
     const result = await requestTurn(tx, at, { kind: "start", cause: { kind: "start" }, prompt: draft.task, model: null, resume: "previous" }, max);

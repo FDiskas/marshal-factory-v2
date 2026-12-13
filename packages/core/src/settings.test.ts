@@ -1,17 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chooseHarness, DEFAULT_JOB_HARNESS } from "./harness";
 import { DEFAULT_SETTINGS, describeSettingsChanges, settingsChanges, WorkspaceSettings } from "./settings";
-
-describe("chooseHarness", () => {
-  test("the first named layer wins with its own model, and no layer means the factory default", () => {
-    const repo = { harness: "codex", model: "gpt-6.2-sol" } as const;
-    const workspace = { harness: "grok", model: null } as const;
-    expect(chooseHarness([null, repo, workspace])).toEqual(repo);
-    expect(chooseHarness([null, null, workspace])).toEqual(workspace);
-    expect(chooseHarness([null, null, null])).toEqual(DEFAULT_JOB_HARNESS);
-    expect(chooseHarness([])).toEqual(DEFAULT_JOB_HARNESS);
-  });
-});
 
 describe("workspace settings", () => {
   test("the defaults are Claude Code with its own default model and three running jobs", () => {

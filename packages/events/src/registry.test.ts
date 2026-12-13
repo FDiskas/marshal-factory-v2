@@ -86,6 +86,13 @@ describe("the attempt rule", () => {
     expect(() => factory.turnStarted.payload.parse({ ...started, credential: "borrowed" })).toThrow();
   });
 
+  test("a job.claimed stored before harness provenance parses with none, and an unknown provenance is refused", () => {
+    const claim = { key: "d-abc", title: "Fix the footer", repo: "acme/web" };
+    expect(factory.jobClaimed.payload.parse(claim).harness_from).toBeNull();
+    expect(factory.jobClaimed.payload.parse({ ...claim, harness_from: "label" }).harness_from).toBe("label");
+    expect(() => factory.jobClaimed.payload.parse({ ...claim, harness_from: "guessed" })).toThrow();
+  });
+
   test("a writer stamps no attempt on attempt 1, so its rows parse on a build older than the attempt rule", () => {
     expect(factory.attemptIfLater(1 as never)).toBeUndefined();
     expect(factory.attemptIfLater(2 as never)).toBe(2 as never);
