@@ -122,14 +122,15 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
 
   async function mark(ref: LinearRef, thread: ThreadState): Promise<void> {
     const move = MOVES[thread];
-    const issue = await client.issue(ref.issue);
+    const issue = await readIssue(ref);
     if (!issue || issue.archived) return;
+    const labels = issue.labelsComplete ? issue.labels : await client.issueLabels(issue.id);
     const movable = move.evenIfClosed || !CLOSED_STATE_TYPES.has(issue.stateType);
     const target = movable ? pickState(await client.teamStates(issue.teamId), move.state) : null;
     const stateId = target && target.id !== issue.stateId ? target.id : undefined;
-    const failed = failedLabelOf(issue.labels);
+    const failed = failedLabelOf(labels);
     const add = [
-      move.restoreFactoryLabel && !factoryLabelOf(issue.labels) ? await workspaceLabel(LINEAR_FACTORY_LABEL) : undefined,
+      move.restoreFactoryLabel && !factoryLabelOf(labels) ? await workspaceLabel(LINEAR_FACTORY_LABEL) : undefined,
       move.failed === "add" && !failed ? await workspaceLabel(LINEAR_FAILED_LABEL) : undefined,
     ].filter((id) => id !== undefined);
     const remove = move.failed === "remove" && failed ? [failed.id] : [];

@@ -300,6 +300,23 @@ describeDb("ingest a Linear issue", () => {
     expect(await at("done")).toEqual({ state: "Done", labels: ["factory"] });
   });
 
+  test("mark reads every label of an issue with more than one page of them before it adds or removes factory-failed", async () => {
+    const link = linkFor();
+    linear.labelNamed("factory-failed");
+    const many = Array.from({ length: 24 }, (_, i) => `tag-${i}`);
+    const issue = linear.seedIssue({ labels: [...many, "factory", "factory-failed"] });
+    const ref = { source: "linear", issue: issue.id } as const;
+    await link.mark(ref, "working");
+    expect(linear.labelNamesOf(issue.id)).not.toContain("factory-failed");
+    expect(linear.labelNamesOf(issue.id)).toContain("factory");
+  });
+
+  test("mark with a key from another workspace fails instead of settling as if the issue were gone", async () => {
+    const issue = linear.seedIssue({ labels: ["factory"] });
+    linear.issue(issue.id).deleted = true;
+    await expect(linkFor(web, crypto.randomUUID()).mark({ source: "linear", issue: issue.id }, "done")).rejects.toMatchObject({ kind: "auth" });
+  });
+
   test("a canceled issue stays canceled through a failure or a stop, and moves only for a merge or a retry", async () => {
     const link = linkFor();
     const issue = linear.seedIssue({ labels: ["factory"], state: "Canceled" });
