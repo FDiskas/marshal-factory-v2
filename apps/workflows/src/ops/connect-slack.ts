@@ -1,4 +1,4 @@
-import { type Db, type SealingKeys, setSourceState, sourceOutbound, updateSourceConfig } from "@factory/db";
+import { type Db, type SealingKeys, settleSourceSave, sourceSave } from "@factory/db";
 import { SlackApiError, type SlackFetch, slackApi, SlackRateLimited, tokenProblem } from "@factory/sources/slack-api";
 import { z } from "zod";
 
@@ -16,23 +16,21 @@ export type ConnectSlackResult = { kind: "connected"; teamId: string } | { kind:
 const rateLimitedReason = (error: SlackRateLimited) =>
   `Slack rate-limited the token check until ${new Date(error.until).toISOString()}. After that, press Save on /setup/slack to check again.`;
 
-/** Checks the token saved now, so a run for an older save or a retry converges on the current one, and writes only while that token is still saved. */
+/** Checks the save stored now, so a run for an older save or a retry converges on the current one, and records the result only while that save is still stored. */
 export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackInput): Promise<ConnectSlackResult> {
-  const token = (await sourceOutbound(deps.db, deps.keys, "slack"))?.botToken;
-  if (!token) return { kind: "superseded" };
-  const stillSaved = async () => (await sourceOutbound(deps.db, deps.keys, "slack"))?.botToken === token;
+  const saved = await sourceSave(deps.db, deps.keys, "slack");
+  if (!saved) return { kind: "superseded" };
+  const fail = async (reason: string): Promise<ConnectSlackResult> =>
+    (await settleSourceSave(deps.db, "slack", saved.version, { state: "failed", detail: reason })) ? { kind: "failed", reason } : { kind: "superseded" };
   let who: Awaited<ReturnType<ReturnType<typeof slackApi>["authTest"]>>;
   try {
-    who = await slackApi({ token, ...(deps.fetch ? { fetch: deps.fetch } : {}) }).authTest();
+    who = await slackApi({ token: saved.outbound.botToken, ...(deps.fetch ? { fetch: deps.fetch } : {}) }).authTest();
   } catch (error) {
     const reason = error instanceof SlackRateLimited ? rateLimitedReason(error) : error instanceof SlackApiError ? tokenProblem(error.code) : null;
     if (reason === null) throw error;
-    if (!(await stillSaved())) return { kind: "superseded" };
-    await setSourceState(deps.db, "slack", "failed", reason);
-    return { kind: "failed", reason };
+    return fail(reason);
   }
-  if (!(await stillSaved())) return { kind: "superseded" };
-  await updateSourceConfig(deps.db, "slack", { teamId: who.teamId, teamName: who.teamName, botUserId: who.botUserId });
-  await setSourceState(deps.db, "slack", "connected");
+  const config = { teamId: who.teamId, teamName: who.teamName, botUserId: who.botUserId };
+  if (!(await settleSourceSave(deps.db, "slack", saved.version, { state: "connected", detail: null, config }))) return { kind: "superseded" };
   return { kind: "connected", teamId: who.teamId };
 }

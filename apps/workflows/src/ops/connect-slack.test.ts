@@ -66,6 +66,17 @@ describeDb("connectSlack", () => {
     expect((await sourceConfig(pg.db, "slack"))?.state).toBe("connecting");
   });
 
+  test("a rate-limited run for an older save of the same token leaves the newer save alone", async () => {
+    const { updatedAt: older } = await save(slack.botToken);
+    slack.rateLimit("auth.test", 600);
+    const resaving = { ...deps(), fetch: async (url: URL, init: RequestInit) => {
+      await save(slack.botToken);
+      return slack.fetch(url, init);
+    } };
+    expect(await connectSlack(resaving, { savedAt: older.toISOString() })).toEqual({ kind: "superseded" });
+    expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "connecting", detail: null });
+  });
+
   test("a rate limit longer than the check waits fails the connection with a reason that says to check again later", async () => {
     const { updatedAt } = await save(slack.botToken);
     slack.rateLimit("auth.test", 600);

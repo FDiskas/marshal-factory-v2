@@ -1,5 +1,5 @@
 import { type ActorId, type ConnectedSource, RepoFullName } from "@factory/core";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Queryable } from "./pool";
 import { type SourceConnectionState, sourceConnections } from "./schema";
@@ -195,6 +195,35 @@ export async function sourceOutbound<S extends ConnectedSource>(db: Queryable, k
   if (!row) return null;
   const sealed = which === "candidate" ? (row.candidate ?? row.outbound) : row.outbound;
   return OUTBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "outbound"), sealed))) as SourceOutbound[S];
+}
+
+/** A save of the connection, versioned by its sealed outbound value, which every save seals afresh and nothing else rewrites. */
+export interface SourceSave<S extends ConnectedSource> {
+  outbound: SourceOutbound[S];
+  version: string;
+}
+
+export async function sourceSave<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S): Promise<SourceSave<S> | null> {
+  const [row] = await db.select({ outbound: sourceConnections.outbound }).from(sourceConnections).where(eq(sourceConnections.source, source));
+  return row ? { outbound: OUTBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "outbound"), row.outbound))) as SourceOutbound[S], version: row.outbound } : null;
+}
+
+export interface SourceSaveOutcome<S extends ConnectedSource> {
+  state: SourceConnectionState;
+  detail: string | null;
+  config?: SourceConfigPatch<S>;
+}
+
+/** Records what the check of one save found, only while that save is the one stored, so a run for a superseded save writes nothing. */
+export async function settleSourceSave<S extends ConnectedSource>(db: Queryable, source: S, version: string, outcome: SourceSaveOutcome<S>): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(and(eq(sourceConnections.source, source), eq(sourceConnections.outbound, version))).for("update");
+    if (!row) return false;
+    const current = CONFIG[source].parse(row.config);
+    const config = CONFIG[source].parse({ ...current, ...outcome.config, oauthClientId: current.oauthClientId });
+    await tx.update(sourceConnections).set({ config, state: outcome.state, detail: outcome.detail, updatedAt: new Date() }).where(eq(sourceConnections.source, source));
+    return true;
+  });
 }
 
 export async function resealSourceConnections(db: Queryable, keys: SealingKeys): Promise<Partial<Record<ConnectedSource, "resealed" | "current">>> {
