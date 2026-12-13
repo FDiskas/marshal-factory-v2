@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { jobCommentMarker } from "@factory/github";
 import { check, needsOf, terminalMiss } from "./expect";
-import { JOB, jobView, pull, repo, snap } from "./fixtures.test-support";
+import { JOB, jobView, pull, repo, snap, turnView } from "./fixtures.test-support";
 import type { Expect } from "./model";
 import type { TurnView } from "./ops";
 
@@ -12,7 +12,7 @@ const byBot = (body: string) => ({ body, bot: true });
 const byHuman = (body: string) => ({ body, bot: false });
 const REVERT_BODY = "Main went red.\n\n<!-- factory:revert:mrg_1 -->";
 
-const turn = (n: number, state: string): TurnView => ({ id: `turn_${n}`, attempt: 1, n, kind: "start", state, outcome: null, sessionId: null, resumed: null });
+const turn = (n: number, state: string): TurnView => turnView({ n, state });
 const ok = (that: Expect[], s: Parameters<typeof check>[1]) => expect(check(that, s)).toEqual([]);
 const misses = (that: Expect[], s: Parameters<typeof check>[1]) => check(that, s);
 
@@ -60,6 +60,18 @@ describe("each expectation", () => {
     ok([{ kind: "commandSucceeded" }], snap({ command: command({ outcome: "ok", exit_code: 0 }) }));
     expect(misses([{ kind: "commandSucceeded" }], snap({ command: command({ outcome: "exit_nonzero", exit_code: 1 }) }))).toEqual(["command cmd_1 ended exit_nonzero with exit 1"]);
     expect(misses([{ kind: "commandSucceeded" }], snap({ command: command(null) }))).toEqual(["command cmd_1 is running"]);
+  });
+
+  test("commandEnded reads the last command's recorded outcome", () => {
+    const command = (ended: { outcome: string; exit_code: number | null } | null) => ({ job: JOB, id: "cmd_1", command: { state: ended ? ("ended" as const) : ("running" as const), ended } });
+    ok([{ kind: "commandEnded", outcome: "lost" }], snap({ command: command({ outcome: "lost", exit_code: null }) }));
+    expect(misses([{ kind: "commandEnded", outcome: "lost" }], snap({ command: command({ outcome: "ok", exit_code: 0 }) }))).toEqual(["command cmd_1 ended ok, expected lost"]);
+    expect(misses([{ kind: "commandEnded", outcome: "lost" }], snap())).toEqual(["no command ran"]);
+  });
+
+  test("stageIn holds for any listed stage", () => {
+    ok([{ kind: "stageIn", in: ["implementing", "verifying"] }], snap({ job: jobView({ stage: "verifying" }) }));
+    expect(misses([{ kind: "stageIn", in: ["implementing", "verifying"] }], snap({ job: jobView({ stage: "pr" }) }))).toEqual(["stage is pr, expected implementing or verifying"]);
   });
 
   test("merged needs the stage and the GitHub PR both merged", () => {
@@ -138,9 +150,9 @@ describe("noDuplicates", () => {
 
 describe("reads and early stops", () => {
   test("needsOf asks GitHub only for what the expectations read", () => {
-    expect(needsOf([{ kind: "turnLive" }])).toEqual({ job: true, repo: null });
-    expect(needsOf([{ kind: "file", path: "a", present: true }])).toEqual({ job: false, repo: { jobHeads: false, reverts: false, files: ["a"] } });
-    expect(needsOf([{ kind: "merged" }, { kind: "noDuplicates" }])).toEqual({ job: true, repo: { jobHeads: true, reverts: true, files: [] } });
+    expect(needsOf([{ kind: "turnLive" }])).toEqual({ job: true, run: false, sandbox: false, repo: null });
+    expect(needsOf([{ kind: "file", path: "a", present: true }])).toEqual({ job: false, run: false, sandbox: false, repo: { jobHeads: false, reverts: false, files: ["a"] } });
+    expect(needsOf([{ kind: "merged" }, { kind: "noDuplicates" }])).toEqual({ job: true, run: false, sandbox: false, repo: { jobHeads: true, reverts: true, files: [] } });
   });
 
   test("a failed job stops the wait unless failing was expected", () => {

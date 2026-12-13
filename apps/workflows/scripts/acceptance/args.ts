@@ -2,7 +2,7 @@ import type { Gate, Scenario } from "./model";
 
 export const USAGE = `usage:
   bun apps/workflows/scripts/acceptance/cli.ts list
-  bun apps/workflows/scripts/acceptance/cli.ts run <scenario>... [--dry-run] [--local] [--stop-after N]
+  bun apps/workflows/scripts/acceptance/cli.ts run <scenario|prefix*>... [--dry-run] [--local] [--stop-after N]
       [--deadline 5h] [--poll 30s] [--wait 24h] [--state <file>] [--i-understand-this-costs-money]
   bun apps/workflows/scripts/acceptance/cli.ts resume --state <file> [--dry-run] [--local] [--stop-after N]
       [--deadline 5h] [--poll 30s] [--wait 24h] [--i-understand-this-costs-money]`;
@@ -45,6 +45,9 @@ export const gateRefusal = (name: string, scenario: Scenario, opts: Options, env
   const refused = GATES[scenario.gate](opts, env);
   return refused ? `${name}: ${refused}` : null;
 };
+
+const selected = (arg: string, scenarios: Readonly<Record<string, Scenario>>): string[] =>
+  arg.endsWith("*") ? Object.keys(scenarios).filter((name) => name.startsWith(arg.slice(0, -1))) : arg in scenarios ? [arg] : [];
 
 const usage = (why: string) => ({ usage: `${why}\n${USAGE}` });
 
@@ -96,8 +99,9 @@ export function parseArgs(argv: readonly string[], env: Env, scenarios: Readonly
       default:
         if (arg.startsWith("--")) return usage(`unknown option ${arg}`);
         if (command === "resume") return usage(`resume reads its scenario from --state, not "${arg}"`);
-        if (!(arg in scenarios)) return usage(`unknown scenario ${arg}; known: ${Object.keys(scenarios).join(", ")}`);
-        names.push(arg);
+        const matched = selected(arg, scenarios);
+        if (matched.length === 0) return usage(arg.endsWith("*") ? `no scenario starts with ${arg.slice(0, -1)}` : `unknown scenario ${arg}; known: ${Object.keys(scenarios).join(", ")}`);
+        for (const name of matched) if (!names.includes(name)) names.push(name);
     }
   }
 

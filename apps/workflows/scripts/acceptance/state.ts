@@ -11,10 +11,12 @@ export const RunState = z.strictObject({
   next: z.number().int().min(0),
   bindings: z.record(z.string(), JobId),
   resumeAt: z.number().int().nullable(),
-  pendingAnswer: z.strictObject({ step: z.number().int().min(0), questionId: z.string(), requestId: z.uuid() }).nullable(),
+  dispatched: z.record(z.string(), z.strictObject({ turn: z.string(), runId: z.string() })).default({}),
+  pendingAnswer: z.strictObject({ step: z.number().int().min(0), questionId: z.string(), requestId: z.uuid() }).nullable().default(null),
 });
 export type RunState = z.infer<typeof RunState>;
 export type PendingAnswer = NonNullable<RunState["pendingAnswer"]>;
+export type Dispatched = RunState["dispatched"][string];
 
 export const stepsHash = (steps: readonly Step[]) => createHash("sha256").update(JSON.stringify(steps)).digest("hex");
 

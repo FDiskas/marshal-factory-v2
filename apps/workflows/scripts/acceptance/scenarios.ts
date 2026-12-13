@@ -1,4 +1,5 @@
 import { HARNESS_IDS, type HarnessId } from "@factory/core";
+import { CRASH_SCENARIOS } from "./crash";
 import type { Duration, Expect, Scenario, Step } from "./model";
 
 export const FIXTURE_WORKFLOW = ".github/workflows/acceptance-main-guard.yml";
@@ -15,7 +16,7 @@ export const BREAK_MAIN_PROMPT = `Create the file ${BREAK_MAIN} at the repo root
 
 const expect = (job: string, that: Expect[], within?: Duration): Step => ({ do: "expect", job, that, ...(within ? { within } : {}) });
 
-export const SCENARIOS = {
+const LIVE_SCENARIOS = {
   harnesses: {
     gate: "live",
     summary: "One job per harness, each to a merged PR, with no duplicate PRs, comments or merges.",
@@ -76,6 +77,8 @@ export const SCENARIOS = {
     ],
   },
 } satisfies Record<string, Scenario>;
+
+export const SCENARIOS: typeof LIVE_SCENARIOS & Readonly<Record<string, Scenario>> = { ...LIVE_SCENARIOS, ...CRASH_SCENARIOS };
 
 export type ScenarioName = keyof typeof SCENARIOS;
 export const SCENARIO_NAMES = Object.keys(SCENARIOS) as ScenarioName[];

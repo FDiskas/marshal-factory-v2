@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SandboxGroupId, TurnId } from "@factory/core";
+import { RETRY, SandboxGroupId, TurnId } from "@factory/core";
 import { baseSnapshotStore, beginTaskAttempt, createDatabase, llmTurnToken, loadSettings, revivePr, reviveTurn, sealingKeysFrom, unsealRepoSecrets } from "@factory/db";
 import { loadDriverBundle } from "@factory/driver/host";
 import { baseProvision, renderTasks, type SandboxApi, SandboxClient } from "@factory/sandbox";
@@ -7,6 +7,7 @@ import { FAKE_ACP_AGENT, LocalSandboxApi } from "@factory/testing";
 import { linearEndpoint } from "@factory/sources/link";
 import { task } from "@renderinc/sdk/workflows";
 import { mkdirSync } from "node:fs";
+import { z } from "zod";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { noCommandCrash } from "../command/crash";
@@ -23,7 +24,7 @@ import { SyncRepoInput, syncRepo } from "../repo/sync-repo";
 import { ConnectLinearInput, connectLinear } from "../sources/connect-linear";
 import { commandDepsOf, connectionStore, jobDepsOf, type JobWiring, readerOf } from "../services";
 import { BuildWarmSnapshotInput, buildWarmSnapshot } from "../warm/build-warm-snapshot";
-import { noCrash } from "../turn/crash";
+import { noCrash, parseSelfKill, selfKillAt } from "../turn/crash";
 import { TURN_TIMINGS, type TurnDeps } from "../turn/deps";
 import { runTurn } from "../turn/run-turn";
 import { seedReadyBaseSnapshot } from "./seed-base-snapshot";
@@ -82,7 +83,13 @@ async function withLocalDeps<T>(run: (deps: TurnDeps, wiring: JobWiring) => Prom
   }
 }
 
-task({ name: "runTurn", plan: "starter" }, (ctx, turnId: string) => withLocalDeps(async (deps) => runTurn(deps, TurnId.parse(turnId), await beginTaskAttempt(deps.db, "runTurn", ctx.metadata.taskRunId))));
+const LocalRunOps = z.strictObject({ crashAt: z.string(), workspace: z.literal("scratch") }).partial().optional();
+
+task({ name: "runTurn", plan: "starter", retry: RETRY.runTurn }, (ctx, turnId: string, ops?: unknown) => {
+  const crashAt = LocalRunOps.parse(ops)?.crashAt;
+  const crash = crashAt ? selfKillAt(parseSelfKill(crashAt)) : noCrash;
+  return withLocalDeps(async (deps) => runTurn({ ...deps, crash }, TurnId.parse(turnId), await beginTaskAttempt(deps.db, "runTurn", ctx.metadata.taskRunId)));
+});
 
 task({ name: "reviveTurn", plan: "starter" }, (_ctx, turnId: string) => withLocalDeps((deps) => reviveTurn(deps.db, deps.tasks, TurnId.parse(turnId))));
 

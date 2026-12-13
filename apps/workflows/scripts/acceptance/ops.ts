@@ -1,9 +1,10 @@
-import { JobId, Stage, TurnKind } from "@factory/core";
+import { JobId, Stage, TurnKind, TurnOutcome } from "@factory/core";
 import { Render } from "@renderinc/sdk";
 import { z } from "zod";
 import type { AnswerInput, ControlOpsInput, JobStateInput } from "../../src/ops/question";
 import type { SmokeInput } from "../../src/ops/smoke";
 import type { SmokeCommandInput } from "../../src/ops/smoke-command";
+import type { SmokeRetryInput } from "../../src/ops/smoke-retry";
 import type { SmokeTakeoverInput } from "../../src/ops/smoke-takeover";
 
 export type OpsInputs = {
@@ -13,6 +14,7 @@ export type OpsInputs = {
   smokeControl: [z.input<typeof ControlOpsInput>];
   smokeTakeover: [z.input<typeof SmokeTakeoverInput>];
   smokeCommand: [z.input<typeof SmokeCommandInput>];
+  smokeRetry: [z.input<typeof SmokeRetryInput>];
   auditTurn: [turn: string, opts?: { terminate?: boolean }];
 };
 
@@ -24,9 +26,12 @@ const Turn = z.looseObject({
   n: z.number().int(),
   kind: TurnKind,
   state: z.string(),
-  outcome: z.string().nullable(),
+  outcome: TurnOutcome.nullable(),
   sessionId: z.string().nullable(),
   resumed: z.boolean().nullable(),
+  runId: z.string().nullable(),
+  sandboxId: z.string().nullable(),
+  generation: z.number().int().nullable(),
 });
 
 const Control = z.looseObject({ id: z.string(), kind: z.string(), steerApplied: z.boolean().nullable() });
@@ -51,6 +56,7 @@ export const OPS = {
   smokeControl: z.looseObject({ job: JobId, ...Intent }),
   smokeTakeover: z.looseObject({ job: JobId, ...Intent, driver: z.unknown().nullable() }),
   smokeCommand: z.looseObject({ job: JobId, id: z.string(), ok: z.boolean().optional(), command: CommandState }),
+  smokeRetry: z.looseObject({ job: JobId, ...Intent }),
   auditTurn: z.looseObject({ pass: z.boolean(), failures: z.array(z.string()) }),
 } satisfies { [T in keyof OpsInputs]: z.ZodType };
 
@@ -93,7 +99,6 @@ export function opsClient(runTask: RunTask, slug: string): Ops {
   };
 }
 
-export function renderRunTask({ token, localDevUrl }: { token: string; localDevUrl?: string }): RunTask {
-  const workflows = new Render(localDevUrl ? { token, useLocalDev: true, localDevUrl } : { token, useLocalDev: false }).workflows;
-  return (task, args) => workflows.runTask(task, args);
-}
+export const renderWorkflows = ({ token, localDevUrl }: { token: string; localDevUrl?: string }) => new Render(localDevUrl ? { token, useLocalDev: true, localDevUrl } : { token, useLocalDev: false }).workflows;
+
+export const renderRunTask = (workflows: ReturnType<typeof renderWorkflows>): RunTask => (task, args) => workflows.runTask(task, args);

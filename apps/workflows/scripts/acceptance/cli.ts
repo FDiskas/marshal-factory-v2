@@ -1,9 +1,10 @@
-import { workflowSlug } from "@factory/sandbox";
+import { renderSandboxApi, resolveWorkspaceId, SandboxClient, workflowSlug } from "@factory/sandbox";
 import { type Args, gateRefusal, parseArgs } from "./args";
 import { systemClock } from "./clock";
 import { repoReader } from "./github";
 import type { Scenario } from "./model";
-import { opsClient, renderRunTask } from "./ops";
+import { localFaults, renderFaults } from "./faults";
+import { opsClient, renderRunTask, renderWorkflows } from "./ops";
 import { plan } from "./plan";
 import { type Outcome, type Ports, type Resume, run } from "./runner";
 import { SCENARIOS } from "./scenarios";
@@ -54,7 +55,8 @@ export async function main(argv: readonly string[], env: Env, io: Io, scenarios:
     return EXIT.refused;
   }
   if (args.kind === "list") {
-    for (const [name, s] of Object.entries(scenarios)) io.print(`${name.padEnd(12)} ${s.gate.padEnd(6)} ${s.summary}`);
+    const width = Math.max(...Object.keys(scenarios).map((name) => name.length));
+    for (const [name, s] of Object.entries(scenarios)) io.print(`${name.padEnd(width)}  ${s.gate.padEnd(5)}  ${s.summary}`);
     return EXIT.passed;
   }
   const repo = env.ACCEPTANCE_REPO || DEFAULT_REPO;
@@ -94,7 +96,7 @@ export async function main(argv: readonly string[], env: Env, io: Io, scenarios:
         await ports.clock.sleep(decision.ms);
       }
     }
-    const from: Resume = { next: state.next, bindings: state.bindings, pendingAnswer: state.pendingAnswer };
+    const from: Resume = { next: state.next, bindings: state.bindings, dispatched: state.dispatched, pendingAnswer: state.pendingAnswer };
     return report([[state.scenario, await run(state.scenario, scenario, ports, options(runDeadline), from)]], args, io);
   }
 
@@ -115,11 +117,22 @@ async function connect(env: Env, local: boolean): Promise<Ports> {
   const log = (line: string) => console.log(line);
   if (local) {
     if (!env.RENDER_LOCAL_DEV_URL) throw new Error("--local needs RENDER_LOCAL_DEV_URL; load .verify/current/env");
-    return { ops: opsClient(renderRunTask({ token: "local-dev", localDevUrl: env.RENDER_LOCAL_DEV_URL }), "local"), repo, clock: systemClock, log };
+    const workflows = renderWorkflows({ token: "local-dev", localDevUrl: env.RENDER_LOCAL_DEV_URL });
+    return { ops: opsClient(renderRunTask(workflows), "local"), repo, clock: systemClock, log, faults: localFaults(workflows) };
   }
   const token = env.RENDER_API_KEY;
   if (!token) throw new Error("a live run needs RENDER_API_KEY");
-  return { ops: opsClient(renderRunTask({ token }), await workflowSlug(token, env)), repo, clock: systemClock, log };
+  const workflows = renderWorkflows({ token });
+  let sandboxes: Promise<SandboxClient> | undefined;
+  const sandboxClient = () =>
+    (sandboxes ??= resolveWorkspaceId(token, env.RENDER_WORKSPACE_ID)
+      .then((workspace) => new SandboxClient(renderSandboxApi(token, workspace)))
+      .catch((error: unknown) => {
+        sandboxes = undefined;
+        throw error;
+      }));
+  const faults = renderFaults({ apiKey: token, env, runs: workflows, sandboxes: sandboxClient });
+  return { ops: opsClient(renderRunTask(workflows), await workflowSlug(token, env)), repo, clock: systemClock, log, faults };
 }
 
 const readFile = async (path: string) => {
