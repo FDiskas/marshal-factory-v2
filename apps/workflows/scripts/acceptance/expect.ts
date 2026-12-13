@@ -55,7 +55,7 @@ function duplicates(job: JobView, repo: RepoSnapshot): string[] {
       return on.length > 1 ? [`branch ${b} has ${on.length} PRs: ${list(on)}`] : [];
     }),
     ...ours.flatMap((p) => {
-      const count = (repo.comments[p.number] ?? []).filter((c) => c.includes(marker)).length;
+      const count = (repo.comments[p.number] ?? []).filter((c) => c.bot && c.body.includes(marker)).length;
       return count > 1 ? [`PR #${p.number} has ${count} factory comments for the job`] : [];
     }),
     ...(merged.length > 1 ? [`the job has ${merged.length} merged PRs: ${list(merged)}`] : []),

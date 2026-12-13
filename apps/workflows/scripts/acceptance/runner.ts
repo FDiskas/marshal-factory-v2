@@ -27,6 +27,8 @@ export type Outcome = { kind: "passed" } | { kind: "failed"; failures: Failure[]
 type StepOf<D extends Step["do"]> = Extract<Step, { do: D }>;
 
 const COMMAND_WAIT_MS = 10 * 60_000;
+const READ_TRIES = 3;
+const READ_BACKOFF_MS = 2_000;
 
 export const inputs = {
   start: (s: StepOf<"start">, repo: string): OpsInputs["smokeTurn"][0] => ({ prompt: s.prompt, repo, ...(s.harness ? { harness: s.harness } : {}), ...(s.model ? { model: s.model } : {}) }),
@@ -58,6 +60,18 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     if (result.ok === false) throw new StepFailed(`refused: ${JSON.stringify(result)}`);
   };
 
+  async function read<T>(what: () => Promise<T>): Promise<T> {
+    for (let tried = 1; ; tried++) {
+      try {
+        return await what();
+      } catch (error) {
+        if (error instanceof StepFailed) throw error;
+        if (tried === READ_TRIES) throw new Error(`read failed ${READ_TRIES} times: ${message(error)}`);
+        await clock.sleep(READ_BACKOFF_MS * 2 ** (tried - 1));
+      }
+    }
+  }
+
   async function snapshot(step: StepOf<"expect">): Promise<Snapshot> {
     const reads = needsOf(step.that);
     const alias = step.job ?? null;
@@ -74,7 +88,7 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     for (;;) {
       let misses: string[];
       try {
-        const snap = await snapshot(step);
+        const snap = await read(() => snapshot(step));
         misses = check(step.that, snap);
         const terminal = misses.length > 0 ? terminalMiss(step.that, snap) : null;
         if (terminal) throw new StepFailed(`${terminal}: ${misses.join("; ")}`);
@@ -94,10 +108,16 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     refusedUnless(started);
     const deadline = stepDeadline(clock.now(), COMMAND_WAIT_MS, opts.runDeadline);
     let shown = started;
+    let readError: string | null = null;
     while (shown.command.state !== "ended") {
-      if (clock.now() + opts.pollMs > deadline) throw new StepFailed(`command ${started.id} is still ${shown.command.state}`);
+      if (clock.now() + opts.pollMs > deadline) throw new StepFailed(`command ${started.id} is still ${shown.command.state}${readError ? ` (${readError})` : ""}`);
       await clock.sleep(opts.pollMs);
-      shown = await ops.run("smokeCommand", { job, action: "show", id: started.id });
+      try {
+        shown = await read(() => ops.run("smokeCommand", { job, action: "show", id: started.id }));
+        readError = null;
+      } catch (error) {
+        readError = message(error);
+      }
     }
     commands.set(step.job, shown);
   }

@@ -22,7 +22,7 @@ describe("repoReader", () => {
     const { seen, fetchFn } = fakeGitHub({
       "/pulls?state=all&head=ski043%3Afactory%2Fd-abc&per_page=100&page=1": [apiPull(7, "factory/d-abc", { merged_at: "2026-01-01T00:00:00Z" })],
       "/pulls?state=all&sort=created&direction=desc&per_page=100&page=1": [revert, apiPull(8, "someone/else", { body: "no marker" })],
-      "/issues/7/comments?per_page=100&page=1": [{ body: "<!-- factory:job:x -->" }, { body: null }],
+      "/issues/7/comments?per_page=100&page=1": [{ body: "<!-- factory:job:x -->", user: { login: "marshal-factory[bot]", type: "Bot" } }, { body: null, user: { login: "octocat", type: "User" } }, { body: "ghost", user: null }],
       "/contents/.github/workflows/guard.yml": { type: "file" },
       "": { full_name: REPO },
     });
@@ -31,7 +31,13 @@ describe("repoReader", () => {
       { number: 7, title: "PR 7", body: "", head: "factory/d-abc", state: "closed", merged: true },
       { number: 9, title: 'Revert "x" (#7)', body: "red\n<!-- factory:revert:mrg_1 -->", head: "revert-7", state: "closed", merged: true },
     ]);
-    expect(snap.comments).toEqual({ 7: ["<!-- factory:job:x -->", ""] });
+    expect(snap.comments).toEqual({
+      7: [
+        { body: "<!-- factory:job:x -->", bot: true },
+        { body: "", bot: false },
+        { body: "ghost", bot: false },
+      ],
+    });
     expect(snap.files).toEqual({ ".github/workflows/guard.yml": true, ACCEPTANCE_BREAK_MAIN: false });
     expect(seen.every((s) => s.auth === "Bearer ghp_read")).toBe(true);
   });

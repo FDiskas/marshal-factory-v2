@@ -16,6 +16,7 @@ bun apps/workflows/scripts/acceptance/cli.ts run harnesses --i-understand-this-c
 - A live run refuses to start without `--i-understand-this-costs-money`.
 - `--local` runs against the disposable local factory from the [verify skill](../.claude/skills/verify/SKILL.md). Load `.verify/current/env` first. Locally a turn ends at `waiting`, because the scratch workspace has no GitHub remote, so combine `--local` with `--stop-after N` to stop before the first GitHub step.
 - `--deadline 330m` caps the whole run, and `--poll 30s` sets how often the kit reads `jobState`.
+- A failed read of `jobState`, a command, or GitHub is retried 3 times with backoff before it counts. Inside a step's wait window the kit keeps polling after that. A one-shot check fails with `read failed 3 times`, which is a read error and not an unmet expectation.
 - The kit exits 0 when every scenario passed, 1 when one failed, and 2 for a usage error or a refused gate. A failure line names the step, the job, its last stage, and the expectation that did not hold.
 
 The GitHub workflow `.github/workflows/acceptance.yml` runs the same command. Start it from the Actions tab with **Run workflow**. Pick the scenarios, and clear **dry_run** for a live run. Two runs never overlap.
@@ -91,7 +92,7 @@ The scenario starts one job per harness. Each job adds one line to its own file,
 
 - **Cost.** Four small jobs: one sandbox each for the length of its job, and the model tokens of a one-line change. The **Spend** page shows the real amount after the run.
 - **Time.** About 30 to 60 minutes. Each merge waits up to 90 minutes.
-- **Pass.** Every job's stage is `merged` and its PR is merged on GitHub. No job has a second PR on the same branch, a second factory comment on its PR, or a second merged PR.
+- **Pass.** Every job's stage is `merged` and its PR is merged on GitHub. No job has a second PR on the same branch, a second factory comment on its PR, or a second merged PR. A factory comment is one written by a GitHub App bot that carries the job's marker, so a person who quotes the marker does not count.
 
 ## §9.4 Wait and resume
 
@@ -115,11 +116,13 @@ The scenario steers the live turn, takes the job over as the owner, runs `git st
 bun apps/workflows/scripts/acceptance/cli.ts run revert --i-understand-this-costs-money
 ```
 
-The scenario first checks that the fixture workflow is on the default branch. It then files a job that adds `ACCEPTANCE_BREAK_MAIN` at the repo root.
+The scenario first checks that the fixture workflow is on the default branch and that `ACCEPTANCE_BREAK_MAIN` is not. It then files a job that adds `ACCEPTANCE_BREAK_MAIN` at the repo root.
+
+If an earlier run left `ACCEPTANCE_BREAK_MAIN` on the default branch, for example because the revert never merged, `main` is already red and the factory cannot revert a new merge. The scenario fails at step 1 and starts no job. Delete the file on the default branch of the demo repo, wait for `acceptance-main-guard` to pass on `main`, and run the scenario again.
 
 - **Cost.** One small job. The revert PR is the factory's own and needs no sandbox.
 - **Time.** About 30 to 60 minutes for the merge, then up to 1 hour of post-merge watch. The revert usually follows within minutes of the guard failing.
-- **Pass.** The job's PR merges, exactly one factory revert PR for it exists and is merged, `ACCEPTANCE_BREAK_MAIN` is gone from the default branch, and nothing is duplicated.
+- **Pass.** The job's PR merges, exactly one factory revert PR for it exists and is merged, `ACCEPTANCE_BREAK_MAIN` is gone from the default branch within 5 minutes of the revert, and nothing is duplicated.
 
 ## §9.7 Fresh deploy
 

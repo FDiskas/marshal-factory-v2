@@ -7,6 +7,8 @@ import type { Expect } from "./model";
 const BRANCH = "factory/d-qey73zrm";
 const BRANCH_A2 = "factory/d-qey73zrm-a2";
 const MARKER = jobCommentMarker(JOB);
+const byBot = (body: string) => ({ body, bot: true });
+const byHuman = (body: string) => ({ body, bot: false });
 const REVERT_BODY = "Main went red.\n\n<!-- factory:revert:mrg_1 -->";
 
 const turn = (n: number, state: string) => ({ id: `turn_${n}`, attempt: 1, n, state, outcome: null, sessionId: null, resumed: null });
@@ -90,7 +92,7 @@ describe("noDuplicates", () => {
 
   test("an attempt-2 PR on its own branch is not a duplicate of attempt 1's closed PR", () => {
     const pulls = [pull({ number: 11, head: BRANCH, state: "closed" }), pull({ number: 12, head: BRANCH_A2, state: "closed", merged: true })];
-    ok([{ kind: "noDuplicates" }], snap({ job: merged, repo: repo({ pulls, comments: { 11: [MARKER], 12: [`${MARKER}\nupdated`, "a human comment"] } }) }));
+    ok([{ kind: "noDuplicates" }], snap({ job: merged, repo: repo({ pulls, comments: { 11: [byBot(MARKER)], 12: [byBot(`${MARKER}\nupdated`), byHuman("a human comment")] } }) }));
   });
 
   test("two PRs on one attempt branch fail", () => {
@@ -100,9 +102,14 @@ describe("noDuplicates", () => {
 
   test("two factory comments for the job on one PR fail", () => {
     const pulls = [pull({ number: 11, head: BRANCH })];
-    expect(misses([{ kind: "noDuplicates" }], snap({ job: jobView(), repo: repo({ pulls, comments: { 11: [MARKER, "lgtm", `${MARKER} again`] } }) }))).toEqual([
+    expect(misses([{ kind: "noDuplicates" }], snap({ job: jobView(), repo: repo({ pulls, comments: { 11: [byBot(MARKER), byHuman("lgtm"), byBot(`${MARKER} again`)] } }) }))).toEqual([
       "PR #11 has 2 factory comments for the job",
     ]);
+  });
+
+  test("a human quoting the factory comment is not a duplicate", () => {
+    const pulls = [pull({ number: 11, head: BRANCH })];
+    ok([{ kind: "noDuplicates" }], snap({ job: jobView(), repo: repo({ pulls, comments: { 11: [byBot(MARKER), byHuman(`> ${MARKER}\n> the factory said this`)] } }) }));
   });
 
   test("two merged PRs and two reverts of one merge fail", () => {

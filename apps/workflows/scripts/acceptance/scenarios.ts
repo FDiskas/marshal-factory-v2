@@ -46,11 +46,17 @@ export const SCENARIOS = {
     gate: "live",
     summary: "A merge that breaks main is reverted once by the factory's own revert PR.",
     steps: [
-      { do: "expect", that: [{ kind: "file", path: FIXTURE_WORKFLOW, present: true, because: 'Add the fixture workflow as docs/acceptance.md "Demo repo preconditions" describes.' }] },
+      {
+        do: "expect",
+        that: [
+          { kind: "file", path: FIXTURE_WORKFLOW, present: true, because: 'Add the fixture workflow as docs/acceptance.md "Demo repo preconditions" describes.' },
+          { kind: "file", path: BREAK_MAIN, present: false, because: 'An earlier run left it, so main is already red and no revert can open. Remove it as docs/acceptance.md "§9.6 Revert" describes.' },
+        ],
+      },
       { do: "start", as: "job", prompt: BREAK_MAIN_PROMPT },
       expect("job", [{ kind: "merged" }], "90m"),
       expect("job", [{ kind: "reverted" }], "75m"),
-      { do: "expect", that: [{ kind: "file", path: BREAK_MAIN, present: false }] },
+      { do: "expect", that: [{ kind: "file", path: BREAK_MAIN, present: false }], within: "5m" },
       expect("job", [{ kind: "noDuplicates" }]),
     ],
   },

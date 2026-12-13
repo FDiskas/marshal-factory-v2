@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { Clock } from "./clock";
-import { JOB, jobView } from "./fixtures.test-support";
+import { JOB, jobView, pull, repo } from "./fixtures.test-support";
 import type { RepoReader, RepoSnapshot } from "./github";
 import type { Scenario } from "./model";
 import type { JobView, Ops, OpsInputs, OpsOutput, OpsTask } from "./ops";
 import { type RunOptions, run } from "./runner";
+import { BREAK_MAIN, SCENARIOS } from "./scenarios";
 
 function fakeClock(): Clock & { slept: number[] } {
   let now = 0;
@@ -100,5 +101,67 @@ describe("run", () => {
     const outcome = await run("t", scenario([{ do: "control", job: "ghost", action: "interrupt" }]), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, OPTIONS);
     expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 1, job: "ghost", message: "no job is bound to ghost; start it in an earlier step" }] });
     expect(calls).toEqual([]);
+  });
+});
+
+describe("transient read errors", () => {
+  const flaky = (fails: number) => {
+    let left = fails;
+    return () => {
+      if (left-- > 0) throw new Error("jobState failed: 502 from Render");
+      return jobView({ stage: "waiting", question: { id: "q_1" } });
+    };
+  };
+
+  test("a one-shot expectation retries a read error before it fails", async () => {
+    const clock = fakeClock();
+    const { ops, calls } = fakeOps([], { jobState: flaky(2) as never });
+    const steps: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p" }, { do: "expect", job: "a", that: [{ kind: "questionOpen" }] }];
+    expect(await run("t", scenario(steps), { ops, repo: emptyRepo, clock, log: () => {} }, OPTIONS)).toEqual({ kind: "passed" });
+    expect(calls.filter((c) => c.task === "jobState")).toHaveLength(3);
+  });
+
+  test("a read that keeps failing fails a one-shot expectation as a read error, not a miss", async () => {
+    const { ops, calls } = fakeOps([], { jobState: flaky(99) as never });
+    const steps: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p" }, { do: "expect", job: "a", that: [{ kind: "questionOpen" }] }];
+    const outcome = await run("t", scenario(steps), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, OPTIONS);
+    expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 2, message: "read failed 3 times: jobState failed: 502 from Render" }] });
+    expect(calls.filter((c) => c.task === "jobState")).toHaveLength(3);
+  });
+
+  test("a failed command show inside the poll window keeps polling", async () => {
+    const command = (state: string) => ({ job: JOB, id: "cmd_1", command: { state, ended: state === "ended" ? { outcome: "ok", exit_code: 0 } : null } });
+    const shows: (string | Error)[] = [new Error("smokeCommand failed"), new Error("smokeCommand failed"), new Error("smokeCommand failed"), new Error("smokeCommand failed"), "ended"];
+    const { ops } = fakeOps([{}], {
+      smokeCommand: (args) => {
+        if (args[0].action === "run") return { ...command("requested"), ok: true } as never;
+        const next = shows.shift() ?? "ended";
+        if (next instanceof Error) throw next;
+        return command(next) as never;
+      },
+    });
+    const steps: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p" }, { do: "command", job: "a", text: "true" }, { do: "expect", job: "a", that: [{ kind: "commandSucceeded" }] }];
+    expect(await run("t", scenario(steps), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, OPTIONS)).toEqual({ kind: "passed" });
+  });
+});
+
+describe("revert scenario", () => {
+  const merged = jobView({ stage: "merged", pr: { number: 7, state: "merged", head: "abc" } });
+  const revertPulls = [pull({ number: 7, head: "factory/d-qey73zrm", merged: true, state: "closed" }), pull({ number: 8, head: "revert-7", title: 'Revert "x" (#7)', body: "<!-- factory:revert:mrg_1 -->", merged: true, state: "closed" })];
+  const reader = (sentinel: boolean[]): RepoReader => ({
+    read: async (q) => repo({ pulls: q.heads.length || q.reverts ? revertPulls : [], files: Object.fromEntries(q.files.map((f) => [f, f === BREAK_MAIN ? (sentinel.length > 1 ? sentinel.shift() : sentinel[0]) ?? false : true])) }),
+  });
+
+  test("a sentinel left on main from an earlier run fails before any job starts", async () => {
+    const { ops, calls } = fakeOps([merged]);
+    const outcome = await run("revert", SCENARIOS.revert, { ops, repo: reader([true]), clock: fakeClock(), log: () => {} }, OPTIONS);
+    expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 1, message: expect.stringContaining(`${BREAK_MAIN} is present on the default branch, expected absent`) }] });
+    expect(calls).toEqual([]);
+  });
+
+  test("a stale contents read of the sentinel after the revert is polled, not failed", async () => {
+    const { ops } = fakeOps([merged]);
+    const outcome = await run("revert", SCENARIOS.revert, { ops, repo: reader([false, true, true, false]), clock: fakeClock(), log: () => {} }, OPTIONS);
+    expect(outcome).toEqual({ kind: "passed" });
   });
 });

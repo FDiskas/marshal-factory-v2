@@ -12,6 +12,11 @@ export interface PullView {
   merged: boolean;
 }
 
+export interface CommentView {
+  body: string;
+  bot: boolean;
+}
+
 export interface RepoQuery {
   heads: readonly string[];
   reverts: boolean;
@@ -20,7 +25,7 @@ export interface RepoQuery {
 
 export interface RepoSnapshot {
   pulls: PullView[];
-  comments: Record<number, string[]>;
+  comments: Record<number, CommentView[]>;
   files: Record<string, boolean>;
 }
 
@@ -40,7 +45,7 @@ const Pull = z.object({
   merged_at: z.string().nullable(),
   head: z.object({ ref: z.string() }),
 });
-const Comment = z.object({ body: z.string().nullable() });
+const Comment = z.object({ body: z.string().nullable(), user: z.object({ type: z.string() }).nullable() });
 
 const viewOf = (p: z.infer<typeof Pull>): PullView => ({ number: p.number, title: p.title, body: p.body ?? "", head: p.head.ref, state: p.state, merged: p.merged_at !== null });
 
@@ -77,8 +82,8 @@ export function repoReader(repo: string, token: string | null, fetchFn: typeof f
       if (query.reverts) {
         for (const p of await pages("/pulls?state=all&sort=created&direction=desc", Pull, { cap: REVERT_PAGES, past: "stops" })) if ((p.body ?? "").includes(REVERT_MARKER_PREFIX)) byNumber.set(p.number, viewOf(p));
       }
-      const comments: Record<number, string[]> = {};
-      for (const p of jobPulls) comments[p.number] = (await pages(`/issues/${p.number}/comments`, Comment)).map((c) => c.body ?? "");
+      const comments: Record<number, CommentView[]> = {};
+      for (const p of jobPulls) comments[p.number] = (await pages(`/issues/${p.number}/comments`, Comment)).map((c) => ({ body: c.body ?? "", bot: c.user?.type === "Bot" }));
       const files: Record<string, boolean> = {};
       // GitHub answers 404 for every path of a repo the token cannot see, so a missing file means nothing until the repo itself reads.
       if (query.files.length > 0 && (await get("", "allowed")).status === 404) throw new Error(`cannot read ${repo}: set ACCEPTANCE_GITHUB_TOKEN to a token that can read it`);
