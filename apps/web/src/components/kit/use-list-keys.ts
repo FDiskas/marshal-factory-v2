@@ -1,0 +1,179 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+
+export interface ListKeysState<Id extends string> {
+  ids: readonly Id[];
+  activeId: Id | null;
+}
+
+export type ListKeysAction<Id extends string> = { type: "move"; by: 1 | -1 } | { type: "activate"; id: Id | null } | { type: "items"; ids: readonly Id[] };
+
+export type ListCommand = "next" | "previous" | "open" | "escape";
+
+const COMMAND_BY_KEY: Readonly<Record<string, ListCommand>> = {
+  j: "next",
+  J: "next",
+  ArrowDown: "next",
+  k: "previous",
+  K: "previous",
+  ArrowUp: "previous",
+  Enter: "open",
+  Escape: "escape",
+};
+
+/** The command a plain key press means, or null for any other key or any press with a modifier. */
+export function listCommandOf(event: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): ListCommand | null {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return null;
+  return COMMAND_BY_KEY[event.key] ?? null;
+}
+
+/**
+ * Moving with nothing active lands on the first item. Moves stop at either end.
+ * When the list changes, the active id stays if it is still listed, and otherwise
+ * falls to the item now at its old index, or the last item if the list got shorter.
+ */
+export function listKeysReducer<Id extends string>(state: ListKeysState<Id>, action: ListKeysAction<Id>): ListKeysState<Id> {
+  switch (action.type) {
+    case "move": {
+      if (state.ids.length === 0) return state;
+      const at = state.activeId === null ? -1 : state.ids.indexOf(state.activeId);
+      const next = at === -1 ? 0 : Math.min(Math.max(at + action.by, 0), state.ids.length - 1);
+      return { ...state, activeId: state.ids[next] ?? null };
+    }
+    case "activate":
+      if (action.id !== null && !state.ids.includes(action.id)) return state;
+      return { ...state, activeId: action.id };
+    case "items": {
+      const { ids } = action;
+      if (state.activeId === null || ids.includes(state.activeId)) return { ids, activeId: state.activeId };
+      if (ids.length === 0) return { ids, activeId: null };
+      const at = state.ids.indexOf(state.activeId);
+      return { ids, activeId: ids[Math.min(Math.max(at, 0), ids.length - 1)] ?? null };
+    }
+  }
+}
+
+function sameIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+export function isTyping(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+}
+
+// A dialog, menu or listbox owns its own keys.
+function insideLayer(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"]') !== null;
+}
+
+// The browser already activates a focused link or button on Enter.
+function activatesOnEnter(target: EventTarget | null): boolean {
+  return target instanceof HTMLAnchorElement || target instanceof HTMLButtonElement;
+}
+
+export interface ListKeysOptions<Id extends string> {
+  ids: readonly Id[];
+  onOpen: (id: Id) => void;
+  onEscape?: () => void;
+  initialActiveId?: Id | null;
+  /** `aria-selected` for items with an option, row or tab role; `aria-current` otherwise. */
+  activeAttribute?: "aria-current" | "aria-selected";
+  /** False while something else owns the keyboard, such as an open dialog. */
+  enabled?: boolean;
+}
+
+export interface ListItemProps {
+  ref: (element: HTMLElement | null) => void;
+  tabIndex: -1;
+  "data-active": true | undefined;
+  "aria-current"?: true | undefined;
+  "aria-selected"?: boolean;
+}
+
+/**
+ * J/K and the arrows move through `ids` and focus the active item, Enter opens it, Escape calls `onEscape`.
+ * Keys typed into a field or inside a dialog, menu or listbox are left alone. Give items `scroll-mt-12 scroll-mb-12`
+ * so the shell's sticky bands do not cover the active one.
+ */
+export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true }: ListKeysOptions<Id>) {
+  const [state, setState] = useState<ListKeysState<Id>>(() => listKeysReducer({ ids, activeId: null }, { type: "activate", id: initialActiveId }));
+  // An initial id that is not listed yet (data still loading) applies when it first appears.
+  const pendingInitial = useRef(state.activeId === null ? initialActiveId : null);
+  let current = state;
+  if (!sameIds(state.ids, ids)) {
+    current = listKeysReducer(state, { type: "items", ids });
+    const pending = pendingInitial.current;
+    if (current.activeId === null && pending !== null && ids.includes(pending)) {
+      current = { ids, activeId: pending };
+      pendingInitial.current = null;
+    }
+    setState(current);
+  }
+  const { activeId } = current;
+
+  const latest = useRef({ activeId, onOpen, onEscape });
+  useEffect(() => {
+    latest.current = { activeId, onOpen, onEscape };
+  });
+
+  const movedByKey = useRef(false);
+  const hasItems = ids.length > 0;
+
+  useEffect(() => {
+    if (!enabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || isTyping(event.target) || insideLayer(event.target)) return;
+      const command = listCommandOf(event);
+      if (command === null) return;
+      if (command === "next" || command === "previous") {
+        if (!hasItems) return;
+        event.preventDefault();
+        movedByKey.current = true;
+        setState((s) => listKeysReducer(s, { type: "move", by: command === "next" ? 1 : -1 }));
+        return;
+      }
+      if (event.repeat) return;
+      const { activeId: id, onOpen: open, onEscape: escape } = latest.current;
+      if (command === "open" && id !== null && !activatesOnEnter(event.target)) {
+        event.preventDefault();
+        open(id);
+      }
+      if (command === "escape" && escape) {
+        event.preventDefault();
+        escape();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [enabled, hasItems]);
+
+  const elements = useRef(new Map<Id, HTMLElement>());
+  // Only a keyboard move takes focus and scrolls, so hover, clicks and the first render leave the page where it is.
+  useEffect(() => {
+    if (activeId === null || !movedByKey.current) return;
+    movedByKey.current = false;
+    const element = elements.current.get(activeId);
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId]);
+
+  const setActiveId = useCallback((id: Id | null) => setState((s) => listKeysReducer(s, { type: "activate", id })), []);
+
+  const getItemProps = useCallback(
+    (id: Id): ListItemProps => {
+      const active = id === activeId;
+      const ref = (element: HTMLElement | null) => {
+        if (element) elements.current.set(id, element);
+        else elements.current.delete(id);
+      };
+      return activeAttribute === "aria-selected"
+        ? { ref, tabIndex: -1, "data-active": active || undefined, "aria-selected": active }
+        : { ref, tabIndex: -1, "data-active": active || undefined, "aria-current": active || undefined };
+    },
+    [activeId, activeAttribute],
+  );
+
+  return { activeId, setActiveId, getItemProps };
+}

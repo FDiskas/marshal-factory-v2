@@ -94,6 +94,16 @@ bun .claude/skills/verify/checks/slack.ts      # /setup/slack: manifest → save
 
 A check waits on visible rows, so its run time follows `FACTORY_LOCAL_AGENT_DELAY_MS`. At the default 400 ms a turn takes about 30 s.
 
+## Seed
+
+To fill a fresh run with varied state for design work, run:
+
+```sh
+.claude/skills/verify/scripts/seed.sh
+```
+
+It runs `repositories`, `new-job`, `jobs-list`, `takeover` and `spend-page` in that order, in about 2.5 minutes. The board then holds four `waiting` jobs with a question each, one `failed` job, and a disabled repository. Every turn has compute spend. Model spend stays $0.0000, because local turns record `cost_usd` 0. A check that fails is skipped, its output goes to `.verify/current/logs/seed-<check>.log`, and the summary names it. Set `SEED_CHECKS="new-job takeover"` to run a different list.
+
 Snapshot any page:
 
 ```sh
