@@ -205,7 +205,7 @@ describeDb("notes on a job's GitHub issue", () => {
     expect(attemptBranch((await jobRow(f.job)).key, 2)).toMatch(/^factory\/.+-a2$/);
   });
 
-  test("a human merge says so with the PR's URL and closes the issue as completed", async () => {
+  test("a human merge says so with the PR's URL and closes the issue as completed, and a pull request note not yet started never follows it", async () => {
     const f = await atPr(509, 1);
     github.mergePull(1, "jan");
     await run(f.job);

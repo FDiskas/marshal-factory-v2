@@ -12,7 +12,7 @@ import { agentQuestionId, factoryQuestionId, type Question } from "./questions";
 import { type BranchPr, type ControlState, decideEffects, decideRetry, loopReasons, STOPPED_MERGE, wantedComment, JOB_LIMITS, type JobProgress, type JobStep, GITHUB_READS, type MergeView, OBSERVE_MAIN_GETS, EFFECT_GETS, MERGEABILITY_POLL, type PrView, type RunMemory, nextJobStep, type TurnView } from "./job-steps";
 import { MAX_ATTEMPTS, RetryRecord } from "./retry";
 import { RETIRED_CAUSES, STAGE_TRANSITIONS, type StoredCause } from "./stages";
-import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectResult, type EffectView, markOf, mergeEffectId, noteEffectId, type SourceNote, writesComment } from "./effects";
+import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectResult, type EffectView, markOf, mergeEffectId, noteEffectId, type SourceNote, commentOf } from "./effects";
 import { BUGBOT_LATE, BUGBOT_PENDING, BUGBOT_WAIT_MS, FOREIGN_HEAD, mergeGate } from "./merge-decision";
 import { reviewEvidenceOf, steerPrompt, untrusted } from "./prompts";
 import { after, decided, fresh, HEAD, mergeView, observation, type Over, progress, prView, read, recorded, sandboxId, stageAt, turn, turnId } from "./progress-fixture";
@@ -1167,7 +1167,7 @@ describe("decideSourceNotes", () => {
     expect(noteOf(steps.decideSourceNotes(retriedNoted, fresh, now)), "the last attempt offers no retry").toMatchObject({ kind: "stopped", last: true });
     const fromThread = noteOf(steps.decideSourceNotes(stopBy("source"), fresh, now));
     expect(fromThread).toEqual({ kind: "stopped", stageEventId: `stop:${issueJob}#1`, last: false, fromThread: true });
-    expect(writesComment(fromThread!), "the person who stopped it from the issue already knows").toBe(false);
+    expect(commentOf(fromThread!), "the person who stopped it from the issue already knows").toBeNull();
     expect(markOf(fromThread!)).toBe("stopped_from_thread");
   });
 
@@ -1176,6 +1176,45 @@ describe("decideSourceNotes", () => {
     const merged = (number: number) => ({ ...claimed, job: { ...claimed.job, stage: "merged" as const, stageCause: "merged" as const }, pr: prView(), merge: mergeView({ via: "human", number }) });
     expect(noteOf(steps.decideSourceNotes(merged(7), fresh, now))).toEqual({ kind: "merged", number: 7, url: "https://github.com/ski043/marshal-factory-demo/pull/7" });
     expect(noteOf(steps.decideSourceNotes(merged(9), fresh, now))).toEqual({ kind: "merged", number: 9, url: `https://github.com/${claimed.job.repo}/pull/9` });
+  });
+
+  test("an open pull request is noted once, after the claim and before how the attempt ends, and marks the thread for review", () => {
+    const claimed = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
+    const inReview: JobProgress = { ...claimed, job: { ...claimed.job, stage: "pr" }, pr: prView() };
+    const step = steps.decideSourceNotes(inReview, fresh, now);
+    expect(noteOf(step)).toEqual({ kind: "pr", number: 7, url: prView().url });
+    expect(markOf(noteOf(step)!)).toBe("review");
+    expect(steps.decideSourceNotes(posted(inReview, step), fresh, now), "noted once").toBeNull();
+  });
+
+  test("a pull request sent back moves the thread back to started with no comment, and its return to review moves it again", () => {
+    const claimed = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
+    const inReview: JobProgress = { ...claimed, job: { ...claimed.job, stage: "pr", stageCause: "pr_result", stageEventId: "pr_result:1" }, pr: prView() };
+    const reviewed = posted(inReview, steps.decideSourceNotes(inReview, fresh, now));
+    const sentBack: JobProgress = { ...reviewed, job: { ...reviewed.job, stage: "implementing", stageCause: "changes", stageEventId: "changes:review:r1" } };
+    const back = steps.decideSourceNotes(sentBack, fresh, now);
+    expect(noteOf(back)).toEqual({ kind: "moved", stageEventId: "changes:review:r1", to: "started" });
+    expect(markOf(noteOf(back)!)).toBe("started");
+    expect(commentOf(noteOf(back)!), "the thread already shows the review").toBeNull();
+    const afterBack = posted(sentBack, back);
+    const working: JobProgress = { ...afterBack, job: { ...afterBack.job, stage: "verifying", stageCause: "report", stageEventId: "report:t2:4" } };
+    expect(steps.decideSourceNotes(working, fresh, now), "the agent's own reports move nothing").toBeNull();
+    const returned: JobProgress = { ...afterBack, job: { ...afterBack.job, stage: "pr", stageCause: "report", stageEventId: "report:t2:9" } };
+    expect(noteOf(steps.decideSourceNotes(returned, fresh, now))).toEqual({ kind: "moved", stageEventId: "report:t2:9", to: "review" });
+    expect(steps.decideSourceNotes(inReview, fresh, now), "a first review needs no move beyond its pull request note").toMatchObject({ effect: { note: { kind: "pr" } } });
+    expect(steps.decideSourceNotes(posted(inReview, steps.decideSourceNotes(inReview, fresh, now)), fresh, now)).toBeNull();
+  });
+
+  test("a merged job whose pull request note never started gets only the merge note, so the thread never goes back to review", () => {
+    const claimed = posted(sourced(), steps.decideSourceNotes(sourced(), fresh, now));
+    const merged: JobProgress = { ...claimed, job: { ...claimed.job, stage: "merged", stageCause: "merged" }, pr: prView(), merge: mergeView({ via: "human", number: 7 }) };
+    const step = steps.decideSourceNotes(merged, fresh, now);
+    expect(noteOf(step)).toMatchObject({ kind: "merged" });
+    expect(steps.decideSourceNotes(posted(merged, step), fresh, now)).toBeNull();
+    const prNote = { kind: "pr", number: 7, url: prView().url } as const;
+    const writing: EffectView = { effect: { op: "source_note", id: noteEffectId(issueJob, prNote), note: prNote }, startedAt: stageAt, state: { state: "in_flight", attempt: 1, runId: "run-other", leaseUntil: after(600_000) } };
+    const mergedWhileWriting: JobProgress = { ...merged, effects: new Map([...claimed.effects, [writing.effect.id, writing]]) };
+    expect(steps.decideSourceNotes(mergedWhileWriting, fresh, now), "a pull request note already writing still goes before the merge").toEqual({ kind: "wait", until: after(600_000), on: "effect" });
   });
 
   test("a merge note waits for a failure note no longer wanted while another run may still be writing it", () => {

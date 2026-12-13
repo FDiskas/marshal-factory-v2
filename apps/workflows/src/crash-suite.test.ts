@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { COMMAND_CRASH_POINTS, type CommandCrashHook, type CommandCrashPoint, commandKillAt, noCommandCrash, parseCommandKill } from "./command/crash";
 import { type CommandDeps, type CommandExec, type CommandStop, RunCommandInput, runCommand } from "./command/run-command";
 import { advanceJob } from "./job/advance-job";
-import { JOB_CRASH_POINTS, type JobCrashPoint, jobCrashAt, noJobCrash } from "./job/crash";
+import { JOB_CRASH_POINTS, type JobCrashHook, type JobCrashPoint, jobCrashAt, noJobCrash } from "./job/crash";
 import type { JobDeps } from "./job/deps";
 import { sourceLinks } from "./sources/links";
 
@@ -237,7 +237,10 @@ describeDb("the Phase 3 crash suite", () => {
       for (const fact of [...attached.slice(0, 4), { kind: "turn_ended", outcome: "failed_agent", lastSeq: 0, costUsd: null } satisfies TurnFact]) expect(await recordTurnFact(pg.db, await loadTurnProgress(pg.db, c.turn), fact)).toBe("recorded");
       const render = fakeRender();
       const deps = jobDeps(github, render);
-      await expect(sigkillThrowsCrashed(() => advanceJob({ ...deps, crash: jobCrashAt("after-source-mark") }, { job: c.job }))).rejects.toBeInstanceOf(Crashed);
+      const kill = jobCrashAt("after-source-mark");
+      let marks = 0;
+      const atFailureMark: JobCrashHook = (at) => (at === "after-source-mark" && ++marks === 2 ? kill(at) : undefined);
+      await expect(sigkillThrowsCrashed(() => advanceJob({ ...deps, crash: atFailureMark }, { job: c.job })), "the claim's mark comes first and changes nothing on GitHub").rejects.toBeInstanceOf(Crashed);
       expect(issue.labels, "the failure's mark reached the issue before the kill").toEqual(["factory-failed"]);
       const labelWrites = () => github.writes().filter((call) => call.path.includes("/issues/4343/labels"));
       expect(labelWrites()).toHaveLength(2);

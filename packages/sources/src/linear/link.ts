@@ -1,4 +1,4 @@
-import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type SourceNote, type ThreadState } from "@factory/core";
+import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type CommentNote, type ThreadState } from "@factory/core";
 import { listRepos, principalOfExternal, type Queryable } from "@factory/db";
 import { neutralize } from "@factory/github";
 import { type SourceEvent, taskOf, type UserOf } from "../events";
@@ -32,7 +32,7 @@ const LAST_ATTEMPT = `That was the factory's last attempt at this issue, so it c
 
 const quoted = (text: string) => neutralize(text).split("\n").map((line) => `> ${line}`).join("\n");
 
-function noteBody(note: SourceNote, jobUrl: string | null): string {
+function noteBody(note: CommentNote, jobUrl: string | null): string {
   switch (note.kind) {
     case "claimed":
       return [
@@ -53,6 +53,8 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
       ].join("\n\n");
     case "stopped":
       return [`**Marshal Factory** stopped working on this issue: the job was stopped${jobUrl ? ` at ${jobUrl}` : ""}.`, note.last ? LAST_ATTEMPT : "Remove the `factory` label and add it again to start a new attempt."].join("\n\n");
+    case "pr":
+      return `**Marshal Factory** opened a pull request for this issue: ${note.url}. Review and merge it on GitHub.`;
     case "merged":
       return `**Marshal Factory** merged ${note.url} for this issue.`;
   }
@@ -60,11 +62,13 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
 
 /** The `factory` label stays on through a failure, so only a label added again retries. */
 const MOVES: Readonly<Record<ThreadState, { state: WantedState; evenIfClosed: boolean; restoreFactoryLabel: boolean; failed: "add" | "remove" | null }>> = {
+  started: { state: "in_progress", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   working: { state: "in_progress", evenIfClosed: true, restoreFactoryLabel: true, failed: "remove" },
+  review: { state: "in_review", evenIfClosed: false, restoreFactoryLabel: false, failed: "remove" },
   failed: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: "add" },
   stopped: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   stopped_from_thread: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
-  done: { state: "done", evenIfClosed: true, restoreFactoryLabel: false, failed: null },
+  done: { state: "done", evenIfClosed: true, restoreFactoryLabel: false, failed: "remove" },
 };
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();

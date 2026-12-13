@@ -18,7 +18,7 @@ import {
   mergeGate,
   STOPPED_MERGE,
   type RunMemory,
-  writesComment,
+  commentOf,
 } from "@factory/core";
 import { failEffect, finishEffect, startEffect } from "@factory/db";
 import { clip } from "@factory/events";
@@ -191,7 +191,8 @@ async function sourceNote(deps: JobDeps, p: JobProgress, e: EffectOf<"source_not
   const since = new Date((p.effects.get(e.id)?.startedAt ?? deps.clock()).getTime() - NOTE_SEARCH_SLACK_MS);
   const origin = await deps.publicUrl();
   const jobUrl = origin ? new URL(jobPath(p.job.id), origin).toString() : null;
-  const posted = writesComment(e.note) ? await link.note(ref, e.id, e.note, { jobUrl, since }) : null;
+  const comment = commentOf(e.note);
+  const posted = comment ? await link.note(ref, e.id, comment, { jobUrl, since }) : null;
   if (posted) await deps.crash("after-source-note");
   const state = markOf(e.note);
   if (state) {

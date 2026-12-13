@@ -1,4 +1,4 @@
-import { type Actor, clipText, type GithubRef, githubActor, jobIdOf, MAX_ATTEMPTS, NOTE_MAX, type RepoFullName, type SourceNote, type ThreadState } from "@factory/core";
+import { type Actor, clipText, type GithubRef, githubActor, jobIdOf, MAX_ATTEMPTS, NOTE_MAX, type RepoFullName, type CommentNote, type ThreadState } from "@factory/core";
 import { principalOfGitHubUser, type Queryable } from "@factory/db";
 import { type FiledIssue, type LabelSpec, neutralize, type PrReader, type RepoRole } from "@factory/github";
 import type { SourceEvent } from "./events";
@@ -14,8 +14,10 @@ export type IssueClient = Pick<
 
 const FAILED: LabelSpec = { name: FAILED_LABEL, color: "d73a4a", description: "The factory's job for this issue failed. Re-add factory to retry it." };
 
-/** `open`: absent when the state leaves open or closed as the person set it. */
+/** `open`: absent when the state leaves open or closed as the person set it. The issue and its pull request already show `started` and `review`. */
 const THREAD: Record<ThreadState, { open?: boolean; add: string[]; remove: string[] }> = {
+  started: { add: [], remove: [] },
+  review: { add: [], remove: [] },
   working: { open: true, add: [FACTORY_LABEL], remove: [FAILED_LABEL] },
   failed: { add: [FAILED_LABEL], remove: [FACTORY_LABEL] },
   stopped: { add: [], remove: [FACTORY_LABEL] },
@@ -46,7 +48,7 @@ const LAST_ATTEMPT = `That was the factory's last attempt at this issue, so it c
 
 const quoted = (text: string) => neutralize(text).split("\n").map((line) => `> ${line}`).join("\n");
 
-function noteBody(note: SourceNote, jobUrl: string | null): string {
+function noteBody(note: CommentNote, jobUrl: string | null): string {
   switch (note.kind) {
     case "claimed":
       return [
@@ -67,6 +69,8 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
       ].join("\n\n");
     case "stopped":
       return [`**Marshal Factory** stopped working on this issue: the job was stopped${jobUrl ? ` at ${jobUrl}` : ""}.`, note.last ? LAST_ATTEMPT : "Add the `factory` label again to start a new attempt."].join("\n\n");
+    case "pr":
+      return `**Marshal Factory** opened a pull request for this issue: ${note.url}.`;
     case "merged":
       return `**Marshal Factory** merged ${note.url} for this issue.`;
   }

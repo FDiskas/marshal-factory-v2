@@ -134,6 +134,7 @@ describeDb("notes on a job's Linear issue", () => {
     await run(f.job);
     expect(notesOn(f.issue)).toEqual([expect.stringContaining(`is working on this issue. Follow the job at https://factory.test/jobs/${encodeURIComponent(f.job)}.`)]);
     expect(linear.commentsOn(f.issue)[0]!.id).toBe(linearCommentId(`note:${f.job}:claimed`));
+    expect(linear.stateOf(f.issue).name, "the claim moves the issue on").toBe("In Progress");
     expect(await finished(f.job)).toContainEqual({ kind: "commented", commentId: linearCommentId(`note:${f.job}:claimed`), action: "created" });
   });
 
