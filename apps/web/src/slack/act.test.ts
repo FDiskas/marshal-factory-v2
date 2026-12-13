@@ -146,6 +146,8 @@ describeDb("acting on slack notifications", () => {
     const f = await notified(failed.job);
     const retried = await press(OWNER, f.rowId, "retry_job");
     expect(await recorded(retried.requestId), JSON.stringify(retried.reply)).toEqual(["attempt.retry_requested by user:owner1"]);
+    const [retry] = await pg.db.select({ source: schema.events.source }).from(schema.events).where(sql`${schema.events.payload}->>'request_id' = ${retried.requestId}`);
+    expect(retry?.source, "a Slack retry is the owner's, written as the dashboard writes it").toBe("web");
 
     const other = await claim("Dismiss me");
     await setJob(other.job, { stage: "failed", stageAt: new Date(), stageEventId: `turn_failed:${other.turn}` });

@@ -99,7 +99,7 @@ export function slackIntent(press: SlackPress, card: BoardCard, itemKey: ItemKey
       if (!text) return { kind: "refused", message: "Write what to change, then press Enter." };
       return { kind: "intent", intent: { kind: "steer", text, requestId } };
     case "retry_job":
-      return { kind: "intent", intent: { kind: "retry_job", from: AttemptNumber.parse(card.attempt), note: null, requestId } };
+      return { kind: "intent", intent: { kind: "retry_job", from: AttemptNumber.parse(card.attempt), note: null, requestId, reason: "owner" } };
     case "retry_revert":
       return { kind: "intent", intent: { kind: "retry_revert", requestId } };
     case "dismiss":
