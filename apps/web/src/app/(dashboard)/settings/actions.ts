@@ -11,8 +11,10 @@ export type SettingsState = { kind: "idle" } | { kind: "saved" } | { kind: "unch
 
 const RequestId = z.uuid();
 
+const numberOf = (value: FormDataEntryValue | null) => (typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN);
+
 const settingsOf = (form: FormData) =>
-  WorkspaceSettings.safeParse({ defaultHarness: form.get("defaultHarness"), defaultModel: form.get("defaultModel") || null, maxRunning: Number(form.get("maxRunning")) });
+  WorkspaceSettings.safeParse({ defaultHarness: form.get("defaultHarness"), defaultModel: form.get("defaultModel") || null, maxRunning: numberOf(form.get("maxRunning")), computeUsdPerHour: numberOf(form.get("computeUsdPerHour")) });
 
 // The save already stands; a lost kick only leaves a waiting job for the reconcile cron.
 async function kickWaiting(maxRunning: number, requestId: string): Promise<void> {

@@ -37,9 +37,8 @@ const lineOfTurn = (turn: SpendTurn): SpendLine => ({ model: modelSpendOf([{ met
 
 const lineOfCompute = (compute: SpendCompute): SpendLine => ({ ...NO_SPEND_LINE, computeSeconds: compute.secondsInPeriod });
 
-const knownUsd = (line: SpendLine) => (line.model.usd ?? 0) + computeUsd(line.computeSeconds);
-
-function breakdown<K>(lines: readonly { subject: SpendSubject; line: SpendLine }[], keyOf: (s: SpendSubject) => K, idOf: (k: K) => string): { key: K; line: SpendLine }[] {
+function breakdown<K>(lines: readonly { subject: SpendSubject; line: SpendLine }[], usdPerHour: number, keyOf: (s: SpendSubject) => K, idOf: (k: K) => string): { key: K; line: SpendLine }[] {
+  const knownUsd = (line: SpendLine) => (line.model.usd ?? 0) + computeUsd(line.computeSeconds, usdPerHour);
   const groups = new Map<string, { key: K; line: SpendLine }>();
   for (const { subject, line } of lines) {
     const key = keyOf(subject);
@@ -50,12 +49,12 @@ function breakdown<K>(lines: readonly { subject: SpendSubject; line: SpendLine }
   return [...groups.entries()].sort(([a, x], [b, y]) => knownUsd(y.line) - knownUsd(x.line) || y.line.turns - x.line.turns || a.localeCompare(b)).map(([, group]) => group);
 }
 
-export function summarizeSpend(turns: readonly SpendTurn[], computes: readonly SpendCompute[]): SpendSummary {
+export function summarizeSpend(turns: readonly SpendTurn[], computes: readonly SpendCompute[], usdPerHour: number): SpendSummary {
   const lines = [...turns.map((t) => ({ subject: t, line: lineOfTurn(t) })), ...computes.filter((c) => c.secondsInPeriod > 0).map((c) => ({ subject: c, line: lineOfCompute(c) }))];
   return {
     total: lines.reduce((total, { line }) => addLine(total, line), NO_SPEND_LINE),
-    byHarness: breakdown(lines, (s) => s.harness, (h) => h).map(({ key, line }) => ({ harness: key, line })),
-    byModel: breakdown(lines, (s) => ({ harness: s.harness, model: s.model }), (k) => `${k.harness}\n${k.model ?? ""}`).map(({ key, line }) => ({ ...key, line })),
-    byRepo: breakdown(lines, (s) => s.repo, (r) => r).map(({ key, line }) => ({ repo: key, line })),
+    byHarness: breakdown(lines, usdPerHour, (s) => s.harness, (h) => h).map(({ key, line }) => ({ harness: key, line })),
+    byModel: breakdown(lines, usdPerHour, (s) => ({ harness: s.harness, model: s.model }), (k) => `${k.harness}\n${k.model ?? ""}`).map(({ key, line }) => ({ ...key, line })),
+    byRepo: breakdown(lines, usdPerHour, (s) => s.repo, (r) => r).map(({ key, line }) => ({ repo: key, line })),
   };
 }

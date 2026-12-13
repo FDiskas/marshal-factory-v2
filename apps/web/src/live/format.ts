@@ -1,4 +1,4 @@
-import { computeUsd, type CredentialSource, type FailureCause, type ModelSpend, SANDBOX_USD_PER_HOUR, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
+import { computeUsd, type CredentialSource, type FailureCause, formatRate, type ModelSpend, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
 
 export const formatUsd = (usd: number) => (usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`);
 
@@ -41,12 +41,15 @@ export function modelSpendText(spend: ModelSpend, empty = "No cost yet"): SpendT
 
 export const CREDENTIAL_TEXT: Record<CredentialSource, string> = { subscription: "Subscription", api_key: "API key", proxy: "Server key" };
 
-export const computePrice = (seconds: number) => (computeUsd(seconds) < 0.01 ? "<$0.01" : `~${formatUsd(computeUsd(seconds))}`);
+export function computePrice(seconds: number, usdPerHour: number): string {
+  const usd = computeUsd(seconds, usdPerHour);
+  return usd < 0.01 ? "<$0.01" : `~${formatUsd(usd)}`;
+}
 
-export function computeText(seconds: number): SpendText {
+export function computeText(seconds: number, usdPerHour: number): SpendText {
   return {
-    text: `${computePrice(seconds)} compute`,
-    title: `Estimate: the sandbox was awake about ${formatElapsed(seconds * 1000)}, at up to $${SANDBOX_USD_PER_HOUR.toFixed(3)} an hour. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`,
+    text: `${computePrice(seconds, usdPerHour)} compute`,
+    title: `Estimate: the sandbox was awake about ${formatElapsed(seconds * 1000)}, at up to ${formatRate(usdPerHour)}. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`,
   };
 }
 

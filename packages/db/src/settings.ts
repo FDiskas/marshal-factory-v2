@@ -7,7 +7,7 @@ import { events, settings } from "./schema";
 import { insertEvents, withRetries } from "./store";
 import { SETTINGS_STREAM } from "./streams";
 
-const COLUMNS = { defaultHarness: settings.defaultHarness, defaultModel: settings.defaultModel, maxRunning: settings.maxRunning };
+const COLUMNS = { defaultHarness: settings.defaultHarness, defaultModel: settings.defaultModel, maxRunning: settings.maxRunning, computeUsdPerHour: settings.computeUsdPerHour };
 
 export async function loadSettings(db: Queryable): Promise<WorkspaceSettings> {
   const [row] = await db.select(COLUMNS).from(settings);
