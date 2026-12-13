@@ -129,8 +129,8 @@ task({ name: "connectLinear", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECO
   withConnectLinearDeps((deps) => connectLinear(deps, ConnectLinearInput.parse(input))),
 );
 
-task({ name: "connectSlack", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectSlack, retry: RETRY.connectSlack }, (_ctx, input: unknown) =>
-  withConnectSlackDeps((deps) => connectSlack(deps, ConnectSlackInput.parse(input))),
+task({ name: "connectSlack", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectSlack, retry: RETRY.connectSlack }, (ctx, input: unknown) =>
+  withConnectSlackDeps(async (deps) => connectSlack(deps, ConnectSlackInput.parse(input), await beginTaskAttempt(deps.db, "connectSlack", ctx.metadata.taskRunId))),
 );
 
 task({ name: "connectLogin", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectLogin, retry: RETRY.connectLogin }, (_ctx, input: unknown) =>

@@ -46,7 +46,7 @@ try {
   expect(!JSON.stringify(saved).includes(slack.botToken) && !JSON.stringify(saved).includes(slack.signingSecret), "the row holds no secret in the clear");
   await capture("03-setup-slack-saved");
 
-  const connected = await connectSlack({ db: database.db, keys, fetch: slack.fetch }, { savedAt: saved!.updatedAt.toISOString() });
+  const connected = await connectSlack({ db: database.db, keys, fetch: slack.fetch }, { savedAt: saved!.updatedAt.toISOString() }, { runId: "verify", last: false });
   expect(connected.kind === "connected", "connectSlack, run against the saved row with the fake Slack, connects it", { connected });
   await page.goto("/setup/slack");
   expect((await page.locator("[data-slack-state]").getAttribute("data-slack-state")) === "connected", "the page shows Connected");

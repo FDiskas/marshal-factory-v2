@@ -6,6 +6,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { connectSlack } from "./connect-slack";
 
 const keys = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "w".repeat(32) });
+const LAST = { runId: "run-1", last: true };
+const RETRYING = { runId: "run-1", last: false };
 
 describeDb("connectSlack", () => {
   let database: TestDatabase;
@@ -39,8 +41,8 @@ describeDb("connectSlack", () => {
   test("stores the workspace and bot user the token belongs to, and connects; a retry converges", async () => {
     const { updatedAt } = await save(slack.botToken);
     const input = { savedAt: updatedAt.toISOString() };
-    expect(await connectSlack(deps(), input)).toEqual({ kind: "connected", teamId: slack.team.id });
-    expect(await connectSlack(deps(), input)).toEqual({ kind: "connected", teamId: slack.team.id });
+    expect(await connectSlack(deps(), input, RETRYING)).toEqual({ kind: "connected", teamId: slack.team.id });
+    expect(await connectSlack(deps(), input, RETRYING)).toEqual({ kind: "connected", teamId: slack.team.id });
     expect(await sourceConfig(pg.db, "slack")).toMatchObject({
       state: "connected",
       config: { teamId: slack.team.id, teamName: slack.team.name, botUserId: slack.botUserId, oauthClientId: null, notify: { kind: "owner_dm" } },
@@ -49,7 +51,7 @@ describeDb("connectSlack", () => {
 
   test("a token Slack refuses fails the connection with a reason the owner can act on", async () => {
     const { updatedAt } = await save("xoxb-not-the-right-token");
-    expect(await connectSlack(deps(), { savedAt: updatedAt.toISOString() })).toEqual({ kind: "failed", reason: expect.stringContaining("refused the bot token") });
+    expect(await connectSlack(deps(), { savedAt: updatedAt.toISOString() }, RETRYING)).toEqual({ kind: "failed", reason: expect.stringContaining("refused the bot token") });
     expect((await sourceConfig(pg.db, "slack"))?.state).toBe("failed");
   });
 
@@ -57,13 +59,22 @@ describeDb("connectSlack", () => {
     const { updatedAt } = await save(slack.botToken);
     for (const failure of ["fatal_error", "ratelimited", "request_timeout"]) {
       slack.fail("auth.test", failure);
-      await expect(connectSlack(deps(), { savedAt: updatedAt.toISOString() })).rejects.toThrow(failure);
+      await expect(connectSlack(deps(), { savedAt: updatedAt.toISOString() }, RETRYING)).rejects.toThrow(failure);
       expect((await sourceConfig(pg.db, "slack"))?.state).toBe("connecting");
     }
     slack.fail("auth.test", null);
     const outage = { ...deps(), fetch: async () => new Response("bad gateway", { status: 502 }) };
-    await expect(connectSlack(outage, { savedAt: updatedAt.toISOString() })).rejects.toThrow("http_502");
+    await expect(connectSlack(outage, { savedAt: updatedAt.toISOString() }, RETRYING)).rejects.toThrow("http_502");
     expect((await sourceConfig(pg.db, "slack"))?.state).toBe("connecting");
+  });
+
+  test("a Slack outage on the last attempt fails the connection and asks the owner to save and check again", async () => {
+    const { updatedAt } = await save(slack.botToken);
+    slack.fail("auth.test", "fatal_error");
+    const result = await connectSlack(deps(), { savedAt: updatedAt.toISOString() }, LAST).catch((error: unknown) => error);
+    slack.fail("auth.test", null);
+    expect(result).toEqual({ kind: "failed", reason: expect.stringContaining("Save and check again") });
+    expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "failed", detail: expect.stringContaining("fatal_error") });
   });
 
   test("a rate-limited run for an older save of the same token leaves the newer save alone", async () => {
@@ -73,14 +84,14 @@ describeDb("connectSlack", () => {
       await save(slack.botToken);
       return slack.fetch(url, init);
     } };
-    expect(await connectSlack(resaving, { savedAt: older.toISOString() })).toEqual({ kind: "superseded" });
+    expect(await connectSlack(resaving, { savedAt: older.toISOString() }, RETRYING)).toEqual({ kind: "superseded" });
     expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "connecting", detail: null });
   });
 
   test("a rate limit longer than the check waits fails the connection with a reason that says to check again later", async () => {
     const { updatedAt } = await save(slack.botToken);
     slack.rateLimit("auth.test", 600);
-    expect(await connectSlack(deps(), { savedAt: updatedAt.toISOString() })).toEqual({ kind: "failed", reason: expect.stringContaining("rate-limited") });
+    expect(await connectSlack(deps(), { savedAt: updatedAt.toISOString() }, RETRYING)).toEqual({ kind: "failed", reason: expect.stringContaining("rate-limited") });
     expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "failed", detail: expect.stringContaining("press Save on /setup/slack") });
   });
 
@@ -88,7 +99,7 @@ describeDb("connectSlack", () => {
     const { updatedAt: older } = await save("xoxb-not-the-right-token");
     await save(slack.botToken);
     await updateSourceConfig(pg.db, "slack", { notify: { kind: "channel", id: "C0FACTORY" } });
-    expect(await connectSlack(deps(), { savedAt: older.toISOString() })).toEqual({ kind: "connected", teamId: slack.team.id });
+    expect(await connectSlack(deps(), { savedAt: older.toISOString() }, RETRYING)).toEqual({ kind: "connected", teamId: slack.team.id });
     expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "connected", config: { notify: { kind: "channel", id: "C0FACTORY" } } });
   });
 
@@ -98,7 +109,7 @@ describeDb("connectSlack", () => {
       await save("xoxb-the-newer-token-000");
       return slack.fetch(url, init);
     } };
-    expect(await connectSlack(replacing, { savedAt: new Date().toISOString() })).toEqual({ kind: "superseded" });
+    expect(await connectSlack(replacing, { savedAt: new Date().toISOString() }, RETRYING)).toEqual({ kind: "superseded" });
     expect((await sourceConfig(pg.db, "slack"))?.state).toBe("connecting");
   });
 });

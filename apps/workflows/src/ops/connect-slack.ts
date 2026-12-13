@@ -1,3 +1,4 @@
+import type { TaskAttempt } from "@factory/core";
 import { type Db, type SealingKeys, settleSourceSave, sourceSave } from "@factory/db";
 import { SlackApiError, type SlackFetch, slackApi, SlackRateLimited, tokenProblem } from "@factory/sources/slack-api";
 import { z } from "zod";
@@ -16,8 +17,11 @@ export type ConnectSlackResult = { kind: "connected"; teamId: string } | { kind:
 const rateLimitedReason = (error: SlackRateLimited) =>
   `Slack rate-limited the token check until ${new Date(error.until).toISOString()}. After that, press Save on /setup/slack to check again.`;
 
+const unreachedReason = (error: unknown) =>
+  `The factory could not finish the token check with Slack (${error instanceof SlackApiError ? error.code : String(error)}). Press Save and check again on /setup/slack.`;
+
 /** Checks the save stored now, so a run for an older save or a retry converges on the current one, and records the result only while that save is still stored. */
-export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackInput): Promise<ConnectSlackResult> {
+export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackInput, attempt: TaskAttempt): Promise<ConnectSlackResult> {
   const saved = await sourceSave(deps.db, deps.keys, "slack");
   if (!saved) return { kind: "superseded" };
   const fail = async (reason: string): Promise<ConnectSlackResult> =>
@@ -27,8 +31,9 @@ export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackI
     who = await slackApi({ token: saved.outbound.botToken, ...(deps.fetch ? { fetch: deps.fetch } : {}) }).authTest();
   } catch (error) {
     const reason = error instanceof SlackRateLimited ? rateLimitedReason(error) : error instanceof SlackApiError ? tokenProblem(error.code) : null;
-    if (reason === null) throw error;
-    return fail(reason);
+    if (reason !== null) return fail(reason);
+    if (attempt.last) return fail(unreachedReason(error));
+    throw error;
   }
   const config = { teamId: who.teamId, teamName: who.teamName, botUserId: who.botUserId };
   if (!(await settleSourceSave(deps.db, "slack", saved.version, { state: "connected", detail: null, config }))) return { kind: "superseded" };
