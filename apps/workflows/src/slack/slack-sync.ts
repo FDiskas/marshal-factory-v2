@@ -1,6 +1,7 @@
 import { type BoardCard, boardCard, type InboxItem, inboxOf, itemKeyParts, planSlack, SLACK_SYNC, type SlackMessageRow, type SlackNotice, type SlackOp } from "@factory/core";
 import {
   claimSlackMessage,
+  countSlackNotifyFailure,
   type Db,
   editSlackMessage,
   failSlackMessage,
@@ -85,14 +86,37 @@ class DestinationProblem extends Error {
 const noJoinScope = (channel: string, need: string) =>
   `The app cannot ${need} ${channel}, because it is not in the channel and lacks the channels:join scope. On /setup/slack, reinstall the app from the current manifest to add channels:join, then save the destination again.`;
 
+const dmProblem = (error: unknown) =>
+  `Slack would not open the owner's DM (${error instanceof SlackApiError ? error.code : String(error)}). Check that the owner's linked Slack account is active, or send notifications to a channel, then save the destination again.`;
+
+async function openDm(db: Db, api: SlackApi, user: string): Promise<string> {
+  const channel = z.object({ channel: z.object({ id: z.string().min(1) }) }).parse(await api.call("conversations.open", { users: user })).channel.id;
+  await updateSourceConfig(db, "slack", { notifyFailures: 0 }, (config) => config.notifyFailures > 0);
+  return channel;
+}
+
 export async function slackSync(deps: SlackSyncDeps, _input: SlackSyncInput): Promise<SlackSyncResult> {
   const outbound = await sourceOutbound(deps.db, deps.keys, "slack");
   const { ops, destination } = await slackPlan(deps.db, deps.clock());
   if (!outbound || !destination) return { kind: "not_connected" };
   if (destination.kind === "blocked") return { kind: "blocked", why: destination.why };
-  const sync = slackRun(deps, slackApi({ token: outbound.botToken, ...(deps.fetch ? { fetch: deps.fetch } : {}) }), destination);
+  const api = slackApi({ token: outbound.botToken, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const result = { kind: "synced" as const, done: 0, skipped: 0, failed: 0, stopped: null as SlackStop | null };
-  for (const op of ops.slice(0, SLACK_SYNC.opsPerRun)) {
+  const work = ops.slice(0, SLACK_SYNC.opsPerRun);
+  let postTo: string | null;
+  try {
+    postTo = destination.kind === "channel" ? destination.channel : work.some((op) => op.op === "post") ? await openDm(deps.db, api, destination.user) : null;
+  } catch (error) {
+    result.stopped = await stopFor(deps, error);
+    if (result.stopped) return result;
+    result.failed++;
+    deps.log("slack did not open the owner's DM", { error: error instanceof Error ? error.message : String(error) });
+    const config = await countSlackNotifyFailure(deps.db, dmProblem(error), SLACK_SYNC.maxFailures);
+    if (config.notifyProblem !== null) result.stopped = "destination";
+    return result;
+  }
+  const sync = slackRun(deps, api, destination.kind === "channel" ? destination.channel : null, postTo);
+  for (const op of work) {
     try {
       if (await sync.run(op)) result.done++;
       else result.skipped++;
@@ -137,17 +161,10 @@ const History = z.object({
 
 type Shown = { kind: "notice"; fingerprint: string } | { kind: "resolved"; resolution: string };
 
-function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<SlackDestination, { kind: "blocked" }>) {
+function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | null, postTo: string | null) {
   const facts: NoticeFacts = { baseUrl: deps.baseUrl };
-  const notifyChannel = destination.kind === "channel" ? destination.channel : null;
-  let dm: Promise<string> | undefined;
   const joined = new Map<string, Promise<void>>();
   const unjoinable = new Set<string>();
-
-  const target = (): Promise<string> =>
-    destination.kind === "channel"
-      ? Promise.resolve(destination.channel)
-      : (dm ??= api.call("conversations.open", { users: destination.user }).then((body) => z.object({ channel: z.object({ id: z.string().min(1) }) }).parse(body).channel.id));
 
   async function call(channel: string, method: string, params: Record<string, string>): Promise<Record<string, unknown>> {
     try {
@@ -259,10 +276,11 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
   }
 
   async function post(notice: SlackNotice): Promise<boolean> {
+    if (postTo === null) throw new Error("a post was planned without a channel to post to");
     const id = slackRowId(notice.key);
     const claim = await claimSlackMessage(
       deps.db,
-      { id, itemKey: notice.key, kind: notice.kind, job: notice.item.card.id, channel: await target(), fingerprint: notice.fingerprint },
+      { id, itemKey: notice.key, kind: notice.kind, job: notice.item.card.id, channel: postTo, fingerprint: notice.fingerprint },
       deps.runId,
       deps.clock(),
       SLACK_SYNC.leaseMs,

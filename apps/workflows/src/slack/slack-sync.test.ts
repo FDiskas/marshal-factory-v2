@@ -218,6 +218,15 @@ describeDb("slackSync", () => {
     expect(await allRows()).toMatchObject([{ state: "resolved" }]);
   });
 
+  test("an owner's DM Slack will not open counts as a failure each run, and stops notifications with a reason once it keeps failing", async () => {
+    await ask("the closed DM");
+    slack.fail("conversations.open", "user_disabled");
+    for (let i = 0; i < SLACK_SYNC.maxFailures; i++) expect(await sync()).toMatchObject({ kind: "synced", failed: 1 });
+    expect((await sourceConfig(pg.db, "slack"))?.config.notifyProblem).toContain("user_disabled");
+    expect(await sync()).toMatchObject({ kind: "blocked", why: expect.stringContaining("owner's DM") });
+    expect((await slackPlan(pg.db, clock)).ops).toEqual([]);
+  });
+
   test("an app without channels:join that cannot update its message in a public channel asks for a reinstall; one that can join joins and updates", async () => {
     await toChannel("C0OLDAPP");
     slack.fail("conversations.join", "missing_scope");

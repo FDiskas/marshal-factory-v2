@@ -26,6 +26,7 @@ const CONFIG = {
     notify: NotifyTarget,
     notifyFrom: z.iso.datetime({ offset: true }).nullable().default(null),
     notifyProblem: z.string().nullable().default(null),
+    notifyFailures: z.number().int().nonnegative().default(0),
   }),
 } as const;
 
@@ -194,6 +195,19 @@ export async function lockSourceConnection<S extends ConnectedSource>(tx: Querya
   const [row] = await tx.select({ config: sourceConnections.config, inbound: sourceConnections.inbound }).from(sourceConnections).where(eq(sourceConnections.source, source)).for("update");
   if (!row) return null;
   return { config: CONFIG[source].parse(row.config) as SourceConfig[S], inbound: INBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "inbound"), row.inbound))) as SourceInbound[S] };
+}
+
+/** Counts a failure to reach the notification destination before any message exists; at `limit` it records `problem`, which stops notifications until the owner saves the destination again. */
+export async function countSlackNotifyFailure(db: Queryable, problem: string, limit: number): Promise<SourceConfig["slack"]> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(eq(sourceConnections.source, "slack")).for("update");
+    if (!row) throw new Error("no slack connection to count a failure on");
+    const current = CONFIG.slack.parse(row.config);
+    const failures = current.notifyFailures + 1;
+    const config = CONFIG.slack.parse({ ...current, ...(failures >= limit ? { notifyProblem: problem, notifyFailures: 0 } : { notifyFailures: failures }) });
+    await tx.update(sourceConnections).set({ config, updatedAt: new Date() }).where(eq(sourceConnections.source, "slack"));
+    return config;
+  });
 }
 
 export async function sourceInbound<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S): Promise<SourceInbound[S] | null> {
