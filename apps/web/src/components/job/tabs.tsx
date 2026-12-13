@@ -6,7 +6,7 @@ import { Tabs, TabsPanel, TabsList, TabsTab } from "@/components/ui/tabs";
 import { DiffTab } from "./diff";
 import { FilesTab } from "./files";
 import { JOB_TABS, type JobTab, jobTabOf } from "./job-tab";
-import type { PrLink } from "./lens-view";
+import type { JobView } from "../../live/timeline";
 
 const TAB: Record<JobTab, { label: string; icon: LucideIcon }> = {
   timeline: { label: "Timeline", icon: ListIcon },
@@ -18,7 +18,7 @@ const TAB: Record<JobTab, { label: string; icon: LucideIcon }> = {
 
 interface JobTabsProps {
   job: string;
-  pr: PrLink | null;
+  view: JobView;
   tab: JobTab;
   onTab: (tab: JobTab) => void;
   timeline: ReactNode;
@@ -26,7 +26,7 @@ interface JobTabsProps {
   activity: ReactNode;
 }
 
-export function JobTabs({ job, pr, tab, onTab, timeline, command, activity }: JobTabsProps) {
+export function JobTabs({ job, view, tab, onTab, timeline, command, activity }: JobTabsProps) {
   return (
     <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className="gap-3">
       <TabsList variant="underline" className="w-full justify-start border-b">
@@ -44,7 +44,7 @@ export function JobTabs({ job, pr, tab, onTab, timeline, command, activity }: Jo
         {timeline}
       </TabsPanel>
       <TabsPanel value="diff">
-        {tab === "diff" ? <DiffTab job={job} pr={pr} /> : null}
+        {tab === "diff" ? <DiffTab job={job} view={view} /> : null}
       </TabsPanel>
       <TabsPanel value="files">
         {tab === "files" ? <FilesTab job={job} /> : null}

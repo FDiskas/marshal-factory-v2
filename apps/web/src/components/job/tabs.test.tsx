@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
+import { ActorId } from "@factory/core";
 import { useState } from "react";
+import { MeProvider } from "@/components/me";
+import { EMPTY_VIEW } from "../../live/timeline";
 import { type JobTab, jobTabOf } from "./job-tab";
 import { JobTabs } from "./tabs";
 import { lensDom } from "./test-dom";
@@ -14,15 +17,17 @@ const settle = () => act(async () => {});
 function Page({ initial }: { initial: JobTab }) {
   const [tab, setTab] = useState(initial);
   return (
+    <MeProvider me={{ actor: ActorId.parse("user:me"), role: "owner" }}>
     <JobTabs
       job={JOB}
-      pr={null}
+      view={EMPTY_VIEW}
       tab={tab}
       onTab={setTab}
       timeline={<ol aria-label="Timeline" />}
       command={<textarea aria-label="Command draft" />}
       activity={<p>Activity rows</p>}
     />
+    </MeProvider>
   );
 }
 

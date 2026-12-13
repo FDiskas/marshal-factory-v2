@@ -1,0 +1,159 @@
+"use client";
+
+import { MESSAGE_TEXT_MAX } from "@factory/core";
+import { ChevronDownIcon, SendIcon, XIcon } from "lucide-react";
+import { type ReactNode, useActionState, useState } from "react";
+import { MergeButton } from "@/app/(dashboard)/jobs/[id]/controls";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
+import { Spinner } from "@/components/ui/spinner";
+import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
+import { type ControlFormState, controlJob } from "../../../jobs/actions";
+import type { MessageRoute } from "../../../live/timeline";
+import { Reason } from "../reason";
+import { anchorLabel, composeReview, type Draft } from "./message";
+import type { ReviewOffer } from "./offer";
+
+const ROUTE_HINT: Record<MessageRoute, string> = {
+  steer: "The agent gets this in its current turn.",
+  continue: "Starts a new turn with this message.",
+  send_back: "Moves the job back to Implementing with this message.",
+};
+
+interface ReviewFormProps {
+  job: string;
+  drafts: Draft[];
+  offer: ReviewOffer;
+  onJump: (draft: Draft) => void;
+  onDelete: (id: string) => void;
+  onSent: () => void;
+  close?: ReactNode;
+}
+
+/** The summary, the drafts and the two verdicts this job offers: Request changes, sent as one steer, and Merge. */
+export function ReviewForm({ job, drafts, offer, onJump, onDelete, onSent, close }: ReviewFormProps) {
+  const [summary, setSummary] = useState("");
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const composed = composeReview(summary, drafts);
+  const [state, action, pending] = useActionState(async (previous: ControlFormState, form: FormData) => {
+    const next = await controlJob(previous, form);
+    if (next.kind === "recorded") {
+      setSummary("");
+      setRequestId(crypto.randomUUID());
+      onSent();
+    }
+    return next;
+  }, { kind: "idle" });
+  const changes = offer.changes;
+  const canSend = changes.kind === "open" && composed.text !== "" && !pending;
+  return (
+    <div className="flex flex-col gap-3">
+      <form action={action} className="flex flex-col gap-3" aria-label="Finish your review">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-medium">Finish your review</h2>
+          {close}
+        </div>
+        <input type="hidden" name="job" value={job} />
+        <input type="hidden" name="action" value="message" />
+        <input type="hidden" name="requestId" value={requestId} />
+        <input type="hidden" name="text" value={composed.text} />
+        <Textarea
+          aria-label="Review summary"
+          rows={3}
+          value={summary}
+          onChange={(e) => setSummary(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && canSend) e.currentTarget.form?.requestSubmit();
+          }}
+          placeholder="What should the agent change overall? (optional)"
+        />
+        {drafts.length > 0 ? (
+          <ul aria-label="Comments" className="flex max-h-48 flex-col divide-y overflow-y-auto rounded-lg border text-xs">
+            {drafts.map((draft) => (
+              <li key={draft.id} className="flex items-start gap-2 px-2.5 py-1.5">
+                <button type="button" className="min-w-0 flex-1 cursor-pointer text-left outline-none focus-visible:underline" onClick={() => onJump(draft)}>
+                  <span className="block truncate font-mono text-muted-foreground">{anchorLabel(draft.anchor)}</span>
+                  <span className="line-clamp-2 break-words">{draft.body}</span>
+                </button>
+                <Button type="button" size="icon-xs" variant="ghost" aria-label={`Delete comment on ${anchorLabel(draft.anchor)}`} onClick={() => onDelete(draft.id)}>
+                  <XIcon />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-xs text-muted-foreground">Click a line number, or focus one and press C, to comment on a line.</p>
+        )}
+        <div className="flex flex-col gap-1 text-xs">
+          <span className={cn("text-muted-foreground tabular-nums", composed.text.length > MESSAGE_TEXT_MAX * 0.9 && "text-warning-foreground")}>
+            {composed.text.length.toLocaleString("en-US")} / {MESSAGE_TEXT_MAX.toLocaleString("en-US")} characters
+          </span>
+          {composed.left > 0 || composed.summaryCut ? (
+            <p className="text-warning-foreground" role="status">
+              {composed.summaryCut ? "The summary is cut to fit. " : ""}
+              {composed.left > 0 ? `${composed.left} ${composed.left === 1 ? "comment does" : "comments do"} not fit and ${composed.left === 1 ? "is" : "are"} left out. The message says so.` : ""}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
+          <div className="min-w-0 flex-1">
+            {changes.kind === "open" ? (
+              state.kind === "error" ? (
+                <p className="text-xs text-destructive-foreground" aria-live="polite">
+                  {state.message}
+                </p>
+              ) : (
+                <p className="text-xs text-pretty text-muted-foreground">{ROUTE_HINT[changes.route]}</p>
+              )
+            ) : changes.kind === "blocked" ? (
+              <Reason no={changes.no} />
+            ) : (
+              <p className="text-xs text-pretty text-muted-foreground">{changes.reason}</p>
+            )}
+          </div>
+          <Button type="submit" size="sm" variant="destructive-outline" disabled={!canSend} className="press">
+            {pending ? <Spinner /> : <SendIcon />}
+            Request changes
+          </Button>
+        </div>
+      </form>
+      {offer.merge ? (
+        <div className="flex items-center justify-between gap-2 border-t pt-3">
+          <p className="text-xs text-muted-foreground">
+            Approve and merge the PR at <span className="font-mono">{offer.merge.headSha.slice(0, 7)}</span>.
+          </p>
+          <MergeButton key={offer.merge.headSha} job={job} headSha={offer.merge.headSha} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The Review button and its popover. The form stays mounted while the popover is closed, so a half-written summary survives. */
+export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "close"> & { open: boolean; onOpen: (open: boolean) => void }) {
+  return (
+    <Popover open={open} onOpenChange={onOpen}>
+      <PopoverTrigger render={<Button type="button" size="sm" className="press" />}>
+        Review
+        {form.drafts.length > 0 ? (
+          <Badge variant="secondary" className="tabular-nums">
+            {form.drafts.length}
+          </Badge>
+        ) : null}
+        <ChevronDownIcon className={cn("transition-transform duration-200", open && "rotate-180")} />
+      </PopoverTrigger>
+      <PopoverPopup align="end" portalProps={{ keepMounted: true }} className="w-[min(26rem,calc(100vw-2rem))]">
+        <ReviewForm
+          {...form}
+          close={
+            <PopoverClose render={<Button type="button" size="icon-xs" variant="ghost" aria-label="Close" />}>
+              <XIcon />
+            </PopoverClose>
+          }
+        />
+      </PopoverPopup>
+    </Popover>
+  );
+}
