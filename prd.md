@@ -192,7 +192,7 @@ Priority: **P0** is required for V2, **P1** should ship with V2, and **P2** is n
 - **P0** One agent turn is a unit of work that can be retried. A crash in the Workflow task never loses or repeats the agent's work: the retry reattaches to the turn that is still running, or reads its result.
 - **P0** Turn health: a turn whose run died is revived, up to 4 times, and a turn that outlives its 3 h deadline fails. A quiet turn that is still alive is neither nudged nor failed (Phase 2 contract §9.4).
 - **P0** Stop: removing the source label, cancelling the issue, or **Stop** in the dashboard stops the agent, confirms the stop, and frees the slot (V1's stop protocol).
-- **P1** Concurrency limits: workspace-wide `maxInFlight`, per repo, and per subscription login.
+- **P1** Concurrency limits: workspace-wide `maxInFlight` and per repo. A subscription login has no limit of its own, so one login can run as many jobs as those limits allow.
 
 ### 6.2 Sources
 
@@ -210,7 +210,6 @@ Priority: **P0** is required for V2, **P1** should ship with V2, and **P2** is n
 - **P0** The factory's `factory-report` MCP server (stage reports, questions, PR requests, merge assessment) is attached to every session, whichever harness runs it.
 - **P0** Session continuity: steering, answers, review feedback and CI fixes continue the same agent session wherever the harness supports it. Where it doesn't, the factory starts a fresh session with a written summary (V1's `resume_context`).
 - **P0** Per provider, both **API key** and **subscription login** credentials, stored encrypted.
-- **P1** Per-login concurrency: one running job per subscription login, unless more logins are connected (V1's Codex slots).
 - **P1** Usage and cost captured per turn wherever the harness reports it.
 
 ### 6.4 Sandboxes and repos
