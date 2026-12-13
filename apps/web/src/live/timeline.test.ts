@@ -1,6 +1,6 @@
 import { ActorId, AttemptNumber, awakeSeconds, CommandId, jobAwake, NO_SANDBOX_CLOCK, controlIdOf, EffectId, jobActions, QuestionId, RepoFullName, TurnId } from "@factory/core";
 import type { FeedEvent } from "@factory/db";
-import { parseLine } from "@factory/events";
+import { parseLine, PrEvidence } from "@factory/events";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -184,7 +184,7 @@ describe("foldTimeline", () => {
       at({ type: "pr.opened", payload: { turn_id: TURN, number: 12, url: "https://github.com/acme/web/pull/12", head_sha: "a".repeat(40) } }, "attempt"),
     ]);
     expect(view.pr).toEqual({ number: 12, url: "https://github.com/acme/web/pull/12" });
-    expect(view.items.at(-1)).toMatchObject({ kind: "pr_opened", number: 12, url: "https://github.com/acme/web/pull/12" });
+    expect(view.items.at(-1)).toMatchObject({ kind: "pr_opened", number: 12, url: "https://github.com/acme/web/pull/12", evidence: null });
     const failed = foldFeed(EMPTY_VIEW, [...claimed(), at({ type: "pr.failed", payload: { turn_id: TURN, reason: "head_unknown", detail: "refs/heads/factory/d-abc moved" } }, "attempt")]);
     expect(failed.pr).toBeNull();
     expect(failed.items.at(-1)).toMatchObject({ kind: "pr_failed", reason: "head_unknown", detail: "refs/heads/factory/d-abc moved" });
@@ -193,6 +193,17 @@ describe("foldTimeline", () => {
       at({ type: "pr.failed", payload: { turn_id: TURN, reason: "workflow_files", detail: "Workflow files: .github/workflows/ci.yml" } }, "attempt"),
     ]);
     expect(workflows.items.at(-1)).toMatchObject({ kind: "pr_failed", reason: "workflow_files" });
+  });
+
+  test("pr.opened carries its screenshot evidence into the PR row", () => {
+    const evidence = PrEvidence.parse({
+      ref: `refs/factory/evidence/${TURN}/${"c".repeat(40)}`,
+      commit_sha: "c".repeat(40),
+      shots: [{ file: "home.png", caption: "The home page after the change", blob_sha: "b".repeat(40), sha256: "d".repeat(64), bytes: 70, width: 1280, height: 800 }],
+      rejected: [{ file: "broken.png", reason: "corrupt_png" }],
+    });
+    const view = foldFeed(EMPTY_VIEW, [...claimed(), at({ type: "pr.opened", payload: { turn_id: TURN, number: 12, url: "https://github.com/acme/web/pull/12", head_sha: "a".repeat(40), evidence } }, "attempt")]);
+    expect(view.items.at(-1)).toMatchObject({ kind: "pr_opened", number: 12, evidence });
   });
 
   describe("Retry PR", () => {

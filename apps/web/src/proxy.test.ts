@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { config, denied, isPublicPath } from "./proxy";
-import { contentSecurityPolicy } from "./security";
+import { contentSecurityPolicy, responsePolicy } from "./security";
 
 test.each(["/sign-in", "/sign-in/error", "/api/auth/callback/github", "/api/health"])("lets %p through without a session", (path) => {
   expect(isPublicPath(path)).toBe(true);
@@ -59,4 +59,10 @@ test("the gate runs on every path but the model proxy, which authenticates by tu
   const gated = (path: string) => config.matcher.some((pattern) => new RegExp(`^${pattern}$`).test(path));
   expect(["/", "/jobs", "/api/jobs/x/stream", "/api/llmx", "/api/llm"].filter(gated)).toEqual(["/", "/jobs", "/api/jobs/x/stream", "/api/llmx", "/api/llm"]);
   expect(["/api/llm/v1/messages", "/api/llm/api/hello"].filter(gated)).toEqual([]);
+});
+
+test("a screenshot opened as its own page gets a policy that loads and runs nothing; every other path keeps the page policy", () => {
+  const page = contentSecurityPolicy("abc123", false);
+  expect(responsePolicy(`/api/jobs/${encodeURIComponent("dashboard:1")}/screenshots/${"a".repeat(40)}`, page)).toBe("default-src 'none'; sandbox");
+  for (const path of ["/jobs/dashboard:1", "/api/jobs/dashboard:1/stream", "/api/jobs/dashboard:1/screenshots", "/api/jobs/x/screenshots/a/b"]) expect(responsePolicy(path, page), path).toBe(page);
 });

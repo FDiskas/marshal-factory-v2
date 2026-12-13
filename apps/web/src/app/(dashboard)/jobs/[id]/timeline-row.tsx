@@ -30,13 +30,16 @@ import { Who } from "@/components/activity/actor-names";
 import { LocalTime } from "@/components/local-time";
 import { CheckList, checksTitle } from "@/components/job/checks";
 import { StageBadge } from "@/components/stage-badge";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { type ExternalSource, JobId, sourceRefOf } from "@factory/core";
-import { PR_FAILURE_HINTS, PR_FAILURE_TEXT } from "@factory/events";
-import { CREDENTIAL_TEXT, FAILURE_TEXT, meteringText, outcomeText } from "../../../../live/format";
+import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence } from "@factory/events";
+import { CREDENTIAL_TEXT, FAILURE_TEXT, meteringText, outcomeText, SCREENSHOT_REJECTION_TEXT } from "../../../../live/format";
 import type { ControlPhase, TimelineItem, TurnMark } from "../../../../live/timeline";
 import { useNow } from "../../../../live/use-now";
 
@@ -79,6 +82,56 @@ function Pre({ children, label }: { children: string; label: string }) {
     <div className="flex flex-col gap-1">
       <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase">{label}</span>
       <pre className="max-h-80 overflow-auto rounded-md bg-muted/70 px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">{children}</pre>
+    </div>
+  );
+}
+
+function Screenshots({ evidence, job }: { evidence: PrEvidence; job: string }) {
+  const left = evidence.rejected.length;
+  return (
+    <div className="flex flex-col gap-3 pt-1">
+      {evidence.shots.length > 0 ? (
+        <ul aria-label="Screenshots" className="flex flex-wrap gap-3">
+          {evidence.shots.map((shot) => {
+            const src = `/api/jobs/${encodeURIComponent(job)}/screenshots/${shot.blob_sha}`;
+            return (
+              <li key={shot.blob_sha}>
+                <Card render={<figure />} className="w-56 overflow-hidden rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={<a href={src} target="_blank" rel="noreferrer" />}
+                      className="block border-b bg-muted/40 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                    >
+                      <img src={src} width={shot.width} height={shot.height} loading="lazy" alt={shot.caption} className="aspect-[16/10] h-auto w-full object-cover object-top" />
+                    </TooltipTrigger>
+                    <TooltipPopup>
+                      Open full size, <span className="tabular-nums">{shot.width} × {shot.height}</span>
+                    </TooltipPopup>
+                  </Tooltip>
+                  <figcaption className="line-clamp-3 px-3 py-2 text-xs leading-snug text-muted-foreground">{shot.caption}</figcaption>
+                </Card>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {left > 0 ? (
+        <Alert variant="warning" role="note" className="max-w-xl py-2.5 text-xs">
+          <AlertTriangleIcon aria-hidden />
+          <AlertTitle>
+            {left} {left === 1 ? "screenshot was" : "screenshots were"} not attached
+          </AlertTitle>
+          <AlertDescription>
+            <ul aria-label="Screenshots not attached" className="flex flex-col gap-0.5">
+              {evidence.rejected.map((r) => (
+                <li key={r.file}>
+                  <span className="font-medium text-foreground">{r.file}</span>: {SCREENSHOT_REJECTION_TEXT[r.reason]}.
+                </li>
+              ))}
+            </ul>
+          </AlertDescription>
+        </Alert>
+      ) : null}
     </div>
   );
 }
@@ -409,6 +462,7 @@ export function TimelineRow({ item, job }: { item: TimelineItem; job: string }) 
               #{item.number}
             </a>
           </span>
+          {item.evidence ? <Screenshots evidence={item.evidence} job={job} /> : null}
         </Row>
       );
     case "pr_failed":
