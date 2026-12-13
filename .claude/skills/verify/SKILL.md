@@ -30,7 +30,7 @@ The local factory differs from Render in these ways:
 - Answering that question starts a follow-up turn that resumes the same session (`Resumed session …`).
 - A steer reaches the driver (`control.delivered` and `control.received`), but the recording does not apply it. An interrupt ends the turn `interrupted` after the driver's 30 s cancel grace.
 - PRs, CI, merges and reverts never happen, because there is no GitHub. The dashboard's own GitHub calls, and `syncRepo`'s, go to `FACTORY_LOCAL_GITHUB_API_URL`, a loopback port where `scripts/fake-github.ts` serves `FakeGitHub` while a check runs. No other workflow task uses it. `reconcile`, `connectLogin` and `configureWebhook` are not registered, and the workflow log shows `Task Not found: local/<task>` if the dashboard starts one.
-- Slack and Linear are never called. Account linking on `/account` goes to `FACTORY_LOCAL_IDENTITY_URL`, a loopback port where `scripts/fake-identity.ts` serves `FakeIdentityProvider` while a check runs. `connectLinear` on the local workflow server calls `FACTORY_LOCAL_LINEAR_API_URL`, where `scripts/fake-linear.ts` serves `FakeLinear` while a check runs. The account-links check seeds the `source_connections` row itself.
+- Slack and Linear are never called. Account linking on `/account` goes to `FACTORY_LOCAL_IDENTITY_URL`, a loopback port where `scripts/fake-identity.ts` serves `FakeIdentityProvider` while a check runs. `connectLinear` on the local workflow server calls `FACTORY_LOCAL_LINEAR_API_URL`, where `scripts/fake-linear.ts` serves `FakeLinear` while a check runs. The account-links check seeds the `source_connections` row. `slack.ts` saves it through `/setup/slack` and runs `connectSlack` in-process against `FakeSlack`, because `connectSlack` is not registered locally.
 - A repository recipe's setup runs on this machine, as you, in the job's scratch checkout. The local workspace has no agent user, so there is no `runuser`, and the sandbox allows all egress. Give a check's recipe only commands that are harmless here, and no `system` packages or `runtimes`.
 - The Diff and Files tabs read a Render sandbox through the Lens and answer 500 locally.
 
@@ -89,6 +89,7 @@ bun .claude/skills/verify/checks/spend-page.ts    # turn ends → /spend totals 
 bun .claude/skills/verify/checks/jobs-list.ts     # two jobs → /jobs newest first with spend → Stage and Source filters → custom range → row opens the job → claimed_at equals job.claimed → rebuild-check
 bun .claude/skills/verify/checks/retention.ts     # job stopped → retention task archives it → /jobs Archived, not Failed → prune → not listed, summary page keeps spend → /spend and spendSummary unchanged → rebuild-check
 bun .claude/skills/verify/checks/health.ts     # no readings → errors and owner fix links → delivery and stale, full readings → fresh readings → hubot sees the same, no fix links, no hook
+bun .claude/skills/verify/checks/slack.ts      # /setup/slack: manifest → save credentials → connectSlack with the fake Slack → connected, checklist done → destination → signed /factory: composer, link prompt, 401 → /health lists the Slack deliveries
 ```
 
 A check waits on visible rows, so its run time follows `FACTORY_LOCAL_AGENT_DELAY_MS`. At the default 400 ms a turn takes about 30 s.

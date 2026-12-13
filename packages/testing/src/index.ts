@@ -10,3 +10,4 @@ export * from "./git-http";
 export * from "./claims";
 export * from "./identity-provider";
 export * from "./linear";
+export * from "./slack";

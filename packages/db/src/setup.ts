@@ -10,7 +10,7 @@ import { jobs, passkeys } from "./schema";
 import type { SealingKeys } from "./sealed";
 
 export async function loadSetupFacts(db: Queryable, keys: SealingKeys, serverKey: boolean, userId: string): Promise<SetupFacts> {
-  const [app, secret, connections, overview, repos, job, passkey, linear] = await Promise.all([
+  const [app, secret, connections, overview, repos, job, passkey, linear, slack] = await Promise.all([
     storedGitHubApp(db),
     webhookSecret(db, keys),
     listConnections(db),
@@ -19,6 +19,7 @@ export async function loadSetupFacts(db: Queryable, keys: SealingKeys, serverKey
     db.select({ id: jobs.id }).from(jobs).limit(1),
     db.select({ id: passkeys.id }).from(passkeys).where(eq(passkeys.userId, userId)).limit(1),
     sourceConfig(db, "linear"),
+    sourceConfig(db, "slack"),
   ]);
   return {
     passkey: passkey.length > 0,
@@ -30,5 +31,6 @@ export async function loadSetupFacts(db: Queryable, keys: SealingKeys, serverKey
     enabledRepo: repos.some((repo) => repo.enabled),
     anyJob: job.length > 0,
     linearConnected: linear?.state === "connected",
+    slack: slack?.state ?? "none",
   };
 }
