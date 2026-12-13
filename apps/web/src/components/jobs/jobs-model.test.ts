@@ -1,7 +1,7 @@
 import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
-import { boardColumnsOf, groupOf, groupRows, type ListedJob, listRowOf, listRowsOf, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { boardColumnsOf, groupOf, groupRows, type ListedJob, listGroupsOf, listRowOf, listRowsOf, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
 import { jobsHref, jobsLocationOf } from "./jobs-url";
 
 const AT = new Date("2026-12-01T12:00:00Z");
@@ -107,6 +107,17 @@ describe("the list groups", () => {
     const seen = rememberCards(new Map(), [card({ id: moved.id, stage: "waiting" }), card({ id: stays.id, stage: "triage" })]);
     expect(listRowsOf([moved, stays], seen, "active").map((row) => row.id)).toEqual([stays.id]);
     expect(listRowsOf([moved, stays], seen, "waiting").map((row) => row.id)).toEqual([moved.id]);
+  });
+
+  test("a filtered page whose rows all moved out of its stage group says so, while an empty read does not", () => {
+    const first = listed("implementing");
+    const second = listed("queued");
+    const seen = rememberCards(new Map(), [card({ id: first.id, stage: "waiting" }), card({ id: second.id, stage: "merged" })]);
+    expect(listGroupsOf([first, second], seen, "active")).toEqual({ groups: [], movedOut: true });
+    expect(listGroupsOf([], seen, "active")).toEqual({ groups: [], movedOut: false });
+    const kept = listGroupsOf([first, second], rememberCards(new Map(), [card({ id: first.id, stage: "waiting" })]), "active");
+    expect(kept.movedOut).toBe(false);
+    expect(kept.groups.flatMap((g) => g.rows.map((row) => row.id))).toEqual([second.id]);
   });
 
   test("an archived job stays in Archived whatever its stage", () => {

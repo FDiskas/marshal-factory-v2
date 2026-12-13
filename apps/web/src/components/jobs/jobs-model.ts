@@ -70,6 +70,15 @@ export function groupRows(rows: readonly ListRow[]): RowGroup[] {
   return LIST_GROUPS.map((group) => ({ group, rows: rows.filter((row) => groupOf(row.stage, row.archived) === group) })).filter((g) => g.rows.length > 0);
 }
 
+/**
+ * The list's groups. `movedOut` marks a page that read rows when every one of them has since left the filtered
+ * stage group, which the list says instead of showing an empty table.
+ */
+export function listGroupsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId, BoardCard>, group: StageGroup | null): { groups: RowGroup[]; movedOut: boolean } {
+  const groups = groupRows(listRowsOf(jobs, seen, group));
+  return { groups, movedOut: jobs.length > 0 && groups.length === 0 };
+}
+
 export interface BoardFilter {
   repo: string | null;
   harness: HarnessId | null;

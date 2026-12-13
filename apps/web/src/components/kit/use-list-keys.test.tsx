@@ -15,10 +15,11 @@ interface ListProps {
   onEscape?: () => void;
   onMove?: (id: string) => void;
   ignore?: (event: KeyboardEvent) => boolean;
+  moveOnRepeat?: boolean;
 }
 
-function List({ ids, onOpen, onEscape, onMove, ignore }: ListProps) {
-  const { getItemProps } = useListKeys({ ids, onOpen, onEscape, onMove, ignore });
+function List({ ids, onOpen, onEscape, onMove, ignore, moveOnRepeat }: ListProps) {
+  const { getItemProps } = useListKeys({ ids, onOpen, onEscape, onMove, ignore, moveOnRepeat });
   return (
     <div>
       <input aria-label="Search" />
@@ -174,4 +175,26 @@ test("keys the ignore filter claims leave the list and keep their default", asyn
   expect(onOpen).not.toHaveBeenCalled();
   await press("j");
   expect(active()).toBe("a");
+});
+
+test("a held key keeps moving by default", async () => {
+  render(<List ids={["a", "b", "c"]} onOpen={() => {}} />);
+  await press("j");
+  await press("j", document.body, { repeat: true });
+  expect(active()).toBe("b");
+});
+
+test("with moveOnRepeat off, a held arrow moves once and its repeats still keep the page from scrolling", async () => {
+  const onMove = jest.fn();
+  render(<List ids={["a", "b", "c"]} onOpen={() => {}} onMove={onMove} moveOnRepeat={false} />);
+  await press("ArrowDown");
+  const repeats = ["ArrowDown", "ArrowDown", "j", "ArrowUp"].map((key) => new KeyboardEvent("keydown", { key, repeat: true, bubbles: true, cancelable: true }));
+  for (const event of repeats) {
+    await act(() => {
+      document.body.dispatchEvent(event);
+    });
+  }
+  expect(active()).toBe("a");
+  expect(onMove.mock.calls).toEqual([["a"]]);
+  expect(repeats.every((event) => event.defaultPrevented)).toBe(true);
 });

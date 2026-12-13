@@ -1,16 +1,21 @@
 "use client";
 
 import { awakeSeconds, jobPath, STAGE_GROUPS, type StageGroup } from "@factory/core";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, ListIcon } from "lucide-react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { STAGE_META } from "@/components/board/stage-meta";
 import { shortAge } from "@/components/home/home-model";
 import { Spend } from "@/components/spend";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { ListRow, RowGroup } from "./jobs-model";
 import { type JobsNav, openOnPlainClick } from "./jobs-nav";
+import { jobsHref } from "./jobs-url";
+import { JobsLink } from "./keep-job";
 
 const COLUMNS = 8;
 
@@ -103,5 +108,32 @@ export function JobsList({ groups, collapsed, onToggle, now, nav }: { groups: re
         </tbody>
       ))}
     </table>
+  );
+}
+
+/** The page read rows for one stage group, and the live feed has since moved every one of them out of it. */
+export function MovedOutState() {
+  const router = useRouter();
+  const unfiltered = new URLSearchParams(useSearchParams());
+  unfiltered.delete("stage");
+  unfiltered.delete("after");
+  return (
+    <Empty className="m-4 border">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ListIcon />
+        </EmptyMedia>
+        <EmptyTitle>No jobs match</EmptyTitle>
+        <EmptyDescription>Every job on this page moved to another stage while the page was open.</EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent className="flex-row justify-center gap-2">
+        <Button variant="outline" size="sm" onClick={() => router.refresh()}>
+          Reload
+        </Button>
+        <Button variant="ghost" size="sm" render={<JobsLink href={jobsHref(unfiltered, {})} />}>
+          Clear the stage filter
+        </Button>
+      </EmptyContent>
+    </Empty>
   );
 }

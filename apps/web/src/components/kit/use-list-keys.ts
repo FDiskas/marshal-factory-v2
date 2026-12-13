@@ -86,6 +86,8 @@ export interface ListKeysOptions<Id extends string> {
   onMove?: (id: Id) => void;
   /** True for a key press the list should leave alone, such as one inside a side panel. */
   ignore?: (event: KeyboardEvent) => boolean;
+  /** False to move once per press: a held J/K or arrow then stays put and still keeps the page from scrolling. */
+  moveOnRepeat?: boolean;
 }
 
 export interface ListItemProps {
@@ -101,7 +103,7 @@ export interface ListItemProps {
  * Keys typed into a field or inside a dialog, menu or listbox are left alone. Give items `scroll-mt-12 scroll-mb-12`
  * so the shell's sticky bands do not cover the active one.
  */
-export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true, onMove, ignore }: ListKeysOptions<Id>) {
+export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true, onMove, ignore, moveOnRepeat = true }: ListKeysOptions<Id>) {
   const [state, setState] = useState<ListKeysState<Id>>(() => listKeysReducer({ ids, activeId: null }, { type: "activate", id: initialActiveId }));
   // An initial id that is not listed yet (data still loading) applies when it first appears.
   const pendingInitial = useRef(state.activeId === null ? initialActiveId : null);
@@ -134,6 +136,7 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
       if (command === "next" || command === "previous") {
         if (!hasItems) return;
         event.preventDefault();
+        if (event.repeat && !moveOnRepeat) return;
         setState((s) => {
           const next = listKeysReducer(s, { type: "move", by: command === "next" ? 1 : -1 });
           // A move against either end changes nothing, and must not leave a later list change looking like a key move.
@@ -155,7 +158,7 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, hasItems]);
+  }, [enabled, hasItems, moveOnRepeat]);
 
   const elements = useRef(new Map<Id, HTMLElement>());
   // Only a keyboard move takes focus and scrolls, so hover, clicks and the first render leave the page where it is.

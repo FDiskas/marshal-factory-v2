@@ -3,7 +3,7 @@
 import { jobPath } from "@factory/core";
 import { Maximize2Icon, XIcon } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { JobDetail } from "@/components/job/job-detail";
 import type { JobTab } from "@/components/job/job-tab";
 import { Button } from "@/components/ui/button";
@@ -58,17 +58,17 @@ interface PanelProps {
   focusKey: number;
 }
 
-function Toolbar({ job, jobKey, onClose, sheet, focusKey }: Pick<PanelProps, "job" | "jobKey" | "onClose" | "focusKey"> & { sheet: boolean }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
-    if (focusKey > 0) heading.current?.focus({ preventScroll: true });
-  }, [focusKey]);
+const HEADING_CLASS = "rounded-sm font-mono text-xs font-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+function Toolbar({ job, jobKey, onClose, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "onClose"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b ps-4 pe-2">
       {sheet ? (
-        <SheetTitle className="font-mono text-xs font-normal text-muted-foreground">{jobKey ?? "Job"}</SheetTitle>
+        <SheetTitle ref={heading} tabIndex={-1} className={HEADING_CLASS}>
+          {jobKey ?? "Job"}
+        </SheetTitle>
       ) : (
-        <h2 ref={heading} tabIndex={-1} className="rounded-sm font-mono text-xs font-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+        <h2 ref={heading} tabIndex={-1} className={HEADING_CLASS}>
           {jobKey ?? "Job"}
         </h2>
       )}
@@ -104,11 +104,16 @@ function Body({ content, pending }: Pick<PanelProps, "content" | "pending">) {
 
 export function JobPanel({ job, jobKey, content, pending, onClose, focusKey }: PanelProps) {
   const desktop = useDesktop();
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusKey > 0) heading.current?.focus({ preventScroll: true });
+  }, [focusKey]);
   if (!desktop) {
     return (
       <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
-        <SheetPopup side="right" showCloseButton={false} className="w-full max-w-xl">
-          <Toolbar job={job} jobKey={jobKey} onClose={onClose} focusKey={focusKey} sheet />
+        {/* The sheet places focus itself after it opens, which would undo the effect above, so a keyboard open makes the heading its initial focus. */}
+        <SheetPopup side="right" showCloseButton={false} className="w-full max-w-xl" initialFocus={focusKey > 0 ? heading : undefined}>
+          <Toolbar job={job} jobKey={jobKey} onClose={onClose} heading={heading} sheet />
           <Body content={content} pending={pending} />
         </SheetPopup>
       </Sheet>
@@ -116,7 +121,7 @@ export function JobPanel({ job, jobKey, content, pending, onClose, focusKey }: P
   }
   return (
     <aside aria-label="Job" data-panel={job} className="flex min-h-0 min-w-0 flex-col border-s bg-background">
-      <Toolbar job={job} jobKey={jobKey} onClose={onClose} focusKey={focusKey} sheet={false} />
+      <Toolbar job={job} jobKey={jobKey} onClose={onClose} heading={heading} sheet={false} />
       <Body content={content} pending={pending} />
     </aside>
   );

@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Board } from "@/components/board/board";
 import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { insidePanelBody, JobPanel, PanelMessage } from "./job-panel";
-import { JobsList } from "./jobs-list";
-import { type BoardFilter, boardColumnsOf, groupRows, type ListedJob, listRowsOf, rememberCards, shownCards } from "./jobs-model";
+import { JobsList, MovedOutState } from "./jobs-list";
+import { type BoardFilter, boardColumnsOf, type ListedJob, listGroupsOf, rememberCards, shownCards } from "./jobs-model";
 import type { JobsNav } from "./jobs-nav";
 import { jobsHref, type JobsLayout } from "./jobs-url";
 
@@ -95,27 +96,46 @@ function useOpenJob(selected: JobId | null) {
   return { shown: job, landed, go };
 }
 
-/** The panel's body for `shown`: the server's render when the request opened it, otherwise loaded once the walk pauses. */
+type PanelLoad = { job: JobId; visit: number } & ({ ok: true; content: ReactNode } | { ok: false });
+
+/**
+ * The panel's body for `shown`: the server's render when the request opened it, otherwise loaded once the walk pauses.
+ * A failed load shows its error until the next visit to that job or "Try again", which both load it again.
+ */
 function usePanelContent(shown: JobId | null, selected: JobId | null, panel: ReactNode, loadPanel: LoadPanel) {
-  const [loaded, setLoaded] = useState<{ job: JobId; content: ReactNode } | null>(null);
-  const loadedJob = loaded?.job ?? null;
+  const [visit, setVisit] = useState({ job: shown, n: 0 });
+  if (visit.job !== shown) setVisit({ job: shown, n: visit.n + 1 });
+  const retry = useCallback(() => setVisit((v) => ({ ...v, n: v.n + 1 })), []);
+  const [loaded, setLoaded] = useState<PanelLoad | null>(null);
+  const settled = loaded !== null && loaded.job === shown && (loaded.ok || loaded.visit === visit.n);
   useEffect(() => {
-    if (shown === null || shown === selected || loadedJob === shown) return;
+    if (shown === null || shown === selected || settled) return;
     let current = true;
     const timer = setTimeout(() => {
       loadPanel(shown).then(
-        (content) => current && setLoaded({ job: shown, content }),
-        () => current && setLoaded({ job: shown, content: <PanelMessage>This job could not be loaded. Try again, or open it full screen.</PanelMessage> }),
+        (content) => current && setLoaded({ job: shown, visit: visit.n, ok: true, content }),
+        () => current && setLoaded({ job: shown, visit: visit.n, ok: false }),
       );
     }, PANEL_LOAD_DELAY_MS);
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [shown, selected, loadedJob, loadPanel]);
-  const own = shown === null ? null : shown === selected ? panel : loadedJob === shown ? loaded?.content : null;
+  }, [shown, selected, settled, visit.n, loadPanel]);
+  const loadedContent =
+    loaded === null ? null : loaded.ok ? (
+      loaded.content
+    ) : (
+      <div className="flex flex-col items-start gap-2">
+        <PanelMessage>This job could not be loaded.</PanelMessage>
+        <Button variant="outline" size="sm" onClick={retry}>
+          Try again
+        </Button>
+      </div>
+    );
+  const own = shown === null ? null : shown === selected ? panel : settled ? loadedContent : null;
   // While the next job loads, the last one stays in place, dimmed, instead of a blank panel.
-  return { content: own ?? loaded?.content ?? panel ?? null, pending: shown !== null && own == null };
+  return { content: own ?? loadedContent ?? panel ?? null, pending: shown !== null && own == null };
 }
 
 /** Every card seen since the page was read; a new read of the page starts over. */
@@ -139,7 +159,7 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
   const [collapsed, setCollapsed] = useState<ReadonlySet<StageGroup>>(new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
   const seen = useSeenCards(jobs, cards);
-  const groups = groupRows(listRowsOf(jobs, seen, stageGroup));
+  const { groups, movedOut } = listGroupsOf(jobs, seen, stageGroup);
   const ids =
     layout === "list"
       ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id))
@@ -168,7 +188,9 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
     onMove: (job) => {
       if (shown !== null) go(job, "replace");
     },
-    ignore: (event) => event.repeat || (insidePanelBody(event.target) && listCommandOf(event) !== "escape"),
+    // A held key moves once; its repeats are swallowed so the page does not scroll under the list.
+    moveOnRepeat: false,
+    ignore: (event) => insidePanelBody(event.target) && listCommandOf(event) !== "escape",
   });
 
   useEffect(() => {
@@ -198,6 +220,7 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
         {layout === "list" ? (
           <div className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
             {groups.length > 0 ? <JobsList groups={groups} collapsed={collapsed} onToggle={(group) => setCollapsed((s) => toggled(s, group))} now={now} nav={nav} /> : null}
+            {movedOut ? <MovedOutState /> : null}
             {listFooter}
           </div>
         ) : (
