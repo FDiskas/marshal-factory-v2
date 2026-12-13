@@ -22,7 +22,15 @@ function useFollowBottom(newest: string, following: boolean) {
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // Rows are not the only growth: the working loader and expanding rows add height without a new newest key.
+    const grew = new ResizeObserver(() => {
+      if (follow.current && atBottom.current) window.scrollTo({ top: document.documentElement.scrollHeight });
+    });
+    grew.observe(document.body);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      grew.disconnect();
+    };
   }, []);
   useLayoutEffect(() => {
     if (follow.current && atBottom.current) window.scrollTo({ top: document.documentElement.scrollHeight });
