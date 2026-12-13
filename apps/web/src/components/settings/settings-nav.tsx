@@ -4,6 +4,7 @@ import type { Role } from "@factory/core";
 import { LayoutGroup, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { settingsSectionsFor } from "./sections";
 
@@ -12,11 +13,17 @@ const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
 export function SettingsNav({ role }: { role: Role }) {
   const pathname = usePathname();
   const sections = settingsSectionsFor(role);
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const list = listRef.current;
+    const current = list?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (list && current && list.scrollWidth > list.clientWidth) list.scrollLeft = current.offsetLeft - 16;
+  }, [pathname]);
   if (sections.length < 2) return null;
   return (
-    <nav aria-label="Settings sections" className="-mx-4 shrink-0 md:sticky md:top-19 md:mx-0 md:w-44 md:self-start">
+    <nav aria-label="Settings sections" className="-mx-4 shrink-0 md:mx-0 md:w-44 md:self-start">
       <LayoutGroup id="settings-nav">
-        <ul className="flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:flex-col md:gap-px md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
+        <ul ref={listRef} className="relative flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] md:flex-col md:gap-px md:overflow-visible md:px-0 [&::-webkit-scrollbar]:hidden">
           {sections.map(({ href, label, icon: Icon }) => {
             const on = pathname === href;
             return (
