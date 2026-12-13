@@ -1,5 +1,5 @@
 import { actorOf, AttemptNumber, DEFAULT_SETTINGS, type JobId, jobIdOf, linearActor, MAX_ATTEMPTS, RepoFullName, type RunStatus, settleMoveId, type TaskStarter } from "@factory/core";
-import { createDatabase, type Database, linkIdentity, readStream, schema, seedRepo } from "@factory/db";
+import { claimJob, createDatabase, type Database, linkIdentity, readStream, schema, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { moveStageNow, retryFailedJob } from "@factory/db/testing";
 import { describeDb, FakeLinear, type FakeLinearUser, freshDatabase, type TestDatabase } from "@factory/testing";
@@ -9,6 +9,7 @@ import { admits } from "../admits";
 import type { SourceEvent } from "../events";
 import { uuidOf } from "../ids";
 import { ingest, type IngestDeps } from "../ingest";
+import { pollTargets } from "../poll-targets";
 import { linearIssues } from "./adapter";
 import { linearClient } from "./client";
 import { linearCommentId } from "./comment-id";
@@ -320,5 +321,20 @@ describeDb("ingest a Linear issue", () => {
     expect(linear.stateOf(issue.id).name).toBe("Doing");
     await link.mark(ref, "done");
     expect(linear.stateOf(issue.id).name).toBe("Shipped");
+  });
+
+  test("the poll reaches a labeled issue whose webhook was missed past a full page of issues the factory already filed", async () => {
+    const workspace = new FakeLinear();
+    const person = workspace.addUser("Pat Person");
+    for (let i = 0; i < 50; i++) {
+      const filed = workspace.seedIssue({ labels: ["factory"] });
+      await claimJob(pg.db, { source: "linear", externalId: filed.id, task: "Filed already", repo: web, claimedBy: linearActor(person.id, person.name), harness: "claude", model: null }, 1_000);
+    }
+    const missed = workspace.seedIssue();
+    workspace.label(missed.id, "factory", person);
+    const link = linearLink(linearClient(workspace.apiKey, { fetch: workspace.fetch }), pg.db, { defaultRepo: web, organizationId: workspace.organization.id }, { maxGets: 4, maxNewClaims: 10 });
+    const events: SourceEvent[] = [];
+    for await (const event of link.scan!(await pollTargets(pg.db, "linear"), { tick: 0, log: () => {} })) events.push(event);
+    expect(events).toContainEqual(expect.objectContaining({ kind: "file", ref: { source: "linear", issue: missed.id } }));
   });
 });

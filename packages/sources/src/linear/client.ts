@@ -284,11 +284,12 @@ export function linearClient(apiKey: string, { fetch: fetchImpl = fetch, sleep =
       return new Map(data.issues.nodes.map((n) => [n.id, issueOf(n)]));
     },
 
-    async readyIssues(label: string, failed: string, after: string | null): Promise<{ issues: LinearIssue[]; next: string | null }> {
+    /** `skip`: issues the caller already knows, left out so they never fill the pages it can afford to read. */
+    async readyIssues(label: string, failed: string, skip: readonly string[], after: string | null): Promise<{ issues: LinearIssue[]; next: string | null }> {
       const data = await gql(
         "ReadyIssues",
-        `query ReadyIssues($label: String!, $failed: String!, $after: String) { issues(first: ${PAGE}, after: $after, filter: { and: [{ labels: { some: { name: { eqIgnoreCase: $label } } } }, { labels: { every: { name: { neqIgnoreCase: $failed } } } }], state: { type: { eq: "unstarted" } } }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
-        { label, failed, after },
+        `query ReadyIssues($label: String!, $failed: String!, $skip: [ID!], $after: String) { issues(first: ${PAGE}, after: $after, filter: { and: [{ labels: { some: { name: { eqIgnoreCase: $label } } } }, { labels: { every: { name: { neqIgnoreCase: $failed } } } }], id: { nin: $skip }, state: { type: { eq: "unstarted" } } }) { nodes { ${ISSUE_FIELDS} } pageInfo { hasNextPage endCursor } } }`,
+        { label, failed, skip, after },
         z.object({ issues: z.object({ nodes: z.array(IssueNode), pageInfo: PageInfo }) }),
       );
       return { issues: data.issues.nodes.map(issueOf), next: nextOf(data.issues.pageInfo) };

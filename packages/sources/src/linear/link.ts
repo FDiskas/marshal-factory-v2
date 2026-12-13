@@ -190,11 +190,12 @@ async function* scanIssues(
 
   meter.phase(4);
   const fresh: LinearIssue[] = [];
+  const filed = [...targets.open, ...targets.failed].map((t) => t.ref.issue);
   let cursor: string | null = null;
   do {
     if (!meter.spend("ready")) break;
     const after: string | null = cursor;
-    const page: { issues: LinearIssue[]; next: string | null } | null = await meter.tried({ page: after }, () => client.readyIssues(LINEAR_FACTORY_LABEL, LINEAR_FAILED_LABEL, after));
+    const page: { issues: LinearIssue[]; next: string | null } | null = await meter.tried({ page: after }, () => client.readyIssues(LINEAR_FACTORY_LABEL, LINEAR_FAILED_LABEL, filed, after));
     if (!page) break;
     fresh.push(...page.issues.filter((i) => hasFactoryLabel(i.labels) && !targets.known.has(jobIdOf(refOf(i)))));
     cursor = page.next;

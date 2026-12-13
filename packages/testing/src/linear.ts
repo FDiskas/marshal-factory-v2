@@ -314,7 +314,8 @@ export class FakeLinear {
       case "ReadyIssues": {
         const [label, failed] = [String(v.label).toLowerCase(), String(v.failed).toLowerCase()];
         const names = (i: FakeLinearIssue) => this.labelNamesOf(i.id).map((n) => n.toLowerCase());
-        const ready = [...this.issues.values()].filter((i) => !i.deleted && !i.archivedAt && this.stateOf(i.id).type === "unstarted" && names(i).includes(label) && !names(i).includes(failed));
+        const skip = new Set((v.skip as string[] | undefined) ?? []);
+        const ready = [...this.issues.values()].filter((i) => !i.deleted && !i.archivedAt && !skip.has(i.id) && this.stateOf(i.id).type === "unstarted" && names(i).includes(label) && !names(i).includes(failed));
         const { page, pageInfo } = paged(ready, 50, v.after);
         return ok({ issues: { nodes: page.map((i) => this.issueNode(i)), pageInfo } });
       }
