@@ -1,12 +1,15 @@
 import { type Actor, ActorId, AttemptNumber, RepoFullName, TurnId } from "@factory/core";
 import type { FeedEvent } from "@factory/db";
 import { describe, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
+import { ComputeRateProvider } from "@/components/compute-rate";
 import { MeProvider } from "@/components/me";
 import { EMPTY_VIEW, foldFeed, type JobView } from "../../live/timeline";
 import { JobControls } from "@/app/(dashboard)/jobs/[id]/controls";
 import { commandsNotice, DriverBar } from "./driver-bar";
+import { JobDetail } from "./job-detail";
 
 const ME = ActorId.parse("user:me");
 const OTHER = ActorId.parse("user:other");
@@ -83,20 +86,28 @@ describe("the hand back's command notice", () => {
 });
 
 describe("the job's controls while another person holds it", () => {
-  test("the message box and Interrupt are disabled with the reason naming the driver, and Stop stays open", () => {
-    const start = started();
-    const running = at({ type: "turn.started", payload: { turn_id: TURN, run_id: "trn-1", sandbox_id: "sbx-1" as never, deadline: new Date().toISOString() } }, "attempt");
-    const view = foldFeed(EMPTY_VIEW, [...start, running, held(OTHER)]);
-    const html = renderToStaticMarkup(
-      <MeProvider me={{ actor: ME, role: "owner" }}>
-        <ActorNamesProvider names={{ [OTHER]: "hubot" }}>
-          <JobControls job="dashboard:abc" view={view} />
-        </ActorNamesProvider>
-      </MeProvider>,
+  const running = () => foldFeed(EMPTY_VIEW, [...started(), at({ type: "turn.started", payload: { turn_id: TURN, run_id: "trn-1", sandbox_id: "sbx-1" as never, deadline: new Date().toISOString() } }, "attempt"), held(OTHER)]);
+  const asOwner = (node: ReactNode) =>
+    renderToStaticMarkup(
+      <ComputeRateProvider usdPerHour={0.158}>
+        <MeProvider me={{ actor: ME, role: "owner" }}>
+          <ActorNamesProvider names={{ [OTHER]: "hubot" }}>{node}</ActorNamesProvider>
+        </MeProvider>
+      </ComputeRateProvider>,
     );
+
+  test("the message box and Interrupt are disabled with the reason naming the driver", () => {
+    const html = asOwner(<JobControls job="dashboard:abc" view={running()} />);
     expect(text(html).match(/hubot has taken over this job\. Only they can do this until they hand it back\./g)).toHaveLength(2);
     expect(html).toMatch(/<textarea[^>]* disabled=""/);
     expect(html).toMatch(/<button[^>]* disabled=""[^>]*>(?:(?!<\/button>).)*Interrupt<\/button>/);
-    expect(html).toMatch(/<button(?:(?! disabled="")[^>])*>(?:(?!<\/button>).)*Stop job<\/button>/);
+    expect(html, "the message form holds no other form").not.toMatch(/<form(?:(?!<\/form>).)*<form/);
+  });
+
+  test("the job page leads with the hold strip and its controls, and Stop stays open in the header", () => {
+    const html = asOwner(<JobDetail job="dashboard:abc" view={running()} status="live" lastInitialKey={null} loadOlder={async () => {}} tab="timeline" onTab={() => {}} readAt={Date.now()} />);
+    expect(text(html)).toContain("Taken over by hubot. The factory starts nothing on its own.");
+    expect(html).toContain('aria-label="Controls"');
+    expect(html).toMatch(/<header(?:(?!<\/header>).)*<button(?:(?! disabled="")[^>])*>(?:(?!<\/button>).)*Stop job<\/button>/);
   });
 });
