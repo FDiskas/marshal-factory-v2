@@ -10,6 +10,7 @@ import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 import { removePasskey } from "./actions";
 import { LinkedAccounts, noticeOf } from "./linked-accounts";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -28,9 +29,8 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
   const rows = await linkRows(db().db, me.id);
   const notice = await linkNotice(searchParams);
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Account">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Account</h1>
         <p className="text-sm text-muted-foreground">Signed in as {me.login}.</p>
       </header>
       <Card>
@@ -65,6 +65,6 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
         </CardPanel>
       </Card>
       {(rows.length > 0 || notice) && <LinkedAccounts rows={rows} notice={notice} />}
-    </main>
+    </Page>
   );
 }

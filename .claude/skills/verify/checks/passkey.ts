@@ -26,8 +26,11 @@ function assert(ok: unknown, fact: string, detail: Record<string, unknown> = {})
   if (!ok) throw new Error(`${fact} ${JSON.stringify(detail)}`);
 }
 
+const accountMenu = () => page.getByRole("button", { name: /^Account menu for / });
+
 const signOut = async () => {
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await accountMenu().click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.waitForURL((url) => url.pathname === "/sign-in");
 };
 
@@ -40,7 +43,8 @@ try {
   note({ step: "virtual authenticator", authenticatorId, rpId: new URL(dashboard.base).hostname });
 
   await page.goto("/");
-  await page.getByRole("link", { name: "Account" }).click();
+  await accountMenu().click();
+  await page.getByRole("menuitem", { name: "Account" }).click();
   await page.waitForURL((url) => url.pathname === "/account");
   await capture("account-empty", "main");
   assert((await page.getByText("No passkeys yet.").count()) === 1, "the account page starts with no passkeys");
@@ -59,9 +63,9 @@ try {
 
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await page.waitForURL((url) => url.pathname === "/");
-  await page.getByRole("link", { name: "Account" }).waitFor();
+  await accountMenu().waitFor();
   await capture("signed-in-with-passkey");
-  assert((await page.getByRole("link", { name: "Account" }).innerText()).trim() === "octocat", "the header names octocat after the passkey sign-in");
+  assert((await accountMenu().getAttribute("aria-label")) === "Account menu for octocat", "the sidebar names octocat after the passkey sign-in");
   assert(Number(sql("select count(*) from sessions")) === Number(sessionsBefore) + 1, "the passkey sign-in created one session", { sessionsBefore });
 
   await page.goto("/account");

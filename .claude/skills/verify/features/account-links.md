@@ -20,7 +20,7 @@ The flow lives in `apps/web/src/identity-links/`. The `Connect <Provider>` butto
 
 ## How to get to it (user POV)
 
-- Choose the login (`Account`) in the header. Under `Linked accounts`, choose `Connect Slack` or `Connect Linear`, approve on the provider's page, and land back on `/account`.
+- Open the account menu (the login at the bottom of the sidebar) and choose `Account`. Under `Linked accounts`, choose `Connect Slack` or `Connect Linear`, approve on the provider's page, and land back on `/account`.
 - Choose `Disconnect Slack` to remove the link.
 
 ## Driving it with Playwright

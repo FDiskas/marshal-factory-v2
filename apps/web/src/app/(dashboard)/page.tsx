@@ -5,6 +5,7 @@ import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { BaseSnapshotCard } from "@/components/base-snapshot-card";
 import { Board } from "@/components/board/board";
+import { Page } from "@/components/shell/page";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { requirePrincipal } from "../../principal";
 import { db } from "../../services";
@@ -24,7 +25,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ b
   const connected = Object.fromEntries(connections.map((row) => [row.provider, row.method]));
   const enabled = repos.filter((repo) => repo.enabled).map((repo) => ({ fullName: repo.fullName, preset: resolveHarness([{ from: "repo", value: repoHarness(repo.policy) }, { from: "workspace", value: workspaceHarness(settings) }]) }));
   return (
-    <main className="flex flex-col gap-8 px-4 py-8">
+    <Page title="Home" width="full">
       <div className="flex w-full max-w-3xl flex-col gap-4">
         {mayChangeSettings && remaining > 0 ? (
           <p className="text-sm text-muted-foreground" data-setup-remaining={remaining}>
@@ -52,6 +53,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ b
         )}
       </div>
       <Board />
-    </main>
+    </Page>
   );
 }

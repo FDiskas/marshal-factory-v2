@@ -11,6 +11,7 @@ import { computePrice, formatTokens, formatUsd } from "@/live/format";
 import { type SearchParams, spendViewOf } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -23,9 +24,8 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
   const summary = await spendSummary(db().db, view.period, now);
   const { total } = summary;
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8">
+    <Page title="Spend" width="5xl">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Spend</h1>
         <p className="text-sm text-muted-foreground">
           Model spend and the compute estimate by agent, model and repository, from {utcText(view.period.from)} to {utcText(new Date(Math.min(view.period.to.getTime(), now.getTime())))} UTC.
         </p>
@@ -59,7 +59,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         </Link>
         .
       </p>
-    </main>
+    </Page>
   );
 }
 
