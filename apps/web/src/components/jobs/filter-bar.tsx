@@ -1,10 +1,13 @@
 import { HARNESS_IDS, HARNESSES, SOURCES, STAGE_GROUPS } from "@factory/core";
-import Link from "next/link";
 import { FilterSelect, PeriodFields } from "@/components/list-filters";
 import { Button } from "@/components/ui/button";
 import { NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import type { PeriodChoice } from "../../list-query";
 import { jobsHref, type JobsLocation } from "./jobs-url";
+import { JobsLink, OpenJobField } from "./keep-job";
+
+/** Filters the board has no field for. Its form carries them along, so Apply and Clear on the board keep them for the list. */
+const LIST_ONLY = ["stage", "model", "source", "period", "from", "to"] as const;
 
 const SOURCE_LABEL: Record<(typeof SOURCES)[number], string> = { dashboard: "Dashboard", github: "GitHub", linear: "Linear", slack: "Slack", onboarding: "Onboarding" };
 
@@ -15,10 +18,15 @@ const SOURCE_LABEL: Record<(typeof SOURCES)[number], string> = { dashboard: "Das
 export function FilterBar({ location, read, choice, repos }: { location: JobsLocation; read: URLSearchParams; choice: PeriodChoice; repos: readonly string[] }) {
   const value = (key: string) => read.get(key) ?? "";
   const list = location.layout === "list";
+  const kept = list ? [] : LIST_ONLY.flatMap((key) => (read.has(key) ? [[key, value(key)]] : []));
+  const visibleFilters = list ? read.size > 0 : read.has("repo") || read.has("harness");
   return (
     <form action="/jobs" aria-label="Filters" className="flex min-h-11 shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2 [scrollbar-width:none] md:flex-wrap md:overflow-visible">
       {list ? null : <input type="hidden" name="view" value={location.layout} />}
-      {location.job ? <input type="hidden" name="job" value={location.job} /> : null}
+      {kept.map(([key, held]) => (
+        <input key={key} type="hidden" name={key} value={held} />
+      ))}
+      <OpenJobField />
       {list ? (
         <FilterSelect name="stage" label="Stage" value={value("stage")} compact>
           <NativeSelectOption value="">Any stage</NativeSelectOption>
@@ -75,8 +83,8 @@ export function FilterBar({ location, read, choice, repos }: { location: JobsLoc
         <Button type="submit" size="sm" variant="outline">
           Apply
         </Button>
-        {read.size > 0 ? (
-          <Button variant="ghost" size="sm" render={<Link href={jobsHref(new URLSearchParams(), { layout: location.layout, job: location.job })} />}>
+        {visibleFilters ? (
+          <Button variant="ghost" size="sm" render={<JobsLink href={jobsHref(new URLSearchParams(kept), { layout: location.layout })} />}>
             Clear
           </Button>
         ) : null}

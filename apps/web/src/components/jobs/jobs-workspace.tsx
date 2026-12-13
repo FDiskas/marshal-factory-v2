@@ -1,32 +1,39 @@
 "use client";
 
-import { type JobId, jobPath, type Stage, type StageGroup } from "@factory/core";
-import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useOptimistic, useRef, useState, useTransition } from "react";
+import { type BoardCard, JobId, jobPath, type Stage, type StageGroup } from "@factory/core";
+import { useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 import { Board } from "@/components/board/board";
-import { insideLayer, isTyping, useListKeys } from "@/components/kit/use-list-keys";
+import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
 import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
-import { JobPanel } from "./job-panel";
+import { insidePanelBody, JobPanel, PanelMessage } from "./job-panel";
 import { JobsList } from "./jobs-list";
-import { type BoardFilter, boardColumnsOf, groupRows, type ListedJob, listRowOf, shownCards } from "./jobs-model";
+import { type BoardFilter, boardColumnsOf, groupRows, type ListedJob, listRowsOf, rememberCards, shownCards } from "./jobs-model";
 import type { JobsNav } from "./jobs-nav";
 import { jobsHref, type JobsLayout } from "./jobs-url";
 
 interface WorkspaceProps {
   layout: JobsLayout;
-  /** The page's query string, filters and cursor included, that panel links keep. */
-  query: string;
   jobs: readonly ListedJob[];
   boardFilter: BoardFilter;
-  /** The job the URL opens in the panel, and the server's render of it. */
+  /** The stage group the page's read filtered on, applied again to rows whose live card moved. */
+  stageGroup: StageGroup | null;
+  /** The job the request's URL opened, and the server's render of its panel. */
   selected: JobId | null;
   panel: ReactNode;
+  /** A server action that renders the panel for a job the request did not open. */
+  loadPanel: LoadPanel;
   filterBar: ReactNode;
   /** Shown under the list: the pager, or the empty state when no job matches. */
   listFooter: ReactNode;
 }
+
+type LoadPanel = (job: JobId) => Promise<ReactNode>;
+
+/** Walking the list loads a panel only once the walk pauses. */
+const PANEL_LOAD_DELAY_MS = 150;
 
 const toggled = <T,>(set: ReadonlySet<T>, item: T) => {
   const next = new Set(set);
@@ -49,49 +56,101 @@ function usePanelKeys(job: JobId | null, fullScreen: (job: JobId) => void) {
   }, [job, fullScreen]);
 }
 
-export function JobsWorkspace({ layout, query, jobs, boardFilter, selected, panel, filterBar, listFooter }: WorkspaceProps) {
+/** The open job is the live URL's `?job=`, so Back and Forward move the panel with the address bar. */
+function useOpenJob(): [JobId | null, (job: JobId | null, history: "push" | "replace") => void] {
+  const raw = useSearchParams().get("job");
+  const job = useMemo(() => {
+    const parsed = JobId.safeParse(raw);
+    return parsed.success ? parsed.data : null;
+  }, [raw]);
+  // Next keeps useSearchParams in step with the History API, and changing the query this way skips the server render.
+  const go = useCallback((next: JobId | null, history: "push" | "replace") => {
+    const url = jobsHref(new URLSearchParams(window.location.search), { job: next });
+    if (history === "push") window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  }, []);
+  return [job, go];
+}
+
+/** The panel's body for `shown`: the server's render when the request opened it, otherwise loaded once the walk pauses. */
+function usePanelContent(shown: JobId | null, selected: JobId | null, panel: ReactNode, loadPanel: LoadPanel) {
+  const [loaded, setLoaded] = useState<{ job: JobId; content: ReactNode } | null>(null);
+  const loadedJob = loaded?.job ?? null;
+  useEffect(() => {
+    if (shown === null || shown === selected || loadedJob === shown) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      loadPanel(shown).then(
+        (content) => current && setLoaded({ job: shown, content }),
+        () => current && setLoaded({ job: shown, content: <PanelMessage>This job could not be loaded. Try again, or open it full screen.</PanelMessage> }),
+      );
+    }, PANEL_LOAD_DELAY_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [shown, selected, loadedJob, loadPanel]);
+  const own = shown === null ? null : shown === selected ? panel : loadedJob === shown ? loaded?.content : null;
+  // While the next job loads, the last one stays in place, dimmed, instead of a blank panel.
+  return { content: own ?? loaded?.content ?? panel ?? null, pending: shown !== null && own == null };
+}
+
+/** Every card seen since the page was read; a new read of the page starts over. */
+function useSeenCards(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
+  const [memory, setMemory] = useState(() => ({ jobs, cards, seen: rememberCards(new Map(), cards) }));
+  if (memory.jobs === jobs && memory.cards === cards) return memory.seen;
+  const seen = rememberCards(memory.jobs === jobs ? memory.seen : new Map(), cards);
+  setMemory({ jobs, cards, seen });
+  return seen;
+}
+
+export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected, panel, loadPanel, filterBar, listFooter }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
-  const [pending, startTransition] = useTransition();
-  const [shown, setShown] = useOptimistic(selected);
-  const params = useMemo(() => new URLSearchParams(query), [query]);
-
-  const go = useCallback(
-    (job: JobId | null, history: "push" | "replace") =>
-      startTransition(() => {
-        setShown(job);
-        router[history](jobsHref(params, { job }), { scroll: false });
-      }),
-    [params, router, setShown],
-  );
+  const [shown, go] = useOpenJob();
+  const { content, pending } = usePanelContent(shown, selected, panel, loadPanel);
   const fullScreen = useCallback((job: JobId) => router.push(jobPath(job)), [router]);
   usePanelKeys(shown, fullScreen);
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<StageGroup>>(new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
-  const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards]);
-  const groups = groupRows(jobs.map((job) => listRowOf(job, byId.get(job.id))));
+  const seen = useSeenCards(jobs, cards);
+  const groups = groupRows(listRowsOf(jobs, seen, stageGroup));
   const ids =
     layout === "list"
       ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id))
       : boardColumnsOf(cards, boardFilter).flatMap((column) => shownCards(column, expanded).cards.map((card) => card.id));
 
-  const close = useCallback(() => go(null, "replace"), [go]);
+  // Opening pushes, so Back closes the panel; walking and closing replace, so Back never replays the walk.
+  const [focusKey, setFocusKey] = useState(0);
   const open = useCallback((job: JobId) => go(job, shown === null ? "push" : "replace"), [go, shown]);
-  const { activeId, setActiveId, getItemProps } = useListKeys({ ids, onOpen: open, onEscape: shown === null ? undefined : close, initialActiveId: selected });
+  const close = useCallback(() => {
+    setFocusKey(0);
+    go(null, "replace");
+  }, [go]);
+  const openByKey = useCallback(
+    (job: JobId) => {
+      setFocusKey((key) => key + 1);
+      open(job);
+    },
+    [open],
+  );
+  const { setActiveId, getItemProps } = useListKeys({
+    ids,
+    onOpen: openByKey,
+    onEscape: shown === null ? undefined : close,
+    initialActiveId: shown,
+    // Only J/K changes the open job. The list changing under it, from a collapsed group, a new page or the live feed, leaves the panel alone.
+    onMove: (job) => {
+      if (shown !== null && job !== shown) go(job, "replace");
+    },
+    ignore: (event) => event.repeat || (insidePanelBody(event.target) && listCommandOf(event) !== "escape"),
+  });
 
   useEffect(() => {
-    if (selected !== null) setActiveId(selected);
-  }, [selected, setActiveId]);
-
-  // J and K walk the list; while the panel is open it follows the walk.
-  const walked = useRef(activeId);
-  useEffect(() => {
-    if (activeId === walked.current) return;
-    walked.current = activeId;
-    if (shown !== null && activeId !== null && activeId !== shown) go(activeId, "replace");
-  }, [activeId, shown, go]);
+    if (shown !== null) setActiveId(shown);
+  }, [shown, setActiveId]);
 
   const nav: JobsNav = {
     selected: shown,
@@ -99,8 +158,14 @@ export function JobsWorkspace({ layout, query, jobs, boardFilter, selected, pane
       setActiveId(job);
       open(job);
     },
-    itemProps: getItemProps,
+    // With a panel open, the open job is the current item, whichever row the keyboard last landed on.
+    itemProps: (job) => {
+      const props = getItemProps(job);
+      return shown === null ? props : { ...props, "aria-current": job === shown || undefined };
+    },
   };
+
+  const jobKey = shown === null ? null : (seen.get(shown)?.key ?? jobs.find((job) => job.id === shown)?.key ?? null);
 
   // Page pads its main; this page runs edge to edge and fills the window between the h-11 header and h-10 footer bands.
   return (
@@ -118,8 +183,7 @@ export function JobsWorkspace({ layout, query, jobs, boardFilter, selected, pane
           </div>
         )}
       </div>
-      {shown !== null ? <JobPanel job={shown} jobKey={byId.get(shown)?.key ?? null} content={selected === null ? null : panel} pending={pending} onClose={close} /> : null}
+      {shown !== null ? <JobPanel job={shown} jobKey={jobKey} content={content} pending={pending} onClose={close} focusKey={focusKey} /> : null}
     </div>
   );
 }
-

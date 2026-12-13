@@ -1,12 +1,9 @@
-import { cursorText, type JobId } from "@factory/core";
-import { jobKeyOf, listJobs, listRepos, loadPrunedJob, resolveActors } from "@factory/db";
+import { cursorText } from "@factory/core";
+import { jobKeyOf, listJobs, listRepos } from "@factory/db";
 import { ChevronDownIcon, KanbanIcon, ListIcon } from "lucide-react";
-import Link from "next/link";
-import { ActorNamesProvider } from "@/components/activity/actor-names";
-import { PrunedJobSummary } from "@/components/job/pruned-job";
 import { FilterBar } from "@/components/jobs/filter-bar";
-import { JobPanelFeed } from "@/components/jobs/job-panel";
 import { jobsHref, type JobsLayout, jobsLocationOf } from "@/components/jobs/jobs-url";
+import { JobsLink } from "@/components/jobs/keep-job";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";
 import { KbdHint } from "@/components/kit/kbd-hint";
 import { Page } from "@/components/shell/page";
@@ -14,9 +11,10 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { jobsViewOf, type SearchParams } from "../../../list-query";
-import { loadJobView } from "../../../live/job-view";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
+import { jobPanelContent } from "./job-panel-content";
+import { loadJobPanel } from "./panel-action";
 
 export const dynamic = "force-dynamic";
 
@@ -26,20 +24,6 @@ const LAYOUTS: readonly { layout: JobsLayout; label: string; icon: typeof ListIc
   { layout: "list", label: "List", icon: ListIcon },
   { layout: "board", label: "Board", icon: KanbanIcon },
 ];
-
-async function panelOf(job: JobId, readAt: Date) {
-  const view = await loadJobView(db().db, job);
-  if (view) {
-    const names = await resolveActors(db().db, [...new Set(view.activity.map((a) => a.actor))]);
-    return (
-      <ActorNamesProvider names={names}>
-        <JobPanelFeed key={job} job={job} initial={view} readAt={readAt.getTime()} />
-      </ActorNamesProvider>
-    );
-  }
-  const pruned = await loadPrunedJob(db().db, job);
-  return pruned ? <PrunedJobSummary job={pruned} /> : <p className="text-sm text-muted-foreground">No job has this id.</p>;
-}
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requirePrincipal();
@@ -51,15 +35,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const [page, repos, panel] = await Promise.all([
     list ? listJobs(db().db, { filter: view.filter, after: view.after, limit: PAGE }) : null,
     listRepos(db().db),
-    location.job ? panelOf(location.job, now) : null,
+    location.job ? jobPanelContent(location.job, now) : null,
   ]);
   const query = new URLSearchParams(view.readParams);
-  if (view.after !== null) query.set("after", cursorText(view.after));
   if (!list) query.set("view", location.layout);
   const listHref = (after: string | null) => {
     const params = new URLSearchParams(view.readParams);
     if (after !== null) params.set("after", after);
-    return jobsHref(params, { job: location.job });
+    return jobsHref(params, {});
   };
   const rows = page?.rows ?? [];
   return (
@@ -69,7 +52,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       actions={
         <SegmentedControl size="sm" aria-label="Layout">
           {LAYOUTS.map(({ layout, label, icon: Icon }) => (
-            <SegmentedControlItem key={layout} aria-current={location.layout === layout ? "page" : undefined} render={<Link href={jobsHref(query, { layout, job: location.job })} scroll={false} />}>
+            <SegmentedControlItem key={layout} aria-current={location.layout === layout ? "page" : undefined} render={<JobsLink href={jobsHref(query, { layout })} scroll={false} />}>
               <Icon aria-hidden />
               {label}
             </SegmentedControlItem>
@@ -90,11 +73,12 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     >
       <JobsWorkspace
         layout={location.layout}
-        query={query.toString()}
         jobs={rows.map((row) => ({ ...row, key: jobKeyOf(row.id) }))}
         boardFilter={{ repo: view.filter.repo, harness: view.filter.harness }}
+        stageGroup={view.filter.group}
         selected={location.job}
         panel={panel}
+        loadPanel={loadJobPanel}
         filterBar={<FilterBar location={location} read={view.readParams} choice={view.choice} repos={repos.map((repo) => repo.fullName)} />}
         listFooter={
           rows.length === 0 ? (
@@ -110,12 +94,12 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           ) : view.after !== null || page?.next ? (
             <nav aria-label="Pages" className="flex justify-center gap-2 py-3">
               {view.after !== null ? (
-                <Button variant="ghost" size="sm" render={<Link href={listHref(null)} />}>
+                <Button variant="ghost" size="sm" render={<JobsLink href={listHref(null)} />}>
                   Newest
                 </Button>
               ) : null}
               {page?.next ? (
-                <Button variant="ghost" size="sm" render={<Link href={listHref(cursorText(page.next))} />}>
+                <Button variant="ghost" size="sm" render={<JobsLink href={listHref(cursorText(page.next))} />}>
                   <ChevronDownIcon />
                   Older
                 </Button>

@@ -44,6 +44,22 @@ export function listRowOf(job: ListedJob, card: BoardCard | undefined): ListRow 
   };
 }
 
+/**
+ * Every card seen since the page was read. A card can leave the board while its job stays on the page, and the page
+ * read is older than the card, so the row keeps the last card instead of jumping back to the page's stage.
+ */
+export function rememberCards(seen: ReadonlyMap<JobId, BoardCard>, cards: readonly BoardCard[]): ReadonlyMap<JobId, BoardCard> {
+  if (cards.every((card) => seen.get(card.id) === card)) return seen;
+  const next = new Map(seen);
+  for (const card of cards) next.set(card.id, card);
+  return next;
+}
+
+/** The page's rows with their live cards laid over them. The page asked for one stage group, so a row whose card moved out of it leaves. */
+export function listRowsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId, BoardCard>, group: StageGroup | null): ListRow[] {
+  return jobs.map((job) => listRowOf(job, seen.get(job.id))).filter((row) => group === null || groupOf(row.stage, row.archived) === group);
+}
+
 export interface RowGroup {
   group: StageGroup;
   rows: ListRow[];

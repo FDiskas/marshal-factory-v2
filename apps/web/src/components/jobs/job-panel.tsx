@@ -3,7 +3,7 @@
 import { jobPath } from "@factory/core";
 import { Maximize2Icon, XIcon } from "lucide-react";
 import Link from "next/link";
-import { type ReactNode, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { JobDetail } from "@/components/job/job-detail";
 import type { JobTab } from "@/components/job/job-tab";
 import { Button } from "@/components/ui/button";
@@ -19,6 +19,15 @@ export function JobPanelFeed({ job, initial, readAt }: { job: string; initial: J
   const { view, status, lastInitialKey, loadOlder } = useJobFeed(job, initial);
   const [tab, setTab] = useState<JobTab>("timeline");
   return <JobDetail job={job} view={view} status={status} lastInitialKey={lastInitialKey} loadOlder={loadOlder} tab={tab} onTab={setTab} readAt={readAt} />;
+}
+
+export function PanelMessage({ children }: { children: ReactNode }) {
+  return <p className="text-sm text-muted-foreground">{children}</p>;
+}
+
+/** Keys pressed in the panel's body scroll and act on the panel, not on the list beside it. */
+export function insidePanelBody(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest("[data-panel-body]") !== null;
 }
 
 const DESKTOP = "(min-width: 48rem)";
@@ -41,16 +50,28 @@ export function useDesktop(): boolean {
 interface PanelProps {
   job: string;
   jobKey: string | null;
-  /** The server's render of `job`, or null while the URL is still catching up with a click. */
+  /** The server's render of a job: `job`'s own, or the one before it, dimmed, while `job` loads. Null before the first. */
   content: ReactNode;
   pending: boolean;
   onClose: () => void;
+  /** Changes each time the keyboard opens a job, which moves focus to the panel's heading. */
+  focusKey: number;
 }
 
-function Toolbar({ job, jobKey, onClose, sheet }: Pick<PanelProps, "job" | "jobKey" | "onClose"> & { sheet: boolean }) {
+function Toolbar({ job, jobKey, onClose, sheet, focusKey }: Pick<PanelProps, "job" | "jobKey" | "onClose" | "focusKey"> & { sheet: boolean }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focusKey > 0) heading.current?.focus({ preventScroll: true });
+  }, [focusKey]);
   return (
     <div className="flex h-10 shrink-0 items-center gap-1 border-b ps-4 pe-2">
-      {sheet ? <SheetTitle className="font-mono text-xs font-normal text-muted-foreground">{jobKey ?? "Job"}</SheetTitle> : <span className="font-mono text-xs text-muted-foreground">{jobKey ?? "Job"}</span>}
+      {sheet ? (
+        <SheetTitle className="font-mono text-xs font-normal text-muted-foreground">{jobKey ?? "Job"}</SheetTitle>
+      ) : (
+        <h2 ref={heading} tabIndex={-1} className="rounded-sm font-mono text-xs font-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {jobKey ?? "Job"}
+        </h2>
+      )}
       <Button variant="ghost" size="sm" className="ms-auto" render={<Link href={jobPath(job)} />}>
         <Maximize2Icon aria-hidden />
         Full screen
@@ -65,7 +86,13 @@ function Toolbar({ job, jobKey, onClose, sheet }: Pick<PanelProps, "job" | "jobK
 
 function Body({ content, pending }: Pick<PanelProps, "content" | "pending">) {
   return (
-    <div aria-busy={pending || content === null} className={cn("min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-4 transition-opacity duration-150 [scrollbar-width:thin]", pending && content !== null && "opacity-60")}>
+    <div
+      data-panel-body
+      role="region"
+      tabIndex={0}
+      aria-label="Job details"
+      aria-busy={pending || content === null}
+      className={cn("min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-4 outline-none transition-opacity duration-150 [scrollbar-width:thin] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", pending && content !== null && "opacity-60")}>
       {content ?? (
         <div className="flex h-24 items-center justify-center text-muted-foreground">
           <Spinner className="size-4" />
@@ -75,13 +102,13 @@ function Body({ content, pending }: Pick<PanelProps, "content" | "pending">) {
   );
 }
 
-export function JobPanel({ job, jobKey, content, pending, onClose }: PanelProps) {
+export function JobPanel({ job, jobKey, content, pending, onClose, focusKey }: PanelProps) {
   const desktop = useDesktop();
   if (!desktop) {
     return (
       <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
         <SheetPopup side="right" showCloseButton={false} className="w-full max-w-xl">
-          <Toolbar job={job} jobKey={jobKey} onClose={onClose} sheet />
+          <Toolbar job={job} jobKey={jobKey} onClose={onClose} focusKey={focusKey} sheet />
           <Body content={content} pending={pending} />
         </SheetPopup>
       </Sheet>
@@ -89,7 +116,7 @@ export function JobPanel({ job, jobKey, content, pending, onClose }: PanelProps)
   }
   return (
     <aside aria-label="Job" data-panel={job} className="flex min-h-0 min-w-0 flex-col border-s bg-background">
-      <Toolbar job={job} jobKey={jobKey} onClose={onClose} sheet={false} />
+      <Toolbar job={job} jobKey={jobKey} onClose={onClose} focusKey={focusKey} sheet={false} />
       <Body content={content} pending={pending} />
     </aside>
   );

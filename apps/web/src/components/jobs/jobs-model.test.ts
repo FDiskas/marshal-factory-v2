@@ -1,7 +1,7 @@
 import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
-import { boardColumnsOf, groupOf, groupRows, type ListedJob, listRowOf, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { boardColumnsOf, groupOf, groupRows, type ListedJob, listRowOf, listRowsOf, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
 import { jobsHref, jobsLocationOf } from "./jobs-url";
 
 const AT = new Date("2026-12-01T12:00:00Z");
@@ -64,6 +64,16 @@ describe("statusOf", () => {
     expect(statusOf(card())).toBeNull();
   });
 
+  test("a failing or stale recipe check outranks a passing or running CI, since the list chip is the only status", () => {
+    const failed = { text: "Checks failed at abc1234 · 1/2 checks", tone: "destructive" } as const;
+    const stale = { text: "Not verified at head", tone: "warning" } as const;
+    const verified = { text: "Verified at abc1234 · 2/2 checks", tone: "success" } as const;
+    expect(statusOf(card({ ci: { state: "passed" }, evidence: failed }))).toEqual({ label: "Checks failed", line: failed.text, tone: "error", busy: false });
+    expect(statusOf(card({ ci: { state: "running" }, evidence: stale }))?.label).toBe("Not verified");
+    expect(statusOf(card({ ci: { state: "passed" }, evidence: verified }))?.label).toBe("CI passed");
+    expect(statusOf(card({ ci: { state: "failed", names: [] }, evidence: failed }))?.label).toBe("CI failed");
+  });
+
   test("an interrupted turn is a short label, not the sentence", () => {
     expect(statusOf(card({ attention: { kind: "interrupted", turn: TurnId.parse("turn_a") } }))?.line).toBe("Interrupted");
   });
@@ -82,6 +92,21 @@ describe("the list groups", () => {
     const live = card({ id: job.id, stage: "waiting" });
     const row = listRowOf(job, live);
     expect(groupOf(row.stage, row.archived)).toBe("waiting");
+  });
+
+  test("a card that leaves the board keeps the row on its last live stage, not the older page read", () => {
+    const job = listed("implementing");
+    const live = card({ id: job.id, stage: "waiting" });
+    const seen = rememberCards(rememberCards(new Map(), [live]), []);
+    expect(listRowsOf([job], seen, null).map((row) => row.stage)).toEqual(["waiting"]);
+  });
+
+  test("a row whose live card moved out of the filtered stage group leaves the list", () => {
+    const moved = listed("implementing");
+    const stays = listed("queued");
+    const seen = rememberCards(new Map(), [card({ id: moved.id, stage: "waiting" }), card({ id: stays.id, stage: "triage" })]);
+    expect(listRowsOf([moved, stays], seen, "active").map((row) => row.id)).toEqual([stays.id]);
+    expect(listRowsOf([moved, stays], seen, "waiting").map((row) => row.id)).toEqual([moved.id]);
   });
 
   test("an archived job stays in Archived whatever its stage", () => {

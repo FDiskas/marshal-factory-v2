@@ -43,13 +43,20 @@ const status = (entry: Entry, line: string = entry.label): JobStatus => ({ label
 
 const withDetail = (entry: Entry, detail: string | null) => status(entry, detail ? `${entry.label} · ${detail}` : entry.label);
 
-/** What needs the owner wins over CI, CI over the recipe's checks, and those over a turn at work. Null when nothing is worth a chip. */
+const evidenceStatus = (evidence: NonNullable<BoardCard["evidence"]>) => status({ label: evidence.text.split(" at ")[0] ?? evidence.text, tone: EVIDENCE_TONE[evidence.tone] }, evidence.text);
+
+/**
+ * What needs the owner wins, then a failure: CI's first, then the recipe's checks failing or not covering the head. A
+ * passing or running CI never hides a recipe problem, since the chip is the list's only status. A turn at work comes last.
+ * Null when nothing is worth a chip.
+ */
 export function statusOf(card: Pick<BoardCard, "attention" | "ci" | "evidence" | "live">): JobStatus | null {
   if (card.attention) return withDetail(ATTENTION_STATUS[card.attention.kind], attentionDetail(card.attention));
   if (card.ci?.state === "failed") return withDetail({ label: "CI failed", tone: "error" }, card.ci.names.join(", ") || null);
+  if (card.evidence && (card.evidence.tone === "destructive" || card.evidence.tone === "warning")) return evidenceStatus(card.evidence);
   if (card.ci?.state === "running") return status({ label: "CI running", tone: "secondary", busy: true });
   if (card.ci?.state === "passed") return status({ label: "CI passed", tone: "success" });
-  if (card.evidence) return status({ label: card.evidence.text.split(" at ")[0] ?? card.evidence.text, tone: EVIDENCE_TONE[card.evidence.tone] }, card.evidence.text);
+  if (card.evidence) return evidenceStatus(card.evidence);
   if (card.live?.state === "running") return status({ label: "Working", tone: "secondary", busy: true });
   return null;
 }

@@ -9,8 +9,16 @@ const { useListKeys } = await import("./use-list-keys");
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
 
-function List({ ids, onOpen, onEscape }: { ids: string[]; onOpen: (id: string) => void; onEscape?: () => void }) {
-  const { getItemProps } = useListKeys({ ids, onOpen, onEscape });
+interface ListProps {
+  ids: string[];
+  onOpen: (id: string) => void;
+  onEscape?: () => void;
+  onMove?: (id: string) => void;
+  ignore?: (event: KeyboardEvent) => boolean;
+}
+
+function List({ ids, onOpen, onEscape, onMove, ignore }: ListProps) {
+  const { getItemProps } = useListKeys({ ids, onOpen, onEscape, onMove, ignore });
   return (
     <div>
       <input aria-label="Search" />
@@ -115,4 +123,55 @@ test("keys inside a dialog belong to the dialog", async () => {
   await press("Escape", inside);
   expect(active()).toBeNull();
   expect(onEscape).not.toHaveBeenCalled();
+});
+
+test("onMove reports key moves only: a list change that reassigns the active item never calls it", async () => {
+  const onMove = jest.fn();
+  const { rerender } = render(<List ids={["a", "b", "c"]} onOpen={() => {}} onMove={onMove} />);
+  await press("j");
+  await press("j");
+  expect(onMove.mock.calls).toEqual([["a"], ["b"]]);
+
+  rerender(<List ids={["a", "c"]} onOpen={() => {}} onMove={onMove} />);
+  expect(active()).toBe("c");
+  await press("k");
+  await press("k");
+  rerender(<List ids={["c"]} onOpen={() => {}} onMove={onMove} />);
+  expect(active()).toBe("c");
+  expect(onMove.mock.calls).toEqual([["a"], ["b"], ["a"]]);
+});
+
+test("a move against the end of the list does not turn the next list change into a move", async () => {
+  const onMove = jest.fn();
+  const { rerender } = render(<List ids={["a", "b"]} onOpen={() => {}} onMove={onMove} />);
+  await press("j");
+  await press("k");
+  expect(onMove.mock.calls).toEqual([["a"]]);
+  rerender(<List ids={["b"]} onOpen={() => {}} onMove={onMove} />);
+  expect(active()).toBe("b");
+  expect(onMove.mock.calls).toEqual([["a"]]);
+});
+
+test("keys the ignore filter claims leave the list and keep their default", async () => {
+  const onOpen = jest.fn();
+  render(
+    <>
+      <List ids={["a", "b"]} onOpen={onOpen} ignore={(event) => event.target instanceof Element && event.target.closest("[data-panel]") !== null} />
+      <section data-panel>
+        <p tabIndex={-1}>Panel text</p>
+      </section>
+    </>,
+  );
+  const inside = screen().getByText("Panel text");
+  const arrow = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+  await act(() => {
+    inside.dispatchEvent(arrow);
+  });
+  await press("j", inside);
+  await press("Enter", inside);
+  expect(active()).toBeNull();
+  expect(arrow.defaultPrevented).toBe(false);
+  expect(onOpen).not.toHaveBeenCalled();
+  await press("j");
+  expect(active()).toBe("a");
 });
