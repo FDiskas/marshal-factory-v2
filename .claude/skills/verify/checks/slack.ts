@@ -106,7 +106,7 @@ try {
   await page.goto("/health");
   const slackSource = await page.locator('li[data-source="slack"]').innerText();
   expect(slackSource.includes("Last delivery") && slackSource.includes("slack.command"), "/health lists the Slack requests as Slack deliveries", { slackSource });
-  await capture("07-health-slack-deliveries", "main");
+  await capture("08-health-slack-deliveries", "main");
   await Bun.write(join(dashboard.evidence, "composer.json"), JSON.stringify(composerBody, null, 2));
   await Bun.write(join(dashboard.evidence, "link-prompt.json"), JSON.stringify(promptBody, null, 2));
 
