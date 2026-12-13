@@ -1,10 +1,10 @@
 # New job and live timeline
 
-The owner describes a change on `/` and starts a job. The browser lands on the job page, which streams every stored event of the job as a timeline row while the agent works, and survives reloads and dropped connections without losing or repeating a row.
+The owner describes a change in the composer on `/` ([Home](./home.md)) and starts a job. The browser lands on the job page, which streams every stored event of the job as a timeline row while the agent works, and survives reloads and dropped connections without losing or repeating a row.
 
 ## Sub-features
 
-- `job-submit` creates a job from the form and opens its page. Local.
+- `job-submit` creates a job from the composer and opens its page. The composer is one `Task` textarea with a toolbar of three selects, `Repository`, `Harness` and `Model`, and the `Start job` icon button. Harnesses that are not connected show as disabled options. Local.
 - `job-header` shows the title as the `h1`, then one meta line separated by `·`: the stage badge, `Attempt <n>`, the run state, harness, model and where the harness came from (`from label`, `picked when filed`, `from repo default`, `from workspace default`), model spend and compute estimate ([Spend](./spend.md)), the repo in mono, the PR link, and the live status at the end. Under it the `list` named `Stages` walks the main path from queued to merged: done steps carry a check, the current step (`aria-current="step"`) its stage color, and a waiting or failed job marks the step it stood on with `Needs you` or `Failed`. `Take over` (the `Driver` region) and `Stop job` sit beside the title. Local.
 - `job-focus` puts one panel under the header, the most urgent thing to do now: the open `Question`, the `Merge` (or the merge `Watch`), the failed PR's `Retry PR`, the failed job's `Retry job`, or the `Controls` (message box and `Interrupt`). A hold adds the `Driver` strip above it. The prompt, `Recipe checks` and `Attempts` are closed hairline rows under the focus; each opens on a click. When the focus is the merge or a failed PR, the message box is the `Message the agent` row. Local, except the merge, which needs a PR.
 - `job-timeline` streams rows (`Queued`, `Turn 1 requested`, `Turn 1 started in sandbox …`, tool calls, stage reports, `PR requested: …`, the agent's message, `Turn 1 ended: done · $…`). Local.
@@ -17,8 +17,9 @@ The owner describes a change on `/` and starts a job. The browser lands on the j
 ## How to get to it (user POV)
 
 - Fill `Task` on `/` and choose `Start job`.
-- Press ⌘ Enter in the `Task` textbox.
-- Open a card on the board (`Open <title>` link) to reach an existing job's page.
+- Press Enter, or ⌘ Enter, in the `Task` textbox. Shift Enter adds a line.
+- Press `/` or `c` anywhere on `/` outside a field to focus `Task`.
+- Open a row under `Needs you` or `Running` on `/` to reach an existing job's page.
 
 ## Driving it with Playwright
 
@@ -26,7 +27,7 @@ Preconditions:
 
 - Baseline from the README. `bun .claude/skills/verify/checks/new-job.ts` runs the whole recipe below.
 
-- **Submit.** Fill `getByRole("textbox", { name: "Task" })` and click `getByRole("button", { name: "Start job" })`. The URL becomes `/jobs/dashboard%3A<uuid>` within a second. The `Harness` combobox defaults to `Claude Code`, and `Model` defaults to `Default`.
+- **Submit.** Fill `getByRole("textbox", { name: "Task" })` and click `getByRole("button", { name: "Start job" })`. The URL becomes `/jobs/dashboard%3A<uuid>` within a second. The `Harness` combobox defaults to `Claude Code`, and `Model` defaults to `Default model`, whose value is empty. All three selects are native `<select>` elements, so `selectOption` and `inputValue` work on them.
 - **Header.** `getByRole("heading", { level: 1, name: <task> })` appears with the stage text and `Live`.
 - **Stream.** In `getByRole("list", { name: "Timeline" })`, `Turn 1 started` appears within 30 s, then the fixture's rows, then `Turn 1 ended: done · $0.0000`. The stage text moves to `implementing`, then `verifying`.
 - **Reload.** Reload after `Turn 1 started`. The rows come back, and new rows keep arriving.

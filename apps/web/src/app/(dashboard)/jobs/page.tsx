@@ -2,6 +2,7 @@ import { awakeSeconds, cursorText, HARNESS_IDS, HARNESSES, harnessLine, jobPath,
 import { listJobs, listRepos } from "@factory/db";
 import { ChevronDownIcon, ListIcon } from "lucide-react";
 import Link from "next/link";
+import { Board } from "@/components/board/board";
 import { FilterSelect, PeriodFields } from "@/components/list-filters";
 import { LocalTime } from "@/components/local-time";
 import { ComputeCell, ModelPriceCell, TokensCell } from "@/components/spend-cells";
@@ -35,7 +36,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     return query ? `/jobs?${query}` : "/jobs";
   };
   return (
-    <Page title="Jobs" width="6xl">
+    <Page title="Jobs" width="full">
+      <Board />
+      <div className="mx-auto flex w-full max-w-6xl flex-col gap-6">
       <header className="flex flex-col gap-1">
         <p className="text-sm text-muted-foreground">Every job, newest claim first. The period filters on each job&apos;s last activity: its last stage move or turn.</p>
       </header>
@@ -159,6 +162,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           </Button>
         ) : null}
       </nav>
+      </div>
     </Page>
   );
 }

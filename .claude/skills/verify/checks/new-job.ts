@@ -38,10 +38,13 @@ try {
   if (repeats !== "") throw new Error(`stream versions repeat for ${job}:\n${repeats}`);
 
   await page.goto("/");
-  const card = page.getByRole("region", { name: "Board" }).getByText(task);
-  await card.waitFor();
-  await capture("04-board", "main");
-  note({ step: "board shows the job", ok: true });
+  const row = page.getByRole("region", { name: "Needs you" }).getByRole("link").filter({ hasText: task });
+  await row.waitFor();
+  await capture("04-home-needs-you", "main");
+  const rowText = (await row.innerText()).replace(/\s+/g, " ");
+  if (!rowText.startsWith("Question")) throw new Error(`the Needs you row reads "${rowText}", not a Question chip`);
+  if ((await row.getAttribute("href")) !== `/jobs/${encodeURIComponent(job)}`) throw new Error("the Needs you row does not link to the job");
+  note({ step: "home lists the waiting job under Needs you", rowText });
   console.log(JSON.stringify({ ok: true, job, evidence: dashboard.evidence }));
 } finally {
   await dashboard.close();

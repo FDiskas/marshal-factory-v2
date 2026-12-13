@@ -1,6 +1,6 @@
 # Board
 
-The board on `/` shows every job as a card in its stage column and moves cards live as stages change, without a reload.
+The board shows every job as a card in its stage column and moves cards live as stages change, without a reload.
 
 ## Sub-features
 
@@ -14,7 +14,7 @@ The board on `/` shows every job as a card in its stage column and moves cards l
 
 ## How to get to it (user POV)
 
-- Open `/`, or choose `Home` or the `Marshal Factory` link in the sidebar.
+- The board sits at the top of the Jobs page (`/jobs`), above the filters and the jobs table. Home (`/`) lists the jobs that need the owner and the running ones instead ([Home](./home.md)).
 - Choose the `Jobs` link on a job page.
 
 ## Driving it with Playwright
