@@ -44,7 +44,7 @@ export function Page({ title, crumb, parent, actions, summary, width = "3xl", ce
         <main className="flex w-full min-w-0 flex-1 flex-col overflow-x-clip">{children}</main>
       ) : (
         <div className={cn("min-w-0 flex-1 overflow-x-auto", center && "flex flex-col")}>
-          <main className={cn("mx-auto flex w-full flex-col gap-6 px-4 py-8", center && "flex-1 justify-center pb-16 sm:px-8", WIDTH[width])}>{children}</main>
+          <main className={cn("mx-auto flex w-full min-w-0 flex-col gap-6 px-4 py-8", center && "flex-1 justify-center pb-16 sm:px-8", WIDTH[width])}>{children}</main>
         </div>
       )}
       <footer className="sticky bottom-0 z-10 flex h-10 shrink-0 items-center gap-3 border-t bg-background px-4 text-xs text-muted-foreground">
