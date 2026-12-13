@@ -2,7 +2,7 @@ import { harnessLabel, modelLabel } from "@factory/core";
 import { loadSettings, spendSummary } from "@factory/db";
 import Link from "next/link";
 import { PeriodControl } from "@/components/insight/period-control";
-import { BUCKET_TEXT } from "@/components/insight/spend-buckets";
+import { BUCKET_TEXT, spendPointOf } from "@/components/insight/spend-buckets";
 import { SpendChart } from "@/components/insight/spend-chart";
 import { type SpendGrouping, SpendSplitCard } from "@/components/insight/spend-split-card";
 import { SpendTable, type SpendTableRow } from "@/components/insight/spend-table";
@@ -22,7 +22,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
   const view = spendViewOf(await searchParams, now);
   const [summary, { computeUsdPerHour }] = await Promise.all([spendSummary(db().db, view.period, now), loadSettings(db().db)]);
   const until = new Date(Math.min(view.period.to.getTime(), now.getTime()));
-  const series = { ...summary.series, points: summary.series.points.map(({ start, line }) => ({ start, modelUsd: line.model.usd, computeSeconds: line.computeSeconds, turns: line.turns })) };
+  const series = { ...summary.series, points: summary.series.points.map(({ start, line }) => spendPointOf(start, line)) };
   const pointLabels = summary.series.points.map(({ start }) => BUCKET_TEXT[summary.series.bucket].label(start));
 
   const byAgent: SpendTableRow[] = summary.byHarness.map((g) => ({ key: g.harness, name: harnessLabel(g.harness), line: g.line, trend: g.trend }));

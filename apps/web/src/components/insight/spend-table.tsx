@@ -7,6 +7,7 @@ import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useSta
 import { ComputePrice, ModelPrice, Tokens } from "@/components/spend-cells";
 import { spendText } from "@/live/format";
 import { cn } from "@/lib/utils";
+import { useScrub } from "./scrub";
 
 export interface SpendTableRow {
   key: string;
@@ -17,6 +18,10 @@ export interface SpendTableRow {
 }
 
 type SortKey = "spend" | "name" | "model" | "compute" | "turns";
+export interface TableSort {
+  key: SortKey;
+  dir: "asc" | "desc";
+}
 
 const SORT_VALUE: Record<Exclude<SortKey, "name">, (line: SpendLine, usdPerHour: number) => number> = {
   spend: knownSpendUsd,
@@ -24,6 +29,16 @@ const SORT_VALUE: Record<Exclude<SortKey, "name">, (line: SpendLine, usdPerHour:
   compute: (line) => line.computeSeconds,
   turns: (line) => line.turns,
 };
+
+/** `spend` is the known spend the trend draws, model spend with a price plus the compute estimate. Ties keep the order rows came in. */
+export function sortRows<R extends { name: string; line: SpendLine }>(rows: readonly R[], sort: TableSort, usdPerHour: number): R[] {
+  const sign = sort.dir === "asc" ? 1 : -1;
+  const value = sort.key === "name" ? null : SORT_VALUE[sort.key];
+  return rows
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => (value === null ? a.row.name.localeCompare(b.row.name) * sign : (value(a.row.line, usdPerHour) - value(b.row.line, usdPerHour)) * sign) || a.i - b.i)
+    .map(({ row }) => row);
+}
 
 interface Trend {
   values: number[];
@@ -34,8 +49,8 @@ interface Trend {
 function Sparkline({ name, trend }: { name: string; trend: Trend }) {
   const uid = useId().replace(/:/g, "");
   const reduce = useReducedMotion();
-  const [hover, setHover] = useState<number | null>(null);
   const boxRef = useRef<HTMLDivElement>(null);
+  const [{ index: hover }, scrub] = useScrub(boxRef);
   const [W, setW] = useState(88);
   const H = 28;
   useEffect(() => {
@@ -55,28 +70,29 @@ function Sparkline({ name, trend }: { name: string; trend: Trend }) {
   const stroke = "var(--color-muted-foreground)";
   const at = hover ?? s.length - 1;
 
-  function onMove(e: PointerEvent<HTMLDivElement>) {
+  function onPointer(e: PointerEvent<HTMLDivElement>) {
     const r = e.currentTarget.getBoundingClientRect();
-    setHover(Math.max(0, Math.min(s.length - 1, Math.round(((e.clientX - r.left - 2) / (W - 4)) * (s.length - 1)))));
+    scrub({ type: "point", index: Math.max(0, Math.min(s.length - 1, Math.round(((e.clientX - r.left - 2) / (W - 4)) * (s.length - 1)))), pointerType: e.pointerType });
   }
   function onKey(e: KeyboardEvent<HTMLDivElement>) {
     const cur = hover ?? s.length - 1;
     const next = e.key === "ArrowLeft" ? cur - 1 : e.key === "ArrowRight" ? cur + 1 : e.key === "Home" ? 0 : e.key === "End" ? s.length - 1 : null;
-    if (e.key === "Escape") return setHover(null);
+    if (e.key === "Escape") return scrub({ type: "clear" });
     if (next === null) return;
     e.preventDefault();
-    setHover(Math.max(0, Math.min(s.length - 1, next)));
+    scrub({ type: "key", index: Math.max(0, Math.min(s.length - 1, next)) });
   }
 
   return (
     <div
       aria-label={`${name} trend, ${trend.readouts[0] ?? ""} on ${trend.labels[0] ?? ""} to ${trend.readouts.at(-1) ?? ""} on ${trend.labels.at(-1) ?? ""}. Arrow keys to inspect.`}
       className="relative -my-1 cursor-crosshair rounded-md py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      onBlur={() => setHover(null)}
-      onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHover(s.length - 1)}
+      onBlur={() => scrub({ type: "clear" })}
+      onFocus={(e) => e.currentTarget.matches(":focus-visible") && scrub({ type: "key", index: s.length - 1 })}
       onKeyDown={onKey}
-      onPointerLeave={() => setHover(null)}
-      onPointerMove={onMove}
+      onPointerDown={onPointer}
+      onPointerLeave={() => scrub({ type: "leave" })}
+      onPointerMove={onPointer}
       ref={boxRef}
       role="img"
       style={{ width: W }}
@@ -115,15 +131,11 @@ function Sparkline({ name, trend }: { name: string; trend: Trend }) {
 /** devl's sparkline table over one breakdown of the period: a dense row per agent, model or repository with its trend over the page's buckets. The trend is the known spend (model spend with a price plus the compute estimate), or turns when nothing in the table has a price. */
 export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = false, className }: { title: string; noun: { one: string; many: string }; rows: SpendTableRow[]; pointLabels: string[]; usdPerHour: number; mono?: boolean; className?: string }) {
   const reduce = useReducedMotion();
-  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "spend", dir: "desc" });
+  const [sort, setSort] = useState<TableSort>({ key: "spend", dir: "desc" });
   const byUsd = rows.some((r) => knownSpendUsd(r.line, usdPerHour) > 0);
   const unmetered = rows.reduce((n, r) => n + r.line.model.unmeteredTurns, 0);
 
-  const sorted = [...rows].sort((a, b) => {
-    const sign = sort.dir === "asc" ? 1 : -1;
-    if (sort.key === "name") return a.name.localeCompare(b.name) * sign;
-    return (SORT_VALUE[sort.key](a.line, usdPerHour) - SORT_VALUE[sort.key](b.line, usdPerHour)) * sign || rows.indexOf(a) - rows.indexOf(b);
-  });
+  const sorted = sortRows(rows, sort, usdPerHour);
 
   const trendOf = (row: SpendTableRow): Trend => ({
     values: row.trend.map((l) => (byUsd ? knownSpendUsd(l, usdPerHour) : l.turns)),
@@ -188,7 +200,7 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
           {head("name", "Name")}
           {head(null, "Trend")}
           {head("model", "Model spend", "end", "hidden @min-[44rem]:flex")}
-          {head("model", "Spend", "end", "@min-[44rem]:hidden")}
+          {head("spend", "Spend", "end", "@min-[44rem]:hidden")}
           {head("compute", "Compute", "end", "hidden @min-[44rem]:flex")}
           {head(null, "Tokens", "end", "hidden @min-[44rem]:flex")}
           {head("turns", "Turns", "end")}

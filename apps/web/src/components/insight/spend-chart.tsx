@@ -7,14 +7,8 @@ import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { formatUsd } from "@/live/format";
 import { cn } from "@/lib/utils";
 import { Roll } from "./roll";
-import { BUCKET_TEXT, tickIndexes, tickLabel } from "./spend-buckets";
-
-export interface SpendPoint {
-  start: number;
-  modelUsd: number | null;
-  computeSeconds: number;
-  turns: number;
-}
+import { useScrub } from "./scrub";
+import { BUCKET_TEXT, type SpendPoint, tickIndexes, tickLabel } from "./spend-buckets";
 
 export interface SpendChartSeries {
   bucket: SpendBucket;
@@ -24,7 +18,7 @@ export interface SpendChartSeries {
 }
 
 type View = "spend" | "turns";
-type LineId = "model" | "compute" | "turns";
+export type LineId = "model" | "compute" | "turns";
 
 interface ChartLine {
   id: LineId;
@@ -38,10 +32,15 @@ function formatCompute(n: number) {
   return n === 0 ? "$0.00" : n < 0.01 ? "<$0.01" : `~${formatUsd(n)}`;
 }
 
-const unpriced = (p: SpendPoint) => p.modelUsd === null && p.turns > 0;
+const noPrice = (p: SpendPoint) => p.modelUsd === null && p.unpriced;
+
+function modelReadout(p: SpendPoint) {
+  if (p.modelUsd === null) return p.unpriced ? "no price" : "$0.00";
+  return p.unpriced ? `${formatUsd(p.modelUsd)} + no price` : formatUsd(p.modelUsd);
+}
 
 const LINES: Record<LineId, ChartLine> = {
-  model: { id: "model", name: "Model spend", color: "var(--color-chart-1)", valueOf: (p) => p.modelUsd ?? 0, readout: (p) => (unpriced(p) ? "no price" : p.modelUsd === null ? "$0.00" : formatUsd(p.modelUsd)) },
+  model: { id: "model", name: "Model spend", color: "var(--color-chart-1)", valueOf: (p) => p.modelUsd ?? 0, readout: modelReadout },
   compute: { id: "compute", name: "Compute estimate", color: "var(--color-chart-2)", valueOf: (p, rate) => computeUsd(p.computeSeconds, rate), readout: (p, rate) => formatCompute(computeUsd(p.computeSeconds, rate)) },
   turns: { id: "turns", name: "Turns", color: "var(--color-chart-1)", valueOf: (p) => p.turns, readout: (p) => String(p.turns) },
 };
@@ -57,11 +56,12 @@ function axisUsd(v: number) {
   return `$${Number(v >= 1 ? v.toFixed(2) : v.toPrecision(2))}`;
 }
 
-/** What the visible spend lines add up to. `no price` only when the model line stands alone and turns ran without one. */
-function spendReadout(modelUsd: number | null, turns: number, compute: number, show: ReadonlySet<LineId>) {
-  if (show.has("model") && !show.has("compute") && modelUsd === null && turns > 0) return "no price";
+/** What the visible spend lines add up to. While the model line shows, turns with no price are named, never folded into a bare total: `no price` when nothing has one, `~$0.05 + no price` when only part does. */
+export function spendReadout({ modelUsd, unpriced, compute }: { modelUsd: number | null; unpriced: boolean; compute: number }, show: ReadonlySet<LineId>) {
   const usd = (show.has("model") ? (modelUsd ?? 0) : 0) + (show.has("compute") ? compute : 0);
-  return show.has("compute") && compute > 0 ? formatCompute(usd) : formatUsd(usd);
+  const known = show.has("compute") && compute > 0 ? formatCompute(usd) : usd === 0 ? "$0.00" : formatUsd(usd);
+  if (!show.has("model") || !unpriced) return known;
+  return usd === 0 ? "no price" : `${known} + no price`;
 }
 
 const HEIGHT = 168;
@@ -102,7 +102,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
   const [width, setWidth] = useState(420);
   const [view, setView] = useState<View>("spend");
   const [hidden, setHidden] = useState<ReadonlySet<LineId>>(() => new Set());
-  const [active, setActive] = useState<number | null>(null);
+  const [{ index: active }, scrub] = useScrub(wrapRef);
   const [announce, setAnnounce] = useState("");
   const [scrubbing, setScrubbing] = useState(false);
 
@@ -140,26 +140,26 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
 
   const sumOf = (l: ChartLine) => points.reduce((sum, p) => sum + l.valueOf(p, usdPerHour), 0);
   const filled = lines.filter((l) => shown.has(l.id)).reduce<ChartLine | null>((best, l) => (best === null || sumOf(l) > sumOf(best) ? l : best), null);
-  const readoutAt = (p: SpendPoint) => (usd ? spendReadout(p.modelUsd, p.turns, computeUsd(p.computeSeconds, usdPerHour), shown) : String(p.turns));
+  const readoutAt = (p: SpendPoint) => (usd ? spendReadout({ modelUsd: p.modelUsd, unpriced: p.unpriced, compute: computeUsd(p.computeSeconds, usdPerHour) }, shown) : String(p.turns));
   const modelSum = points.some((p) => p.modelUsd !== null) ? points.reduce((s, p) => s + (p.modelUsd ?? 0), 0) : null;
   const turnSum = points.reduce((s, p) => s + p.turns, 0);
   const computeSum = points.reduce((s, p) => s + computeUsd(p.computeSeconds, usdPerHour), 0);
   const focused = active === null ? null : points[active];
-  const headline = focused ? readoutAt(focused) : usd ? spendReadout(modelSum, turnSum, computeSum, shown) : String(turnSum);
+  const headline = focused ? readoutAt(focused) : usd ? spendReadout({ modelUsd: modelSum, unpriced: points.some((p) => p.unpriced), compute: computeSum }, shown) : String(turnSum);
   const notes = [clipped && `newest ${SPEND_SERIES_MAX} months shown`, firstPartial && `first ${text.one} partial`].filter(Boolean);
   const caption = focused ? `${text.label(focused.start)}, UTC` : `${n} ${n === 1 ? text.one : text.many}, UTC${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
   const gridValues = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
   const xLabels = tickIndexes(n);
-  const unpricedMarks = usd && shown.has("model") ? points.flatMap((p, i) => (unpriced(p) ? [i] : [])) : [];
+  const unpricedMarks = usd && shown.has("model") ? points.flatMap((p, i) => (noPrice(p) ? [i] : [])) : [];
   const spring = reduce ? { duration: 0 } : { type: "spring" as const, stiffness: 260, damping: 30 };
   const title = `${VIEWS[view].label} by ${text.one}`;
 
-  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+  function onPointer(e: PointerEvent<HTMLDivElement>) {
     if (n === 0) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left - AXIS;
     setScrubbing(true);
-    setActive(Math.max(0, Math.min(n - 1, Math.round((x / plotW) * (n - 1)))));
+    scrub({ type: "point", index: Math.max(0, Math.min(n - 1, Math.round((x / plotW) * (n - 1)))), pointerType: e.pointerType });
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -170,12 +170,12 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
     else if (e.key === "Home") next = 0;
     else if (e.key === "End") next = n - 1;
     else if (e.key === "Escape") {
-      setActive(null);
+      scrub({ type: "clear" });
       return;
     } else return;
     e.preventDefault();
     setScrubbing(true);
-    setActive(next);
+    scrub({ type: "key", index: next });
     const p = points[next];
     if (!p) return;
     setAnnounce(
@@ -215,7 +215,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
           onValueChange={(v) => {
             setScrubbing(false);
             setView(v as View);
-            setActive(null);
+            scrub({ type: "clear" });
           }}
           value={view}
         >
@@ -233,14 +233,13 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
         aria-label={`${title}, UTC. Use the arrow keys to inspect each ${text.one}.`}
         className="relative mt-4 cursor-crosshair touch-pan-y rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onBlur={() => {
-          setActive(null);
+          scrub({ type: "clear" });
           setScrubbing(false);
         }}
         onKeyDown={onKeyDown}
-        onPointerLeave={() => {
-          setActive(null);
-        }}
-        onPointerMove={onPointerMove}
+        onPointerDown={onPointer}
+        onPointerLeave={() => scrub({ type: "leave" })}
+        onPointerMove={onPointer}
         ref={wrapRef}
         role="application"
         tabIndex={0}
@@ -348,7 +347,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
                     <div className="flex items-center gap-2" key={l.id}>
                       <span className="size-2 rounded-full" style={{ background: l.color }} />
                       <span className="text-muted-foreground">{l.name}</span>
-                      <span className={cn("ms-auto font-medium tabular-nums", l.id === "model" && unpriced(focused) && "font-normal text-muted-foreground")}>{l.readout(focused, usdPerHour)}</span>
+                      <span className={cn("ms-auto font-medium tabular-nums", l.id === "model" && noPrice(focused) && "font-normal text-muted-foreground")}>{l.readout(focused, usdPerHour)}</span>
                     </div>
                   ) : null,
                 )}
