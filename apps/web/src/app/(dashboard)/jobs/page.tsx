@@ -73,7 +73,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       <JobsWorkspace
         layout={location.layout}
         jobs={rows.map((row) => ({ ...row, key: jobKeyOf(row.id) }))}
-        boardFilter={{ repo: view.filter.repo, harness: view.filter.harness }}
+        boardFilter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }}
         stageGroup={view.filter.group}
         selected={location.job}
         panel={panel?.body ?? null}
