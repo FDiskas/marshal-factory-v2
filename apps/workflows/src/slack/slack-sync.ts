@@ -82,8 +82,8 @@ class DestinationProblem extends Error {
   }
 }
 
-const noJoinScope = (channel: string) =>
-  `The app cannot read the history of ${channel} to finish a notification, because it lacks the channels:join scope. On /setup/slack, reinstall the app from the current manifest to add channels:join, then save the destination again.`;
+const noJoinScope = (channel: string, need: string) =>
+  `The app cannot ${need} ${channel}, because it is not in the channel and lacks the channels:join scope. On /setup/slack, reinstall the app from the current manifest to add channels:join, then save the destination again.`;
 
 export async function slackSync(deps: SlackSyncDeps, _input: SlackSyncInput): Promise<SlackSyncResult> {
   const outbound = await sourceOutbound(deps.db, deps.keys, "slack");
@@ -121,8 +121,8 @@ async function stopFor(deps: SlackSyncDeps, error: unknown): Promise<SlackStop |
   }
   if (error instanceof DestinationProblem) {
     deps.log("the notification channel refused the app", { channel: error.channel });
-    await updateSourceConfig(deps.db, "slack", { notifyProblem: error.message }, (config) => config.notify.kind === "channel" && config.notify.id === error.channel && config.notifyProblem === null);
-    return "destination";
+    const config = await updateSourceConfig(deps.db, "slack", { notifyProblem: error.message }, (current) => current.notify.kind === "channel" && current.notify.id === error.channel && current.notifyProblem === null);
+    return config.notifyProblem === null ? null : "destination";
   }
   return null;
 }
@@ -190,7 +190,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
           const notIn = (error instanceof SlackApiError || error instanceof DestinationProblem) && error.code === "not_in_channel";
           if (!(notIn && unjoinable.has(channel))) throw error;
           if (ifHistoryUnreadable === "post_again") return { messages: [] };
-          throw new DestinationProblem(channel, "missing_scope", noJoinScope(channel));
+          throw new DestinationProblem(channel, "missing_scope", noJoinScope(channel, "read the history of"));
         }),
       );
       const hit = page.messages.find((m) => m.metadata?.event_type === NOTICE_EVENT && m.metadata.event_payload.row === rowId);
@@ -206,9 +206,23 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     return z.object({ ts: z.string() }).parse(await call(channel, "chat.postMessage", { ...messageParams(message), metadata })).ts;
   }
 
+  /** chat.update needs membership, which an app posting through chat:write.public may lack, so a refused update joins first, or asks for the channels:join reinstall. */
+  async function update(channel: string, ts: string, message: SlackMessage): Promise<void> {
+    const params = { ts, ...messageParams(message) };
+    try {
+      await call(channel, "chat.update", params);
+    } catch (error) {
+      const notIn = (error instanceof SlackApiError || error instanceof DestinationProblem) && error.code === "not_in_channel";
+      if (!notIn || channel.startsWith("D")) throw error;
+      await join(channel);
+      if (unjoinable.has(channel)) throw new DestinationProblem(channel, "missing_scope", noJoinScope(channel, "update its notifications in"));
+      await call(channel, "chat.update", params);
+    }
+  }
+
   async function showResolved(row: SlackMessageRow, ts: string, card: BoardCard | null, resolution: string): Promise<void> {
     try {
-      await call(row.channel, "chat.update", { ts, ...messageParams(renderResolved(row, card, resolution, facts)) });
+      await update(row.channel, ts, renderResolved(row, card, resolution, facts));
     } catch (error) {
       if (!(error instanceof SlackApiError && GONE.has(error.code))) throw error;
     }
@@ -227,7 +241,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
 
   async function deliver(channel: string, rowId: string, ts: string, notice: SlackNotice, message: SlackMessage): Promise<string> {
     try {
-      await call(channel, "chat.update", { ts, ...messageParams(message) });
+      await update(channel, ts, message);
       return ts;
     } catch (error) {
       if (!(error instanceof SlackApiError && GONE.has(error.code))) throw error;

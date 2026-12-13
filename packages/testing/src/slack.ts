@@ -214,6 +214,7 @@ export class FakeSlack {
       case "chat.update": {
         const channel = form.get("channel") ?? "";
         const ts = form.get("ts") ?? "";
+        if (!this.member(channel)) return { ok: false, error: this.privateChannels.has(channel) ? "channel_not_found" : "not_in_channel" };
         if (!this.posts.some((p) => p.channel === channel && p.ts === ts)) return { ok: false, error: "message_not_found" };
         this.updates.push(message(ts, channel));
         return { channel, ts };

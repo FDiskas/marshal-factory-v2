@@ -218,6 +218,26 @@ describeDb("slackSync", () => {
     expect(await allRows()).toMatchObject([{ state: "resolved" }]);
   });
 
+  test("an app without channels:join that cannot update its message in a public channel asks for a reinstall; one that can join joins and updates", async () => {
+    await toChannel("C0OLDAPP");
+    slack.fail("conversations.join", "missing_scope");
+    const old = await ask("the old manifest edit");
+    await sync();
+    await setQuestion(old.job, old.turn, "Edited without membership?", []);
+    expect(await sync()).toMatchObject({ stopped: "destination" });
+    expect((await sourceConfig(pg.db, "slack"))?.config.notifyProblem).toContain("reinstall the app from the current manifest to add channels:join");
+
+    slack.fail("conversations.join", null);
+    await toChannel("C0LEFT");
+    const left = await ask("the channel the app left");
+    await sync();
+    slack.joined.delete("C0LEFT");
+    await setQuestion(left.job, left.turn, "Edited after a kick?", []);
+    expect(await sync()).toMatchObject({ failed: 0, stopped: null });
+    expect(slack.joined.has("C0LEFT")).toBe(true);
+    expect(shownText(slack.posts.find((p) => p.channel === "C0LEFT")!)).toContain("Edited after a kick?");
+  });
+
   test("a Slack outage fails the message, not the run; the next run after the lease posts it", async () => {
     await ask("the outage");
     slack.fail("chat.postMessage", "fatal_error");
