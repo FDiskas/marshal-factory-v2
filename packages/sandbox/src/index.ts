@@ -4,3 +4,4 @@ export * from "./render";
 export * from "./base-snapshot";
 export * from "./workflows";
 export * from "./snapshot-build";
+export * from "./local-root";

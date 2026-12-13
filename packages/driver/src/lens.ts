@@ -115,6 +115,9 @@ const cleanFile = (view: FileView): FileView => ({ ...view, path: cleanText(view
 
 const RETRYABLE = [429, 503];
 
+/** The Lens only ever runs its inspector, so it takes exec and nothing that writes. */
+export type LensSandbox = Pick<SandboxApi, "exec">;
+
 export interface LensOptions {
   clock: () => Date;
   limits?: Partial<LensLimits>;
@@ -126,7 +129,7 @@ export interface LensOptions {
 
 type Exec = { kind: "exit"; code: number; stdout: string; stderr: string } | { kind: "failed"; refusal: "expired" | "unreachable" | "timeout"; detail: string };
 
-async function execOnce(api: SandboxApi, slot: LensSlot, command: string, wallMs: number): Promise<Exec> {
+async function execOnce(api: LensSandbox, slot: LensSlot, command: string, wallMs: number): Promise<Exec> {
   const deadline = AbortSignal.timeout(wallMs);
   let stdout = "";
   let stderr = "";
@@ -155,7 +158,7 @@ async function execOnce(api: SandboxApi, slot: LensSlot, command: string, wallMs
   }
 }
 
-export function createLens(api: SandboxApi, opts: LensOptions): Lens {
+export function createLens(api: LensSandbox, opts: LensOptions): Lens {
   const limits: LensLimits = { ...LENS_LIMITS, ...opts.limits };
   let script: InspectorScript | undefined;
 

@@ -26,7 +26,7 @@ This page names version families, not pins. The `package.json` files at the root
 | **lucide-react** | Icons |
 | **motion** | Board transitions |
 | **next-themes** | Dark/light |
-| Diff tab | Our own component in `apps/web/src/components/job/diff.tsx`. No diff library is installed |
+| Diff tab | Our own review in `apps/web/src/components/job/diff.tsx` and `apps/web/src/components/job/review/`. No diff library is installed |
 | Forms | No form library is installed |
 | Chat/timeline UI | Built on the coss primitives. The timeline renders *factory events*, not AI SDK messages, so we own the component |
 | SSE | Native `ReadableStream` route handlers, `EventSource` in the browser |

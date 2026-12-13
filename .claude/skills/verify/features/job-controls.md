@@ -10,7 +10,7 @@ On a job page a person can stop the job, interrupt or steer the running turn, ta
 - `ctl-takeover` makes the person the job's driver, and `ctl-handback` returns the job to the factory. Local.
 - `ctl-command` runs one command in the attempt's checkout and streams its output. Local.
 - `ctl-retry` starts attempt 2 on a fresh branch. Local up to the request: the reactor waits for attempt 1's PR request to settle first.
-- `ctl-diff`, `ctl-files` read the attempt's sandbox through the Lens. Render only.
+- `ctl-diff`, `ctl-files` read the attempt's sandbox through the Lens. Local: the dashboard's Lens reads the local workflow server's sandbox directories. The Diff tab is a code review, covered in [Job diff and review](./job-diff.md).
 
 ## How to get to it (user POV)
 
@@ -41,4 +41,4 @@ Preconditions:
 - A steer the agent has not applied is superseded by a later interrupt (`steer_unapplied`). That is expected with the recorded agent.
 - The `Driver` region moves: beside the title while nobody holds the job, as the strip above the next action while someone does. There is one at a time, so `getByRole("region", { name: "Driver" })` finds it either way.
 - On a merge or failed PR focus, the message box sits in the closed `Message the agent` row. Open it before you fill it.
-- The Diff and Files tabs show `The server answered 500.` locally, because the Lens calls Render. That failure is not a bug in the change under test.
+- The recorded agent edits nothing, so the Diff tab shows `No changes against the base` until a check writes into the job's local workspace (see [Job diff and review](./job-diff.md)).

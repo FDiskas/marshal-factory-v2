@@ -161,7 +161,7 @@ const NO_CONTROL_TEXT: Partial<Record<Stage, string>> = {
 export async function controlJob(_previous: ControlFormState, form: FormData): Promise<ControlFormState> {
   const me = await requirePrincipal();
   const job = JobId.safeParse(form.get("job"));
-  const request = ControlRequest.safeParse({ action: form.get("action"), requestId: form.get("requestId"), ...(form.get("action") === "message" ? { text: String(form.get("text") ?? "") } : {}) });
+  const request = ControlRequest.safeParse({ action: form.get("action"), requestId: form.get("requestId"), ...(form.get("action") === "message" ? { text: String(form.get("text") ?? "").replace(/\r\n?/g, "\n") } : {}) });
   if (!job.success || !request.success) return { kind: "error", message: request.error?.issues[0]?.message ?? "The control is incomplete." };
   try {
     const result = await submitIntent(db().db, tasks, me, job.data, controlIntent(request.data));

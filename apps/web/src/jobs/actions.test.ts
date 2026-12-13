@@ -1,10 +1,11 @@
-import { actorOf, DEFAULT_SETTINGS, jobPath, principalOf, RepoFullName, type RunStatus, type TaskStarter } from "@factory/core";
-import { changeSettings, createDatabase, type Database, saveConnection, schema, sealingKeysFrom, seedRepo } from "@factory/db";
+import { actorOf, DEFAULT_SETTINGS, jobPath, MESSAGE_TEXT_MAX, principalOf, RepoFullName, type RunStatus, type TaskStarter } from "@factory/core";
+import { changeSettings, claimJob, createDatabase, readStream, type Database, saveConnection, schema, sealingKeysFrom, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
-import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
+import { describeDb, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { eq } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
+import { composeReview, type Draft } from "../components/job/review/message";
 import * as services from "../services";
 
 const keys = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: randomBytes(32).toString("base64") });
@@ -24,7 +25,7 @@ mock.module("../services", () => ({
 
 const demo = RepoFullName.parse("ski043/marshal-factory-demo");
 
-const { createJob } = await import("./actions");
+const { controlJob, createJob } = await import("./actions");
 
 const jobForm = (harness: string, model = "", repo: string = demo) => {
   const form = new FormData();
@@ -110,5 +111,38 @@ describeDb("the New job form's createJob action", () => {
     form.delete("harness");
     expect(await outcomeOf(createJob({ error: null }, form))).toMatchObject({ redirect: expect.stringMatching(/^\/jobs\//) });
     expect(await jobs()).toEqual([{ harness: "codex", model: "gpt-6.2-sol" }]);
+  });
+});
+
+describeDb("the job page's controlJob action", () => {
+  let pg: TestDatabase;
+
+  beforeAll(async () => {
+    pg = await freshDatabase({ setup: migrate });
+    database = createDatabase(pg.url, 2);
+    await seedRepo(database.db, demo);
+  });
+  afterAll(async () => {
+    await database?.end();
+    await pg?.drop();
+  });
+
+  test("a review near the limit counted with LF is accepted when the form posts it with CRLF, and recorded with LF", async () => {
+    const claimed = started(await claimJob(database!.db, { source: "dashboard", externalId: randomUUID(), task: "Create hello.txt", repo: demo, claimedBy: "owner" }, NO_LIMIT));
+    const drafts: Draft[] = Array.from({ length: 100 }, (_, i) => ({ id: `d${i}`, anchor: { path: "src/app.ts", side: "new", line: i + 1 }, code: `line ${i + 1}`, body: "Rename this.\nThen test it." }));
+    const { text, left } = composeReview("Tighten the retry.\nKeep the API.", drafts);
+    expect(left, "the message is cut to fit, so it sits near the limit").toBeGreaterThan(0);
+    const posted = text.replace(/\n/g, "\r\n");
+    expect(posted.length, "CRLF alone would push it over").toBeGreaterThan(MESSAGE_TEXT_MAX);
+
+    const form = new FormData();
+    form.set("job", claimed.job);
+    form.set("action", "message");
+    form.set("requestId", randomUUID());
+    form.set("text", posted);
+    expect(await controlJob({ kind: "idle" }, form)).toMatchObject({ kind: "recorded" });
+
+    const steers = (await readStream(database!.db, `job:${claimed.job}`)).filter((e) => e.type === "control.requested");
+    expect(steers.map((e) => (e.payload as { text: string }).text)).toEqual([text]);
   });
 });

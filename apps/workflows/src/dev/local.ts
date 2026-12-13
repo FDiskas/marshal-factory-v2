@@ -2,13 +2,12 @@ import { randomUUID } from "node:crypto";
 import { RETRY, SandboxGroupId, TurnId } from "@factory/core";
 import { baseSnapshotStore, beginTaskAttempt, createDatabase, llmTurnToken, loadSettings, revivePr, reviveTurn, sealingKeysFrom, unsealRepoSecrets } from "@factory/db";
 import { loadDriverBundle } from "@factory/driver/host";
-import { baseProvision, renderTasks, type SandboxApi, SandboxClient } from "@factory/sandbox";
+import { baseProvision, localSandboxRoot, renderTasks, type SandboxApi, SandboxClient } from "@factory/sandbox";
 import { FAKE_ACP_AGENT, LocalSandboxApi } from "@factory/testing";
 import { linearEndpoint } from "@factory/sources/link";
 import { task } from "@renderinc/sdk/workflows";
 import { mkdirSync } from "node:fs";
 import { z } from "zod";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { noCommandCrash } from "../command/crash";
 import { RunChecksInput, runChecks } from "../checks/run-checks";
@@ -35,7 +34,7 @@ const DELAY_MS = Number(process.env.FACTORY_LOCAL_AGENT_DELAY_MS ?? 400);
 const GROUP = SandboxGroupId.parse("sbg-local000000000000000");
 const DRIVER_DIST = process.env.FACTORY_LOCAL_DRIVER_DIST ?? `${REPO_ROOT}packages/driver/dist`;
 /** Every task run is its own process, so the sandboxes live on disk where the next run finds them. */
-const SANDBOX_ROOT = process.env.FACTORY_LOCAL_SANDBOX_ROOT ?? `${tmpdir()}/factory-local-sandboxes`;
+const SANDBOX_ROOT = localSandboxRoot(process.env);
 
 const DEV_ONLY_LLM_KEY = process.env.FACTORY_ENCRYPTION_KEY ?? "local-dev-key-local-dev-key-local";
 const databaseUrl = process.env.DATABASE_URL;

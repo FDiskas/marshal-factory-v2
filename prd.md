@@ -106,7 +106,7 @@ Metrics are a filter: a feature request that moves none of these waits.
 - **Steer:** send a message. The agent stops its current turn and continues with the message, in the same session.
 - **Interrupt.**
 - **Take over / Hand back:** while taken over, the factory stops moving the job forward on its own (no auto-merge, and no automatic CI-fix, conflict or review turns). A stop, a merge or close on GitHub, and a running turn's PR still go through. One person drives at a time, and everyone else watches. A take over waits for a merge already under way.
-- **Diff** tab (`git diff` against the base, read when the tab opens and on Refresh), **Files** tab (tree and viewer), and a **Command** box (run one command as the agent's user, see its output stream). Sandbox text is shown as untrusted, with control characters marked and secrets redacted.
+- **Diff** tab (`git diff` against the base, read when the tab opens and on Refresh) as a review: mark files viewed, comment on lines, and send the comments with a summary as one **Request changes** steer, or **Merge** when the merge is offered, **Files** tab (tree and viewer), and a **Command** box (run one command as the agent's user, see its output stream). Sandbox text is shown as untrusted, with control characters marked and secrets redacted.
 
 **Team and auth**
 
