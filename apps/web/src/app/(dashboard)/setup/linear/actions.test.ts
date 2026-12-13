@@ -1,5 +1,5 @@
 import { actorOf } from "@factory/core";
-import { createDatabase, type Database, schema, sealingKeysFrom, setSourceState, sourceOutbound } from "@factory/db";
+import { createDatabase, type Database, schema, sealingKeysFrom, sourceOutbound } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
@@ -45,20 +45,15 @@ describeDb("the Linear setup page's save action", () => {
     await pg?.drop();
   });
 
-  test("a save records one source.saved, and a repeat of its request writes nothing and only restarts a check still running", async () => {
+  test("a save records one source.saved, and a repeat of an older form writes nothing and starts no check", async () => {
     const older = formOf({ apiKey: "lin_api_older", requestId: crypto.randomUUID() });
     const newer = formOf({ apiKey: "lin_api_newer", requestId: crypto.randomUUID() });
     expect(await saveLinear({ kind: "idle" }, older)).toEqual({ kind: "checking" });
     expect(await saveLinear({ kind: "idle" }, newer)).toEqual({ kind: "checking" });
-    const newerKey = started.at(-1);
-    expect(await saveLinear({ kind: "idle" }, older), "the older form again, while the newer save is checking").toEqual({ kind: "checking" });
-    expect(started.at(-1), "it starts the newer save's check again under the same key").toBe(newerKey);
-    expect((await sourceOutbound(database!.db, KEYS, "linear", "candidate"))?.apiKey, "the newer key stays the candidate").toBe("lin_api_newer");
-
-    await setSourceState(database!.db, "linear", "connected");
     const starts = started.length;
-    expect(await saveLinear({ kind: "idle" }, older), "the older form again, once connected").toEqual({ kind: "saved" });
-    expect(started).toHaveLength(starts);
+    expect(await saveLinear({ kind: "idle" }, older), "the older form again").toEqual({ kind: "saved" });
+    expect(started, "a repeat starts no check").toHaveLength(starts);
+    expect((await sourceOutbound(database!.db, KEYS, "linear", "candidate"))?.apiKey, "the newer key stays the candidate").toBe("lin_api_newer");
     expect((await facts()).map((f) => f.payload)).toEqual([older, newer].map((form) => ({ by: actorOf("owner1"), request_id: form.get("requestId") })));
     expect(JSON.stringify(await facts())).not.toContain("lin_api");
   });

@@ -31,7 +31,7 @@ export async function saveLinear(_previous: LinearFormState, form: FormData): Pr
   const repo = field(form, "defaultRepo");
   const defaultRepo = repo ? RepoFullName.safeParse(repo) : null;
   if (defaultRepo && (!defaultRepo.success || !(await isEnabledRepo(db().db, defaultRepo.data)))) return { kind: "error", message: "Pick an enabled repository as the default." };
-  const saved = await db().db.transaction(async (tx): Promise<LinearFormState | Date | "repeated"> => {
+  const saved = await db().db.transaction(async (tx): Promise<LinearFormState | Date> => {
     const current = await lockSourceConnection(tx, sealingKey(), "linear");
     const sameClient = oauthClientId === (current?.config.oauthClientId ?? null);
     if (!apiKey) {
@@ -42,7 +42,7 @@ export async function saveLinear(_previous: LinearFormState, form: FormData): Pr
     }
     const clientSecret = oauthClientId ? (oauthClientSecret ?? (sameClient ? (current?.inbound.oauthClientSecret ?? null) : null)) : null;
     if (oauthClientId && !clientSecret) return { kind: "error", message: "Paste the OAuth client secret that goes with the client id." };
-    if (!(await recordSourceSaved(tx, "linear", owner.actor, requestId.data))) return "repeated";
+    if (!(await recordSourceSaved(tx, "linear", owner.actor, requestId.data))) return { kind: "saved" };
     const config = current?.config;
     const { updatedAt } = await saveSourceCandidate(
       tx,
@@ -67,14 +67,7 @@ export async function saveLinear(_previous: LinearFormState, form: FormData): Pr
     return updatedAt;
   });
   revalidatePath("/setup/linear");
-  if (saved === "repeated") return startUnfinishedCheck();
   return saved instanceof Date ? startCheck(saved, null) : saved;
-}
-
-/** A repeated save wrote nothing, but the request that did may have ended before its check started. The start key dedupes it. */
-async function startUnfinishedCheck(): Promise<LinearFormState> {
-  const info = await sourceConfig(db().db, "linear");
-  return info?.state === "connecting" ? startCheck(info.updatedAt, null) : { kind: "saved" };
 }
 
 export async function checkLinearAgain(): Promise<LinearFormState> {

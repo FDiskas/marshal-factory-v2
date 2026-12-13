@@ -1,7 +1,7 @@
 "use server";
 
 import { connectSlackKey } from "@factory/core";
-import { type Db, recordSourceSaved, saveSourceConnection, sourceConfig, updateSourceConfig } from "@factory/db";
+import { recordSourceSaved, saveSourceConnection, sourceConfig, updateSourceConfig } from "@factory/db";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireCan } from "../../../principal";
@@ -59,9 +59,9 @@ export async function saveSlack(form: FormData): Promise<void> {
       me.actor,
     );
   });
-  if (saved) forgetSigningSecret();
-  const updatedAt = saved?.updatedAt ?? (await unfinishedSave(database));
-  if (!updatedAt) redirect(`${SLACK_SETUP_PATH}?result=repeated`);
+  if (!saved) redirect(`${SLACK_SETUP_PATH}?result=repeated`);
+  const { updatedAt } = saved;
+  forgetSigningSecret();
   let result = "connecting";
   try {
     await (await tasks()).start("connectSlack", [{ savedAt: updatedAt.toISOString() }], connectSlackKey(updatedAt));
@@ -70,12 +70,6 @@ export async function saveSlack(form: FormData): Promise<void> {
     result = "not_started";
   }
   redirect(`${SLACK_SETUP_PATH}?result=${result}`);
-}
-
-/** A repeated save wrote nothing, but the request that did may have ended before connectSlack started. Its start key dedupes it. */
-async function unfinishedSave(database: Db): Promise<Date | null> {
-  const info = await sourceConfig(database, "slack");
-  return info?.state === "connecting" ? info.updatedAt : null;
 }
 
 export async function changeSlackDestination(form: FormData): Promise<void> {
