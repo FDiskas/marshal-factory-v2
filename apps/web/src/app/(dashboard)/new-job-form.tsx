@@ -3,7 +3,7 @@
 import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
 import { TASK_MAX } from "@factory/events";
 import { ArrowUpIcon, HistoryIcon } from "lucide-react";
-import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormError } from "@/components/form-error";
 import { recentTasks } from "@/components/home/home-model";
 import { KbdHint } from "@/components/kit/kbd-hint";
@@ -26,6 +26,10 @@ const FOCUS_KEYS = new Set(["/", "c"]);
 export type RepoOption = { fullName: string; preset: JobHarness };
 
 /** `preset` is the workspace default, and each repo's own preset already falls back to it. */
+// A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
+const noSubscribe = () => () => {};
+const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
+
 export function NewJobForm({ submissionId: rendered, repos, connected, preset: workspace }: { submissionId: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness }) {
   const [submissionId, setSubmissionId] = useState(() => (spent.has(rendered) ? crypto.randomUUID() : rendered));
   const presetOf = (fullName: string): JobHarness => {
@@ -38,6 +42,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
   const [harness, setHarness] = useState<HarnessId>(preset.harness);
   const [task, setTask] = useState("");
   const [model, setModel] = useState(preset.model ?? "");
+  const hydrated = useHydrated();
   const [state, action, pending] = useActionState((previous: ActionState, form: FormData) => {
     spent.add(String(form.get("submissionId")));
     return createJob(previous, form);
@@ -90,7 +95,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
   };
 
   return (
-    <form ref={form} onSubmit={submit} className="flex flex-col gap-3">
+    <form ref={form} method="post" onSubmit={submit} className="flex flex-col gap-3">
       <input type="hidden" name="submissionId" value={submissionId} />
       <div className="rounded-2xl border bg-card shadow-xs/5 transition-[border-color,box-shadow] focus-within:border-ring/64 focus-within:ring-[3px] focus-within:ring-ring/16 has-aria-invalid:border-destructive/36">
         <label htmlFor="task" className="sr-only">
@@ -176,7 +181,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
               ))}
             </PillSelect>
           </div>
-          <Button type="submit" size="icon-sm" disabled={pending} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
+          <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
             {pending ? <Spinner /> : <ArrowUpIcon />}
           </Button>
         </div>
