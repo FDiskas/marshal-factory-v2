@@ -8,4 +8,5 @@ export * from "./linear/comment-id";
 export * from "./linear/wire";
 export * from "./slack/blocks";
 export * from "./slack/manifest";
+export * from "./slack/notice";
 export * from "./slack/request";

@@ -1,4 +1,4 @@
-import { actorOf, awakeSeconds, factoryEventId, type JobId, type Period, RepoFullName, type RetentionPolicy, SandboxId, SnapshotId } from "@factory/core";
+import { actorOf, awakeSeconds, factoryEventId, ItemKey, type JobId, type Period, RepoFullName, type RetentionPolicy, SandboxId, SLACK_SYNC, SnapshotId } from "@factory/core";
 import { type ParsedLine, prOpened } from "@factory/events";
 import { parseDelivery } from "@factory/github";
 import { describeDb, freshDatabase, NO_LIMIT, signWebhook, started, type TestDatabase } from "@factory/testing";
@@ -16,9 +16,12 @@ import { createDatabase, type Database, type Db } from "./pool";
 import { checkRebuild } from "./projections";
 import { readStream } from "./read";
 import { seedRepo } from "./repos";
+import { sealingKeysFrom } from "./sealed";
+import { resolveSlackMessage } from "./slack-messages";
+import { saveSourceConnection } from "./source-connections";
 import { isPruned, JobPruned, loadPrunedJob, pruneDeliveries, retainJob, retentionCandidates } from "./retention";
 import { retryFailedJob } from "./retry-fixture";
-import { jobs, jobWakes, llmCalls, llmClosedTurns, prunedJobs, prunedTurns } from "./schema";
+import { jobs, jobWakes, llmCalls, llmClosedTurns, prunedJobs, prunedTurns, slackMessages, type SourceConnectionState } from "./schema";
 import { jobSpends, spendSummary, turnSpendUsd } from "./spend";
 import { insertEvents } from "./store";
 import { attemptStream, jobStream } from "./streams";
@@ -141,10 +144,67 @@ describeDb("retention on Postgres", () => {
     await expectReplayMatches();
   });
 
+  const connectSlack = (state: SourceConnectionState, notifyProblem: string | null = null) =>
+    saveSourceConnection(
+      pg.db,
+      sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "r".repeat(32) }),
+      "slack",
+      {
+        config: { teamId: "T0", teamName: "T", botUserId: "U0BOT", oauthClientId: null, notify: { kind: "channel", id: "C0NOTIFY" }, notifyProblem },
+        inbound: { signingSecret: "s".repeat(32), oauthClientSecret: null },
+        outbound: { botToken: "xoxb-retention" },
+        state,
+      },
+      actorOf("owner"),
+    );
+  const slackRow = (job: JobId, over: Partial<typeof slackMessages.$inferInsert> = {}) => {
+    const at = new Date();
+    return pg.db.insert(slackMessages).values({ id: randomUUID().slice(0, 16), itemKey: ItemKey.parse(`failed:${job}#1:x`), job, kind: "failed", channel: "C0NOTIFY", ts: "1700000000.000100", state: "open", fingerprint: "f", firstClaimedAt: at, claimedAt: at, claimedBy: "run-1", updatedAt: at, ...over });
+  };
+
+  test("a Slack message that cannot progress keeps no job: Slack disconnected, its destination blocked, or the message stuck", async () => {
+    for (const [why, setup, over] of [
+      ["failed connection", () => connectSlack("failed"), {}],
+      ["blocked destination", () => connectSlack("connected", "Invite the app"), {}],
+      ["stuck message", () => connectSlack("connected"), { failures: SLACK_SYNC.maxFailures }],
+    ] as const) {
+      await setup();
+      const c = await failedJob();
+      await slackRow(c.job, over);
+      expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
+      expect(await retainJob(pg.db, c.job, later(99), policy), why).toBe("pruned");
+      expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job)), why).toEqual([]);
+    }
+  });
+
+  test("a job whose Slack message is still open is not pruned until slackSync resolves it", async () => {
+    await connectSlack("connected");
+    const c = await failedJob();
+    const notifiedAt = new Date();
+    const id = c.turn.slice(-16);
+    await pg.db.insert(slackMessages).values({ id, itemKey: ItemKey.parse(`failed:${c.job}#1:x`), job: c.job, kind: "failed", channel: "D0OWNER", ts: "1700000000.000100", state: "open", fingerprint: "f", firstClaimedAt: notifiedAt, claimedAt: notifiedAt, claimedBy: "run-1", updatedAt: notifiedAt });
+    expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
+    expect(await retainJob(pg.db, c.job, later(99), policy), "the message still shows the item").toBe("kept");
+    expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job))).toEqual([{ id }]);
+    await resolveSlackMessage(pg.db, { id, state: "open", ts: "1700000000.000100", fingerprint: "f" }, "No longer needs you", later(99));
+    expect(await retainJob(pg.db, c.job, later(99), policy)).toBe("pruned");
+  });
+
+  test("a job whose open Slack message waits on a re-saved connection still connecting is not pruned", async () => {
+    await connectSlack("connecting");
+    const c = await failedJob();
+    await slackRow(c.job);
+    expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
+    expect(await retainJob(pg.db, c.job, later(99), policy)).toBe("kept");
+    expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job))).toHaveLength(1);
+  });
+
   test("pruning keeps a summary and the spend, deletes every event and row of the job, and a replay still matches", async () => {
     const c = await failedJob();
     const [spent] = await pg.db.execute<{ usd: number }>(sql`select sum(${turnSpendUsd("t")}) as usd from turns t where t.job = ${c.job}`).then((r) => r.rows);
     const liveSpend = (await jobSpends(pg.db, [{ id: c.job, attempt: 1 }])).get(c.job);
+    const notifiedAt = new Date();
+    await pg.db.insert(slackMessages).values({ id: c.turn.slice(-16), itemKey: ItemKey.parse(`failed:${c.job}#1`), job: c.job, kind: "failed", channel: "D0OWNER", ts: "1700000000.000100", state: "resolved", fingerprint: "f", firstClaimedAt: notifiedAt, claimedAt: notifiedAt, claimedBy: "run-1", updatedAt: notifiedAt });
     expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
     const archivedAt = (await row(c.job))!.archivedAt!;
     expect(await retainJob(pg.db, c.job, later(89), policy), "inside the retention, which counts from the archive").toBe("kept");
@@ -153,8 +213,9 @@ describeDb("retention on Postgres", () => {
     const left = await pg.db.execute<{ n: number }>(sql`
       select (select count(*) from events where job = ${c.job} or stream = ${`turn:${c.turn}`})
         + (select count(*) from jobs where id = ${c.job}) + (select count(*) from attempts where job = ${c.job}) + (select count(*) from turns where job = ${c.job})
-        + (select count(*) from job_wakes where job = ${c.job}) + (select count(*) from llm_calls where turn_id = ${c.turn}) + (select count(*) from llm_closed_turns where turn_id = ${c.turn}) as n`);
-    expect(Number(left.rows[0]!.n), "no event, projection row, wake or ledger row of the job is left").toBe(0);
+        + (select count(*) from job_wakes where job = ${c.job}) + (select count(*) from llm_calls where turn_id = ${c.turn}) + (select count(*) from llm_closed_turns where turn_id = ${c.turn})
+        + (select count(*) from slack_messages where job = ${c.job}) as n`);
+    expect(Number(left.rows[0]!.n), "no event, projection row, wake, ledger row or Slack message row of the job is left").toBe(0);
     expect(await pg.db.select().from(prunedTurns).where(eq(prunedTurns.job, c.job))).toEqual([
       expect.objectContaining({ id: c.turn, attempt: 1, n: 1, kind: "start", repo, harness: "claude", model: "claude-test", outcome: "done", costUsd: 0.25, inputTokens: 120, outputTokens: 30, cacheReadTokens: 7, cacheWriteTokens: 2 }),
     ]);
@@ -312,6 +373,6 @@ describeDb("retention on Postgres", () => {
     const { rows } = await pg.db.execute<{ table_name: string }>(sql`
       select distinct table_name from information_schema.columns
       where table_schema = 'public' and column_name ~ '^(job|turn)(_id)?$' and table_name not like 'pruned_%' order by table_name`);
-    expect(rows.map((r) => r.table_name), "a new job- or turn-keyed table needs a delete in pruneJob, then a place in this list").toEqual(["attempts", "events", "job_wakes", "llm_calls", "llm_closed_turns", "merges", "turns"]);
+    expect(rows.map((r) => r.table_name), "a new job- or turn-keyed table needs a delete in pruneJob, then a place in this list").toEqual(["attempts", "events", "job_wakes", "llm_calls", "llm_closed_turns", "merges", "slack_messages", "turns"]);
   });
 });

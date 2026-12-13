@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { BoardCard } from "./board";
 import { mergeIdOf } from "./effects";
+import type { JobId } from "./ids";
 import { DRIVER_IDLE_MS } from "./takeover";
 
 export const INBOX_KINDS = ["question", "review", "failed", "revert_failed", "idle", "held_idle"] as const;
@@ -65,8 +66,17 @@ function subjectOf(card: ItemSource, now: Date): { kind: InboxKind; instance: st
 function itemOf(card: ItemSource, now: Date): { key: ItemKey; kind: InboxKind } | null {
   const subject = subjectOf(card, now);
   if (!subject) return null;
-  const key = ItemKey.parse(`${subject.kind}:${card.id}#${card.attempt}:${subject.instance}`);
+  const key = itemKey(subject.kind, card.id, card.attempt, subject.instance);
   return key === card.dismissedItem ? null : { key, kind: subject.kind };
+}
+
+export const itemKey = (kind: InboxKind, job: JobId, attempt: number, instance: string): ItemKey => ItemKey.parse(`${kind}:${job}#${attempt}:${instance}`);
+
+export function itemKeyParts(key: ItemKey, job: JobId): { kind: InboxKind; attempt: number; instance: string } | null {
+  const kind = INBOX_KINDS.find((k) => key.startsWith(`${k}:${job}#`));
+  if (!kind) return null;
+  const match = /^(\d+):([\s\S]*)$/.exec(key.slice(`${kind}:${job}#`.length));
+  return match ? { kind, attempt: Number(match[1]), instance: match[2] ?? "" } : null;
 }
 
 export function dismissibleItemOf(card: ItemSource, now: Date): ItemKey | null {

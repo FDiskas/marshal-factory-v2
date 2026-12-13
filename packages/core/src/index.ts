@@ -43,3 +43,4 @@ export * from "./usage";
 export * from "./effects";
 export * from "./watch";
 export * from "./setup";
+export * from "./slack-plan";

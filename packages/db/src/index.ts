@@ -5,13 +5,13 @@ export { ownerPrincipal, principalOfGitHubUser, resolveActors } from "./actors";
 export * from "./base-snapshots";
 export * from "./warm-snapshots";
 export { dispatchFirstPr, dispatchTurn, isLatestTurn, type PrRetryBlock, prRetryBlock, type PrRevival, revivePr, reviveTurn } from "./dispatch";
-export { controlIntent, type ControlIntent, type Intent, type IntentRefusal, type IntentResult, type IntentState, recordIntent, submitIntent } from "./intents";
+export { controlIntent, type ControlIntent, type Intent, type IntentRefusal, type IntentResult, type IntentState, questionAnswered, recordIntent, submitIntent } from "./intents";
 export { effectHasResult, failEffect, finishEffect, startEffect } from "./effects";
 export { type JobFact, loadJobProgress, recordJobFact } from "./job-progress";
 export { deliveriesBySource, type DeliveryRecord, type DeliverySource, recordDelivery, recordSourceDelivery, type RecentDelivery, recentDeliveries, type SourceDeliveries } from "./deliveries";
 export { type Beat, type Heartbeats, readHeartbeats, recordHeartbeat } from "./heartbeats";
 export { type ExternalIdentity, identitiesOf, type IdentityLink, linkIdentity, type LinkResult, principalOfExternal, unlinkIdentity } from "./identity-links";
-export { connectedSources, ensureLinearWebhookSecret, linearWebhookSecret, lockSourceConnection, patchSourceConnection, type SourcePatch, resealSourceConnections, saveSourceCandidate, saveSourceConnection, setSourceState, type SourceConfig, sourceConfig, type SourceConfigPatch, updateSourceConfig, workspaceOf, type SourceConnectionInfo, type SourceConnectionInput, type SourceInbound, sourceInbound, type SourceOutbound, sourceOutbound, type SourceSave, sourceSave, settleSourceSave } from "./source-connections";
+export { connectedSources, ensureLinearWebhookSecret, linearWebhookSecret, lockSourceConnection, patchSourceConnection, type SourcePatch, resealSourceConnections, saveSourceCandidate, saveSourceConnection, setSourceState, type SourceConfig, sourceConfig, type SourceConfigPatch, updateSourceConfig, workspaceOf, type SourceConnectionInfo, type SourceConnectionInput, type SourceInbound, sourceInbound, type SourceOutbound, sourceOutbound, type SourceSave, sourceSave, settleSourceSave, countOwnerDmFailure } from "./source-connections";
 export { dropWake, dueWakes, hintJob, kickJob, kickJobs, scheduleWake, wakeJob } from "./wakes";
 export { feedEventOf, type FeedEvent, type FeedPage, readJobFeed, type UnreadableEvent } from "./feed";
 export { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
@@ -67,3 +67,23 @@ export { beginTaskAttempt, pruneTaskAttempts } from "./task-attempts";
 export { sandboxOwners } from "./sweep";
 export { type ChecksEvidence, type ChecksFact, checksFinishedKey, type ChecksRef, type ChecksTarget, loadChecksTarget, recordChecksFact } from "./checks";
 export { appendCommandOutput, type CommandChunk, type CommandLifecycle, type CommandRef, type CommandRun, loadCommandRun, recordCommandFact } from "./commands";
+export {
+  claimSlackMessage,
+  editSlackMessage,
+  failSlackMessage,
+  forgetSlackFingerprint,
+  openSlackMessage,
+  reopenSlackMessage,
+  resolveSlackMessage,
+  retryStuckSlackMessages,
+  type SlackClaim,
+  type SlackClaimRequest,
+  type SlackDeliveryHealth,
+  type SlackDestination,
+  slackDeliveryHealth,
+  slackDestination,
+  slackMessageById,
+  slackMessageRows,
+  slackNotifies,
+  type SlackShown,
+} from "./slack-messages";

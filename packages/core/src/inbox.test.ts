@@ -4,7 +4,8 @@ import { NO_COMMANDS } from "./commands";
 import { DRIVER_IDLE_MS } from "./takeover";
 import { type Attention, boardCard, type BoardCard, type BoardRow, jobActions } from "./board";
 import { EXTERNAL_ID_MAX, JobId, RepoFullName, TurnId } from "./ids";
-import { INBOX_ACTIONS, INBOX_FAILED_MAX_AGE_MS, INBOX_RANK, inboxItemOf, inboxOf, type InboxKind, ItemKey } from "./inbox";
+import { mergeIdOf } from "./effects";
+import { INBOX_ACTIONS, INBOX_FAILED_MAX_AGE_MS, INBOX_KINDS, INBOX_RANK, inboxItemOf, inboxOf, type InboxKind, ItemKey, itemKey, itemKeyParts } from "./inbox";
 import { agentQuestionId } from "./questions";
 import { MAX_ATTEMPTS } from "./retry";
 import { factoryEventId, FACTORY_CAUSES, reportMoveId } from "./stages";
@@ -89,6 +90,24 @@ describe("the inbox", () => {
     expect(item?.key).toBe(ItemKey.parse(`failed:${JOB}#1:stop:${JOB}#1`));
     expect(jobActions(stopped.acts, OWNER).retryJob).toBe(true);
     expect(jobActions(stopped.acts, OWNER).dismiss).toBe(item!.key);
+  });
+
+  test("every item key shape reads back its kind, attempt and instance, though the job id and the instance hold # and :", () => {
+    const jobs = [JOB, JobId.parse("slack:C0/1700000000.000100/1.2.ab"), JobId.parse("github:acme/web#42")];
+    for (const job of jobs) {
+      const instances: Record<InboxKind, string[]> = {
+        question: [agentQuestionId(TURN, 2), TURN],
+        review: ["a".repeat(40)],
+        failed: [`stop:${job}#3`, `closed:${job}#3`, factoryEventId("turn_failed", `${job}#3`), reportMoveId(TURN, 4)],
+        revert_failed: [`${mergeIdOf(job, 3)}`, `${mergeIdOf(job, 3)}:retry`],
+        idle: [TURN],
+        held_idle: [NOW.toISOString()],
+      };
+      for (const kind of INBOX_KINDS)
+        for (const instance of instances[kind]) expect(itemKeyParts(itemKey(kind, job, 3, instance), job), `${kind} ${instance}`).toEqual({ kind, attempt: 3, instance });
+    }
+    expect(itemKeyParts(itemKey("failed", JOB, 1, "x"), JobId.parse("dashboard:other")), "another job's key").toBeNull();
+    expect(itemKeyParts(ItemKey.parse("nonsense"), JOB)).toBeNull();
   });
 
   test("a question item's key holds the question id and its only action is answer", () => {

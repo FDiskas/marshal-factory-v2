@@ -1,5 +1,5 @@
-import { RepoFullName } from "@factory/core";
-import { createDatabase, linkIdentity, schema, sealingKeysFrom, seedRepo } from "@factory/db";
+import { ItemKey, JobId, RepoFullName, SLACK_SYNC } from "@factory/core";
+import { createDatabase, linkIdentity, schema, sealingKeysFrom, seedRepo, updateSourceConfig } from "@factory/db";
 import { FakeSlack } from "@factory/testing";
 import { eq } from "drizzle-orm";
 import { readFileSync } from "node:fs";
@@ -63,6 +63,34 @@ try {
   expect(JSON.stringify((await slackRow())?.config).includes('"id":"C0VERIFY"') && (await slackRow())?.state === "connected", "Save destination changes only the destination");
   await capture("06-setup-slack-channel");
 
+  await updateSourceConfig(database.db, "slack", { notifyProblem: "The app cannot post notifications in C0VERIFY: Slack answered channel_not_found. Invite the app to the channel with /invite, or pick another channel, then save the destination again." });
+  const now = new Date();
+  await database.db.insert(schema.slackMessages).values({
+    id: "verifystuck00001",
+    itemKey: ItemKey.parse("question:dashboard:verify#1:q:verify:1"),
+    job: JobId.parse("dashboard:verify"),
+    kind: "question",
+    channel: "C0VERIFY",
+    ts: "1700000000.000100",
+    state: "open",
+    fingerprint: "f",
+    firstClaimedAt: now,
+    claimedAt: now,
+    claimedBy: "verify",
+    failures: SLACK_SYNC.maxFailures,
+    lastError: "Slack chat.update failed: fatal_error",
+    updatedAt: now,
+  });
+  await page.goto("/setup/slack");
+  expect((await page.locator("[data-slack-blocked]").innerText()).includes("channel_not_found"), "a destination that refused the app says why notifications are off");
+  expect((await page.locator("[data-slack-stuck]").innerText()).includes("1 notification stopped"), "a stuck notification is counted");
+  expect((await page.locator("[data-slack-last-error]").innerText()).includes("fatal_error"), "the last delivery error is shown");
+  await capture("07-setup-slack-stuck");
+  await page.getByRole("button", { name: "Save destination" }).click();
+  await page.waitForURL(/result=destination_saved/);
+  expect((await page.locator("[data-slack-blocked]").count()) === 0, "saving the destination again clears the refusal");
+  await database.db.delete(schema.slackMessages).where(eq(schema.slackMessages.id, "verifystuck00001"));
+
   await seedRepo(database.db, RepoFullName.parse(REPO));
   const [owner] = await database.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.githubLogin, "octocat"));
   await linkIdentity(database.db, owner!.id, { provider: "slack", externalId: "U0OCTO", workspaceId: slack.team.id, displayName: "Octo Cat" });
@@ -78,7 +106,7 @@ try {
   await page.goto("/health");
   const slackSource = await page.locator('li[data-source="slack"]').innerText();
   expect(slackSource.includes("Last delivery") && slackSource.includes("slack.command"), "/health lists the Slack requests as Slack deliveries", { slackSource });
-  await capture("07-health-slack-deliveries", "main");
+  await capture("08-health-slack-deliveries", "main");
   await Bun.write(join(dashboard.evidence, "composer.json"), JSON.stringify(composerBody, null, 2));
   await Bun.write(join(dashboard.evidence, "link-prompt.json"), JSON.stringify(promptBody, null, 2));
 

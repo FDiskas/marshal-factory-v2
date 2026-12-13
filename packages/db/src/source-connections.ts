@@ -18,7 +18,16 @@ const CONFIG = {
     defaultRepo: RepoFullName.nullable(),
     oauthClientId: id.nullable(),
   }),
-  slack: z.strictObject({ teamId: id.nullable(), teamName: z.string().nullable(), botUserId: id.nullable(), oauthClientId: id.nullable(), notify: NotifyTarget }),
+  slack: z.strictObject({
+    teamId: id.nullable(),
+    teamName: z.string().nullable(),
+    botUserId: id.nullable(),
+    oauthClientId: id.nullable(),
+    notify: NotifyTarget,
+    notifyFrom: z.iso.datetime({ offset: true }).nullable().default(null),
+    notifyProblem: z.string().nullable().default(null),
+    notifyFailures: z.number().int().nonnegative().default(0),
+  }),
 } as const;
 
 const INBOUND = {
@@ -32,6 +41,7 @@ const OUTBOUND = {
 } as const;
 
 export type SourceConfig = { [S in ConnectedSource]: z.infer<(typeof CONFIG)[S]> };
+type SourceConfigInput = { [S in ConnectedSource]: z.input<(typeof CONFIG)[S]> };
 /** What verifies a delivery and exchanges a link code. The web app may read it. */
 export type SourceInbound = { [S in ConnectedSource]: z.infer<(typeof INBOUND)[S]> };
 /** What writes to the team's tools. Only Workflow tasks read it; lint bans `sourceOutbound` from apps/web. */
@@ -40,19 +50,19 @@ export type SourceOutbound = { [S in ConnectedSource]: z.infer<(typeof OUTBOUND)
 const purpose = (source: ConnectedSource, column: "inbound" | "outbound") => `source_connections.${source}.${column}`;
 
 export interface SourceConnectionInput<S extends ConnectedSource> {
-  config: z.input<(typeof CONFIG)[S]>;
+  config: SourceConfigInput[S];
   inbound: SourceInbound[S];
   outbound: SourceOutbound[S];
   state: SourceConnectionState;
 }
 
-const WORKSPACE: { [S in ConnectedSource]: (config: SourceConfig[S]) => string | null } = {
+const WORKSPACE: { [S in ConnectedSource]: (config: SourceConfigInput[S]) => string | null } = {
   linear: (config) => config.organizationId,
   slack: (config) => config.teamId,
 };
 
 /** The Linear organization or Slack team the factory is connected to, or null until the connect task has read it. */
-export const workspaceOf = <S extends ConnectedSource>(source: S, config: SourceConfig[S]): string | null => (WORKSPACE[source] as (config: SourceConfig[S]) => string | null)(config);
+export const workspaceOf = <S extends ConnectedSource>(source: S, config: SourceConfigInput[S]): string | null => (WORKSPACE[source] as (config: SourceConfigInput[S]) => string | null)(config);
 
 function sealedRow<S extends ConnectedSource>(keys: SealingKeys, source: S, input: SourceConnectionInput<S>, by: ActorId) {
   const config = CONFIG[source].parse(input.config);
@@ -119,11 +129,13 @@ export async function setSourceState(db: Queryable, source: ConnectedSource, sta
 
 export type SourceConfigPatch<S extends ConnectedSource> = Partial<Omit<SourceConfig[S], "oauthClientId">>;
 
-export async function updateSourceConfig<S extends ConnectedSource>(db: Queryable, source: S, patch: SourceConfigPatch<S>): Promise<SourceConfig[S]> {
+export async function updateSourceConfig<S extends ConnectedSource>(db: Queryable, source: S, patch: SourceConfigPatch<S>, onlyIf: (config: SourceConfig[S]) => boolean = () => true): Promise<SourceConfig[S]> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(eq(sourceConnections.source, source)).for("update");
     if (!row) throw new Error(`no ${source} connection to update`);
-    const { oauthClientId } = CONFIG[source].parse(row.config);
+    const current = CONFIG[source].parse(row.config) as SourceConfig[S];
+    if (!onlyIf(current)) return current;
+    const { oauthClientId } = current;
     const config = CONFIG[source].parse({ ...(row.config as object), ...patch, oauthClientId }) as SourceConfig[S];
     await tx.update(sourceConnections).set({ config, updatedAt: new Date() }).where(eq(sourceConnections.source, source));
     return config;
@@ -185,6 +197,19 @@ export async function lockSourceConnection<S extends ConnectedSource>(tx: Querya
   return { config: CONFIG[source].parse(row.config) as SourceConfig[S], inbound: INBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "inbound"), row.inbound))) as SourceInbound[S] };
 }
 
+export async function countOwnerDmFailure(db: Queryable, problem: string, limit: number): Promise<SourceConfig["slack"]> {
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(eq(sourceConnections.source, "slack")).for("update");
+    if (!row) throw new Error("no slack connection to count a failure on");
+    const current = CONFIG.slack.parse(row.config);
+    if (current.notify.kind !== "owner_dm" || current.notifyProblem !== null) return current;
+    const failures = current.notifyFailures + 1;
+    const config = CONFIG.slack.parse({ ...current, ...(failures >= limit ? { notifyProblem: problem, notifyFailures: 0 } : { notifyFailures: failures }) });
+    await tx.update(sourceConnections).set({ config, updatedAt: new Date() }).where(eq(sourceConnections.source, "slack"));
+    return config;
+  });
+}
+
 export async function sourceInbound<S extends ConnectedSource>(db: Queryable, keys: SealingKeys, source: S): Promise<SourceInbound[S] | null> {
   const [row] = await db.select({ inbound: sourceConnections.inbound }).from(sourceConnections).where(eq(sourceConnections.source, source));
   return row ? (INBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "inbound"), row.inbound))) as SourceInbound[S]) : null;
@@ -210,15 +235,15 @@ export async function sourceSave<S extends ConnectedSource>(db: Queryable, keys:
 export interface SourceSaveOutcome<S extends ConnectedSource> {
   state: SourceConnectionState;
   detail: string | null;
-  config?: SourceConfigPatch<S>;
+  config?: (current: SourceConfig[S]) => SourceConfigPatch<S>;
 }
 
 export async function settleSourceSave<S extends ConnectedSource>(db: Queryable, source: S, version: string, outcome: SourceSaveOutcome<S>): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(and(eq(sourceConnections.source, source), eq(sourceConnections.outbound, version))).for("update");
     if (!row) return false;
-    const current = CONFIG[source].parse(row.config);
-    const config = CONFIG[source].parse({ ...current, ...outcome.config, oauthClientId: current.oauthClientId });
+    const current = CONFIG[source].parse(row.config) as SourceConfig[S];
+    const config = CONFIG[source].parse({ ...current, ...outcome.config?.(current), oauthClientId: current.oauthClientId });
     await tx.update(sourceConnections).set({ config, state: outcome.state, detail: outcome.detail, updatedAt: new Date() }).where(eq(sourceConnections.source, source));
     return true;
   });

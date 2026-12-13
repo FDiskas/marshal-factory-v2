@@ -1,5 +1,5 @@
 import type { TaskAttempt } from "@factory/core";
-import { type Db, type SealingKeys, settleSourceSave, sourceConfig, sourceSave } from "@factory/db";
+import { type Db, retryStuckSlackMessages, type SealingKeys, settleSourceSave, type SourceConfig, sourceConfig, sourceSave } from "@factory/db";
 import { SlackApiError, type SlackFetch, slackApi, SlackRateLimited, tokenProblem } from "@factory/sources/slack-api";
 import { z } from "zod";
 
@@ -10,6 +10,7 @@ export interface ConnectSlackDeps {
   db: Db;
   keys: SealingKeys;
   fetch?: SlackFetch;
+  clock?: () => Date;
 }
 
 export type ConnectSlackResult = { kind: "connected"; teamId: string } | { kind: "failed"; reason: string } | { kind: "superseded" };
@@ -21,8 +22,12 @@ const unreachedReason = (error: unknown) =>
   `The factory could not finish the token check with Slack (${error instanceof SlackApiError ? error.code : String(error)}). Press Save and check again on /setup/slack.`;
 
 export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackInput, attempt: TaskAttempt): Promise<ConnectSlackResult> {
+  const connected = async (teamId: string): Promise<ConnectSlackResult> => {
+    await retryStuckSlackMessages(deps.db);
+    return { kind: "connected", teamId };
+  };
   const stored = await sourceConfig(deps.db, "slack");
-  if (stored?.state === "connected" && stored.config.teamId !== null) return { kind: "connected", teamId: stored.config.teamId };
+  if (stored?.state === "connected" && stored.config.teamId !== null) return connected(stored.config.teamId);
   const saved = await sourceSave(deps.db, deps.keys, "slack");
   if (!saved) return { kind: "superseded" };
   const fail = async (reason: string): Promise<ConnectSlackResult> =>
@@ -36,7 +41,8 @@ export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackI
     if (attempt.last) return fail(unreachedReason(error));
     throw error;
   }
-  const config = { teamId: who.teamId, teamName: who.teamName, botUserId: who.botUserId };
+  const now = (deps.clock ?? (() => new Date()))();
+  const config = (current: SourceConfig["slack"]) => ({ teamId: who.teamId, teamName: who.teamName, botUserId: who.botUserId, notifyFrom: current.notifyFrom ?? now.toISOString() });
   if (!(await settleSourceSave(deps.db, "slack", saved.version, { state: "connected", detail: null, config }))) return { kind: "superseded" };
-  return { kind: "connected", teamId: who.teamId };
+  return connected(who.teamId);
 }
