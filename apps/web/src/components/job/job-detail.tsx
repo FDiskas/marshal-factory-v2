@@ -15,7 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { cn } from "@/lib/utils";
 import { CREDENTIAL_TEXT, outcomeText, STATE_TEXT } from "../../live/format";
-import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, type MessageRoute, messageRoute, type TurnSummary } from "../../live/timeline";
+import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, type MessageRoute, messageRoute, stopOf, type TurnSummary } from "../../live/timeline";
 import type { FeedStatus } from "../../live/use-event-source";
 import { useNow } from "../../live/use-now";
 import { Attempts } from "./attempts";
@@ -136,11 +136,15 @@ function ShowEarlier({ loadOlder }: { loadOlder: () => Promise<void> }) {
 
 const WORKING_TEXT = { pending: "Starting the sandbox", running: "Agent working" } as const;
 
-/** Sits under the newest timeline row while the latest turn has not ended. */
-function Working({ view }: { view: JobView }) {
+function workingText(view: JobView, status: FeedStatus): string | null {
   const state = latestTurn(view)?.state;
-  if (state !== "pending" && state !== "running") return null;
-  return <AsciiLoader label={WORKING_TEXT[state]} className="ps-6.5 pt-1.5" />;
+  if (status !== "live" || stopOf(view) !== null) return null;
+  return state === "pending" || state === "running" ? WORKING_TEXT[state] : null;
+}
+
+function Working({ view, status }: { view: JobView; status: FeedStatus }) {
+  const text = workingText(view, status);
+  return <div role="status">{text ? <AsciiLoader label={text} className="ps-6.5 pt-1.5" /> : null}</div>;
 }
 
 const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
@@ -178,7 +182,7 @@ export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, o
                 </li>
               ))}
             </ol>
-            <Working view={view} />
+            <Working view={view} status={status} />
           </>
         }
         command={<CommandBox job={job} view={view} />}
