@@ -103,6 +103,9 @@ const GraphQLReply = z.object({
   errors: z.array(z.object({ message: z.string(), extensions: z.object({ code: z.string().optional(), type: z.string().optional(), userPresentableMessage: z.string().optional() }).optional() })).optional(),
 });
 
+const LabelNode = z.object({ id: z.string(), name: z.string(), parent: z.object({ id: z.string(), name: z.string() }).nullable() });
+const labelOf = (l: z.infer<typeof LabelNode>): LinearLabel => ({ id: l.id, name: l.name, parentId: l.parent?.id ?? null, group: l.parent?.name ?? null });
+
 const IssueNode = z.object({
   id: z.string(),
   identifier: z.string(),
@@ -112,10 +115,7 @@ const IssueNode = z.object({
   trashed: z.boolean().nullable().optional(),
   state: z.object({ id: z.string(), type: z.string() }),
   team: z.object({ id: z.string() }),
-  labels: z.object({
-    nodes: z.array(z.object({ id: z.string(), name: z.string(), parent: z.object({ id: z.string(), name: z.string() }).nullable() })),
-    pageInfo: z.object({ hasNextPage: z.boolean() }),
-  }),
+  labels: z.object({ nodes: z.array(LabelNode), pageInfo: z.object({ hasNextPage: z.boolean() }) }),
 });
 const ISSUE_FIELDS = "id identifier title description archivedAt trashed state { id type } team { id } labels(first: 20) { nodes { id name parent { id name } } pageInfo { hasNextPage } }";
 
@@ -128,7 +128,7 @@ const issueOf = (n: z.infer<typeof IssueNode>): LinearIssue => ({
   stateType: n.state.type,
   teamId: n.team.id,
   archived: n.archivedAt !== null || n.trashed === true,
-  labels: n.labels.nodes.map((l) => ({ id: l.id, name: l.name, parentId: l.parent?.id ?? null, group: l.parent?.name ?? null })),
+  labels: n.labels.nodes.map(labelOf),
   labelsComplete: !n.labels.pageInfo.hasNextPage,
 });
 
@@ -255,6 +255,22 @@ export function linearClient(apiKey: string, { fetch: fetchImpl = fetch, sleep =
     async issue(id: string): Promise<LinearIssue | null> {
       const data = await orNull(gql("Issue", `query Issue($id: String!) { issue(id: $id) { ${ISSUE_FIELDS} } }`, { id }, z.object({ issue: IssueNode })));
       return data ? issueOf(data.issue) : null;
+    },
+
+    async issueLabels(issueId: string): Promise<LinearLabel[]> {
+      const labels: LinearLabel[] = [];
+      let after: string | null = null;
+      do {
+        const data: { issue: { labels: { nodes: z.infer<typeof LabelNode>[]; pageInfo: z.infer<typeof PageInfo> } } } = await gql(
+          "IssueLabels",
+          "query IssueLabels($id: String!, $after: String) { issue(id: $id) { labels(first: 100, after: $after) { nodes { id name parent { id name } } pageInfo { hasNextPage endCursor } } } }",
+          { id: issueId, after },
+          z.object({ issue: z.object({ labels: z.object({ nodes: z.array(LabelNode), pageInfo: PageInfo }) }) }),
+        );
+        labels.push(...data.issue.labels.nodes.map(labelOf));
+        after = nextOf(data.issue.labels.pageInfo);
+      } while (after);
+      return labels;
     },
 
     async issues(ids: readonly string[]): Promise<Map<string, LinearIssue>> {

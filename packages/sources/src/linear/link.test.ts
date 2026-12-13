@@ -86,6 +86,13 @@ describeDb("ingest a Linear issue", () => {
     expect(await claimedBy(issue.id)).toEqual([actorOf("owner1")]);
   });
 
+  test("a Repository label past the first page of an issue's labels still names the repo, instead of the default", async () => {
+    const many = Array.from({ length: 24 }, (_, i) => `tag-${i}`);
+    const { issue, event } = labeledBy(alice, { labels: many, repo: "api" });
+    expect(await ingest(deps(web), event)).toMatchObject({ kind: "claimed" });
+    expect(await jobOf(issue.id)).toMatchObject({ repo: api });
+  });
+
   test("with no Repository label the issue runs in the default repo", async () => {
     const { issue, event } = labeledBy(alice);
     expect(await ingest(deps(web), event)).toMatchObject({ kind: "claimed" });

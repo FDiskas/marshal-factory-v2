@@ -84,7 +84,8 @@ function stopOf(issue: LinearIssue | null): "closed" | "unfiled" | null {
 
 export function linearLink(client: LinearClient, db: Queryable, config: LinearLinkConfig, budget: PollBudget = POLL): SourceLink<"linear"> {
   async function routeOf(issue: LinearIssue): Promise<RepoFullName | null> {
-    const named = issue.labels.filter((l) => l.group !== null && sameName(l.group, REPOSITORY_GROUP)).map((l) => l.name);
+    const labels = issue.labelsComplete ? issue.labels : await client.issueLabels(issue.id);
+    const named = labels.filter((l) => l.group !== null && sameName(l.group, REPOSITORY_GROUP)).map((l) => l.name);
     if (named.length === 0) return config.defaultRepo;
     const repos = (await listRepos(db)).map((r) => r.fullName);
     const matches = new Set(named.flatMap((name) => repos.filter((repo) => sameName(repo, name) || sameName(repo.slice(repo.indexOf("/") + 1), name))));

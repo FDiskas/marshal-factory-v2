@@ -301,6 +301,12 @@ export class FakeLinear {
         const issue = this.issues.get(String(v.id));
         return issue && !issue.deleted ? ok({ issue: this.issueNode(issue) }) : errorReply("Entity not found: Issue");
       }
+      case "IssueLabels": {
+        const issue = this.issues.get(String(v.id));
+        if (!issue || issue.deleted) return errorReply("Entity not found: Issue");
+        const { page, pageInfo } = paged(issue.labelIds.map((id) => ({ id })), 100, v.after);
+        return ok({ issue: { labels: { nodes: page.map(({ id }) => this.labelNode(id)), pageInfo } } });
+      }
       case "IssuesById": {
         const ids = new Set(v.ids as string[]);
         return ok({ issues: { nodes: [...this.issues.values()].filter((i) => ids.has(i.id) && !i.deleted).map((i) => this.issueNode(i)) } });
@@ -377,6 +383,11 @@ export class FakeLinear {
     }
   }
 
+  private labelNode(id: string) {
+    const label = this.labels.get(id)!;
+    return { id, name: label.name, parent: label.parentId ? { id: label.parentId, name: this.labels.get(label.parentId)!.name } : null };
+  }
+
   private issueNode(issue: FakeLinearIssue) {
     return {
       id: issue.id,
@@ -388,10 +399,7 @@ export class FakeLinear {
       state: { id: issue.stateId, type: this.stateOf(issue.id).type },
       team: { id: issue.teamId },
       labels: {
-        nodes: issue.labelIds.slice(0, 20).map((id) => {
-          const label = this.labels.get(id)!;
-          return { id, name: label.name, parent: label.parentId ? { id: label.parentId, name: this.labels.get(label.parentId)!.name } : null };
-        }),
+        nodes: issue.labelIds.slice(0, 20).map((id) => this.labelNode(id)),
         pageInfo: { hasNextPage: issue.labelIds.length > 20 },
       },
     };
