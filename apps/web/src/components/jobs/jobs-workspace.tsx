@@ -107,13 +107,18 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
   if (visit.job !== shown) setVisit({ job: shown, n: visit.n + 1 });
   const retry = useCallback(() => setVisit((v) => ({ ...v, n: v.n + 1 })), []);
   const [loaded, setLoaded] = useState<PanelLoad | null>(null);
+  const [lastGood, setLastGood] = useState<ReactNode>(null);
   const settled = loaded !== null && loaded.job === shown && (loaded.ok || loaded.visit === visit.n);
   useEffect(() => {
     if (shown === null || shown === selected || settled) return;
     let current = true;
     const timer = setTimeout(() => {
       loadPanel(shown).then(
-        (content) => current && setLoaded({ job: shown, visit: visit.n, ok: true, content }),
+        (content) => {
+          if (!current) return;
+          setLoaded({ job: shown, visit: visit.n, ok: true, content });
+          setLastGood(content);
+        },
         () => current && setLoaded({ job: shown, visit: visit.n, ok: false }),
       );
     }, PANEL_LOAD_DELAY_MS);
@@ -134,10 +139,9 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
       </div>
     );
   const own = shown === null ? null : shown === selected ? panel : settled ? loadedContent : null;
-  // While the next job loads, the last job's content stays in place, dimmed, instead of a blank panel. A failure belongs to
-  // the job it was for, so it is never carried over to the next one.
-  const previous = loaded !== null && !loaded.ok && loaded.job !== shown ? null : loadedContent;
-  return { content: own ?? previous ?? panel ?? null, pending: shown !== null && own == null };
+  // While the next job loads, the last job that loaded stays in place, dimmed, instead of a blank panel. A failure belongs
+  // to the job it was for, so the carry-over is always the last successful body, never an error.
+  return { content: own ?? lastGood ?? panel ?? null, pending: shown !== null && own == null };
 }
 
 /** Every card seen since the page was read; a new read of the page starts over. */
