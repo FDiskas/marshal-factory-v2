@@ -2,7 +2,7 @@ import type { Attention, BoardCard } from "@factory/core";
 
 export type StatusTone = "warning" | "info" | "error" | "success" | "secondary";
 
-/** One terse status per job: `label` for a list chip, `line` for the board card's one status line. `busy` marks work in flight. */
+/** One terse status per job: `label` for a list chip, `line` for the board card's one status line. `busy` marks work in flight. The long sentences stay in the job panel. */
 export interface JobStatus {
   label: string;
   line: string;
@@ -35,7 +35,6 @@ const ATTENTION_STATUS: Readonly<Record<Attention["kind"], Entry>> = {
 const EVIDENCE_TONE: Readonly<Record<NonNullable<BoardCard["evidence"]>["tone"], StatusTone>> = { success: "success", destructive: "error", warning: "warning", muted: "secondary" };
 
 function attentionDetail(attention: Attention): string | null {
-  if (attention.kind === "question") return attention.text;
   if (attention.kind === "reverted") return `#${attention.number}`;
   return null;
 }

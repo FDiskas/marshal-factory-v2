@@ -25,6 +25,7 @@ try {
   const firstJob = await file(first);
   await page.getByRole("list", { name: "Timeline" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
   const secondJob = await file(second);
+  for (let i = 0; i < TURN_BUDGET_MS / 1_000 && (await $`${db} rows ${`select stage from jobs where id = '${secondJob}'`}`.text()).trim() !== "waiting"; i++) await Bun.sleep(1_000);
   note({ step: "filed", firstJob, secondJob });
 
   await page.getByRole("banner").getByRole("link", { name: "Jobs" }).click();
@@ -32,8 +33,8 @@ try {
   const table = page.getByRole("table", { name: "Jobs" });
   await table.waitFor();
   await capture("01-jobs", "main");
-  const titles = await table.getByRole("row").locator("td:first-child").allInnerTexts();
-  assert(titles.indexOf(second) === 0 && titles.indexOf(first) === 1, `the newest claim is first: ${titles.join(" | ")}`);
+  const titles = await table.locator("tbody[data-group=waiting] td[data-title]").allInnerTexts();
+  assert(titles.indexOf(second) === 0 && titles.indexOf(first) === 1, `both jobs ended turn 1 at waiting, newest claim first: ${titles.join(" | ")}`);
   const firstRow = (await table.locator(`tr[data-job="${firstJob}"]`).innerText()).replace(/\s+/g, " ");
   note({ step: "list", titles, firstRow });
   const repo = (await $`${db} rows ${`select repo from jobs where id = '${firstJob}'`}`.text()).trim();
@@ -45,7 +46,7 @@ try {
   await page.getByRole("button", { name: "Apply" }).click();
   await page.waitForURL(/stage=waiting/);
   await capture("02-waiting", "main");
-  const waiting = await page.getByRole("table", { name: "Jobs" }).getByRole("row").locator("td:first-child").allInnerTexts();
+  const waiting = await page.getByRole("table", { name: "Jobs" }).locator("td[data-title]").allInnerTexts();
   note({ step: "stage filter", url: page.url(), waiting });
   assert(waiting.includes(first), `the job that ended turn 1 at waiting is in Waiting: ${waiting.join(" | ")}`);
 
@@ -65,8 +66,14 @@ try {
   note({ step: "unreadable parameters read as unset" });
 
   await page.getByRole("table", { name: "Jobs" }).getByRole("link", { name: first }).click();
+  await page.waitForURL((url) => url.searchParams.get("job") === firstJob);
+  const panel = page.getByRole("complementary", { name: "Job" });
+  await panel.getByRole("list", { name: "Timeline" }).waitFor();
+  assert((await page.locator(`tr[data-job="${firstJob}"][data-selected]`).count()) === 1, "the opened row is the selected one");
+  note({ step: "row opens the job in the side panel", url: page.url() });
+  await panel.getByRole("link", { name: /Full screen/ }).click();
   await page.waitForURL((url) => decodeURIComponent(url.pathname) === `/jobs/${firstJob}`);
-  note({ step: "row opens the job page", url: page.url() });
+  note({ step: "Full screen opens the job page", url: page.url() });
 
   const [stored, claimed] = (await $`${db} rows ${`select (extract(epoch from j.claimed_at) * 1000000)::bigint, (extract(epoch from date_trunc('milliseconds', e.created_at)) * 1000000)::bigint from jobs j join events e on e.stream = 'job:' || j.id and e.type = 'job.claimed' where j.id = '${firstJob}'`}`.text()).trim().split("|");
   note({ step: "claimed_at", stored, claimed });

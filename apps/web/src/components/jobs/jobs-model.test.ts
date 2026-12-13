@@ -1,4 +1,4 @@
-import { type BoardCard, JobId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
+import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
 import { boardColumnsOf, groupOf, groupRows, type ListedJob, listRowOf, shownCards, TERMINAL_LIMIT } from "./jobs-model";
@@ -46,13 +46,13 @@ const listed = (stage: Stage, archived = false): ListedJob => ({
 });
 
 describe("statusOf", () => {
-  test("a question reads Question on the chip and carries its text on the card line", () => {
-    const status = statusOf(card({ stage: "waiting", attention: { kind: "question", id: "q1", text: "Which branch?", options: [] } }));
-    expect(status).toEqual({ label: "Question", line: "Question · Which branch?", tone: "warning", busy: false });
+  test("a question reads Question on both the chip and the card line, never the question's sentence", () => {
+    const status = statusOf(card({ stage: "waiting", attention: { kind: "question", id: QuestionId.parse("q:turn_a:pr"), text: "No PR: the turn ran in a scratch workspace.", options: [] } }));
+    expect(status).toEqual({ label: "Question", line: "Question", tone: "warning", busy: false });
   });
 
   test("what needs the owner wins over CI, and CI over the recipe's checks", () => {
-    const failedCi = { state: "failed", names: ["test"] } as const;
+    const failedCi: CardCi = { state: "failed", names: ["test"] };
     const evidence = { text: "Checks failed at abc1234 · 1/2 checks", tone: "destructive" } as const;
     expect(statusOf(card({ attention: { kind: "slot" }, ci: failedCi, evidence }))?.label).toBe("Waiting for a slot");
     expect(statusOf(card({ ci: failedCi, evidence }))?.line).toBe("CI failed · test");

@@ -51,28 +51,28 @@ function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
         selected && "bg-primary/4 ring-1 ring-primary ring-inset hover:bg-primary/6 data-active:bg-primary/6",
       )}
     >
-      <td className="ps-4 pe-0">
+      <td className="w-8 ps-4 pe-0">
         <span aria-label={STAGE_META[row.stage].label} title={STAGE_META[row.stage].label} className={cn("block size-2 rounded-full", STAGE_META[row.stage].dot, row.live && "animate-pulse motion-reduce:animate-none")} />
       </td>
-      <td className="hidden truncate px-2 font-mono text-xs text-muted-foreground @xl:table-cell">{row.key}</td>
-      <td data-title className="truncate px-2 font-medium">
+      <td className="hidden w-24 px-2 font-mono text-xs whitespace-nowrap text-muted-foreground @lg:table-cell">{row.key}</td>
+      <td data-title className="w-full max-w-0 truncate px-2 font-medium">
         <Link href={jobPath(row.id)} title={row.title} onClick={(event) => openOnPlainClick(event, open)} className="outline-none focus-visible:underline">
           {row.title}
         </Link>
       </td>
-      <td className="px-2">
+      <td className="w-32 max-w-32 px-2">
         <Status row={row} />
       </td>
-      <td className="hidden truncate px-2 font-mono text-xs text-muted-foreground @6xl:table-cell">{row.repo}</td>
-      <td className="hidden px-2 @4xl:table-cell">
+      <td className="hidden w-44 max-w-44 truncate px-2 font-mono text-xs text-muted-foreground @2xl:table-cell">{row.repo}</td>
+      <td className="hidden w-44 max-w-44 px-2 @5xl:table-cell">
         <Badge variant="outline" className="max-w-full font-normal text-muted-foreground">
           <span className="truncate">{row.agent}</span>
         </Badge>
       </td>
-      <td className="hidden truncate px-2 text-right font-mono text-xs text-muted-foreground @3xl:table-cell">
+      <td className="hidden w-40 max-w-40 truncate px-2 text-right font-mono text-xs text-muted-foreground @4xl:table-cell">
         <Spend model={row.spend.model} computeSeconds={awakeSeconds(row.spend.awake, now)} />
       </td>
-      <td className="pe-4 ps-2 text-right text-xs text-muted-foreground tabular-nums" title={`Last activity ${row.lastActivityAt.toISOString().slice(0, 16).replace("T", " ")} UTC`}>
+      <td className="w-12 pe-4 ps-2 text-right text-xs text-muted-foreground tabular-nums" title={`Last activity ${row.lastActivityAt.toISOString().slice(0, 16).replace("T", " ")} UTC`}>
         {shortAge(now - row.lastActivityAt.getTime())}
       </td>
     </tr>
@@ -95,17 +95,7 @@ function GroupHeader({ group, count, collapsed, onToggle }: { group: StageGroup;
 
 export function JobsList({ groups, collapsed, onToggle, now, nav }: { groups: readonly RowGroup[]; collapsed: ReadonlySet<StageGroup>; onToggle: (group: StageGroup) => void; now: number; nav: JobsNav }) {
   return (
-    <table aria-label="Jobs" className="w-full table-fixed border-collapse text-[13px]">
-      <colgroup>
-        <col className="w-8" />
-        <col className="hidden w-24 @xl:table-column" />
-        <col />
-        <col className="w-36" />
-        <col className="hidden w-44 @6xl:table-column" />
-        <col className="hidden w-48 @4xl:table-column" />
-        <col className="hidden w-36 @3xl:table-column" />
-        <col className="w-14" />
-      </colgroup>
+    <table aria-label="Jobs" className="w-full border-collapse text-[13px]">
       {groups.map(({ group, rows }) => (
         <tbody key={group} data-group={group}>
           <GroupHeader group={group} count={rows.length} collapsed={collapsed.has(group)} onToggle={() => onToggle(group)} />

@@ -66,7 +66,7 @@ try {
   const archivedText = (await archivedRow.innerText()).replace(/\s+/g, " ");
   await capture("02-jobs-archived", "main");
   note({ step: "archived group", archivedText });
-  assert(archivedText.includes("failed") && archivedText.includes("archived"), `the archived group shows the job as failed and archived: ${archivedText}`);
+  assert(/failed/i.test(archivedText) && archivedText.includes("archived"), `the archived group shows the job as failed and archived: ${archivedText}`);
   await page.goto("/jobs?stage=failed");
   assert((await page.locator(`tr[data-job="${job}"]`).count()) === 0, "the Failed group leaves the archived job out");
 

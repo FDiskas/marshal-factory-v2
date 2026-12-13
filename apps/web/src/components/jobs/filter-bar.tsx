@@ -16,7 +16,7 @@ export function FilterBar({ location, read, choice, repos }: { location: JobsLoc
   const value = (key: string) => read.get(key) ?? "";
   const list = location.layout === "list";
   return (
-    <form action="/jobs" aria-label="Filters" className="flex h-11 shrink-0 items-center gap-2 overflow-x-auto border-b px-4 [scrollbar-width:none]">
+    <form action="/jobs" aria-label="Filters" className="flex min-h-11 shrink-0 items-center gap-2 overflow-x-auto border-b px-4 py-2 [scrollbar-width:none] md:flex-wrap md:overflow-visible">
       {list ? null : <input type="hidden" name="view" value={location.layout} />}
       {location.job ? <input type="hidden" name="job" value={location.job} /> : null}
       {list ? (

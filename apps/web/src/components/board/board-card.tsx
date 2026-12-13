@@ -1,7 +1,7 @@
 "use client";
 
 import { awakeSeconds, type BoardCard as Card, HARNESSES, jobPath } from "@factory/core";
-import { GitPullRequestIcon, HandIcon } from "lucide-react";
+import { GitPullRequestIcon, HandIcon, ListChecksIcon } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
 import type { Ref } from "react";
@@ -41,7 +41,7 @@ function TakenOver({ by }: { by: string }) {
 
 function StatusLine({ card }: { card: Card }) {
   if (card.attention?.kind === "taken_over") return <TakenOver by={card.attention.by} />;
-  const status = statusOf(card);
+  const status = statusOf({ attention: card.attention, ci: card.ci, live: card.live, evidence: null });
   if (!status) return null;
   return (
     <p className={cn("flex min-w-0 items-center gap-1.5 text-xs", STATUS_TEXT[status.tone])} data-status={status.tone} aria-live={status.busy ? "polite" : undefined}>
@@ -50,6 +50,19 @@ function StatusLine({ card }: { card: Card }) {
         {status.line}
       </span>
     </p>
+  );
+}
+
+const EVIDENCE_TEXT: Readonly<Record<NonNullable<Card["evidence"]>["tone"], string>> = { success: STATUS_TEXT.success, destructive: STATUS_TEXT.error, warning: STATUS_TEXT.warning, muted: STATUS_TEXT.secondary };
+
+/** The recipe's checks as a footer mark beside the status line, so a question never hides them. */
+function Evidence({ line }: { line: NonNullable<Card["evidence"]> }) {
+  const count = /\d+\/\d+/.exec(line.text)?.[0];
+  return (
+    <span title={line.text} aria-label={line.text} data-evidence={line.tone} className={cn("inline-flex shrink-0 items-center gap-0.5 tabular-nums", EVIDENCE_TEXT[line.tone])}>
+      <ListChecksIcon aria-hidden className="size-3" />
+      {count}
+    </span>
   );
 }
 
@@ -81,7 +94,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
       data-stage={card.stage}
       data-selected={selected || undefined}
       className={cn(
-        "group relative flex scroll-my-2 flex-col gap-1 rounded-lg border bg-card p-2.5 text-[13px] outline-none transition-[border-color,background-color] duration-150 hover:border-input data-active:border-input focus-visible:ring-2 focus-visible:ring-ring",
+        "group relative flex min-w-0 shrink-0 scroll-my-2 flex-col gap-1 overflow-hidden rounded-lg border bg-card p-2.5 text-[13px] outline-none transition-[border-color,background-color] duration-150 hover:border-input data-active:border-input focus-visible:ring-2 focus-visible:ring-ring",
         selected && "border-primary ring-1 ring-primary hover:border-primary data-active:border-primary",
       )}
     >
@@ -101,7 +114,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
         onClick={nav ? (event) => openOnPlainClick(event, () => nav.open(card.id)) : undefined}
         className="absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
       />
-      <p className="line-clamp-2 font-medium leading-snug text-pretty">{card.title}</p>
+      <p className="line-clamp-2 font-medium leading-snug text-pretty break-words">{card.title}</p>
       <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         <span className="shrink-0 font-mono">{card.key}</span>
         <span aria-hidden className="text-muted-foreground/48">
@@ -119,6 +132,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
         <span className="shrink-0 tabular-nums" title="Time in this stage">
           {formatElapsed(now - card.stageAt.getTime())}
         </span>
+        {card.evidence ? <Evidence line={card.evidence} /> : null}
         <span className="ms-auto flex min-w-0 items-center gap-2">
           <span className="truncate font-mono">
             <Spend model={card.spend.model} computeSeconds={awakeSeconds(card.spend.awake, now)} suffix={card.attempt > 1 && card.spend.model.usd !== null ? " total" : undefined} />
