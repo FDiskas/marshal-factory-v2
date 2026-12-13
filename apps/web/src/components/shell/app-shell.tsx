@@ -1,7 +1,7 @@
 "use client";
 
 import type { Role } from "@factory/core";
-import { ChevronsUpDownIcon, LogOutIcon, MoonIcon, PanelLeftIcon, SunIcon, UserIcon } from "lucide-react";
+import { ChevronsUpDownIcon, LogOutIcon, MoonIcon, PanelLeftIcon, SearchIcon, SunIcon, UserIcon } from "lucide-react";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -10,7 +10,9 @@ import { createContext, type ReactElement, type ReactNode, use, useEffect, useSt
 import { signOut } from "@/app/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { isTyping } from "@/components/kit/use-list-keys";
+import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
+import { Keys, usePalette } from "@/components/palette/palette";
+import { PaletteProvider } from "@/components/palette/palette-provider";
 import { Kbd } from "@/components/ui/kbd";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Sheet, SheetPopup, SheetTitle } from "@/components/ui/sheet";
@@ -24,7 +26,6 @@ import { activeHref, type NavBadge, navFor, SIDEBAR_COOKIE } from "./nav";
 export type SetupProgress = { done: number; total: number };
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
-
 
 const Shell = createContext<{ openNav: () => void } | null>(null);
 
@@ -130,6 +131,29 @@ function ToggleTip({ collapsed }: { collapsed: boolean }) {
   );
 }
 
+function SearchButton({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: (() => void) | undefined }) {
+  const { openPalette, platform } = usePalette();
+  const fade = cn("transition-opacity duration-150", collapsed && "pointer-events-none opacity-0");
+  return (
+    <RailTip collapsed={collapsed} label="Search">
+      <button
+        type="button"
+        aria-label="Search"
+        aria-keyshortcuts="Meta+K Control+K"
+        onClick={() => {
+          onNavigate?.();
+          openPalette();
+        }}
+        className="flex h-7 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2.5 text-[13px] text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <SearchIcon aria-hidden className="size-4 shrink-0" />
+        <span className={cn("min-w-0 flex-1 truncate text-left", fade)}>Search</span>
+        <Keys keys={["mod", "k"]} platform={platform} className={fade} />
+      </button>
+    </RailTip>
+  );
+}
+
 interface SidebarProps {
   role: Role;
   login: string;
@@ -156,6 +180,7 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
         </Link>
       </div>
       <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-1.5 py-2 [scrollbar-width:thin]">
+        <SearchButton collapsed={collapsed} onNavigate={onNavigate} />
         {groups.map((group) => (
           <div key={group.label} className="flex flex-col gap-px">
             <div className="relative flex h-6 items-center px-2.5">
@@ -222,7 +247,7 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "[" || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      if (event.key !== "[" || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || insideLayer(event.target)) return;
       setCollapsed((c) => !c);
     };
     window.addEventListener("keydown", onKeyDown);
@@ -241,32 +266,34 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
   const sidebar = { role, login, setup };
   return (
     <MotionConfig reducedMotion="user">
-      <Shell value={{ openNav: () => setNavOpen(true) }}>
-        <div className="flex min-h-dvh w-full bg-background">
-          <LayoutGroup id="sidebar">
-            <motion.header
-              animate={{ width: collapsed ? 48 : 232 }}
-              initial={false}
-              transition={spring}
-              data-collapsed={collapsed || undefined}
-              className="sticky top-0 hidden h-dvh shrink-0 self-start overflow-hidden border-e md:block"
-            >
-              <Sidebar {...sidebar} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
-            </motion.header>
-          </LayoutGroup>
-          <Sheet open={navOpen} onOpenChange={setNavOpen}>
-            <SheetPopup side="left" className="w-64 max-w-[85%] md:hidden">
-              <SheetTitle className="sr-only">Navigation</SheetTitle>
-              <LayoutGroup id="sidebar-sheet">
-                <header className="h-full">
-                  <Sidebar {...sidebar} collapsed={false} onNavigate={() => setNavOpen(false)} />
-                </header>
-              </LayoutGroup>
-            </SheetPopup>
-          </Sheet>
-          <div className="flex min-w-0 flex-1 flex-col">{children}</div>
-        </div>
-      </Shell>
+      <PaletteProvider role={role} setupDone={setup === null} collapsed={collapsed} onToggleSidebar={() => setCollapsed((c) => !c)}>
+        <Shell value={{ openNav: () => setNavOpen(true) }}>
+          <div className="flex min-h-dvh w-full bg-background">
+            <LayoutGroup id="sidebar">
+              <motion.header
+                animate={{ width: collapsed ? 48 : 232 }}
+                initial={false}
+                transition={spring}
+                data-collapsed={collapsed || undefined}
+                className="sticky top-0 hidden h-dvh shrink-0 self-start overflow-hidden border-e md:block"
+              >
+                <Sidebar {...sidebar} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+              </motion.header>
+            </LayoutGroup>
+            <Sheet open={navOpen} onOpenChange={setNavOpen}>
+              <SheetPopup side="left" className="w-64 max-w-[85%] md:hidden">
+                <SheetTitle className="sr-only">Navigation</SheetTitle>
+                <LayoutGroup id="sidebar-sheet">
+                  <header className="h-full">
+                    <Sidebar {...sidebar} collapsed={false} onNavigate={() => setNavOpen(false)} />
+                  </header>
+                </LayoutGroup>
+              </SheetPopup>
+            </Sheet>
+            <div className="flex min-w-0 flex-1 flex-col">{children}</div>
+          </div>
+        </Shell>
+      </PaletteProvider>
     </MotionConfig>
   );
 }

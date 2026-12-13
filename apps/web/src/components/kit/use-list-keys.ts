@@ -63,8 +63,8 @@ export function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
-// A dialog, menu or listbox owns its own keys.
-function insideLayer(target: EventTarget | null): boolean {
+/** A dialog, menu or listbox owns its own keys. */
+export function insideLayer(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"]') !== null;
 }
 
