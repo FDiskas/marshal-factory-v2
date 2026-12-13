@@ -1,14 +1,14 @@
-import { actorOf, AttemptNumber, attemptBranch, type HarnessId, type JobId, RECIPE_PATH, RepoFullName, reportMoveId, type RunStatus, SandboxGroupId, type TaskName, type TaskStarter, type TurnId } from "@factory/core";
+import { actorOf, AttemptNumber, attemptBranch, type HarnessId, type JobId, RECIPE_PATH, RepoFullName, reportMoveId, type RunStatus, SandboxGroupId, type ScreenshotClaim, ScreenshotName, type TaskName, type TaskStarter, type TurnId } from "@factory/core";
 import { append, appendTurnLines, claimJob, saveConnection, seedRepo, unsealConnection, createDatabase, type Database, insertEvents, llmTurnToken, loadPrHandoff, moveStage, readStream, revivePr, schema, sealingKeysFrom, turnHead, turnIdOf, unsealRepoSecrets } from "@factory/db";
 import { PR_FAILURE_TEXT, type PrEvidence, type StageReport, turnDispatched, turnRequested } from "@factory/events";
 import { migrate } from "@factory/db/migrate";
 import { type DriverBundle, loadDriverBundle } from "@factory/driver/host";
 import { gitHubApp, prReader, pullRequests, type ScreenshotEvidence } from "@factory/github";
 import { baseProvision, type SandboxApi, SandboxClient } from "@factory/sandbox";
-import { describeDb, FAKE_ACP_AGENT, FakeGitHub, freshDatabase, GitHttpRepo, LocalSandboxApi, type TestDatabase, NO_LIMIT, started } from "@factory/testing";
+import { describeDb, FAKE_ACP_AGENT, pngWithIdat, FakeGitHub, freshDatabase, GitHttpRepo, LocalSandboxApi, type TestDatabase, NO_LIMIT, started } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -115,10 +115,10 @@ describeDb("openPr against Postgres, a local sandbox, the real driver and a fake
     const { outcome } = await runTurn(deps, claimed.turn, { runId: "trn-turn", last: false });
     expect(outcome).toBe(harness === "claude" ? "done" : "failed_start");
     const input = harness === "claude" ? OpenPrInput.parse(starts[0]?.[0]) : { job: claimed.job, attempt: claimed.attempt, turn_id: claimed.turn, request_seq: null };
-    const prDeps = (crash: PrDeps["crash"] = () => {}, fetchFn = github.fetch): PrDeps => ({
+    const prDeps = (crash: PrDeps["crash"] = () => {}, fetchFn = github.fetch, sandboxClient = sandboxes): PrDeps => ({
       db: pg.db,
       tasks: deps.tasks,
-      sandboxes,
+      sandboxes: sandboxClient,
       driver: deps.driver,
       pullRequests: async () => pullRequests(gitHubApp({ appId: github.appId, privateKey: github.privateKey }, { fetch: fetchFn }), fetchFn),
       prReader: async () => prReader({ appId: github.appId, privateKey: github.privateKey }, fetchFn),
@@ -138,11 +138,27 @@ describeDb("openPr against Postgres, a local sandbox, the real driver and a fake
     return { claimed, key: row!.key, input, github, prDeps, nextTurn, tasks, starts };
   }
 
-  async function requestPr(claimed: { job: JobId; turn: TurnId }, title: string, body: string) {
+  async function requestPr(claimed: { job: JobId; turn: TurnId }, title: string, body: string, screenshots?: ScreenshotClaim[]) {
     const seq = (await turnHead(pg.db, claimed.turn)) + 1;
-    await pg.db.transaction((tx) => appendTurnLines(tx, { job: claimed.job, turn: claimed.turn }, [{ kind: "event", seq, event: { type: "pr.requested", payload: { title, body } } }]));
+    const payload = screenshots ? { title, body, screenshots } : { title, body };
+    await pg.db.transaction((tx) => appendTurnLines(tx, { job: claimed.job, turn: claimed.turn }, [{ kind: "event", seq, event: { type: "pr.requested", payload } }]));
     return seq;
   }
+
+  const CLAIMS: ScreenshotClaim[] = [
+    { file: ScreenshotName.parse("home.png"), caption: "Home page after the change" },
+    { file: ScreenshotName.parse("gone.png"), caption: "Never saved" },
+  ];
+
+  async function saveHomePngAndRequestPr(claimed: { job: JobId; turn: TurnId }) {
+    const dir = `${api.root}/workspace/.screenshots/${claimed.turn}`;
+    expect(existsSync(dir), "the driver prepared the turn's screenshot directory").toBe(true);
+    writeFileSync(`${dir}/home.png`, pngWithIdat());
+    return requestPr(claimed, "Say hello louder", "Look at the page.", CLAIMS);
+  }
+
+  const evidenceRefs = (github: FakeGitHub, turn: TurnId) =>
+    [...github.refs.keys()].filter((key) => key.startsWith(`${REPO}#refs/factory/evidence/${turn}/`)).map((key) => key.slice(`${REPO}#`.length));
 
   async function reportStage(claimed: { job: JobId; turn: TurnId }, key: string, report: StageReport) {
     const seq = (await turnHead(pg.db, claimed.turn)) + 1;
@@ -201,6 +217,109 @@ describeDb("openPr against Postgres, a local sandbox, the real driver and a fake
       expect(commitsMade(github), "one commit").toBe(1);
       expect(github.pulls, "one PR").toHaveLength(1);
       expect(await facts(claimed.job, "pr.opened"), "one pr.opened").toHaveLength(1);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a request with screenshots stores them under the turn's evidence ref, shows them in the new PR's body and records them on pr.opened",
+    async () => {
+      const { claimed, input, github, prDeps } = await openPrInputAfterTurn("printf 'HELLO\\n' > README.md");
+      const seq = await saveHomePngAndRequestPr(claimed);
+
+      const result = await openPr(prDeps(), { ...input, request_seq: seq }, attempt);
+
+      if (result.kind !== "opened") throw new Error(`expected a PR, got ${JSON.stringify(result)}`);
+      const [ref, ...others] = evidenceRefs(github, claimed.turn);
+      expect(others, "one evidence ref").toEqual([]);
+      const commit = github.refs.get(`${REPO}#${ref}`) ?? "";
+      expect(ref, "the ref names its commit").toBe(`refs/factory/evidence/${claimed.turn}/${commit}`);
+      expect(Object.keys(github.filesAt(commit)), "the evidence commit holds the stored shot").toEqual(["1.png"]);
+      expect(github.filesAt(result.headSha), "the PR branch holds no screenshot").not.toHaveProperty("1.png");
+      expect(github.pulls[0]?.body).toStartWith(`### Screenshots\n\n![Home page after the change](https://github.com/${REPO}/blob/${commit}/1.png?raw=true)`);
+      expect(github.pulls[0]?.body).toContain("Look at the page.");
+      expect((await facts(claimed.job, "pr.opened")).map((e) => (e.payload as { evidence?: unknown }).evidence)).toEqual([
+        {
+          ref,
+          commit_sha: commit,
+          shots: [{ file: "home.png", caption: "Home page after the change", blob_sha: expect.any(String), sha256: expect.any(String), bytes: expect.any(Number), width: 1, height: 1 }],
+          rejected: [{ file: "gone.png", reason: "missing" }],
+        },
+      ]);
+    },
+    TIMEOUT,
+  );
+
+  test.each(["after-screenshots", "after-push", "store-error"] as const)(
+    "a run with screenshots that dies %s converges on the retry: one evidence ref, one PR with the body it opened with, one pr.opened",
+    async (point) => {
+      const { claimed, input, github, prDeps } = await openPrInputAfterTurn("printf 'HELLO\\n' > README.md");
+      const seq = await saveHomePngAndRequestPr(claimed);
+      let fired = false;
+      const crash = (at: PrCrashPoint) => {
+        if (at !== point || fired) return;
+        fired = true;
+        throw new Crash(point);
+      };
+      if (point === "store-error") github.nonBranchRefWriteFailures.push(500);
+      const run = { ...input, request_seq: seq };
+      const first = expect(openPr(prDeps(crash), run, attempt)).rejects;
+      await (point === "store-error" ? first.toThrow("returned 500") : first.toBeInstanceOf(Crash));
+      if (point !== "after-push") expect(github.pulls, "no PR before the screenshots are stored").toHaveLength(0);
+      const storedBeforeRetry = evidenceRefs(github, claimed.turn);
+      const bodyBeforeRetry = github.pulls[0]?.body;
+
+      expect((await openPr(prDeps(crash), run, attempt)).kind).toBe("opened");
+
+      const refs = evidenceRefs(github, claimed.turn);
+      expect(refs, "one evidence ref").toHaveLength(1);
+      if (point === "after-push") {
+        expect(refs, "the retry rebuilt the same evidence commit").toEqual(storedBeforeRetry);
+        expect(github.pulls[0]?.body, "the retry left the PR body alone").toBe(bodyBeforeRetry);
+      }
+      expect(github.pulls, "one PR").toHaveLength(1);
+      expect(github.pulls[0]?.body.match(/### Screenshots/g), "one screenshot section").toHaveLength(1);
+      expect((await facts(claimed.job, "pr.opened")).map((e) => (e.payload as { evidence?: { ref: string } }).evidence?.ref), "one pr.opened").toEqual(refs);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a request without screenshots reads none, stores none and records no evidence",
+    async () => {
+      const { claimed, input, github, prDeps } = await openPrInputAfterTurn("printf 'HELLO\\n' > README.md");
+
+      expect(await openPr(prDeps(), input, attempt)).toMatchObject({ kind: "opened" });
+
+      expect(existsSync(`${api.root}/factory/turns/${claimed.turn}/screenshots.json`), "driver.mjs screenshots never ran").toBe(false);
+      expect([...github.refs.keys()].some((key) => key.includes("#refs/factory/"))).toBe(false);
+      expect(github.pulls[0]?.body).not.toContain("### Screenshots");
+      expect((await facts(claimed.job, "pr.opened")).map((e) => e.payload)).toEqual([expect.not.objectContaining({ evidence: expect.anything() })]);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a screenshot read that fails retries while attempts remain, and on the last attempt the PR opens with every claim unreadable",
+    async () => {
+      const { claimed, input, github, prDeps } = await openPrInputAfterTurn("printf 'HELLO\\n' > README.md");
+      const seq = await saveHomePngAndRequestPr(claimed);
+      const failing = new (class extends SandboxClient {
+        override execOrThrow(...args: Parameters<SandboxClient["execOrThrow"]>) {
+          return /\bscreenshots\b/.test(args[1]) ? Promise.reject(new Error("exec failed: connection reset")) : super.execOrThrow(...args);
+        }
+      })(api as unknown as SandboxApi, { pollMs: 10 });
+
+      await expect(openPr(prDeps(undefined, github.fetch, failing), { ...input, request_seq: seq }, attempt)).rejects.toThrow("no screenshots");
+      expect(github.pulls, "no PR before the last attempt").toHaveLength(0);
+
+      expect(await openPr(prDeps(undefined, github.fetch, failing), { ...input, request_seq: seq }, { ...attempt, last: true })).toMatchObject({ kind: "opened" });
+
+      expect([...github.refs.keys()].some((key) => key.includes("#refs/factory/"))).toBe(false);
+      expect(github.pulls[0]?.body).not.toContain("### Screenshots");
+      expect((await facts(claimed.job, "pr.opened")).map((e) => (e.payload as { evidence?: unknown }).evidence)).toEqual([
+        { ref: null, commit_sha: null, shots: [], rejected: CLAIMS.map(({ file }) => ({ file, reason: "unreadable" })) },
+      ]);
     },
     TIMEOUT,
   );
