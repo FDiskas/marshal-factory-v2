@@ -13,6 +13,10 @@ import { noCommandCrash } from "../command/crash";
 import { RunChecksInput, runChecks } from "../checks/run-checks";
 import { RunCommandInput, runCommand } from "../command/run-command";
 import { AdvanceInput, advanceJob } from "../job/advance-job";
+import { AnswerInput, ControlOpsInput, JobStateInput, jobState, smokeAnswer, smokeControl } from "../ops/question";
+import { SmokeInput, smokeTurn } from "../ops/smoke";
+import { SmokeCommandInput, smokeCommand } from "../ops/smoke-command";
+import { SmokeTakeoverInput, smokeTakeover } from "../ops/smoke-takeover";
 import { noJobCrash } from "../job/crash";
 import { OpenPrInput, openPr } from "../pr/open-pr";
 import { SyncRepoInput, syncRepo } from "../repo/sync-repo";
@@ -121,3 +125,15 @@ task({ name: "connectLinear", plan: "starter" }, (_ctx, input: unknown) =>
 task({ name: "buildWarmSnapshot", plan: "starter" }, (ctx, input: unknown) =>
   withLocalDeps((deps) => buildWarmSnapshot({ ...deps, owner: ctx.metadata.taskRunId ?? `local:${randomUUID()}` }, BuildWarmSnapshotInput.parse(input))),
 );
+
+task({ name: "smokeTurn", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeTurn(deps.db, deps.tasks, SmokeInput.parse(input), deps.maxRunning)));
+
+task({ name: "jobState", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => jobState(deps.db, JobStateInput.parse(input), deps.maxRunning)));
+
+task({ name: "smokeAnswer", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeAnswer(deps.db, deps.tasks, AnswerInput.parse(input))));
+
+task({ name: "smokeControl", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeControl(deps.db, deps.tasks, ControlOpsInput.parse(input))));
+
+task({ name: "smokeTakeover", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeTakeover(deps.db, deps.tasks, SmokeTakeoverInput.parse(input))));
+
+task({ name: "smokeCommand", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeCommand(deps.db, deps.tasks, SmokeCommandInput.parse(input))));
