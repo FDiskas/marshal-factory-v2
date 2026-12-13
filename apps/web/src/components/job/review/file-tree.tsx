@@ -23,7 +23,7 @@ interface FileTreeProps {
 export function FileTree({ tree, active, viewed, comments, onSelect }: FileTreeProps) {
   const rows = (nodes: TreeNode[], depth: number) =>
     nodes.map((node) => {
-      const indent = { paddingInlineStart: 8 + depth * 12 };
+      const indent = { paddingInlineStart: 8 + depth * 14 };
       if (node.file === null) {
         return (
           <li key={`dir:${node.path}`}>
@@ -31,7 +31,7 @@ export function FileTree({ tree, active, viewed, comments, onSelect }: FileTreeP
               <FolderIcon aria-hidden className="size-3.5 shrink-0" />
               <span className="truncate font-mono">{node.name}</span>
             </div>
-            <ul className="flex flex-col gap-px">{rows(node.children, depth + 1)}</ul>
+            <ul className="flex flex-col gap-0.5">{rows(node.children, depth + 1)}</ul>
           </li>
         );
       }
@@ -51,9 +51,9 @@ export function FileTree({ tree, active, viewed, comments, onSelect }: FileTreeP
             )}
           >
             <Icon aria-label={node.file.status} className={cn("size-3.5 shrink-0", className)} />
-            <span className={cn("min-w-0 flex-1 truncate", seen && "text-muted-foreground/72")}>{node.name}</span>
+            <span className={cn("min-w-0 flex-1 truncate", seen && "text-muted-foreground")}>{node.name}</span>
             {count > 0 ? (
-              <span className="flex items-center gap-0.5 text-[11px] text-primary tabular-nums" aria-label={`${count} ${count === 1 ? "comment" : "comments"}`}>
+              <span className="flex items-center gap-0.5 text-[11px] text-muted-foreground tabular-nums" aria-label={`${count} ${count === 1 ? "comment" : "comments"}`}>
                 <MessageSquareIcon aria-hidden className="size-3" />
                 {count}
               </span>
@@ -61,7 +61,7 @@ export function FileTree({ tree, active, viewed, comments, onSelect }: FileTreeP
             {seen ? (
               <CheckIcon aria-label="Viewed" className="size-3.5 shrink-0 text-success-foreground" />
             ) : (
-              <span className="shrink-0 font-mono text-[11px] tabular-nums">
+              <span className="shrink-0 font-mono text-[10px] tabular-nums">
                 <span className="text-success-foreground">+{node.file.additions}</span>
                 {node.file.deletions > 0 ? <span className="ms-1 text-destructive-foreground">−{node.file.deletions}</span> : null}
               </span>
@@ -72,7 +72,7 @@ export function FileTree({ tree, active, viewed, comments, onSelect }: FileTreeP
     });
   return (
     <nav aria-label="Changed files">
-      <ul className="flex flex-col gap-px">{rows(tree, 0)}</ul>
+      <ul className="flex flex-col gap-0.5">{rows(tree, 0)}</ul>
     </nav>
   );
 }

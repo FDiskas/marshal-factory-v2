@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { Tabs, TabsPanel, TabsList, TabsTab } from "@/components/ui/tabs";
 import { DiffTab } from "./diff";
 import { FilesTab } from "./files";
+import type { ReviewHeading } from "./review/review-header";
 import { JOB_TABS, type JobTab, jobTabOf } from "./job-tab";
 import type { JobView } from "../../live/timeline";
 
@@ -24,27 +25,33 @@ interface JobTabsProps {
   timeline: ReactNode;
   command: ReactNode;
   activity: ReactNode;
+  /** The Diff tab's header. The Diff tab owns the page, so the tab bar moves inside it, under this header. */
+  diffHeading?: ReviewHeading;
 }
 
-export function JobTabs({ job, view, tab, onTab, timeline, command, activity }: JobTabsProps) {
+export function JobTabs({ job, view, tab, onTab, timeline, command, activity, diffHeading }: JobTabsProps) {
+  const diff = tab === "diff";
+  const list = (
+    <TabsList variant="underline" className={diff ? "w-full justify-start" : "w-full justify-start border-b"}>
+      {JOB_TABS.map((value) => {
+        const { label, icon: Icon } = TAB[value];
+        return (
+          <TabsTab key={value} value={value} className="flex-none px-2.5 text-[13px] sm:text-[13px]">
+            <Icon aria-hidden />
+            <span className="sr-only @md:not-sr-only">{label}</span>
+          </TabsTab>
+        );
+      })}
+    </TabsList>
+  );
   return (
-    <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className="gap-3">
-      <TabsList variant="underline" className="w-full justify-start border-b">
-        {JOB_TABS.map((value) => {
-          const { label, icon: Icon } = TAB[value];
-          return (
-            <TabsTab key={value} value={value} className="flex-none px-2.5 text-[13px] sm:text-[13px]">
-              <Icon aria-hidden />
-              <span className="sr-only @sm:not-sr-only">{label}</span>
-            </TabsTab>
-          );
-        })}
-      </TabsList>
+    <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className={diff ? "gap-0" : "gap-3"}>
+      {diff ? null : list}
       <TabsPanel value="timeline" keepMounted className="flex flex-col gap-4">
         {timeline}
       </TabsPanel>
       <TabsPanel value="diff">
-        {tab === "diff" ? <DiffTab job={job} view={view} /> : null}
+        {diff ? <DiffTab job={job} view={view} heading={diffHeading} nav={<div className="border-b px-2 @3xl:px-3">{list}</div>} /> : null}
       </TabsPanel>
       <TabsPanel value="files">
         {tab === "files" ? <FilesTab job={job} /> : null}

@@ -26,6 +26,7 @@ import { DriverBar } from "./driver-bar";
 import type { JobTab } from "./job-tab";
 import { controlsApply, focusOf, NextAction } from "./next-action";
 import { StageStepper } from "./stage-stepper";
+import type { ReviewHeading } from "./review/review-header";
 import { JobTabs } from "./tabs";
 
 const STATUS_TEXT: Record<FeedStatus, string> = { connecting: "Connecting", live: "Live", reconnecting: "Reconnecting", signed_out: "Signed out" };
@@ -96,6 +97,30 @@ function JobHeader({ job, view, status, readAt }: { job: string; view: JobView; 
   );
 }
 
+/** The Diff tab's header: the job's title, PR and checks, the stage and turn, the repository, and the job's own Take over and Stop. */
+function useDiffHeading(job: string, view: JobView): ReviewHeading {
+  const can = jobActions(actsOf(view), useMe());
+  const turn = latestTurn(view);
+  return {
+    title: view.title,
+    pr: view.pr,
+    checks: view.checks,
+    meta: (
+      <>
+        <StageBadge stage={view.stage} />
+        {turn ? <TurnStatus turn={turn} repo={view.repo} /> : null}
+        {view.repo ? <span className="min-w-0 truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-foreground">{view.repo}</span> : null}
+      </>
+    ),
+    actions: (
+      <>
+        {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
+        {can.stop === true ? <StopButton job={job} /> : null}
+      </>
+    ),
+  };
+}
+
 const MESSAGE_SUMMARY: Record<MessageRoute, string> = { steer: "Steer the running turn", continue: "Start a new turn", send_back: "Send back to Implementing" };
 
 /** Everything below the focus, one hairline row each, closed until opened. */
@@ -160,14 +185,20 @@ export interface JobDetailProps {
   readAt: number;
 }
 
-/** A job's header, its one next action, its details and its tabs. It sizes to its container, so a page or a side panel can hold it. */
+/** A job's header, its one next action, its details and its tabs. On the Diff tab the review takes the whole width and brings its own header. It sizes to its container, so a page or a side panel can hold it. */
 export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, onTab, readAt }: JobDetailProps) {
+  const diffHeading = useDiffHeading(job, view);
   return (
-    <div className="@container flex min-w-0 flex-col gap-4">
-      <JobHeader job={job} view={view} status={status} readAt={readAt} />
-      <NextAction job={job} view={view} />
-      <Details job={job} view={view} readAt={readAt} />
+    <div className={cn("@container flex min-w-0 flex-col", tab === "diff" ? null : "gap-4")}>
+      {tab === "diff" ? null : (
+        <>
+          <JobHeader job={job} view={view} status={status} readAt={readAt} />
+          <NextAction job={job} view={view} />
+          <Details job={job} view={view} readAt={readAt} />
+        </>
+      )}
       <JobTabs
+        diffHeading={diffHeading}
         job={job}
         view={view}
         tab={tab}

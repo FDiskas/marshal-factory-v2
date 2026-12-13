@@ -200,6 +200,31 @@ describe("the review", () => {
     expect(within(section("src/retry.ts")).getByRole("button", { name: "Comment on line 3" }).textContent).toBe("33");
   });
 
+  test("N jumps to the next file with a draft, wrapping around, and does nothing without drafts", async () => {
+    window.localStorage.clear();
+    await open();
+    await press("n");
+    expect(section("src/retry.ts").dataset.active, "no drafts, so N stays put").toBe("true");
+    fireEvent.click(within(section("src/retry.ts")).getByRole("button", { name: "Comment on line 2" }));
+    await settle();
+    fireEvent.change(screen().getByRole("textbox", { name: "Comment" }), { target: { value: "Keep three attempts." } });
+    fireEvent.click(screen().getByRole("button", { name: "Add comment" }));
+    await settle();
+    await press("j");
+    expect(section("hello.txt").dataset.active).toBe("true");
+    await press("n");
+    expect(section("src/retry.ts").dataset.active, "past the last draft, N wraps to the first").toBe("true");
+  });
+
+  test("code is coloured by its tokens and a text file stays plain, word marks included", async () => {
+    window.localStorage.clear();
+    await open();
+    const keyword = [...section("src/retry.ts").querySelectorAll(".text-syntax-keyword")].map((e) => e.textContent);
+    expect(keyword).toContain("export");
+    expect([...section("src/retry.ts").querySelectorAll("mark .text-syntax-number")].map((e) => e.textContent), "a changed number keeps its colour inside the word mark").toEqual(["3", "5"]);
+    expect(section("hello.txt").querySelector('[class*="text-syntax-"]')).toBeNull();
+  });
+
   test("a comment on a line becomes a draft that survives a remount", async () => {
     window.localStorage.clear();
     const first = await open();
