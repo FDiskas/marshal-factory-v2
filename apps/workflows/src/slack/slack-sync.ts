@@ -46,7 +46,6 @@ export interface SlackPlan {
 
 const NOTHING: SlackPlan = { items: [], notices: [], ops: [], destination: null };
 
-/** A connection saved before notifications existed has no notifyFrom; it starts notifying at the first plan, without the backlog. */
 async function startNotifying(db: Db, now: Date): Promise<string> {
   const config = await updateSourceConfig(db, "slack", { notifyFrom: now.toISOString() }, (current) => current.notifyFrom === null);
   return config.notifyFrom ?? now.toISOString();
@@ -177,8 +176,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     return joining;
   };
 
-  /** A fresh post that cannot read history posts again, risking a duplicate; anything else needs the history and stops for a reinstall. */
-  async function findPosted(channel: string, rowId: string, since: Date, unreadable: "post_again" | "stop"): Promise<string | null> {
+  async function findPosted(channel: string, rowId: string, since: Date, ifHistoryUnreadable: "post_again" | "stop_for_reinstall"): Promise<string | null> {
     await join(channel);
     const oldest = String(Math.floor(since.getTime() / 1000) - RECOVERY_MARGIN_S);
     let cursor: string | undefined;
@@ -188,7 +186,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
         await call(channel, "conversations.history", params).catch((error: unknown) => {
           const notIn = (error instanceof SlackApiError || error instanceof DestinationProblem) && error.code === "not_in_channel";
           if (!(notIn && unjoinable.has(channel))) throw error;
-          if (unreadable === "post_again") return { messages: [] };
+          if (ifHistoryUnreadable === "post_again") return { messages: [] };
           throw new DestinationProblem(channel, "missing_scope", noJoinScope(channel));
         }),
       );
@@ -262,7 +260,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     const question = row.kind === "question" ? itemKeyParts(row.itemKey, row.job)?.instance : undefined;
     const answered = question !== undefined && (await questionAnswered(deps.db, row.job, question));
     const resolution = resolutionOf(row.kind, row.itemKey, { card, questionAnswered: answered });
-    const ts = row.ts ?? (await findPosted(row.channel, row.id, row.firstClaimedAt, "stop"));
+    const ts = row.ts ?? (await findPosted(row.channel, row.id, row.firstClaimedAt, "stop_for_reinstall"));
     if (ts) {
       try {
         await call(row.channel, "chat.update", { ts, ...messageParams(renderResolved(row, card, resolution, facts)) });

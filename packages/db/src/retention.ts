@@ -82,7 +82,6 @@ export function retainJob(db: Db, job: JobId, now: Date, policy: RetentionPolicy
 export const stopReasonOf = (job: SQL, attempt: SQL) =>
   sql<ControlReason | null>`(select e.payload->>'reason' from events e where e.job = ${job} and e.type = ${controlRequested.type} and e.payload->>'kind' = 'stop' and coalesce((e.payload->>'attempt')::int, 1) = ${attempt} order by e.seq desc limit 1)`;
 
-/** An unresolved Slack message still shows the job's item, and only slackSync can resolve it, so the job waits for it. */
 async function slackStillShows(tx: Tx, job: JobId): Promise<boolean> {
   const [row] = await tx
     .select({ id: slackMessages.id })

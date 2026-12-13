@@ -72,7 +72,6 @@ function itemOf(card: ItemSource, now: Date): { key: ItemKey; kind: InboxKind } 
 
 export const itemKey = (kind: InboxKind, job: JobId, attempt: number, instance: string): ItemKey => ItemKey.parse(`${kind}:${job}#${attempt}:${instance}`);
 
-/** The job id and the instance may both hold `#` and `:`, so the key reads back only against the job it belongs to. */
 export function itemKeyParts(key: ItemKey, job: JobId): { kind: InboxKind; attempt: number; instance: string } | null {
   const kind = INBOX_KINDS.find((k) => key.startsWith(`${k}:${job}#`));
   if (!kind) return null;
