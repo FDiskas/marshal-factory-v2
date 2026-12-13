@@ -7,6 +7,7 @@ import { TASK_MAX } from "@factory/events";
 import { ArrowUpIcon, ArrowUpRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, SquarePlusIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { FormError } from "@/components/form-error";
 import { FadeScroller } from "@/components/home/fade-scroller";
@@ -70,7 +71,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   }, { error: null });
   const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
-  const typing = useRef<ReturnType<typeof setInterval> | null>(null);
+  const starter = useRef<{ timer: ReturnType<typeof setInterval>; text: string } | null>(null);
   const models = [{ value: "", label: "Default model" }, ...HARNESSES[harness].models.map((option) => ({ value: option.id, label: option.label }))];
 
   useEffect(() => {
@@ -97,12 +98,11 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     return () => clearInterval(timer);
   }, [reduce, task]);
 
-  useEffect(
-    () => () => {
-      if (typing.current) clearInterval(typing.current);
-    },
-    [],
-  );
+  const stopStarter = () => {
+    if (starter.current) clearInterval(starter.current.timer);
+    starter.current = null;
+  };
+  useEffect(() => stopStarter, []);
 
   // Safari fires the Enter that confirms an IME composition after compositionend, with isComposing false.
   // Composition events, unlike keyCode 229, also leave a soft keyboard's plain Enter alone.
@@ -113,6 +113,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     event.preventDefault();
     if (composing.current) return;
     if (pending) return;
+    finishStarter();
     form.current?.requestSubmit();
   };
 
@@ -120,12 +121,13 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pending) return;
+    finishStarter();
     const data = new FormData(event.currentTarget);
     startTransition(() => action(data));
   };
 
   const editTask = (value: string) => {
-    if (typing.current) clearInterval(typing.current);
+    stopStarter();
     setTask(value);
   };
 
@@ -133,8 +135,16 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     const range = placeholderRange(text);
     if (range) requestAnimationFrame(() => textarea.current?.setSelectionRange(range[0], range[1]));
   };
+  // A submit mid-animation would post the partial text, so it lands the whole template in the DOM first.
+  const finishStarter = () => {
+    const running = starter.current;
+    if (!running) return;
+    stopStarter();
+    flushSync(() => setTask(running.text));
+    selectPlaceholder(running.text);
+  };
   const reuse = (title: string) => {
-    if (typing.current) clearInterval(typing.current);
+    stopStarter();
     textarea.current?.focus();
     if (reduce) {
       setTask(title);
@@ -142,14 +152,15 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
       return;
     }
     let shown = 0;
-    typing.current = setInterval(() => {
+    const timer = setInterval(() => {
       shown = Math.min(title.length, shown + 6);
       setTask(title.slice(0, shown));
-      if (shown >= title.length && typing.current) {
-        clearInterval(typing.current);
+      if (shown >= title.length) {
+        stopStarter();
         selectPlaceholder(title);
       }
     }, 16);
+    starter.current = { timer, text: title };
   };
 
   const chooseRepo = (fullName: string) => {

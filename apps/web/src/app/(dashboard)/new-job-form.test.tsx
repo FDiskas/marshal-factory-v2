@@ -25,11 +25,13 @@ HTMLFormElement.prototype.requestSubmit = function (this: HTMLFormElement) {
 
 // Held submits stay pending until released; other test files keep the real action.
 let held: { calls: number; release: () => void; result?: ActionState } | null = null;
+let submittedTasks: string[] = [];
 mock.module("../../jobs/actions", () => ({
   ...actions,
   createJob: (previous: ActionState, form: FormData) => {
     if (!held) return actions.createJob(previous, form);
     held.calls++;
+    submittedTasks.push(String(form.get("task")));
     const { promise, resolve } = Promise.withResolvers<ActionState>();
     const result = held.result ?? { error: null };
     held.release = () => resolve(result);
@@ -43,6 +45,7 @@ const { BoardProvider } = await import("../../live/board-provider");
 
 beforeEach(() => {
   held = null;
+  submittedTasks = [];
 });
 // React entangles every pending async action, so a submit a test leaves held would stall the next test's action state.
 afterEach(async () => {
@@ -116,6 +119,20 @@ test("Enter while a submit is pending does not submit again", async () => {
   await act(async () => held?.release());
   await act(async () => {});
   expect(held.calls, "the presses during the pending submit queued nothing").toBe(1);
+});
+
+test("Enter while a starting point is still typing submits the whole template", async () => {
+  held = { calls: 0, release: () => {} };
+  render(<Composer />);
+  const { STARTERS } = await import("@/components/home/home-model");
+  const starter = STARTERS[0]!;
+  await act(async () => button(starter.label).click());
+  await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+  expect(task().value.length, "the animation is mid-way when Enter lands").toBeGreaterThan(0);
+  expect(task().value.length).toBeLessThan(starter.text.length);
+  await press("Enter", task());
+  expect(submittedTasks).toEqual([starter.text]);
+  expect(task().value).toBe(starter.text);
 });
 
 test("the Enter that ends a composition does not submit, and a plain Enter after it does, whatever its keyCode", async () => {
