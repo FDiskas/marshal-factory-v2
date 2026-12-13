@@ -98,8 +98,8 @@ try {
   await capture("02-timeline-checks-row", "main");
   note({ step: "the PR stage panel and the timeline show each check and the scrubbed lint tail" });
 
-  await page.goto("/");
-  const card = page.locator(`[data-job="${job}"]`);
+  await page.goto("/jobs");
+  const card = page.locator(`li[data-job="${job}"]`);
   await card.getByText(`Checks failed at ${shortSha(sha)} · 1/2 checks`).waitFor({ timeout: 30_000 });
   await card.scrollIntoViewIfNeeded();
   await capture("03-board-card-evidence", "main");

@@ -14,7 +14,7 @@ The board shows every job as a card in its stage column and moves cards live as 
 
 ## How to get to it (user POV)
 
-- Home (`/`) no longer shows the board. It lists the jobs that need the owner and the running ones instead ([Home](./home.md)). The board moves to the Jobs page in the redesign. Until then no page renders it.
+- The board sits at the top of the Jobs page (`/jobs`), above the filters and the jobs table. Home (`/`) lists the jobs that need the owner and the running ones instead ([Home](./home.md)).
 - Choose the `Jobs` link on a job page.
 
 ## Driving it with Playwright

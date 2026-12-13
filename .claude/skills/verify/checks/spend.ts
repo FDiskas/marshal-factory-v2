@@ -49,7 +49,7 @@ try {
   assert(input !== undefined && input !== "", "the turn row keeps the tokens the driver reported");
   assert(ended.includes("tokens") || ended.includes("$"), `a turn with stored tokens is not shown as not metered: ${ended}`);
 
-  await page.goto("/");
+  await page.goto("/jobs");
   const card = page.getByRole("link", { name: `Open ${task}` }).locator("..");
   await card.waitFor();
   await card.scrollIntoViewIfNeeded();
