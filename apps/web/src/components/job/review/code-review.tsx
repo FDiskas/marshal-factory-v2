@@ -111,9 +111,9 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
     return counts;
   }, [drafts]);
 
-  const startJump = useRef(() => {});
+  const startJump = useRef((_path: string) => {});
   const goTo = (path: string) => {
-    startJump.current();
+    startJump.current(path);
     setActive(path);
     sections.current.get(path)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
@@ -188,9 +188,17 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
     let frame = 0;
     let jumpEnd: ReturnType<typeof setTimeout> | undefined;
     let jumping = false;
+    let jumpedTo: string | null = null;
+    // When the hold ends, the jumped-to file keeps the highlight while it is still on screen (a short last file never
+    // reaches the top); if the reader scrolled it away during the hold, the file under the top line takes over.
+    const endJump = () => {
+      jumping = false;
+      const rect = jumpedTo === null ? undefined : sections.current.get(jumpedTo)?.getBoundingClientRect();
+      if (!rect || rect.bottom <= ACTIVE_TOP_PX || rect.top >= window.innerHeight) pick();
+    };
     const holdJump = () => {
       clearTimeout(jumpEnd);
-      jumpEnd = setTimeout(() => (jumping = false), JUMP_QUIET_MS);
+      jumpEnd = setTimeout(endJump, JUMP_QUIET_MS);
     };
     const pick = () => {
       let current: string | null = null;
@@ -205,8 +213,9 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(pick);
     };
-    startJump.current = () => {
+    startJump.current = (path) => {
       jumping = true;
+      jumpedTo = path;
       cancelAnimationFrame(frame);
       holdJump();
     };

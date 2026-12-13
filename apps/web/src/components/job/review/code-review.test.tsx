@@ -117,6 +117,23 @@ describe("the review", () => {
     expect(section("hello.txt").dataset.active, "after the jump settles, scrolling picks the active file again").toBe("true");
   });
 
+  test("when the hold ends, a jumped-to file still on screen keeps the highlight, and one scrolled away gives it up", async () => {
+    window.localStorage.clear();
+    await open();
+    await press("j");
+    await press("k");
+    const jumped = section("src/retry.ts");
+    jumped.getBoundingClientRect = () => ({ top: 400, bottom: 520, left: 0, right: 0, width: 0, height: 120, x: 0, y: 400, toJSON: () => ({}) });
+    await wait(JUMP_QUIET_MS + 50);
+    expect(jumped.dataset.active, "a short file that cannot reach the top stays active").toBe("true");
+
+    await press("j");
+    await press("k");
+    jumped.getBoundingClientRect = () => ({ top: -900, bottom: -700, left: 0, right: 0, width: 0, height: 200, x: 0, y: -900, toJSON: () => ({}) });
+    await wait(JUMP_QUIET_MS + 50);
+    expect(section("hello.txt").dataset.active, "a file scrolled off screen during the hold hands the highlight to the file at the top").toBe("true");
+  });
+
   test("a second jump restarts the hold, so the first jump's end cannot release it", async () => {
     window.localStorage.clear();
     await open();
