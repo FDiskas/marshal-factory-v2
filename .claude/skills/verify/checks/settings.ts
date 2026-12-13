@@ -1,7 +1,7 @@
 import { $ } from "bun";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { type Dashboard, openDashboard } from "../scripts/drive";
+import { composerPreset, type Dashboard, openDashboard } from "../scripts/drive";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
 const RUN_DIR = realpathSync(process.env.VERIFY_RUN_DIR ?? join(REPO_ROOT, ".verify/current"));
@@ -93,8 +93,7 @@ try {
   expect(negative === "The compute rate cannot be negative.", "a negative rate is refused by the server with a reason", { negative });
 
   await page.goto("/");
-  const harness = await page.getByRole("combobox", { name: "Harness" }).inputValue();
-  const model = await page.getByRole("combobox", { name: "Model" }).inputValue();
+  const [harness, model] = await composerPreset(page);
   expect(harness === "claude" && model === "claude-sonnet-5-5", "the New job form starts on the workspace default", { harness, model });
   await owner.capture("04-new-job-preset", "main");
 

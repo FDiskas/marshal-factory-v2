@@ -67,7 +67,7 @@ Sign-in is already done. `up.sh` signs in as the GitHub user `octocat` (`FACTORY
 Ready-made checks. Each exits 0 only when every assertion held, and prints its evidence folder.
 
 ```sh
-bun .claude/skills/verify/checks/new-job.ts    # composer → job page → live timeline → reload → turn ends → Needs you row on home; no repeated stream versions
+bun .claude/skills/verify/checks/new-job.ts    # composer → job page → live timeline → reload → turn ends → Home's Inbox link counts it → Inbox lists it; no repeated stream versions
 bun .claude/skills/verify/checks/working-loader.ts  # needs FACTORY_LOCAL_AGENT_DELAY_MS=3000: loader under the timeline animates on screen, holds still while the panel is hidden, and empties its persistent status region once a stop is pending
 bun .claude/skills/verify/checks/auth-gate.ts  # signed out: pages redirect to /sign-in, streams and Lens answer 401, /api/health and the app icons are public
 bun .claude/skills/verify/checks/review.ts     # turn running → files in the workspace → Diff tab tree → Viewed folds → two line comments survive a reload → J to the last file keeps it active → Review → Request changes stores one control.requested with the composed text → delivered
@@ -79,7 +79,7 @@ bun .claude/skills/verify/checks/recipe-setup.ts  # recipe repos → job runs se
 bun .claude/skills/verify/checks/recipe-checks.ts # recipe with checks + secret → turn ends → runChecks at the scratch head → Recipe checks panel, timeline row and board line, the printed value [redacted] → chk sandbox gone → rebuild-check
 bun .claude/skills/verify/checks/secrets.ts       # save a secret on /repos (Set, never the value) → setup gets it → printed value is [redacted] → missing required secret fails setup → no table holds the value → delete → save and delete facts name the secret, no event holds the value, /activity rows
 bun .claude/skills/verify/checks/warm-snapshot.ts # recipe read records warm_files → none → seeded ready, building, failed, stale-base rows → Rebuild starts buildWarmSnapshot, which refuses locally
-bun .claude/skills/verify/checks/setup.ts      # fresh run only: each setup step turns done from its row or the owner's first job; home line goes away
+bun .claude/skills/verify/checks/setup.ts      # fresh run only: each setup step turns done from its row or the owner's first job; sidebar setup card goes away
 bun .claude/skills/verify/checks/linear-setup.ts  # fake Linear → optional setup step → refused key fails with the reason → an outage leaves it checking → Check again connects: one webhook, labels, default repo, key sealed → signed delivery 200, forged 401 → a refused new key waits as the candidate while the working key stays → step done
 bun .claude/skills/verify/checks/members.ts    # owner invites hubot → hubot joins through the link → member rights and 404s → remove hands back and refuses → revoke → activity
 bun .claude/skills/verify/checks/settings.ts   # save model and cap → row and one settings.changed → no-op and refused saves write nothing → New job preset → activity → member 404 → defaults put back

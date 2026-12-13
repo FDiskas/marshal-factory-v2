@@ -38,13 +38,16 @@ try {
   if (repeats !== "") throw new Error(`stream versions repeat for ${job}:\n${repeats}`);
 
   await page.goto("/");
-  const row = page.getByRole("region", { name: "Needs you" }).getByRole("link").filter({ hasText: task });
-  await row.waitFor();
-  await capture("04-home-needs-you", "main");
-  const rowText = (await row.innerText()).replace(/\s+/g, " ");
-  if (!rowText.startsWith("Question")) throw new Error(`the Needs you row reads "${rowText}", not a Question chip`);
-  if ((await row.getAttribute("href")) !== `/jobs/${encodeURIComponent(job)}`) throw new Error("the Needs you row does not link to the job");
-  note({ step: "home lists the waiting job under Needs you", rowText });
+  const needsYou = page.getByRole("link", { name: /^\d+ needs? you$/ });
+  await needsYou.waitFor();
+  await capture("04-home-needs-you");
+  const waiting = Number(await needsYou.getAttribute("data-needs-you"));
+  if (!(waiting >= 1)) throw new Error(`Home's Inbox link counts ${waiting} waiting items after the turn ended at a question`);
+  await needsYou.click();
+  await page.waitForURL(/\/inbox$/);
+  await page.getByRole("region", { name: "Inbox items" }).getByRole("listitem").filter({ hasText: task }).waitFor();
+  await capture("05-inbox-item", "main");
+  note({ step: "Home links to the Inbox, which lists the waiting job", waiting });
   console.log(JSON.stringify({ ok: true, job, evidence: dashboard.evidence }));
 } finally {
   await dashboard.close();

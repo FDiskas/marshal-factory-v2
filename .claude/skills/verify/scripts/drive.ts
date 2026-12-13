@@ -76,3 +76,12 @@ if (import.meta.main) {
     await dashboard.close();
   }
 }
+
+/** The Home composer's `Repository` choice, the pill the owner clicks. */
+export const repoPill = (page: Page, repo: string) => page.getByRole("radiogroup", { name: "Repository" }).getByRole("radio", { name: repo, exact: true });
+
+/** The harness id and model id the Home composer would post, read from the fields it submits. */
+export async function composerPreset(page: Page): Promise<[harness: string, model: string]> {
+  const form = page.locator("form").filter({ has: page.getByRole("textbox", { name: "Task" }) });
+  return [await form.locator('input[name="harness"]:checked').inputValue(), await form.locator('input[name="model"]').inputValue()];
+}

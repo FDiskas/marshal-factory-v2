@@ -2,7 +2,7 @@ import { webhookRequest } from "@factory/testing";
 import { $ } from "bun";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { openDashboard } from "../scripts/drive";
+import { openDashboard, repoPill } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const db = join(import.meta.dir, "../scripts/db.sh");
@@ -40,7 +40,7 @@ try {
   note({ step: "added", row: await enabledInDb(added) });
 
   await page.goto("/");
-  check((await page.locator("select#repo option", { hasText: added }).count()) === 1, `the New job form does not offer ${added}`);
+  check((await repoPill(page, added).count()) === 1, `the New job form does not offer ${added}`);
 
   await page.goto("/repos");
   await page.getByRole("button", { name: `Disable ${added}` }).click();
@@ -51,7 +51,7 @@ try {
   note({ step: "disabled", row: await enabledInDb(added) });
 
   await page.goto("/");
-  check((await page.locator("select#repo option", { hasText: added }).count()) === 0, `the New job form still offers disabled ${added}`);
+  check((await repoPill(page, added).count()) === 0, `the New job form still offers disabled ${added}`);
 
   await page.goto("/repos");
   await page.getByRole("button", { name: `Enable ${added}` }).click();
