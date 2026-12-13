@@ -247,7 +247,7 @@
   .press {
     transition: transform 140ms var(--ease-out);
   }
-  /* Block and braille glyphs must sit on a fixed grid, so rows meet with no leading. */
+  /* Block and braille glyphs must sit on a fixed grid, so rows meet with no leading. Neighbouring glyphs overlap by a hair, so fade glyph art with opacity, never a translucent color. */
   .ascii-glyphs {
     font-family: var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace;
     font-variant-ligatures: none;

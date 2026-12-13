@@ -10,7 +10,7 @@ const CELLS = 14;
 export function AsciiSweep({ className }: { className?: string }) {
   const frame = useFrame(10, Math.floor((CELLS - 6) / 2));
   return (
-    <span aria-hidden className={cn("ascii-glyphs text-muted-foreground/72", className)}>
+    <span aria-hidden className={cn("ascii-glyphs text-muted-foreground opacity-72", className)}>
       {sweepFrame(frame, CELLS)}
     </span>
   );

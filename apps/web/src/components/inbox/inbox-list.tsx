@@ -17,7 +17,7 @@ function InboxZero() {
     <Empty className="rounded-xl border">
       <EmptyHeader>
         <EmptyMedia className="mb-5">
-          <AsciiArt art={EMPTY_TRAY} className="text-xs text-muted-foreground/72" />
+          <AsciiArt art={EMPTY_TRAY} className="text-xs opacity-72" />
         </EmptyMedia>
         <EmptyTitle>Inbox zero</EmptyTitle>
         <EmptyDescription>Nothing needs you. Questions, PRs to review, failed jobs and failed reverts show up here.</EmptyDescription>

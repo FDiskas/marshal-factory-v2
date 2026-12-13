@@ -54,7 +54,7 @@ function Section({ id, title, count, more, empty, children }: { id: string; titl
       </header>
       {count === 0 ? (
         <p className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed px-3 text-[13px] text-muted-foreground">
-          <span aria-hidden className="ascii-glyphs text-muted-foreground/72">
+          <span aria-hidden className="ascii-glyphs text-muted-foreground opacity-72">
             {FLAT_LINE}
           </span>
           {empty}

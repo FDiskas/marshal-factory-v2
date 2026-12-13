@@ -7,7 +7,7 @@ export function StandalonePage({ mark = WORDMARK, children }: { mark?: string; c
   return (
     <main className="flex min-h-dvh items-center justify-center px-6 py-16">
       <div className="flex w-full max-w-sm flex-col gap-8">
-        <AsciiArt art={mark} className="text-[10px] text-foreground/80" />
+        <AsciiArt art={mark} className="text-[10px] text-foreground opacity-80" />
         {children}
       </div>
     </main>
