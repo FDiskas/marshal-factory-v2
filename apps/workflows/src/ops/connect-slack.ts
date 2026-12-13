@@ -20,7 +20,6 @@ const rateLimitedReason = (error: SlackRateLimited) =>
 const unreachedReason = (error: unknown) =>
   `The factory could not finish the token check with Slack (${error instanceof SlackApiError ? error.code : String(error)}). Press Save and check again on /setup/slack.`;
 
-/** Checks the save stored now, so a run for an older save or a retry converges on the current one, and records the result only while that save is still stored. */
 export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackInput, attempt: TaskAttempt): Promise<ConnectSlackResult> {
   const saved = await sourceSave(deps.db, deps.keys, "slack");
   if (!saved) return { kind: "superseded" };

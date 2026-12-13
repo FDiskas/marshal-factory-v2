@@ -197,7 +197,6 @@ export async function sourceOutbound<S extends ConnectedSource>(db: Queryable, k
   return OUTBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "outbound"), sealed))) as SourceOutbound[S];
 }
 
-/** A save of the connection, versioned by its sealed outbound value, which every save seals afresh and nothing else rewrites. */
 export interface SourceSave<S extends ConnectedSource> {
   outbound: SourceOutbound[S];
   version: string;
@@ -214,7 +213,6 @@ export interface SourceSaveOutcome<S extends ConnectedSource> {
   config?: SourceConfigPatch<S>;
 }
 
-/** Records what the check of one save found, only while that save is the one stored, so a run for a superseded save writes nothing. */
 export async function settleSourceSave<S extends ConnectedSource>(db: Queryable, source: S, version: string, outcome: SourceSaveOutcome<S>): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(and(eq(sourceConnections.source, source), eq(sourceConnections.outbound, version))).for("update");
