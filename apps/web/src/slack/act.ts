@@ -33,6 +33,7 @@ export async function actOnNotice(deps: SlackDeps, me: Principal, request: Act, 
   try {
     const row = await slackMessageById(deps.db, request.rowId);
     if (!row || row.state === "resolved") return answer(ephemeral("This notification is already settled. Open the dashboard for the job's current state."));
+    if (row.state === "posting") return answer(ephemeral("The notification is still being posted. Press again in a moment."));
     const now = (deps.clock ?? (() => new Date()))();
     const found = await loadBoardRow(deps.db, row.job);
     const card = found && boardCard(found, now);

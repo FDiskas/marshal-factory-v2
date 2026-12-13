@@ -206,6 +206,14 @@ describeDb("acting on slack notifications", () => {
     expect(late.reply).toMatchObject({ response_type: "ephemeral", text: expect.stringContaining("already settled") });
   });
 
+  test("a press while the message is still being posted records nothing and asks to press again", async () => {
+    const { rowId } = await question();
+    await pg.db.update(schema.slackMessages).set({ state: "posting", ts: null }).where(eq(schema.slackMessages.id, rowId));
+    const early = await press(OWNER, rowId, "answer", { option: 0 });
+    expect(await recorded(early.requestId)).toEqual([]);
+    expect(early.reply).toMatchObject({ response_type: "ephemeral", text: expect.stringContaining("still being posted") });
+  });
+
   test("a merge refused because the PR changed says so", () => {
     expect(refusalText({ action: "approve_merge", option: null, text: null }, { refusal: "not_allowed", merge: "head_moved" })).toContain("pull request changed");
   });
