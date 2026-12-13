@@ -1,6 +1,6 @@
 import { boardCard, type ControlReason, type HarnessId, inboxItemOf, type JobId, type JobSpend, modelSpendOf, type RepoFullName, type RetentionPolicy, retentionStep, type SettledWindow, settledAwake, type Stage } from "@factory/core";
 import { controlRequested, deliveryRecorded, jobArchived, prOpened } from "@factory/events";
-import { eq, type SQL, sql } from "drizzle-orm";
+import { and, eq, ne, type SQL, sql } from "drizzle-orm";
 import { loadBoardRow } from "./board";
 import type { Db, Queryable, Tx } from "./pool";
 import { attempts, jobs, jobWakes, merges, prunedJobs, prunedTurns, retentionCursor, slackMessages, turns } from "./schema";
@@ -71,6 +71,7 @@ export function retainJob(db: Db, job: JobId, now: Date, policy: RetentionPolicy
         await insertEvents(tx, jobStream(job), [{ type: jobArchived, source: "workflows", payload: { move_id: step.moveId }, idempotencyKey: `job-archived:${job}:${step.moveId}` }]);
         return "archived";
       case "prune":
+        if (await slackStillShows(tx, job)) return "kept";
         await pruneJob(tx, job, step.awake);
         return "pruned";
     }
@@ -80,6 +81,16 @@ export function retainJob(db: Db, job: JobId, now: Date, policy: RetentionPolicy
 /** The reason of the stop recorded for `attempt` of `job`, or null. A stop event from before attempts were stamped belongs to attempt 1. */
 export const stopReasonOf = (job: SQL, attempt: SQL) =>
   sql<ControlReason | null>`(select e.payload->>'reason' from events e where e.job = ${job} and e.type = ${controlRequested.type} and e.payload->>'kind' = 'stop' and coalesce((e.payload->>'attempt')::int, 1) = ${attempt} order by e.seq desc limit 1)`;
+
+/** An unresolved Slack message still shows the job's item, and only slackSync can resolve it, so the job waits for it. */
+async function slackStillShows(tx: Tx, job: JobId): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: slackMessages.id })
+    .from(slackMessages)
+    .where(and(eq(slackMessages.job, job), ne(slackMessages.state, "resolved")))
+    .limit(1);
+  return row !== undefined;
+}
 
 async function pruneJob(tx: Tx, job: JobId, awake: readonly SettledWindow[]): Promise<void> {
   const turnsOfJob = sql`(select id from turns where job = ${job})`;

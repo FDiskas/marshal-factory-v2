@@ -16,6 +16,7 @@ import { createDatabase, type Database, type Db } from "./pool";
 import { checkRebuild } from "./projections";
 import { readStream } from "./read";
 import { seedRepo } from "./repos";
+import { resolveSlackMessage } from "./slack-messages";
 import { isPruned, JobPruned, loadPrunedJob, pruneDeliveries, retainJob, retentionCandidates } from "./retention";
 import { retryFailedJob } from "./retry-fixture";
 import { jobs, jobWakes, llmCalls, llmClosedTurns, prunedJobs, prunedTurns, slackMessages } from "./schema";
@@ -139,6 +140,18 @@ describeDb("retention on Postgres", () => {
     expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
     expect((await typesOf(c.job)).filter((t) => t === "job.archived")).toHaveLength(2);
     await expectReplayMatches();
+  });
+
+  test("a job whose Slack message is still open is not pruned until slackSync resolves it", async () => {
+    const c = await failedJob();
+    const notifiedAt = new Date();
+    const id = c.turn.slice(-16);
+    await pg.db.insert(slackMessages).values({ id, itemKey: ItemKey.parse(`failed:${c.job}#1:x`), job: c.job, kind: "failed", channel: "D0OWNER", ts: "1700000000.000100", state: "open", fingerprint: "f", firstClaimedAt: notifiedAt, claimedAt: notifiedAt, claimedBy: "run-1", updatedAt: notifiedAt });
+    expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
+    expect(await retainJob(pg.db, c.job, later(99), policy), "the message still shows the item").toBe("kept");
+    expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job))).toEqual([{ id }]);
+    await resolveSlackMessage(pg.db, id, "No longer needs you", later(99));
+    expect(await retainJob(pg.db, c.job, later(99), policy)).toBe("pruned");
   });
 
   test("pruning keeps a summary and the spend, deletes every event and row of the job, and a replay still matches", async () => {
