@@ -1,7 +1,7 @@
 import { type BoardCard, boardCard, type InboxItem, inboxOf, itemKeyParts, planSlack, SLACK_SYNC, type SlackMessageRow, type SlackNotice, type SlackOp } from "@factory/core";
 import {
   claimSlackMessage,
-  countSlackNotifyFailure,
+  countOwnerDmFailure,
   type Db,
   editSlackMessage,
   failSlackMessage,
@@ -111,7 +111,7 @@ export async function slackSync(deps: SlackSyncDeps, _input: SlackSyncInput): Pr
     if (result.stopped) return result;
     result.failed++;
     deps.log("slack did not open the owner's DM", { error: error instanceof Error ? error.message : String(error) });
-    const config = await countSlackNotifyFailure(deps.db, dmProblem(error), SLACK_SYNC.maxFailures);
+    const config = await countOwnerDmFailure(deps.db, dmProblem(error), SLACK_SYNC.maxFailures);
     if (config.notifyProblem !== null) result.stopped = "destination";
     return result;
   }

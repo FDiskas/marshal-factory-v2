@@ -227,6 +227,18 @@ describeDb("slackSync", () => {
     expect((await slackPlan(pg.db, clock)).ops).toEqual([]);
   });
 
+  test("a DM failure that lands after the owner saved a channel neither counts on nor blocks the new destination", async () => {
+    await ask("the DM left behind");
+    await updateSourceConfig(pg.db, "slack", { notifyFailures: SLACK_SYNC.maxFailures - 1 });
+    slack.fail("conversations.open", "user_disabled");
+    const savedMeanwhile: SlackSyncDeps["fetch"] = async (url, init) => {
+      if (String(url).endsWith("conversations.open")) await toChannel("C0NEW");
+      return slack.fetch(url, init);
+    };
+    expect(await sync({ fetch: savedMeanwhile })).toMatchObject({ failed: 1, stopped: null });
+    expect((await sourceConfig(pg.db, "slack"))?.config).toMatchObject({ notify: { kind: "channel", id: "C0NEW" }, notifyProblem: null, notifyFailures: SLACK_SYNC.maxFailures - 1 });
+  });
+
   test("an app without channels:join that cannot update its message in a public channel asks for a reinstall; one that can join joins and updates", async () => {
     await toChannel("C0OLDAPP");
     slack.fail("conversations.join", "missing_scope");

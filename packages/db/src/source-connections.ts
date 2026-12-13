@@ -197,11 +197,12 @@ export async function lockSourceConnection<S extends ConnectedSource>(tx: Querya
   return { config: CONFIG[source].parse(row.config) as SourceConfig[S], inbound: INBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "inbound"), row.inbound))) as SourceInbound[S] };
 }
 
-export async function countSlackNotifyFailure(db: Queryable, problem: string, limit: number): Promise<SourceConfig["slack"]> {
+export async function countOwnerDmFailure(db: Queryable, problem: string, limit: number): Promise<SourceConfig["slack"]> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(eq(sourceConnections.source, "slack")).for("update");
     if (!row) throw new Error("no slack connection to count a failure on");
     const current = CONFIG.slack.parse(row.config);
+    if (current.notify.kind !== "owner_dm" || current.notifyProblem !== null) return current;
     const failures = current.notifyFailures + 1;
     const config = CONFIG.slack.parse({ ...current, ...(failures >= limit ? { notifyProblem: problem, notifyFailures: 0 } : { notifyFailures: failures }) });
     await tx.update(sourceConnections).set({ config, updatedAt: new Date() }).where(eq(sourceConnections.source, "slack"));
