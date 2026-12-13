@@ -1,0 +1,123 @@
+import { type BoardCard, JobId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
+import { describe, expect, test } from "bun:test";
+import { statusOf } from "./job-status";
+import { boardColumnsOf, groupOf, groupRows, type ListedJob, listRowOf, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { jobsHref, jobsLocationOf } from "./jobs-url";
+
+const AT = new Date("2026-12-01T12:00:00Z");
+let n = 0;
+const id = () => JobId.parse(`dashboard:00000000-0000-4000-8000-${String(++n).padStart(12, "0")}`);
+
+const card = (over: Partial<BoardCard> = {}): BoardCard => ({
+  id: id(),
+  key: "d-key",
+  title: "A job",
+  harness: "claude",
+  repo: RepoFullName.parse("acme/web"),
+  stage: "implementing",
+  stageAt: AT,
+  stageCause: null,
+  stageEventId: null,
+  dismissedItem: null,
+  driver: null,
+  attempt: 1,
+  spend: NO_JOB_SPEND,
+  pr: null,
+  live: null,
+  attention: null,
+  ci: null,
+  evidence: null,
+  acts: { stage: "implementing", attempt: 1, stopRequested: false, prState: null, decision: null, merging: null, watch: null, retryOpen: false, dismissible: null, turns: 1, live: false, pushing: false, question: false, driver: null, commandOpen: false, commandsUnpushed: 0, sandbox: "none" },
+  ...over,
+});
+
+const listed = (stage: Stage, archived = false): ListedJob => ({
+  id: id(),
+  key: "d-key",
+  title: `${stage} job`,
+  repo: RepoFullName.parse("acme/web"),
+  harness: "claude",
+  model: null,
+  stage,
+  archivedAt: archived ? AT : null,
+  claimedAt: AT,
+  lastActivityAt: AT,
+  spend: NO_JOB_SPEND,
+});
+
+describe("statusOf", () => {
+  test("a question reads Question on the chip and carries its text on the card line", () => {
+    const status = statusOf(card({ stage: "waiting", attention: { kind: "question", id: "q1", text: "Which branch?", options: [] } }));
+    expect(status).toEqual({ label: "Question", line: "Question · Which branch?", tone: "warning", busy: false });
+  });
+
+  test("what needs the owner wins over CI, and CI over the recipe's checks", () => {
+    const failedCi = { state: "failed", names: ["test"] } as const;
+    const evidence = { text: "Checks failed at abc1234 · 1/2 checks", tone: "destructive" } as const;
+    expect(statusOf(card({ attention: { kind: "slot" }, ci: failedCi, evidence }))?.label).toBe("Waiting for a slot");
+    expect(statusOf(card({ ci: failedCi, evidence }))?.line).toBe("CI failed · test");
+    expect(statusOf(card({ evidence }))).toEqual({ label: "Checks failed", line: "Checks failed at abc1234 · 1/2 checks", tone: "error", busy: false });
+  });
+
+  test("a running turn with nothing else to say reads Working, and an idle job has no chip", () => {
+    expect(statusOf(card({ live: { kind: "start", state: "running", since: AT } }))).toEqual({ label: "Working", line: "Working", tone: "secondary", busy: true });
+    expect(statusOf(card())).toBeNull();
+  });
+
+  test("an interrupted turn is a short label, not the sentence", () => {
+    expect(statusOf(card({ attention: { kind: "interrupted", turn: TurnId.parse("turn_a") } }))?.line).toBe("Interrupted");
+  });
+});
+
+describe("the list groups", () => {
+  test("waiting comes first, archived last, and rows keep the page's order inside a group", () => {
+    const rows = [listed("implementing"), listed("waiting"), listed("failed", true), listed("queued"), listed("merged")].map((job) => listRowOf(job, undefined));
+    const groups = groupRows(rows);
+    expect(groups.map((g) => g.group)).toEqual(["waiting", "active", "merged", "archived"]);
+    expect(groups[1]?.rows.map((r) => r.stage)).toEqual(["implementing", "queued"]);
+  });
+
+  test("a job still on the board takes its live stage, so it moves group without a reload", () => {
+    const job = listed("implementing");
+    const live = card({ id: job.id, stage: "waiting" });
+    const row = listRowOf(job, live);
+    expect(groupOf(row.stage, row.archived)).toBe("waiting");
+  });
+
+  test("an archived job stays in Archived whatever its stage", () => {
+    expect(groupOf("failed", true)).toBe("archived");
+    expect(groupOf("failed", false)).toBe("failed");
+  });
+});
+
+describe("the board columns", () => {
+  test("filter by repository and agent, and show Failed only while it holds a job", () => {
+    const other = card({ repo: RepoFullName.parse("acme/api") });
+    const mine = card();
+    const columns = boardColumnsOf([other, mine], { repo: "acme/web", harness: null });
+    expect(columns.map((c) => c.stage)).not.toContain("failed");
+    expect(columns.flatMap((c) => c.cards.map((x) => x.id))).toEqual([mine.id]);
+    expect(boardColumnsOf([card({ stage: "failed" })], { repo: null, harness: null }).map((c) => c.stage)).toContain("failed");
+  });
+
+  test("Merged shows its newest cards until expanded", () => {
+    const merged = Array.from({ length: TERMINAL_LIMIT + 3 }, () => card({ stage: "merged" }));
+    const column = boardColumnsOf(merged, { repo: null, harness: null }).find((c) => c.stage === "merged")!;
+    expect(shownCards(column, new Set()).hidden).toBe(3);
+    expect(shownCards(column, new Set(["merged"])).cards).toHaveLength(TERMINAL_LIMIT + 3);
+  });
+});
+
+describe("the jobs URL", () => {
+  test("reads the layout and the panel's job, and an unreadable job as none", () => {
+    expect(jobsLocationOf({ view: "board", job: "dashboard:00000000-0000-4000-8000-000000000001" })).toEqual({ layout: "board", job: JobId.parse("dashboard:00000000-0000-4000-8000-000000000001") });
+    expect(jobsLocationOf({ view: "grid", job: "" })).toEqual({ layout: "list", job: null });
+  });
+
+  test("keeps the filters, drops the default layout and the cursor when the layout changes", () => {
+    const current = new URLSearchParams("repo=acme%2Fweb&after=abc&view=board");
+    expect(jobsHref(current, { layout: "list" })).toBe("/jobs?repo=acme%2Fweb");
+    expect(jobsHref(new URLSearchParams("repo=acme%2Fweb"), { job: "dashboard:x" })).toBe("/jobs?repo=acme%2Fweb&job=dashboard%3Ax");
+    expect(jobsHref(new URLSearchParams("job=dashboard%3Ax"), { job: null })).toBe("/jobs");
+  });
+});

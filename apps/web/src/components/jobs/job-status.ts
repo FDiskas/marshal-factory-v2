@@ -1,0 +1,56 @@
+import type { Attention, BoardCard } from "@factory/core";
+
+export type StatusTone = "warning" | "info" | "error" | "success" | "secondary";
+
+/** One terse status per job: `label` for a list chip, `line` for the board card's one status line. `busy` marks work in flight. */
+export interface JobStatus {
+  label: string;
+  line: string;
+  tone: StatusTone;
+  busy: boolean;
+}
+
+type Entry = Pick<JobStatus, "label" | "tone"> & { busy?: true };
+
+/** One short label per attention kind. The full sentence lives in the job panel. */
+const ATTENTION_STATUS: Readonly<Record<Attention["kind"], Entry>> = {
+  question: { label: "Question", tone: "warning" },
+  handover: { label: "Review", tone: "info" },
+  failed: { label: "Failed", tone: "error" },
+  revert_failed: { label: "Revert failed", tone: "error" },
+  pr_failed: { label: "PR not opened", tone: "warning" },
+  interrupted: { label: "Interrupted", tone: "secondary" },
+  taken_over: { label: "Taken over", tone: "info" },
+  would_merge: { label: "Ready to merge", tone: "success" },
+  reverted: { label: "Reverted", tone: "warning" },
+  closed: { label: "PR closed", tone: "secondary" },
+  slot: { label: "Waiting for a slot", tone: "secondary" },
+  stopping: { label: "Stopping", tone: "secondary", busy: true },
+  merging: { label: "Merging", tone: "secondary", busy: true },
+  reverting: { label: "Reverting", tone: "secondary", busy: true },
+  watching: { label: "Watching main", tone: "secondary" },
+  red_preexisting: { label: "Main was red", tone: "secondary" },
+};
+
+const EVIDENCE_TONE: Readonly<Record<NonNullable<BoardCard["evidence"]>["tone"], StatusTone>> = { success: "success", destructive: "error", warning: "warning", muted: "secondary" };
+
+function attentionDetail(attention: Attention): string | null {
+  if (attention.kind === "question") return attention.text;
+  if (attention.kind === "reverted") return `#${attention.number}`;
+  return null;
+}
+
+const status = (entry: Entry, line: string = entry.label): JobStatus => ({ label: entry.label, line, tone: entry.tone, busy: entry.busy ?? false });
+
+const withDetail = (entry: Entry, detail: string | null) => status(entry, detail ? `${entry.label} · ${detail}` : entry.label);
+
+/** What needs the owner wins over CI, CI over the recipe's checks, and those over a turn at work. Null when nothing is worth a chip. */
+export function statusOf(card: Pick<BoardCard, "attention" | "ci" | "evidence" | "live">): JobStatus | null {
+  if (card.attention) return withDetail(ATTENTION_STATUS[card.attention.kind], attentionDetail(card.attention));
+  if (card.ci?.state === "failed") return withDetail({ label: "CI failed", tone: "error" }, card.ci.names.join(", ") || null);
+  if (card.ci?.state === "running") return status({ label: "CI running", tone: "secondary", busy: true });
+  if (card.ci?.state === "passed") return status({ label: "CI passed", tone: "success" });
+  if (card.evidence) return status({ label: card.evidence.text.split(" at ")[0] ?? card.evidence.text, tone: EVIDENCE_TONE[card.evidence.tone] }, card.evidence.text);
+  if (card.live?.state === "running") return status({ label: "Working", tone: "secondary", busy: true });
+  return null;
+}
