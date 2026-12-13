@@ -176,6 +176,7 @@ const WARM_LINE: Record<WarmState, string> = {
   building: "Building, jobs start from the base until it is ready",
   failed: "Last build failed, jobs start from the base",
   stale: "Stale, built on an older base, so jobs start from the base until a rebuild finishes",
+  retired: "Retired, so jobs start from the base snapshot until a rebuild finishes",
 };
 
 function warmLine(w: HealthReadings["warm"][number]): string {

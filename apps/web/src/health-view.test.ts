@@ -2,11 +2,15 @@ import { describe, expect, test } from "bun:test";
 import { openingCheck, tickSummary, warmState } from "./health-view";
 
 describe("warmState", () => {
-  test("a repo without a ready snapshot on the current base is stale when its newest build is ready elsewhere or gone, never unbuilt", () => {
+  test("a repo without a ready snapshot on the current base is stale when its newest build is ready on another base, never unbuilt", () => {
     expect(warmState({ ready: false, newest: "ready" })).toBe("stale");
-    expect(warmState({ ready: false, newest: "gone" })).toBe("stale");
     expect(warmState({ ready: false, newest: "building" })).toBe("building");
     expect(warmState({ ready: false, newest: "failed" })).toBe("failed");
+  });
+
+  test("a repo whose newest build was retired reads retired, not built on an older base", () => {
+    expect(warmState({ ready: false, newest: "gone" })).toBe("retired");
+    expect(warmState({ ready: true, newest: "gone" })).toBe("ready");
   });
 
   test("a ready snapshot on the current base still serves while a newer build runs or fails", () => {

@@ -1,14 +1,16 @@
 import type { HealthLevel, TickStep, WarmReading } from "@factory/core";
 
-export type WarmState = "ready" | "building" | "failed" | "stale";
+export type WarmState = "ready" | "building" | "failed" | "stale" | "retired";
 
 /**
  * A warm overview exists only once a build row does, so a repo's warm snapshot is never unbuilt. Without a ready snapshot on the
- * current base, a newest build that is ready (on an older base) or gone leaves the repo stale: jobs start from the base snapshot.
+ * current base, a newest build that is ready was built on an older base (stale), and one that is gone was retired, for any reason.
+ * Either way jobs start from the base snapshot.
  */
 export function warmState(w: Pick<WarmReading, "ready" | "newest">): WarmState {
   if (w.newest === "building" || w.newest === "failed") return w.ready ? "ready" : w.newest;
-  return w.ready ? "ready" : "stale";
+  if (w.ready) return "ready";
+  return w.newest === "gone" ? "retired" : "stale";
 }
 
 const TICK_LABEL: Record<TickStep["state"], string> = { ran: "ran", failed: "failed", skipped: "not due" };
