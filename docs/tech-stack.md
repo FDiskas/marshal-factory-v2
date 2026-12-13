@@ -26,7 +26,7 @@ This page names version families, not pins. The `package.json` files at the root
 | **lucide-react** | Icons |
 | **motion** | Board transitions |
 | **next-themes** | Dark/light |
-| ASCII accents | Our own glyph primitives in `apps/web/src/components/ascii/`: a static block-letter mark and box-drawing art, a braille comet loader and a sweeping indeterminate bar. They stay monochrome and hold a still frame under reduced motion. The asciicn registry was measured and not installed: its loader and progress bar alone added 11.6 KB gzip to `/inbox` and its engine fails our strict type check |
+| ASCII accents | Our own glyph primitives in `apps/web/src/components/ascii/`: a static block-letter mark and box-drawing art, and a sweeping indeterminate bar. They stay monochrome and hold a still frame under reduced motion. The asciicn registry was measured and not installed: its loader and progress bar alone added 11.6 KB gzip to `/inbox` and its engine fails our strict type check |
 | Diff tab | Our own review in `apps/web/src/components/job/diff.tsx` and `apps/web/src/components/job/review/`. No diff library is installed |
 | Forms | No form library is installed |
 | Chat/timeline UI | Built on the coss primitives. The timeline renders *factory events*, not AI SDK messages, so we own the component |

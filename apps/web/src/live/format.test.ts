@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { computeText, formatTokens, meteringText, modelSpendText } from "./format";
+import { computeText, formatTokens, meteringText, modelSpendText, spendText, unpricedText } from "./format";
 
 const tokens = { input: 12_000, output: 300, cacheRead: 0, cacheWrite: 0 };
 
@@ -40,4 +40,16 @@ test("token counts read k up to 999.9k and roll over to M", () => {
   expect(formatTokens(999_950)).toBe("1.0M");
   expect(formatTokens(999_999)).toBe("1.0M");
   expect(formatTokens(4_100_000)).toBe("4.1M");
+});
+
+test("a line's known spend adds the compute estimate with ~, says no price when nothing is priced, and names what it leaves out", () => {
+  const model = (over: Partial<Parameters<typeof unpricedText>[0]>) => ({ usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 0, ...over });
+  expect(spendText({ model: model({ usd: 0.5 }), computeSeconds: 3600, turns: 1 }, 0.5)).toBe("~$1.00");
+  expect(spendText({ model: model({ usd: 0.5 }), computeSeconds: 0, turns: 1 }, 0.5), "no estimate in it, no ~").toBe("$0.50");
+  expect(spendText({ model: model({ tokens }), computeSeconds: 0, turns: 1 }, 0.5)).toBe("no price");
+  expect(spendText({ model: model({}), computeSeconds: 0, turns: 0 }, 0.5), "nothing ran costs nothing").toBe("$0.00");
+  expect(spendText({ model: model({ tokens }), computeSeconds: 3600, turns: 1 }, 0.5), "compute alone when the model has no price").toBe("~$0.50");
+  expect(unpricedText(model({ usd: 0.5 }))).toBeNull();
+  expect(unpricedText(model({ tokens, unmeteredTurns: 2 }))).toBe("12.3k tokens with no price, 2 turns not metered");
+  expect(unpricedText(model({ usd: 0.5, tokens, unpricedTokens: { input: 4_000, output: 100, cacheRead: 0, cacheWrite: 0 } }))).toBe("4.1k tokens with no price");
 });
