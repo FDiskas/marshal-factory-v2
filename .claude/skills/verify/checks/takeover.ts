@@ -11,11 +11,9 @@ const dashboard = await openDashboard("takeover");
 const { page, note, capture } = dashboard;
 const timeline = page.getByRole("list", { name: "Timeline" });
 const driver = page.getByRole("region", { name: "Driver" });
-const item = page
-  .getByRole("region", { name: "Inbox items" })
-  .getByRole("listitem")
-  .filter({ has: page.getByRole("link", { name: task }) });
-const question = item.getByRole("region", { name: "Question" });
+const inbox = page.getByRole("region", { name: "Inbox items" });
+const item = inbox.getByRole("listitem").filter({ hasText: task });
+const question = inbox.getByRole("article", { name: task }).getByRole("region", { name: "Question" });
 try {
   await page.goto("/");
   await page.getByRole("textbox", { name: "Task" }).fill(task);
@@ -55,7 +53,7 @@ try {
   await page.goto("/inbox");
   await item.getByRole("button", { name: "Details for" }).click();
   await question.getByRole("textbox", { name: "Your answer" }).fill("Continue as before.");
-  await question.getByRole("button", { name: "Send answer" }).click();
+  await inbox.getByRole("button", { name: "Send answer" }).click();
   await page.goto(jobUrl);
   await timeline.getByText("Turn 2 started").waitFor({ timeout: 60_000 });
   await timeline.getByText(/Resumed session/).waitFor({ timeout: 60_000 });
