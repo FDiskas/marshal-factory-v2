@@ -5,7 +5,7 @@
 ## Sub-features
 
 - `health-sections` are the five cards, each a `region` named after its title, with `data-section` and `data-level` (`ok`, `warn`, `error`). The reasons are the `li` items under `[data-reasons]`. The paragraph under the heading carries `data-overall`. Local.
-- `health-sources` lists one row per source that recorded a delivery, plus GitHub when it has none, as `[data-source]`. Each row shows the last delivery's event, verdict, age and the count in the last 24 hours. A Linear or Slack delivery shows up without a code change, because the read asks for every source in `SOURCES`. Local, with a signed webhook to `/api/github/webhook`.
+- `health-sources` lists one row per source that recorded a delivery, plus GitHub, and Linear or Slack once its `source_connections` row exists, when it has none, as `[data-source]`. Each row shows the last delivery's event, verdict, age and the count in the last 24 hours. A Linear or Slack delivery shows up without a code change, because the read asks for every source in `SOURCES`. Local, with a signed webhook to `/api/github/webhook`.
 - `health-hook` is the owner's `[data-hook]` line (`no_app`, `here`, `elsewhere`, `missing`, `unknown`), read live from GitHub's `/app/hook/config`. Members get no hook line, and the page makes no GitHub call for them. Local, through the fake GitHub.
 - `health-readings` are the Sandboxes and Reconcile cards: live sandboxes in the factory's group against the group's `concurrencyLimit`, the last tick's steps, and the last sweep. Local only from readings the check writes, because `reconcile` is not registered locally.
 - `health-fix-links` are the owner's `[data-fix]` links to `/setup/github-app`, `/connect` and `/repos`. Local.
