@@ -38,11 +38,11 @@ const FRESH = { sign_in: "done", passkey: "todo", github_app: "todo", install_ap
 
 try {
   await page.goto("/");
-  const homeLine = page.getByRole("link", { name: "Open the setup checklist" });
-  await homeLine.waitFor();
-  note({ step: "home line", remaining: await page.locator("main [data-setup-remaining]").getAttribute("data-setup-remaining") });
-  await capture("01-home-fresh", "main");
-  await homeLine.click();
+  const setupCard = page.locator("[data-setup-card]");
+  await setupCard.waitFor();
+  note({ step: "sidebar setup card", name: await setupCard.getAttribute("aria-label") });
+  await capture("01-home-fresh");
+  await setupCard.click();
   await page.waitForURL(/\/setup$/);
   expectStates("fresh", await statesOnSetup(), FRESH);
   await capture("02-setup-fresh");
@@ -111,9 +111,9 @@ try {
 
   await page.goto("/");
   await page.getByRole("button", { name: "Start job" }).waitFor();
-  if ((await page.getByRole("link", { name: "Open the setup checklist" }).count()) !== 0) throw new Error("the home page still links to setup after every step is done");
-  await capture("07-home-complete", "main");
-  note({ step: "home hides the setup line once complete", ok: true });
+  if ((await page.locator("[data-setup-card]").count()) !== 0) throw new Error("the sidebar still shows the setup card after every step is done");
+  await capture("07-home-complete");
+  note({ step: "the sidebar drops the setup card once complete", ok: true });
 
   await page.goto("/settings/account");
   await page.getByRole("button", { name: /^Remove / }).click();

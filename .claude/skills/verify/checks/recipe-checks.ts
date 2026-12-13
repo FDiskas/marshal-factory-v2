@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
-import { openDashboard } from "../scripts/drive";
+import { openDashboard, repoPill } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const TURN_BUDGET_MS = 600_000;
@@ -64,7 +64,7 @@ try {
   note({ step: "repo added with its recipe and API_TOKEN saved", repo, short });
 
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Repository" }).selectOption(repo);
+  await repoPill(page, repo).click();
   await page.getByRole("textbox", { name: "Task" }).fill(`verify checks ${new Date().toISOString()}`);
   await page.getByRole("button", { name: "Start job" }).click();
   await page.waitForURL(/\/jobs\/[^/]+$/);

@@ -30,7 +30,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Home](./home.md) covers the stats strip, the `Needs you` and `Running` lists, the recent tasks and the composer's focus keys on `/`.
+- [Home](./home.md) covers the greeting, the repository tray, the recent tasks, the header link to the Inbox and the composer's focus keys on `/`.
 - [New job and live timeline](./new-job.md) covers the composer, the job page header, the live timeline, reloads, the repository setup before turn 1, and the stored events behind each row.
 - [Board](./board.md) covers the stage columns, the job cards and the board's live updates.
 - [Job controls](./job-controls.md) covers Stop, Interrupt, Steer, Take over, Hand back, Retry and the Command, Diff and Files tabs.
@@ -46,7 +46,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Workspace settings](./settings.md) covers the Settings area and its section nav, the General section on `/settings`, the `settings` row and its `settings.changed` facts, the New job form's preset and the member's 404.
 - [Spend](./spend.md) covers the model spend, tokens and not metered per turn, and the sandbox compute estimate, on the board card and the job page, and the `/spend` page by agent, model and repository.
 - [Jobs list](./jobs-list.md) covers the `/jobs` list grouped by stage, its filters in the URL, its pages, the job side panel and its keys, and `jobs.claimed_at`.
-- [Base snapshot](./base-snapshot.md) covers the home status row for the base sandbox snapshot and its `Build again` button.
+- [Base snapshot](./base-snapshot.md) covers the owner's base sandbox snapshot row on `/health` and its `Build again` button.
 - [Health](./health.md) covers the `/health` page: sources and their last delivery, provider connections, live sandboxes against the group's limit, the last reconcile tick and sweep, snapshots, and what an owner sees that a member does not.
-- [Setup checklist](./setup.md) covers the `/setup` page, its step states, the sidebar link, the sidebar setup row and the home page line.
+- [Setup checklist](./setup.md) covers the `/setup` page, its step states, the sidebar link and the sidebar setup row.
 - [Command palette and shortcut sheet](./palette.md) covers the ⌘K palette (jobs, pages, actions), the sidebar Search button, and the `?` shortcut sheet.

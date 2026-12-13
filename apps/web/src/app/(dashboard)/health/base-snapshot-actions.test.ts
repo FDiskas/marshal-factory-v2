@@ -5,17 +5,17 @@ import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
-import * as services from "../../services";
+import * as services from "../../../services";
 
 let signedIn: { id: string } | null = null;
 let database: Database | undefined;
 const started: { task: string; args: unknown[]; key: string }[] = [];
 let startFails = false;
 
-mock.module("../../principal", () => ({
+mock.module("../../../principal", () => ({
   requireCan: async () => signedIn ?? redirect("/sign-in"),
 }));
-mock.module("../../services", () => ({
+mock.module("../../../services", () => ({
   ...services,
   db: () => {
     if (!database) throw new Error("the action reached the database");
@@ -74,20 +74,20 @@ describeDb("the dashboard's buildBaseSnapshotAgain action", () => {
 
   test("after three failed builds in a row it starts one build, keyed by the newest failure", async () => {
     const newest = await failBuilds(3);
-    expect(await redirectOf(buildBaseSnapshotAgain())).toBe("/?base=started");
+    expect(await redirectOf(buildBaseSnapshotAgain())).toBe("/health?base=started");
     expect(started).toEqual([{ task: "buildBaseSnapshot", args: [], key: baseBuildAgainKey(newest) }]);
   });
 
   test("while reconcile still retries it starts nothing", async () => {
     await failBuilds(2);
-    expect(await redirectOf(buildBaseSnapshotAgain())).toBe("/");
+    expect(await redirectOf(buildBaseSnapshotAgain())).toBe("/health");
     expect(started).toEqual([]);
   });
 
   test("a start that Render refuses is reported on the page", async () => {
     await failBuilds(3);
     startFails = true;
-    expect(await redirectOf(buildBaseSnapshotAgain())).toBe("/?base=not_started");
+    expect(await redirectOf(buildBaseSnapshotAgain())).toBe("/health?base=not_started");
   });
 
   test("a visitor who is not the owner is sent to sign in", async () => {
