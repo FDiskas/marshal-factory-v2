@@ -128,6 +128,21 @@ try {
   expect((await linkedRow(owner, "slack").innerText()).includes("Linked as Octo Cat"), "Reconnect links the account in the new team");
   expect((await rows("select workspace_id from identity_links where provider = 'slack' and external_id = 'U0OCTO'")) === "T0MOVED", "the link now records the new team");
 
+  const ownerFacts = await rows(`select type || '|' || (payload->>'provider') || '|' || coalesce(payload->>'display_name', '-') from events where stream = 'account:${ownerId}' order by stream_version`);
+  expect(
+    ownerFacts === ["identity.linked|slack|Octo Cat", "identity.unlinked|slack|-", "identity.linked|slack|Octo Cat", "identity.linked|slack|Octo Cat"].join("\n"),
+    "each link, the Disconnect and the Reconnect is one fact on the owner's account stream, and the refused links wrote none",
+    { ownerFacts },
+  );
+  const leaked = await rows("select count(*) from events where stream like 'account:%' and payload::text like '%-token-%'");
+  expect(leaked === "0", "no account fact holds a provider token");
+  await owner.page.goto("/activity");
+  const activity = (await owner.page.getByRole("list", { name: "Activity" }).innerText()).split("\n");
+  expect(activity.some((row) => row.startsWith("octocat linked an account")) && activity.includes("Slack · Octo Cat"), "/activity shows octocat linked an account, with the provider and name");
+  expect(activity.some((row) => row.startsWith("octocat disconnected an account")), "/activity shows the Disconnect");
+  expect(activity.some((row) => row.startsWith("hubot linked an account")) && activity.includes("Linear · Hubot"), "/activity shows hubot's own Linear link under hubot");
+  await owner.capture("11-activity-links", "main");
+
   visitor = await openDashboard("account-links-visitor", { as: "anonymous" });
   await visitor.page.goto("/account#linked-accounts");
   const landed = new URL(visitor.page.url());

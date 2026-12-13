@@ -1,5 +1,5 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/threads/index.ts@21ce196
-import { AttemptNumber, CommandId, GITHUB_LOGIN, JobId, RepoFullName, Source, TurnId } from "@factory/core";
+import { AttemptNumber, CommandId, ConnectedSource, GITHUB_LOGIN, JobId, RepoFullName, Source, TurnId } from "@factory/core";
 import { z } from "zod";
 
 const ID = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,199}$/;
@@ -17,7 +17,9 @@ export type StreamKey =
   | { kind: "command"; job: JobId; attempt: AttemptNumber; command: CommandId }
   | { kind: "member"; login: string }
   | { kind: "settings" }
-  | { kind: "repo"; repo: RepoFullName };
+  | { kind: "repo"; repo: RepoFullName }
+  | { kind: "account"; userId: string }
+  | { kind: "source"; source: ConnectedSource };
 
 export const jobStream = (job: JobId) => `job:${job}`;
 export const attemptStream = (job: JobId, attempt: AttemptNumber) => `attempt:${job}#${attempt}`;
@@ -27,11 +29,15 @@ export const commandStream = (job: JobId, attempt: AttemptNumber, command: Comma
 export const memberStream = (login: string) => `member:${login}`;
 export const SETTINGS_STREAM = "settings:workspace";
 export const repoStream = (repo: RepoFullName) => `repo:${repo}`;
+export const accountStream = (userId: string) => `account:${userId}`;
+export const sourceStream = (source: ConnectedSource) => `source:${source}`;
+
+const USER_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 export class InvalidStream extends Error {
   override readonly name = "InvalidStream";
   constructor(readonly stream: string) {
-    super(`${JSON.stringify(stream.slice(0, 200))} is not a job, attempt, turn, delivery, command, member, settings or repo stream`);
+    super(`${JSON.stringify(stream.slice(0, 200))} is not a job, attempt, turn, delivery, command, member, settings, repo, account or source stream`);
   }
 }
 
@@ -78,6 +84,14 @@ export function parseStream(stream: string): StreamKey {
     case "repo": {
       const repo = RepoFullName.safeParse(rest);
       if (repo.success) return { kind: "repo", repo: repo.data };
+      break;
+    }
+    case "account":
+      if (USER_ID.test(rest)) return { kind: "account", userId: rest };
+      break;
+    case "source": {
+      const source = ConnectedSource.safeParse(rest);
+      if (source.success) return { kind: "source", source: source.data };
       break;
     }
   }
