@@ -51,7 +51,6 @@ function issueEvent(payload: LinearPayload): SourceEvent {
   if (state !== "unstarted" || !(relabeled || payload.action === "create" || changed(payload, "stateId"))) return ignore("other_label");
   if (!by) return ignore("bot");
   const task = taskOf(issue.data.title, issue.data.description ?? "");
-  // Only a label newly added retries a failed job, so a failed job's issue can move back to an unstarted state without retrying it.
   return relabeled ? { kind: "file", ref, repo: null, task, by } : { kind: "file", ref, repo: null, task, by, newOnly: true };
 }
 

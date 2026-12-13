@@ -17,12 +17,11 @@ export type IngestRefusal = (typeof INGEST_REFUSALS)[number];
 export const refusalMarker = (reason: IngestRefusal, ref: SourceRef): string => `refused:${reason}:${externalIdOf(ref)}`;
 
 /**
- * withdrawn: a file event's thread is not fileable by the time it is read. stale_filing: the thread's last filing on a
- * failed job is the factory's own or predates the attempt's end, so a late delivery of it retries nothing, or the event
- * files only new jobs. retry_open: a
- * retry of the failed job is already asked for. stale_attempt: the job left the attempt the relabel read. still_filed: a stop event's thread is open
- * and filed again. marking: the factory has not yet put back the label a retry needs. stale_reply: the reply was written
- * before the question was asked.
+ * withdrawn: a file event's thread is not fileable by the time it is read. stale_filing: the event files only new jobs, or
+ * the thread's last filing on a failed job is the factory's own or predates the attempt's end, so a late delivery of it
+ * retries nothing. retry_open: a retry of the failed job is already asked for. stale_attempt: the job left the attempt the
+ * relabel read. still_filed: a stop event's thread is open and filed again. marking: the factory has not yet put back the
+ * label a retry needs. stale_reply: the reply was written before the question was asked.
  */
 export type DropReason =
   | "withdrawn"
