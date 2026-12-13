@@ -1,15 +1,15 @@
 import { cursorText } from "@factory/core";
 import { jobKeyOf, listJobs, listRepos } from "@factory/db";
-import { ChevronDownIcon, KanbanIcon, ListIcon } from "lucide-react";
-import { FilterBar } from "@/components/jobs/filter-bar";
-import { jobsHref, type JobsLayout, jobsLocationOf } from "@/components/jobs/jobs-url";
+import { ChevronDownIcon, ListIcon } from "lucide-react";
+import { FilterMenu, filterScope } from "@/components/jobs/filter-menu";
+import { LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-header";
+import { EmptyPane } from "@/components/jobs/empty-pane";
+import { jobsHref, jobsLocationOf } from "@/components/jobs/jobs-url";
 import { JobsLink, OpenJobHints } from "@/components/jobs/keep-job";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";
 import { KbdHint } from "@/components/kit/kbd-hint";
 import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { jobsViewOf, type SearchParams } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
@@ -19,11 +19,6 @@ import { loadJobPanel } from "./panel-action";
 export const dynamic = "force-dynamic";
 
 const PAGE = 50;
-
-const LAYOUTS: readonly { layout: JobsLayout; label: string; icon: typeof ListIcon }[] = [
-  { layout: "list", label: "List", icon: ListIcon },
-  { layout: "board", label: "Board", icon: KanbanIcon },
-];
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requirePrincipal();
@@ -48,16 +43,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   return (
     <Page
       title="Jobs"
+      trail={filterScope(view.readParams, location.layout)}
       width="full"
       actions={
-        <SegmentedControl size="sm" aria-label="Layout">
-          {LAYOUTS.map(({ layout, label, icon: Icon }) => (
-            <SegmentedControlItem key={layout} aria-current={location.layout === layout ? "page" : undefined} render={<JobsLink href={jobsHref(query, { layout })} scroll={false} />}>
-              <Icon aria-hidden />
-              {label}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        <>
+          <LayoutSwitch layout={location.layout} hrefs={{ list: jobsHref(query, { layout: "list" }), board: jobsHref(query, { layout: "board" }) }} />
+          <FilterMenu location={location} read={view.readParams} choice={view.choice} repos={repos.map((repo) => repo.fullName)} />
+          <NewJobButton />
+        </>
       }
       summary={
         <span className="flex items-center gap-4">
@@ -79,18 +72,14 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         panel={panel?.body ?? null}
         panelOk={panel?.ok ?? false}
         loadPanel={loadJobPanel}
-        filterBar={<FilterBar location={location} read={view.readParams} choice={view.choice} repos={repos.map((repo) => repo.fullName)} />}
         listFooter={
           rows.length === 0 ? (
-            <Empty className="m-4 border">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <ListIcon />
-                </EmptyMedia>
-                <EmptyTitle>No jobs match</EmptyTitle>
-                <EmptyDescription>{view.readParams.size > 0 ? "Clear a filter or pick a longer period." : "Jobs show up here once they are filed."}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <EmptyPane
+              icon={ListIcon}
+              title="No jobs match"
+              body={view.readParams.size > 0 ? "Clear a filter or pick a longer period." : "Jobs show up here once they are filed."}
+              action={view.readParams.size > 0 ? null : <NewJobButton />}
+            />
           ) : view.after !== null || page?.next ? (
             <nav aria-label="Pages" className="flex justify-center gap-2 py-3">
               {view.after !== null ? (

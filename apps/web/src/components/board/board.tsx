@@ -1,13 +1,17 @@
 "use client";
 
 import type { Stage } from "@factory/core";
+import { KanbanIcon } from "lucide-react";
 import { LayoutGroup, MotionConfig } from "motion/react";
 import { useState } from "react";
+import { EmptyPane } from "@/components/jobs/empty-pane";
 import { type BoardFilter, boardColumnsOf } from "@/components/jobs/jobs-model";
 import type { JobsNav } from "@/components/jobs/jobs-nav";
+import { Button } from "@/components/ui/button";
 import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { Column } from "./column";
+import { STAGE_META } from "./stage-meta";
 
 const EVERY_JOB: BoardFilter = { repo: null, harness: null, model: null };
 
@@ -17,20 +21,35 @@ export interface BoardExpansion {
   onExpand: (stage: Stage) => void;
 }
 
+/** Only stages that hold a job get a column; the empty ones fold into one control at the end that shows them. */
 export function Board({ filter = EVERY_JOB, nav, expansion }: { filter?: BoardFilter; nav?: JobsNav; expansion?: BoardExpansion }) {
   const { cards, movedAt, readAt } = useBoard();
   const now = useNow() ?? readAt;
   const [ownExpanded, setOwnExpanded] = useState<ReadonlySet<Stage>>(new Set());
+  const [showEmpty, setShowEmpty] = useState(false);
   const { expanded, onExpand } = expansion ?? { expanded: ownExpanded, onExpand: (stage: Stage) => setOwnExpanded((s) => new Set(s).add(stage)) };
+  const columns = boardColumnsOf(cards, filter);
+  const empty = columns.filter((column) => column.cards.length === 0);
+  const shown = showEmpty ? columns : columns.filter((column) => column.cards.length > 0);
+  const toggle =
+    empty.length === 0 ? null : (
+      <Button variant="ghost" size="xs" className="text-muted-foreground" aria-expanded={showEmpty} title={empty.map((column) => STAGE_META[column.stage].label).join(", ")} onClick={() => setShowEmpty((s) => !s)}>
+        {showEmpty ? "Hide empty stages" : `${empty.length} empty ${empty.length === 1 ? "stage" : "stages"}`}
+      </Button>
+    );
+  if (shown.length === 0) {
+    return <EmptyPane icon={KanbanIcon} title="No jobs on the board" body="Jobs show up here once they are filed, and move across the stages as the agent works." action={toggle} />;
+  }
   return (
-    <section aria-label="Board" className="flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory divide-x overflow-x-auto sm:snap-none">
+    <section aria-label="Board" className="flex min-h-0 min-w-0 flex-1 text-sm snap-x snap-mandatory divide-x overflow-x-auto [scrollbar-width:thin] sm:snap-none">
       <MotionConfig reducedMotion="user">
         <LayoutGroup>
-          {boardColumnsOf(cards, filter).map((column) => (
+          {shown.map((column) => (
             <Column key={column.stage} column={column} expanded={expanded} onExpand={onExpand} now={now} movedAt={movedAt} nav={nav} />
           ))}
         </LayoutGroup>
       </MotionConfig>
+      {toggle ? <div className="flex shrink-0 items-start p-2 pt-2.5">{toggle}</div> : null}
     </section>
   );
 }
