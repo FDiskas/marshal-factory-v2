@@ -1,8 +1,8 @@
 "use client";
 
 import { type BoardCard, JobId, jobPath, type Stage, type StageGroup } from "@factory/core";
-import { useRouter, useSearchParams } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Board } from "@/components/board/board";
 import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
 import { cn } from "@/lib/utils";
@@ -56,20 +56,43 @@ function usePanelKeys(job: JobId | null, fullScreen: (job: JobId) => void) {
   }, [job, fullScreen]);
 }
 
-/** The open job is the live URL's `?job=`, so Back and Forward move the panel with the address bar. */
-function useOpenJob(): [JobId | null, (job: JobId | null, history: "push" | "replace") => void] {
-  const raw = useSearchParams().get("job");
-  const job = useMemo(() => {
-    const parsed = JobId.safeParse(raw);
-    return parsed.success ? parsed.data : null;
-  }, [raw]);
-  // Next keeps useSearchParams in step with the History API, and changing the query this way skips the server render.
+const jobIn = (search: string) => {
+  const parsed = JobId.safeParse(new URLSearchParams(search).get("job"));
+  return parsed.success ? parsed.data : null;
+};
+
+/**
+ * The open job is the workspace's own state, written to `?job=` through the History API, which skips a server render.
+ * A server render (a filter, a new page, a reload) sets it from its request, and Back or Forward from the URL it lands on.
+ * Next syncs useSearchParams with these URL changes a beat later, too late to steer quick key presses, so this state leads.
+ * `landed` is a job the URL opened rather than the list, which the keyboard then starts from.
+ */
+function useOpenJob(selected: JobId | null) {
+  const [job, setJob] = useState(selected);
+  // A fresh object on each landing, so landing twice on one job still counts.
+  const [landed, setLanded] = useState({ job: selected });
+  const [rendered, setRendered] = useState(selected);
+  if (rendered !== selected) {
+    setRendered(selected);
+    setJob(selected);
+    setLanded({ job: selected });
+  }
+  useEffect(() => {
+    const onPopState = () => {
+      const next = jobIn(window.location.search);
+      setJob(next);
+      setLanded({ job: next });
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
   const go = useCallback((next: JobId | null, history: "push" | "replace") => {
+    setJob(next);
     const url = jobsHref(new URLSearchParams(window.location.search), { job: next });
     if (history === "push") window.history.pushState(null, "", url);
     else window.history.replaceState(null, "", url);
   }, []);
-  return [job, go];
+  return { shown: job, landed, go };
 }
 
 /** The panel's body for `shown`: the server's render when the request opened it, otherwise loaded once the walk pauses. */
@@ -108,7 +131,7 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
-  const [shown, go] = useOpenJob();
+  const { shown, landed, go } = useOpenJob(selected);
   const { content, pending } = usePanelContent(shown, selected, panel, loadPanel);
   const fullScreen = useCallback((job: JobId) => router.push(jobPath(job)), [router]);
   usePanelKeys(shown, fullScreen);
@@ -143,14 +166,14 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
     initialActiveId: shown,
     // Only J/K changes the open job. The list changing under it, from a collapsed group, a new page or the live feed, leaves the panel alone.
     onMove: (job) => {
-      if (shown !== null && job !== shown) go(job, "replace");
+      if (shown !== null) go(job, "replace");
     },
     ignore: (event) => event.repeat || (insidePanelBody(event.target) && listCommandOf(event) !== "escape"),
   });
 
   useEffect(() => {
-    if (shown !== null) setActiveId(shown);
-  }, [shown, setActiveId]);
+    if (landed.job !== null) setActiveId(landed.job);
+  }, [landed, setActiveId]);
 
   const nav: JobsNav = {
     selected: shown,

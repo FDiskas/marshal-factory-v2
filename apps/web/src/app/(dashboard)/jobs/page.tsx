@@ -3,7 +3,7 @@ import { jobKeyOf, listJobs, listRepos } from "@factory/db";
 import { ChevronDownIcon, KanbanIcon, ListIcon } from "lucide-react";
 import { FilterBar } from "@/components/jobs/filter-bar";
 import { jobsHref, type JobsLayout, jobsLocationOf } from "@/components/jobs/jobs-url";
-import { JobsLink } from "@/components/jobs/keep-job";
+import { JobsLink, OpenJobHints } from "@/components/jobs/keep-job";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";
 import { KbdHint } from "@/components/kit/kbd-hint";
 import { Page } from "@/components/shell/page";
@@ -65,8 +65,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           <span className="hidden items-center gap-4 lg:flex">
             <KbdHint keys={["J", "K"]} label="move" />
             <KbdHint keys={["Enter"]} label="open" />
-            {location.job ? <KbdHint keys={["Esc"]} label="close" /> : null}
-            {location.job ? <KbdHint keys={["F"]} label="full screen" /> : null}
+            <OpenJobHints />
           </span>
         </span>
       }

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ComponentProps } from "react";
+import { KbdHint } from "@/components/kit/kbd-hint";
 import { jobsHref } from "./jobs-url";
 
 /**
@@ -18,4 +19,14 @@ export function JobsLink({ href, ...props }: Omit<ComponentProps<typeof Link>, "
 export function OpenJobField() {
   const job = useSearchParams().get("job");
   return job ? <input type="hidden" name="job" value={job} /> : null;
+}
+
+export function OpenJobHints() {
+  if (!useSearchParams().get("job")) return null;
+  return (
+    <>
+      <KbdHint keys={["Esc"]} label="close" />
+      <KbdHint keys={["F"]} label="full screen" />
+    </>
+  );
 }
