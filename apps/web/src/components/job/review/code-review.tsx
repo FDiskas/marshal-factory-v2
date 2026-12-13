@@ -14,7 +14,7 @@ import { FileTree } from "./file-tree";
 import { type Anchor, anchorKey, buildTree, lineCodes, numberLines, partners } from "./lines";
 import { type Draft, unsent } from "./message";
 import type { ReviewOffer } from "./offer";
-import { ReviewHeader, type ReviewHeading, ReviewToolbar } from "./review-header";
+import { type HeaderSlot, ReviewHeader, type ReviewHeading, ReviewToolbar } from "./review-header";
 import { ReviewPanel } from "./review-panel";
 import { type Layout, useDrafts, useLayout } from "./stored";
 
@@ -130,15 +130,14 @@ interface CodeReviewProps {
   diff: DiffView;
   offer: ReviewOffer;
   heading: ReviewHeading;
-  /** The job's tab bar, between the header and the toolbar. */
-  nav?: ReactNode;
+  headerSlot?: HeaderSlot;
   /** Read time and Refresh, in the toolbar. */
   tools: ReactNode;
   className?: string;
 }
 
 /** The Diff tab as devl's code review: the job's header with the Review button, a Files changed toolbar, a file tree, files to mark viewed, and line comments kept as drafts until one Review sends them. */
-export function CodeReview({ job, diff, offer, heading, nav, tools, className }: CodeReviewProps) {
+export function CodeReview({ job, diff, offer, heading, headerSlot, tools, className }: CodeReviewProps) {
   const files = diff.files;
   const paths = useMemo(() => files.map((f) => f.path), [files]);
   const hunks = useMemo(
@@ -230,7 +229,7 @@ export function CodeReview({ job, diff, offer, heading, nav, tools, className }:
       if (!pageKey(event)) return;
       const now = latest.current;
       const key = event.key.toLowerCase();
-      const move = key === "j" || key === "]" ? 1 : key === "k" || key === "[" ? -1 : 0;
+      const move = key === "j" ? 1 : key === "k" ? -1 : 0;
       if (event.repeat && move === 0) return;
       if (move !== 0) {
         const at = now.active === null ? -1 : now.paths.indexOf(now.active);
@@ -241,11 +240,6 @@ export function CodeReview({ job, diff, offer, heading, nav, tools, className }:
         return;
       }
       switch (key) {
-        case "escape":
-          if (!now.narrow || !now.treeOpen) return;
-          event.preventDefault();
-          now.setTreeOpen(false);
-          return;
         case "v":
           if (now.active === null) return;
           event.preventDefault();
@@ -279,6 +273,20 @@ export function CodeReview({ job, diff, offer, heading, nav, tools, className }:
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Capture runs before every bubbling window listener, whatever their order, so the /jobs side panel sees the press
+  // as handled and keeps itself open while Escape closes only the drawer.
+  useEffect(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !pageKey(event)) return;
+      const now = latest.current;
+      if (!now.narrow || !now.treeOpen) return;
+      event.preventDefault();
+      now.setTreeOpen(false);
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
   }, []);
 
   useEffect(() => {
@@ -338,6 +346,7 @@ export function CodeReview({ job, diff, offer, heading, nav, tools, className }:
         <ReviewHeader
           heading={heading}
           base={diff.base}
+          slot={headerSlot}
           review={
             <ReviewPanel
               job={job}
@@ -356,7 +365,6 @@ export function CodeReview({ job, diff, offer, heading, nav, tools, className }:
             />
           }
         />
-        {nav}
         <ReviewToolbar>
           <Button type="button" size="icon-sm" variant="ghost" aria-label={treeOpen ? "Hide file tree" : "Show file tree"} aria-pressed={treeOpen} onClick={() => setTreeOpen(!treeOpen)}>
             <PanelLeftIcon />

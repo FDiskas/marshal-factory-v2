@@ -3,7 +3,6 @@
 import { jobActions } from "@factory/core";
 import type { DiffView } from "@factory/driver/lens";
 import { FileDiffIcon } from "lucide-react";
-import type { ReactNode } from "react";
 import { useMe } from "@/components/me";
 import { cn } from "@/lib/utils";
 import { lensUrl, useLensRead, useRefresh } from "../../lens/client";
@@ -11,18 +10,17 @@ import { actsOf, type JobView } from "../../live/timeline";
 import { isLoading, LensSkeleton, ProblemNotice, ReadAt, RefreshButton, onScreen } from "./lens-view";
 import { CodeReview } from "./review/code-review";
 import { reviewOfferOf } from "./review/offer";
-import { ReviewHeader, type ReviewHeading, ReviewToolbar } from "./review/review-header";
+import { type HeaderSlot, ReviewHeader, type ReviewHeading, ReviewToolbar } from "./review/review-header";
 
 interface DiffTabProps {
   job: string;
   view: JobView;
   /** The review header's account of the job. Without one it names the job's title, PR and checks. */
   heading?: ReviewHeading;
-  /** The job's tab bar, placed between the header and the Files changed toolbar. */
-  nav?: ReactNode;
+  headerSlot?: HeaderSlot;
 }
 
-export function DiffTab({ job, view, heading, nav }: DiffTabProps) {
+export function DiffTab({ job, view, heading, headerSlot }: DiffTabProps) {
   const [presses, refresh] = useRefresh();
   const read = useLensRead<DiffView>(lensUrl(job, { kind: "diff" }), presses);
   const answer = onScreen(read);
@@ -38,12 +36,11 @@ export function DiffTab({ job, view, heading, nav }: DiffTabProps) {
     </>
   );
   if (answer?.ok && (answer.value.files.length > 0 || answer.value.omitted > 0)) {
-    return <CodeReview key={`${job}@${answer.value.base}`} job={job} diff={answer.value} offer={offer} heading={head} nav={nav} tools={tools} className={cn(loading && "opacity-60 transition-opacity")} />;
+    return <CodeReview key={`${job}@${answer.value.base}`} job={job} diff={answer.value} offer={offer} heading={head} headerSlot={headerSlot} tools={tools} className={cn(loading && "opacity-60 transition-opacity")} />;
   }
   return (
     <div className="@container flex min-w-0 flex-col text-sm">
-      <ReviewHeader heading={head} base={answer?.ok ? answer.value.base : undefined} />
-      {nav}
+      <ReviewHeader heading={head} base={answer?.ok ? answer.value.base : undefined} slot={headerSlot} />
       <ReviewToolbar>
         <span className="font-medium">Files changed</span>
         <span className="hidden truncate text-xs text-muted-foreground @lg:inline">The work tree against the attempt&apos;s base</span>

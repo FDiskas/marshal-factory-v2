@@ -216,6 +216,48 @@ describe("the review", () => {
     expect(section("src/retry.ts").dataset.active, "past the last draft, N wraps to the first").toBe("true");
   });
 
+  test("[ and ] are left to the sidebar toggle and do not move between files", async () => {
+    window.localStorage.clear();
+    await open();
+    await press("]");
+    expect(section("src/retry.ts").dataset.active).toBe("true");
+    await press("j");
+    await press("[");
+    expect(section("hello.txt").dataset.active).toBe("true");
+  });
+
+  test("on a narrow page Escape closes only the tree drawer, and a window listener added earlier sees the press as handled", async () => {
+    window.localStorage.clear();
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(private readonly report: ResizeObserverCallback) {}
+      observe() {
+        this.report([{ contentRect: { width: 600 } } as ResizeObserverEntry], this as unknown as ResizeObserver);
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    const outer: boolean[] = [];
+    const panelEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") outer.push(event.defaultPrevented);
+    };
+    window.addEventListener("keydown", panelEscape);
+    try {
+      await open();
+      expect(screen().queryByRole("navigation", { name: "Changed files" }), "a narrow review starts with the drawer closed").toBeNull();
+      fireEvent.click(screen().getByRole("button", { name: "Show file tree" }));
+      await settle();
+      expect(tree()).toBeTruthy();
+      await press("Escape");
+      expect(screen().queryByRole("navigation", { name: "Changed files" })).toBeNull();
+      await press("Escape");
+      expect(outer, "the drawer's Escape is handled, a later one with the drawer shut is not").toEqual([true, false]);
+    } finally {
+      window.removeEventListener("keydown", panelEscape);
+      globalThis.ResizeObserver = real;
+    }
+  });
+
   test("code is coloured by its tokens and a text file stays plain, word marks included", async () => {
     window.localStorage.clear();
     await open();

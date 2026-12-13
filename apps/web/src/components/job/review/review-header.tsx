@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import type { ChecksView } from "../../../live/timeline";
 import { ChecksPill } from "../checks";
@@ -13,9 +14,15 @@ export interface ReviewHeading {
   actions: ReactNode;
 }
 
+/**
+ * Where the header renders. The job page passes an element above its tab bar, so the tab bar stays one mounted
+ * instance across tabs and keeps keyboard focus; null while that element is still mounting. Left out, it renders in place.
+ */
+export type HeaderSlot = HTMLElement | null | undefined;
+
 /** devl's review header mapped onto a job. `review` is the Review button, last on the right. */
-export function ReviewHeader({ heading, base, review }: { heading: ReviewHeading; base?: string; review?: ReactNode }) {
-  return (
+export function ReviewHeader({ heading, base, review, slot }: { heading: ReviewHeading; base?: string; review?: ReactNode; slot?: HeaderSlot }) {
+  const header = (
     <header className="flex flex-wrap items-start gap-x-3 gap-y-2 px-4 pt-4 pb-3 @3xl:px-5">
       <div className="min-w-0 flex-[1_1_18rem]">
         <h1 className="font-heading text-lg leading-snug font-semibold tracking-tight text-balance break-words">
@@ -43,6 +50,8 @@ export function ReviewHeader({ heading, base, review }: { heading: ReviewHeading
       </div>
     </header>
   );
+  if (slot === undefined) return header;
+  return slot ? createPortal(header, slot) : null;
 }
 
 /** The sticky `Files changed` bar under the header. It sticks below the page's own sticky header, which `--review-top` measures. */
