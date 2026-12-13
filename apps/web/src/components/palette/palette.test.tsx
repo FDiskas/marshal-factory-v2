@@ -1,8 +1,11 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { afterAll, afterEach, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, expect, jest, mock, test } from "bun:test";
+import { useLayoutEffect } from "react";
 
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+// An SSR test file earlier in the same run can load Base UI without a document, which fixes its layout effect to a no-op and keeps every portal, so every dialog, unmounted.
+mock.module("@base-ui/utils/useIsoLayoutEffect", () => ({ useIsoLayoutEffect: useLayoutEffect }));
 const { act, cleanup, render, waitFor, within } = await import("@testing-library/react");
 const { actionItems, goToItems, jobItems } = await import("./items");
 const { PaletteLayers } = await import("./palette");

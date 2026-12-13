@@ -84,7 +84,7 @@ function PaletteRow({ item }: { item: PaletteItem }) {
   }
 }
 
-const jobName = (item: PaletteItem) => (item.kind === "job" ? `${item.label}, ${item.jobKey}, ${STAGE_META[item.stage].label}` : item.kind === "page" && item.parent ? `${item.parent}: ${item.label}` : item.label);
+const optionName = (item: PaletteItem) => (item.kind === "job" ? `${item.label}, ${item.jobKey}, ${STAGE_META[item.stage].label}` : item.kind === "page" && item.parent ? `${item.parent}: ${item.label}` : item.label);
 
 function CommandPalette({ open, onOpenChange, sources, onRun }: { open: boolean; onOpenChange: (open: boolean) => void; sources: PaletteSources; onRun: (item: PaletteItem) => void }) {
   const [query, setQuery] = useState("");
@@ -116,7 +116,7 @@ function CommandPalette({ open, onOpenChange, sources, onRun }: { open: boolean;
                   <CommandGroupLabel>{group.label}</CommandGroupLabel>
                   <CommandCollection>
                     {(item: PaletteItem) => (
-                      <CommandItem key={`${item.kind}:${item.id}`} value={item} aria-label={jobName(item)} onClick={() => run(item)} className="h-9 gap-2.5 text-[13px]">
+                      <CommandItem key={`${item.kind}:${item.id}`} value={item} aria-label={optionName(item)} onClick={() => run(item)} className="h-9 gap-2.5 text-[13px]">
                         <PaletteRow item={item} />
                       </CommandItem>
                     )}
