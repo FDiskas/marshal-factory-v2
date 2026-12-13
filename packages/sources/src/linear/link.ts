@@ -1,4 +1,4 @@
-import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type SourceNote, type ThreadState } from "@factory/core";
+import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type CommentNote, type ThreadState } from "@factory/core";
 import { listRepos, principalOfExternal, type Queryable } from "@factory/db";
 import { neutralize } from "@factory/github";
 import { type SourceEvent, taskOf, type UserOf } from "../events";
@@ -32,7 +32,7 @@ const LAST_ATTEMPT = `That was the factory's last attempt at this issue, so it c
 
 const quoted = (text: string) => neutralize(text).split("\n").map((line) => `> ${line}`).join("\n");
 
-function noteBody(note: SourceNote, jobUrl: string | null): string {
+function noteBody(note: CommentNote, jobUrl: string | null): string {
   switch (note.kind) {
     case "claimed":
       return [

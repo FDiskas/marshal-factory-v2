@@ -32,16 +32,25 @@ export const SourceNote = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("failed"), stageEventId: z.string().min(1).max(500), text: z.string().max(NOTE_LIMITS.failure), last: z.boolean().optional() }),
   z.strictObject({ kind: z.literal("stopped"), stageEventId: z.string().min(1).max(500), last: z.boolean(), fromThread: z.literal(true).optional() }),
   z.strictObject({ kind: z.literal("pr"), number: z.number().int().positive(), url: z.url().max(300) }),
+  /** Writes no comment and only marks the thread: back to `started` when the pull request is sent back, and to `review` when it returns. */
+  z.strictObject({ kind: z.literal("moved"), stageEventId: z.string().min(1).max(500), to: z.enum(["started", "review"]) }),
   z.strictObject({ kind: z.literal("merged"), number: z.number().int().positive(), url: z.url().max(300) }),
 ]);
 export type SourceNote = z.infer<typeof SourceNote>;
 
-const NOTE_MARK: Readonly<Record<SourceNote["kind"], ThreadState | null>> = { claimed: "started", retried: "working", question: null, pr: "review", failed: "failed", stopped: "stopped", merged: "done" };
+/** A note the link writes as a comment. */
+export type CommentNote = Exclude<SourceNote, { kind: "moved" }>;
+
+const NOTE_MARK: Readonly<Record<CommentNote["kind"], ThreadState | null>> = { claimed: "started", retried: "working", question: null, pr: "review", failed: "failed", stopped: "stopped", merged: "done" };
 
 /** The thread state a note moves its thread to, after the note is written. */
-export const markOf = (note: SourceNote): ThreadState | null => (note.kind === "stopped" && note.fromThread ? "stopped_from_thread" : NOTE_MARK[note.kind]);
+export function markOf(note: SourceNote): ThreadState | null {
+  if (note.kind === "moved") return note.to;
+  return note.kind === "stopped" && note.fromThread ? "stopped_from_thread" : NOTE_MARK[note.kind];
+}
 
-export const writesComment = (note: SourceNote): boolean => !(note.kind === "stopped" && note.fromThread);
+/** The comment a note writes, or null for one that only marks the thread. */
+export const commentOf = (note: SourceNote): CommentNote | null => (note.kind === "moved" || (note.kind === "stopped" && note.fromThread) ? null : note);
 
 export const Effect = z.discriminatedUnion("op", [
   z.strictObject({
@@ -124,6 +133,7 @@ function noteTail(note: SourceNote): string {
       return note.questionId;
     case "failed":
     case "stopped":
+    case "moved":
       return `${note.kind}:${note.stageEventId}`;
     case "pr":
       return `pr:${note.number}`;

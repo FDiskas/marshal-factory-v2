@@ -1,4 +1,4 @@
-import type { Actor, ExternalSource, JobId, RefOf, RepoFullName, SourceNote, SourceRef, ThreadState } from "@factory/core";
+import type { Actor, CommentNote, ExternalSource, JobId, RefOf, RepoFullName, SourceRef, ThreadState } from "@factory/core";
 import type { SourceEvent, SourceUser, UserOf } from "./events";
 import type { IngestRefusal } from "./ingest";
 
@@ -55,7 +55,7 @@ export interface SourceLink<S extends ExternalSource = ExternalSource> {
   /** Writes or edits the one comment `marker` names on the thread, so a repeat edits instead of posting twice. `since` bounds the search as in `NoteContext`. */
   post(ref: SourceRef, marker: string, body: string, since?: Date | null): Promise<Posted>;
   /** Writes a job's note in the source's own words, under `marker` as `post` does. */
-  note(ref: SourceRef, marker: string, note: SourceNote, context: NoteContext): Promise<Posted>;
+  note(ref: SourceRef, marker: string, note: CommentNote, context: NoteContext): Promise<Posted>;
   /** Moves the thread to the state the job implies. A repeat writes nothing. */
   mark(ref: SourceRef, state: ThreadState): Promise<void>;
   refusal(reason: IngestRefusal, ref: SourceRef): string;
@@ -74,7 +74,7 @@ export interface LinkImpl<S extends ExternalSource> {
   verify(user: UserOf<S>, ref: RefOf<S>, act: SourceAct): Promise<Actor | null>;
   current(ref: RefOf<S>): Promise<SourceThread>;
   post(ref: RefOf<S>, marker: string, body: string, since?: Date | null): Promise<Posted>;
-  note(ref: RefOf<S>, marker: string, note: SourceNote, context: NoteContext): Promise<Posted>;
+  note(ref: RefOf<S>, marker: string, note: CommentNote, context: NoteContext): Promise<Posted>;
   mark(ref: RefOf<S>, state: ThreadState): Promise<void>;
   refusal(reason: IngestRefusal, ref: RefOf<S>): string;
   lastFiled?(ref: RefOf<S>): Promise<{ at: Date; by: SourceUser; bot: boolean } | null>;

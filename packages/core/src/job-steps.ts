@@ -761,9 +761,14 @@ const failureOf = (v: EffectView): string | null => {
   return null;
 };
 
+const SENT_BACK: ReadonlySet<StoredCause> = new Set(["conflict", "changes", "ci_failed"]);
+
+const sentBackBefore = (p: JobProgress) => [...p.effects.values()].some((v) => v.effect.op === "source_note" && v.effect.note.kind === "moved" && v.effect.note.to === "started");
+
 /**
  * In the order the thread should read them: the claim on attempt 1 or the retry on a later one, the question while it
- * waits, the pull request while it is open, then how the attempt ended. After a merge the pull request note is wanted
+ * waits, the pull request while it is open, a move back to started when the pull request is sent back and to review when
+ * it returns, then how the attempt ended. After a merge the pull request note is wanted
  * only once it has started, so it never lands after the merge note. A failure says why. A stop the person made from the
  * thread writes no comment, since they already know, and only marks the thread. A merge links its pull request.
  */
@@ -777,6 +782,8 @@ function wantedNotes(p: JobProgress): SourceNote[] {
   const prNote = p.pr ? ({ kind: "pr", number: p.pr.number, url: p.pr.url } as const) : null;
   if (prNote && (p.job.stage === "pr" || (p.job.stage === "merged" && p.effects.has(noteEffectId(p.job.id, prNote))))) notes.push(prNote);
   const stageEventId = p.job.stageEventId;
+  if (stageEventId && p.job.stageCause && SENT_BACK.has(p.job.stageCause)) notes.push({ kind: "moved", stageEventId, to: "started" });
+  if (stageEventId && p.job.stage === "pr" && sentBackBefore(p)) notes.push({ kind: "moved", stageEventId, to: "review" });
   const last = p.attempt.n >= MAX_ATTEMPTS;
   if (p.job.stage === "failed" && stageEventId) {
     if (p.job.stageCause !== "stop") {
