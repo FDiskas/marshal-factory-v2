@@ -1,11 +1,13 @@
 "use client";
 
 import { computeUsd, SPEND_SERIES_MAX, type SpendBucket } from "@factory/core";
-import { MotionConfig, motion } from "motion/react";
-import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { formatUsd } from "@/live/format";
 import { cn } from "@/lib/utils";
+import { Roll } from "./roll";
+import { BUCKET_TEXT, tickIndexes, tickLabel } from "./spend-buckets";
 
 export interface SpendPoint {
   start: number;
@@ -21,172 +23,388 @@ export interface SpendChartSeries {
   clipped: boolean;
 }
 
-type Metric = "model" | "compute" | "turns";
+type View = "spend" | "turns";
+type LineId = "model" | "compute" | "turns";
 
-const METRICS: Record<Metric, { label: string; zero: string; valueOf: (p: SpendPoint, usdPerHour: number) => number; format: (n: number) => string; readout: (p: SpendPoint, usdPerHour: number) => string }> = {
-  model: { label: "Model spend", zero: "$0", valueOf: (p) => p.modelUsd ?? 0, format: (n) => formatUsd(n), readout: (p) => (p.modelUsd === null ? "no price" : formatUsd(p.modelUsd)) },
-  compute: { label: "Compute estimate", zero: "$0", valueOf: (p, rate) => computeUsd(p.computeSeconds, rate), format: formatCompute, readout: (p, rate) => formatCompute(computeUsd(p.computeSeconds, rate)) },
-  turns: { label: "Turns", zero: "0", valueOf: (p) => p.turns, format: (n) => String(n), readout: (p) => String(p.turns) },
-};
+interface ChartLine {
+  id: LineId;
+  name: string;
+  color: string;
+  valueOf: (p: SpendPoint, usdPerHour: number) => number;
+  readout: (p: SpendPoint, usdPerHour: number) => string;
+}
 
 function formatCompute(n: number) {
   return n === 0 ? "$0.00" : n < 0.01 ? "<$0.01" : `~${formatUsd(n)}`;
 }
 
-const BUCKET_TEXT: Record<SpendBucket, { one: string; many: string; column: string; label: (start: number) => string }> = {
-  day: { one: "day", many: "days", column: "Day", label: (start) => new Date(start).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }) },
-  week: { one: "week", many: "weeks", column: "Week", label: (start) => `Week of ${new Date(start).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}` },
-  month: { one: "month", many: "months", column: "Month", label: (start) => new Date(start).toLocaleDateString("en-US", { month: "short", year: "numeric", timeZone: "UTC" }) },
+const unpriced = (p: SpendPoint) => p.modelUsd === null && p.turns > 0;
+
+const LINES: Record<LineId, ChartLine> = {
+  model: { id: "model", name: "Model spend", color: "var(--color-chart-1)", valueOf: (p) => p.modelUsd ?? 0, readout: (p) => (unpriced(p) ? "no price" : p.modelUsd === null ? "$0.00" : formatUsd(p.modelUsd)) },
+  compute: { id: "compute", name: "Compute estimate", color: "var(--color-chart-2)", valueOf: (p, rate) => computeUsd(p.computeSeconds, rate), readout: (p, rate) => formatCompute(computeUsd(p.computeSeconds, rate)) },
+  turns: { id: "turns", name: "Turns", color: "var(--color-chart-1)", valueOf: (p) => p.turns, readout: (p) => String(p.turns) },
 };
 
-const tickLabel = (bucket: SpendBucket, start: number) => (bucket === "week" ? BUCKET_TEXT.day.label(start) : BUCKET_TEXT[bucket].label(start));
+const VIEWS: Record<View, { label: string; lines: LineId[] }> = {
+  spend: { label: "Spend", lines: ["model", "compute"] },
+  turns: { label: "Turns", lines: ["turns"] },
+};
 
-/** The first, middle and last bucket, each once. */
-export const tickIndexes = (count: number) => [...new Set([0, Math.floor((count - 1) / 2), Math.max(0, count - 1)])];
-
-const SPRING = { type: "spring", duration: 0.3, bounce: 0 } as const;
-const HEIGHT = 168;
-const PAD = { l: 44, r: 4, t: 14, b: 20 };
-
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(0);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry?.contentRect.width ?? 0));
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
+function axisUsd(v: number) {
+  if (v === 0) return "$0";
+  if (v >= 1000) return `$${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v)}`;
+  return `$${Number(v >= 1 ? v.toFixed(2) : v.toPrecision(2))}`;
 }
 
-/** A monochrome bar per UTC day, week or month. Bars take focus one at a time (arrow keys move it) and a tap or focus shows the same readout as a hover. The hidden table carries the same numbers for screen readers. */
+/** What the visible spend lines add up to. `no price` only when the model line stands alone and turns ran without one. */
+function spendReadout(modelUsd: number | null, turns: number, compute: number, show: ReadonlySet<LineId>) {
+  if (show.has("model") && !show.has("compute") && modelUsd === null && turns > 0) return "no price";
+  const usd = (show.has("model") ? (modelUsd ?? 0) : 0) + (show.has("compute") ? compute : 0);
+  return show.has("compute") && compute > 0 ? formatCompute(usd) : formatUsd(usd);
+}
+
+const HEIGHT = 168;
+const PAD_TOP = 10;
+const PAD_BOTTOM = 22;
+const AXIS = 44;
+const SAMPLES = 180;
+
+function sampleCurve(values: number[], count: number) {
+  const n = values.length;
+  if (n === 0) return [];
+  if (n === 1) return Array.from({ length: count }, () => values[0] ?? 0);
+  const at = (i: number) => values[Math.max(0, Math.min(n - 1, i))] ?? 0;
+  return Array.from({ length: count }, (_, k) => {
+    const u = (k / (count - 1)) * (n - 1);
+    const i = Math.min(n - 2, Math.floor(u));
+    const s = u - i;
+    const p0 = at(i - 1);
+    const p1 = at(i);
+    const p2 = at(i + 1);
+    const p3 = at(i + 2);
+    return 0.5 * (2 * p1 + (-p0 + p2) * s + (2 * p0 - 5 * p1 + 4 * p2 - p3) * s * s + (-p0 + 3 * p1 - 3 * p2 + p3) * s * s * s);
+  });
+}
+
+function niceStep(raw: number) {
+  const pow = 10 ** Math.floor(Math.log10(raw));
+  const unit = raw / pow;
+  return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 2.5 ? 2.5 : unit <= 5 ? 5 : 10) * pow;
+}
+
+/** devl's metric card over the spend series core returns: one UTC day, week or month per point. The pointer, a tap or the arrow keys scrub a bucket; an unpriced bucket reads `no price` and gets a hollow mark on the baseline. The hidden table carries the same numbers for screen readers. */
 export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; usdPerHour: number }) {
   const { bucket, points, firstPartial, clipped } = series;
-  const [metric, setMetric] = useState<Metric>(() => (Object.keys(METRICS) as Metric[]).find((m) => points.some((p) => METRICS[m].valueOf(p, usdPerHour) > 0)) ?? "model");
-  // Hover wins while the pointer is over a bar; otherwise the keyboard-focused or tapped bar keeps the readout.
-  const [hovered, setHovered] = useState<number | null>(null);
-  const [selected, setSelected] = useState<number | null>(null);
-  const active = hovered ?? selected;
-  const [ref, width] = useWidth();
-  const svgRef = useRef<SVGSVGElement>(null);
-  const { label, zero, valueOf, format, readout } = METRICS[metric];
-  const text = BUCKET_TEXT[bucket];
-  const values = points.map((p) => valueOf(p, usdPerHour));
-  const max = Math.max(...values, 0);
-  const top = max > 0 ? max : 1;
-  const plotW = Math.max(0, width - PAD.l - PAD.r);
-  const base = HEIGHT - PAD.b;
-  const slot = points.length > 0 ? plotW / points.length : 0;
-  const barW = Math.max(1, Math.min(18, slot * 0.6));
-  const y = (v: number) => PAD.t + (1 - v / top) * (base - PAD.t);
-  const total = values.reduce((sum, v) => sum + v, 0);
-  const unpriced = metric === "model" && points.every((p) => p.modelUsd === null);
-  const focused = active === null ? null : points[active];
-  const ticks = tickIndexes(points.length);
-  const notes = [clipped && `newest ${SPEND_SERIES_MAX} months shown`, firstPartial && `first ${text.one} partial`].filter(Boolean);
-  const tabStop = selected ?? points.length - 1;
+  const reduce = useReducedMotion();
+  const uid = useId().replace(/:/g, "");
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(420);
+  const [view, setView] = useState<View>("spend");
+  const [hidden, setHidden] = useState<ReadonlySet<LineId>>(() => new Set());
+  const [active, setActive] = useState<number | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const [scrubbing, setScrubbing] = useState(false);
 
-  const moveFocus = (event: KeyboardEvent<SVGGElement>, i: number) => {
-    const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: points.length - 1 }[event.key];
-    if (next === undefined || next < 0 || next >= points.length) return;
-    event.preventDefault();
-    svgRef.current?.querySelectorAll<SVGGElement>("[data-bar]")[next]?.focus();
-  };
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([entry]) => setWidth(Math.max(200, entry?.contentRect.width ?? 0)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const text = BUCKET_TEXT[bucket];
+  const n = points.length;
+  const lines = VIEWS[view].lines.map((id) => LINES[id]);
+  const shown = new Set(lines.filter((l) => !hidden.has(l.id)).map((l) => l.id));
+  const usd = view === "spend";
+  const fmtAxis = usd ? axisUsd : (v: number) => String(Number(v.toPrecision(3)));
+
+  const plotW = width - AXIS;
+  const plotH = HEIGHT - PAD_TOP - PAD_BOTTOM;
+  const rawMax = Math.max(0, ...points.flatMap((p) => lines.filter((l) => shown.has(l.id)).map((l) => l.valueOf(p, usdPerHour)))) || 1;
+  const step = usd ? niceStep(rawMax / 3) : Math.max(1, niceStep(rawMax / 3));
+  const max = Math.ceil((rawMax * 1.08) / step) * step;
+  const xAt = (i: number) => AXIS + (n === 1 ? plotW / 2 : (i / Math.max(1, n - 1)) * plotW);
+  const yAt = (v: number) => PAD_TOP + plotH - (Math.max(0, Math.min(max, v)) / max) * plotH;
+
+  const paths = lines.map((l) => {
+    const ys = sampleCurve(
+      points.map((p) => l.valueOf(p, usdPerHour)),
+      SAMPLES,
+    );
+    const line = ys.map((v, k) => `${k ? "L" : "M"}${(AXIS + (k / (SAMPLES - 1)) * plotW).toFixed(2)} ${yAt(v).toFixed(2)}`).join(" ");
+    return { line, area: `${line} L${(AXIS + plotW).toFixed(2)} ${PAD_TOP + plotH} L${AXIS} ${PAD_TOP + plotH} Z` };
+  });
+
+  const sumOf = (l: ChartLine) => points.reduce((sum, p) => sum + l.valueOf(p, usdPerHour), 0);
+  const filled = lines.filter((l) => shown.has(l.id)).reduce<ChartLine | null>((best, l) => (best === null || sumOf(l) > sumOf(best) ? l : best), null);
+  const readoutAt = (p: SpendPoint) => (usd ? spendReadout(p.modelUsd, p.turns, computeUsd(p.computeSeconds, usdPerHour), shown) : String(p.turns));
+  const modelSum = points.some((p) => p.modelUsd !== null) ? points.reduce((s, p) => s + (p.modelUsd ?? 0), 0) : null;
+  const turnSum = points.reduce((s, p) => s + p.turns, 0);
+  const computeSum = points.reduce((s, p) => s + computeUsd(p.computeSeconds, usdPerHour), 0);
+  const focused = active === null ? null : points[active];
+  const headline = focused ? readoutAt(focused) : usd ? spendReadout(modelSum, turnSum, computeSum, shown) : String(turnSum);
+  const notes = [clipped && `newest ${SPEND_SERIES_MAX} months shown`, firstPartial && `first ${text.one} partial`].filter(Boolean);
+  const caption = focused ? `${text.label(focused.start)}, UTC` : `${n} ${n === 1 ? text.one : text.many}, UTC${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
+  const gridValues = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+  const xLabels = tickIndexes(n);
+  const unpricedMarks = usd && shown.has("model") ? points.flatMap((p, i) => (unpriced(p) ? [i] : [])) : [];
+  const spring = reduce ? { duration: 0 } : { type: "spring" as const, stiffness: 260, damping: 30 };
+  const title = `${VIEWS[view].label} by ${text.one}`;
+
+  function onPointerMove(e: PointerEvent<HTMLDivElement>) {
+    if (n === 0) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left - AXIS;
+    setScrubbing(true);
+    setActive(Math.max(0, Math.min(n - 1, Math.round((x / plotW) * (n - 1)))));
+  }
+
+  function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
+    if (n === 0) return;
+    let next: number | null = null;
+    if (e.key === "ArrowRight") next = Math.min(n - 1, (active ?? -1) + 1);
+    else if (e.key === "ArrowLeft") next = Math.max(0, (active ?? n) - 1);
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = n - 1;
+    else if (e.key === "Escape") {
+      setActive(null);
+      return;
+    } else return;
+    e.preventDefault();
+    setScrubbing(true);
+    setActive(next);
+    const p = points[next];
+    if (!p) return;
+    setAnnounce(
+      `${text.label(p.start)}: ${lines
+        .filter((l) => shown.has(l.id))
+        .map((l) => `${l.name} ${l.readout(p, usdPerHour)}`)
+        .join(", ")}`,
+    );
+  }
+
+  const tipLeft = active === null ? 0 : xAt(active);
+  const flip = tipLeft > width * 0.58;
 
   return (
-    <section aria-label="Spend over time" className="flex flex-col gap-3 rounded-xl border p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-col">
-          <h2 className="font-medium text-sm">{`${label} by ${text.one}`}</h2>
-          <p className="text-muted-foreground text-xs tabular-nums">
-            {focused ? `${text.label(focused.start)}: ${readout(focused, usdPerHour)}` : `${unpriced ? "No price" : format(total)} over ${points.length} ${points.length === 1 ? text.one : text.many}, UTC${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`}
-          </p>
+    <section aria-label="Spend over time" className="w-full rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <h2 className="text-muted-foreground text-sm">{title}</h2>
+          <Roll className="font-semibold text-3xl tracking-tight" instant={scrubbing} text={headline} />
+          <div className="flex items-center gap-2 text-xs">
+            {usd && shown.has("compute") ? <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">Estimate</span> : null}
+            <AnimatePresence initial={false} mode="popLayout">
+              <motion.span
+                animate={{ opacity: 1, y: 0 }}
+                className="text-muted-foreground tabular-nums"
+                exit={{ opacity: 0, y: -4 }}
+                initial={{ opacity: 0, y: 4 }}
+                key={view}
+                transition={{ duration: reduce || scrubbing ? 0 : 0.15, ease: "easeOut" }}
+              >
+                {caption}
+              </motion.span>
+            </AnimatePresence>
+          </div>
         </div>
-        <Tabs value={metric} onValueChange={(value) => setMetric(value as Metric)}>
+        <Tabs
+          onValueChange={(v) => {
+            setScrubbing(false);
+            setView(v as View);
+            setActive(null);
+          }}
+          value={view}
+        >
           <TabsList aria-label="Chart metric">
-            {(Object.keys(METRICS) as Metric[]).map((m) => (
-              <TabsTab key={m} value={m} className="text-xs sm:text-xs">
-                {METRICS[m].label}
+            {(Object.keys(VIEWS) as View[]).map((v) => (
+              <TabsTab className="px-2 text-muted-foreground text-xs sm:text-xs" key={v} value={v}>
+                {VIEWS[v].label}
               </TabsTab>
             ))}
           </TabsList>
         </Tabs>
       </div>
-      <div ref={ref} className="relative w-full" style={{ height: HEIGHT }}>
-        {width > 0 ? (
-          <MotionConfig reducedMotion="user">
-            <svg
-              ref={svgRef}
-              role="group"
-              aria-label={`${label} by ${text.one}`}
-              width={width}
-              height={HEIGHT}
-              className="absolute inset-0 overflow-visible"
-              onMouseLeave={() => setHovered(null)}
-              onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSelected(null);
-              }}
-            >
-              <g aria-hidden>
-                {[0, 0.5, 1].map((t) => (
-                  <g key={t}>
-                    <line className={t === 0 ? "stroke-border" : "stroke-border/56"} x1={PAD.l} x2={width - PAD.r} y1={y(top * t)} y2={y(top * t)} />
-                    <text className="fill-muted-foreground text-[10px] tabular-nums" dominantBaseline="middle" textAnchor="end" x={PAD.l - 6} y={y(top * t)}>
-                      {t === 0 ? zero : max > 0 ? format(top * t) : ""}
-                    </text>
-                  </g>
-                ))}
-              </g>
-              {points.map((p, i) => {
-                const cx = PAD.l + slot * i + slot / 2;
-                const v = values[i] ?? 0;
-                const h = v > 0 ? Math.max(2, base - y(v)) : 0;
-                return (
-                  <g
-                    key={p.start}
-                    data-bar
-                    role="img"
-                    tabIndex={i === tabStop ? 0 : -1}
-                    aria-label={`${text.label(p.start)}: ${readout(p, usdPerHour)}`}
-                    className="group/bar cursor-default outline-none"
-                    onMouseEnter={() => setHovered(i)}
-                    onFocus={() => setSelected(i)}
-                    onClick={() => setSelected(i)}
-                    onKeyDown={(event) => moveFocus(event, i)}
-                  >
-                    <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={base - PAD.t} className="fill-transparent" />
-                    <rect x={PAD.l + slot * i + 0.5} y={PAD.t - 4} width={Math.max(0, slot - 1)} height={base - PAD.t + 4} rx={3} className="fill-none stroke-ring stroke-2 opacity-0 group-focus-visible/bar:opacity-100" />
-                    <motion.rect
-                      x={cx - barW / 2}
-                      width={barW}
-                      rx={Math.min(2, barW / 2)}
+
+      <div
+        aria-label={`${title}, UTC. Use the arrow keys to inspect each ${text.one}.`}
+        className="relative mt-4 cursor-crosshair touch-pan-y rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onBlur={() => {
+          setActive(null);
+          setScrubbing(false);
+        }}
+        onKeyDown={onKeyDown}
+        onPointerLeave={() => {
+          setActive(null);
+        }}
+        onPointerMove={onPointerMove}
+        ref={wrapRef}
+        role="application"
+        tabIndex={0}
+      >
+        <svg aria-hidden className="block overflow-visible" height={HEIGHT} width={width}>
+          <defs>
+            {lines.map((l) => (
+              <linearGradient id={`${uid}-fill-${l.id}`} key={l.id} x1="0" x2="0" y1="0" y2="1">
+                <stop offset="0%" style={{ stopColor: l.color, stopOpacity: 0.22 }} />
+                <stop offset="100%" style={{ stopColor: l.color, stopOpacity: 0 }} />
+              </linearGradient>
+            ))}
+          </defs>
+
+          {gridValues.map((v) => (
+            <motion.g animate={{ y: yAt(v), opacity: 1 }} initial={{ y: yAt(v), opacity: 0 }} key={`${view}-${v}`} transition={spring}>
+              <line className="stroke-border" strokeDasharray={v === 0 ? undefined : "2 4"} x1={AXIS} x2={width} y1={0} y2={0} />
+              <text className="fill-muted-foreground text-[10px] tabular-nums" dominantBaseline="middle" x={0} y={0}>
+                {fmtAxis(v)}
+              </text>
+            </motion.g>
+          ))}
+
+          {xLabels.map((i, k) => {
+            const p = points[i];
+            if (!p) return null;
+            return (
+              <text className="fill-muted-foreground text-[10px] tabular-nums" key={`${bucket}-${p.start}`} textAnchor={xLabels.length === 1 ? "middle" : k === 0 ? "start" : k === xLabels.length - 1 ? "end" : "middle"} x={xAt(i)} y={HEIGHT - 4}>
+                {tickLabel(bucket, p.start)}
+              </text>
+            );
+          })}
+
+          {lines.map((l, i) => (
+            <motion.path
+              animate={{ d: paths[i]?.area, opacity: filled?.id === l.id ? 1 : 0 }}
+              d={paths[i]?.area}
+              fill={`url(#${uid}-fill-${l.id})`}
+              initial={false}
+              key={`area-${l.id}`}
+              transition={spring}
+            />
+          ))}
+          {lines.map((l, i) => (
+            <motion.path
+              animate={{ d: paths[i]?.line, opacity: shown.has(l.id) ? 1 : 0, pathLength: 1 }}
+              d={paths[i]?.line}
+              fill="none"
+              initial={{ pathLength: 0 }}
+              key={`line-${l.id}`}
+              stroke={l.color}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={i === 0 ? 2 : 1.5}
+              transition={{ ...spring, pathLength: reduce ? { duration: 0 } : { duration: 0.6, ease: [0.23, 1, 0.32, 1] } }}
+            />
+          ))}
+
+          {unpricedMarks.map((i) => (
+            <circle className="fill-card stroke-muted-foreground" cx={xAt(i)} cy={PAD_TOP + plotH} key={`unpriced-${i}`} r={2.5} strokeWidth={1.25} />
+          ))}
+
+          <AnimatePresence>
+            {focused && active !== null ? (
+              <motion.g animate={{ opacity: 1 }} exit={{ opacity: 0 }} initial={{ opacity: 0 }} transition={{ duration: reduce ? 0 : 0.12 }}>
+                <motion.line animate={{ x1: xAt(active), x2: xAt(active) }} className="stroke-foreground/25" initial={false} strokeDasharray="3 3" transition={spring} x1={xAt(active)} x2={xAt(active)} y1={PAD_TOP - 4} y2={PAD_TOP + plotH} />
+                {lines.map((l) =>
+                  shown.has(l.id) ? (
+                    <motion.circle
+                      animate={{ cx: xAt(active), cy: yAt(l.valueOf(focused, usdPerHour)) }}
+                      className="stroke-card"
+                      cx={xAt(active)}
+                      cy={yAt(l.valueOf(focused, usdPerHour))}
+                      fill={l.color}
                       initial={false}
-                      animate={{ y: base - h, height: h }}
-                      transition={SPRING}
-                      className={cn("transition-colors duration-150", active === i ? "fill-foreground" : "fill-foreground/24")}
+                      key={l.id}
+                      r={4}
+                      strokeWidth={2}
+                      transition={spring}
                     />
-                  </g>
-                );
-              })}
-              <g aria-hidden>
-                {ticks.map((i) => {
-                  const p = points[i];
-                  if (!p) return null;
-                  const cx = PAD.l + slot * i + slot / 2;
-                  const anchor = ticks.length > 1 && i === 0 ? "start" : ticks.length > 1 && i === points.length - 1 ? "end" : "middle";
-                  return (
-                    <text key={p.start} className={cn("text-[10px] tabular-nums", active === i ? "fill-foreground" : "fill-muted-foreground")} textAnchor={anchor} x={anchor === "start" ? cx - slot / 2 : anchor === "end" ? cx + slot / 2 : cx} y={HEIGHT - 4}>
-                      {tickLabel(bucket, p.start)}
-                    </text>
-                  );
-                })}
-              </g>
-            </svg>
-          </MotionConfig>
+                  ) : null,
+                )}
+              </motion.g>
+            ) : null}
+          </AnimatePresence>
+        </svg>
+
+        <AnimatePresence>
+          {focused ? (
+            <motion.div
+              animate={{ opacity: 1, scale: 1, x: flip ? tipLeft - 12 : tipLeft + 12 }}
+              className={cn(
+                "pointer-events-none absolute top-0 left-0 z-10 min-w-40 rounded-xl border bg-popover p-2.5 text-popover-foreground text-xs shadow-md/5 transition-[translate] duration-200 ease-out",
+                flip && "-translate-x-full",
+              )}
+              exit={{ opacity: 0, scale: 0.96, transition: { duration: reduce ? 0 : 0.1 } }}
+              initial={{ opacity: 0, scale: 0.96, x: flip ? tipLeft - 12 : tipLeft + 12 }}
+              style={{ originX: flip ? 1 : 0, originY: 0 }}
+              transition={spring}
+            >
+              <div className="mb-1.5 font-medium">{text.label(focused.start)}</div>
+              <div className="flex flex-col gap-1">
+                {lines.map((l) =>
+                  shown.has(l.id) ? (
+                    <div className="flex items-center gap-2" key={l.id}>
+                      <span className="size-2 rounded-full" style={{ background: l.color }} />
+                      <span className="text-muted-foreground">{l.name}</span>
+                      <span className={cn("ms-auto font-medium tabular-nums", l.id === "model" && unpriced(focused) && "font-normal text-muted-foreground")}>{l.readout(focused, usdPerHour)}</span>
+                    </div>
+                  ) : null,
+                )}
+                {usd ? (
+                  <div className="flex items-center gap-2 text-muted-foreground">
+                    <span className="size-2" />
+                    Turns
+                    <span className="ms-auto tabular-nums">{focused.turns}</span>
+                  </div>
+                ) : null}
+              </div>
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
+        <span aria-live="polite" className="sr-only">
+          {announce}
+        </span>
+      </div>
+
+      <div className="mt-3 flex flex-wrap items-center gap-1.5">
+        {lines.map((l) => (
+          <button
+            aria-pressed={shown.has(l.id)}
+            className={cn(
+              "relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs outline-none transition-[opacity,background-color,transform] duration-150 ease-out after:absolute after:-inset-y-0.5 after:inset-x-0 hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-safe:active:scale-[0.97]",
+              !shown.has(l.id) && "opacity-50",
+            )}
+            key={l.id}
+            onClick={() => {
+              setScrubbing(false);
+              setHidden((prev) => {
+                const next = new Set(prev);
+                if (next.has(l.id)) next.delete(l.id);
+                else if (lines.length - next.size > 1) next.add(l.id);
+                return next;
+              });
+            }}
+            type="button"
+          >
+            <motion.span
+              animate={{ scale: shown.has(l.id) ? 1 : 0.5 }}
+              className="size-2 rounded-full"
+              style={{ background: l.color }}
+              transition={reduce ? { duration: 0 } : { type: "spring", duration: 0.25, bounce: 0 }}
+            />
+            {l.name}
+          </button>
+        ))}
+        {unpricedMarks.length > 0 ? (
+          <span className="ms-1 inline-flex items-center gap-1.5 text-muted-foreground text-xs">
+            <span aria-hidden className="size-2 rounded-full border border-muted-foreground" />
+            no price
+          </span>
         ) : null}
       </div>
+
       <table className="sr-only">
         <caption>Spend by UTC {text.one}</caption>
         <thead>
@@ -201,8 +419,8 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
           {points.map((p) => (
             <tr key={p.start}>
               <th scope="row">{text.label(p.start)}</th>
-              <td>{METRICS.model.readout(p, usdPerHour)}</td>
-              <td>{METRICS.compute.readout(p, usdPerHour)}</td>
+              <td>{LINES.model.readout(p, usdPerHour)}</td>
+              <td>{LINES.compute.readout(p, usdPerHour)}</td>
               <td>{p.turns}</td>
             </tr>
           ))}

@@ -1,0 +1,240 @@
+"use client";
+
+import { knownSpendUsd, type SpendLine } from "@factory/core";
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
+import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
+import { ComputePrice, ModelPrice, Tokens } from "@/components/spend-cells";
+import { spendText } from "@/live/format";
+import { cn } from "@/lib/utils";
+
+export interface SpendTableRow {
+  key: string;
+  name: string;
+  line: SpendLine;
+  /** One line per bucket of the page's series. */
+  trend: SpendLine[];
+}
+
+type SortKey = "spend" | "name" | "model" | "compute" | "turns";
+
+const SORT_VALUE: Record<Exclude<SortKey, "name">, (line: SpendLine, usdPerHour: number) => number> = {
+  spend: knownSpendUsd,
+  model: (line) => line.model.usd ?? -1,
+  compute: (line) => line.computeSeconds,
+  turns: (line) => line.turns,
+};
+
+interface Trend {
+  values: number[];
+  labels: string[];
+  readouts: string[];
+}
+
+function Sparkline({ name, trend }: { name: string; trend: Trend }) {
+  const uid = useId().replace(/:/g, "");
+  const reduce = useReducedMotion();
+  const [hover, setHover] = useState<number | null>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(88);
+  const H = 28;
+  useEffect(() => {
+    const parent = boxRef.current?.parentElement;
+    if (!parent) return;
+    const ro = new ResizeObserver(([entry]) => setW(Math.max(40, Math.round(entry?.contentRect.width ?? 0))));
+    ro.observe(parent);
+    return () => ro.disconnect();
+  }, []);
+  const s = trend.values;
+  if (s.length === 0) return null;
+  const min = Math.min(...s);
+  const max = Math.max(...s);
+  const x = (i: number) => (s.length === 1 ? W / 2 : (i / (s.length - 1)) * (W - 4) + 2);
+  const y = (v: number) => H - 3 - ((v - min) / (max - min || 1)) * (H - 6);
+  const line = s.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
+  const stroke = "var(--color-muted-foreground)";
+  const at = hover ?? s.length - 1;
+
+  function onMove(e: PointerEvent<HTMLDivElement>) {
+    const r = e.currentTarget.getBoundingClientRect();
+    setHover(Math.max(0, Math.min(s.length - 1, Math.round(((e.clientX - r.left - 2) / (W - 4)) * (s.length - 1)))));
+  }
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    const cur = hover ?? s.length - 1;
+    const next = e.key === "ArrowLeft" ? cur - 1 : e.key === "ArrowRight" ? cur + 1 : e.key === "Home" ? 0 : e.key === "End" ? s.length - 1 : null;
+    if (e.key === "Escape") return setHover(null);
+    if (next === null) return;
+    e.preventDefault();
+    setHover(Math.max(0, Math.min(s.length - 1, next)));
+  }
+
+  return (
+    <div
+      aria-label={`${name} trend, ${trend.readouts[0] ?? ""} on ${trend.labels[0] ?? ""} to ${trend.readouts.at(-1) ?? ""} on ${trend.labels.at(-1) ?? ""}. Arrow keys to inspect.`}
+      className="relative -my-1 cursor-crosshair rounded-md py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onBlur={() => setHover(null)}
+      onFocus={(e) => e.currentTarget.matches(":focus-visible") && setHover(s.length - 1)}
+      onKeyDown={onKey}
+      onPointerLeave={() => setHover(null)}
+      onPointerMove={onMove}
+      ref={boxRef}
+      role="img"
+      style={{ width: W }}
+      tabIndex={0}
+    >
+      <svg aria-hidden className="block overflow-visible" height={H} width={W}>
+        <defs>
+          <linearGradient id={`${uid}-a`} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" style={{ stopColor: stroke, stopOpacity: 0.18 }} />
+            <stop offset="100%" style={{ stopColor: stroke, stopOpacity: 0 }} />
+          </linearGradient>
+        </defs>
+        <path d={`${line} L${x(s.length - 1)} ${H} L${x(0)} ${H} Z`} fill={`url(#${uid}-a)`} />
+        <motion.path animate={{ pathLength: 1 }} d={line} fill="none" initial={{ pathLength: 0 }} stroke={stroke} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} transition={{ duration: reduce ? 0 : 0.7, ease: [0.23, 1, 0.32, 1] }} />
+        {hover !== null ? <line className="stroke-foreground/20" x1={x(at)} x2={x(at)} y1={0} y2={H} /> : null}
+        <circle className="stroke-card" cx={x(at)} cy={y(s[at] ?? 0)} fill={stroke} r={hover !== null ? 3 : 2.25} strokeWidth={1.5} />
+      </svg>
+      <AnimatePresence>
+        {hover !== null ? (
+          <motion.div
+            animate={{ opacity: 1 }}
+            className="pointer-events-none absolute bottom-full z-20 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md/5"
+            exit={{ opacity: 0, transition: { duration: 0.08 } }}
+            initial={{ opacity: 0 }}
+            style={{ left: x(at) }}
+            transition={{ duration: reduce ? 0 : 0.12 }}
+          >
+            <span className="text-muted-foreground">{trend.labels[at]}</span> <span className="font-medium tabular-nums">{trend.readouts[at]}</span>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+/** devl's sparkline table over one breakdown of the period: a dense row per agent, model or repository with its trend over the page's buckets. The trend is the known spend (model spend with a price plus the compute estimate), or turns when nothing in the table has a price. */
+export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = false, className }: { title: string; noun: { one: string; many: string }; rows: SpendTableRow[]; pointLabels: string[]; usdPerHour: number; mono?: boolean; className?: string }) {
+  const reduce = useReducedMotion();
+  const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "spend", dir: "desc" });
+  const byUsd = rows.some((r) => knownSpendUsd(r.line, usdPerHour) > 0);
+  const unmetered = rows.reduce((n, r) => n + r.line.model.unmeteredTurns, 0);
+
+  const sorted = [...rows].sort((a, b) => {
+    const sign = sort.dir === "asc" ? 1 : -1;
+    if (sort.key === "name") return a.name.localeCompare(b.name) * sign;
+    return (SORT_VALUE[sort.key](a.line, usdPerHour) - SORT_VALUE[sort.key](b.line, usdPerHour)) * sign || rows.indexOf(a) - rows.indexOf(b);
+  });
+
+  const trendOf = (row: SpendTableRow): Trend => ({
+    values: row.trend.map((l) => (byUsd ? knownSpendUsd(l, usdPerHour) : l.turns)),
+    labels: pointLabels,
+    readouts: row.trend.map((l) => (byUsd ? spendText(l, usdPerHour) : `${l.turns} ${l.turns === 1 ? "turn" : "turns"}`)),
+  });
+
+  function toggle(key: SortKey) {
+    setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "name" ? "asc" : "desc" }));
+  }
+
+  const head = (key: SortKey | null, label: string, align: "start" | "end" = "start", extra?: string) => {
+    const on = key !== null && sort.key === key;
+    return (
+      <div aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : key ? "none" : undefined} className={cn("flex", align === "end" ? "justify-end" : "justify-start", extra)} role="columnheader">
+        {key ? (
+          <button
+            className={cn(
+              "-mx-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              on && "text-foreground",
+            )}
+            onClick={() => toggle(key)}
+            type="button"
+          >
+            {label}
+            {on ? sort.dir === "asc" ? <ArrowUpIcon className="size-3" /> : <ArrowDownIcon className="size-3" /> : <ChevronsUpDownIcon className="size-3 opacity-50" />}
+          </button>
+        ) : (
+          <span className="inline-flex h-7 items-center">{label}</span>
+        )}
+      </div>
+    );
+  };
+
+  const cols = "grid grid-cols-[minmax(0,1fr)_48px_88px_32px] items-center gap-x-2.5 @min-[44rem]:grid-cols-[minmax(0,1fr)_160px_96px_80px_64px_48px_80px] @min-[44rem]:gap-x-3";
+  const headingId = `breakdown-${title.toLowerCase().replaceAll(" ", "-")}`;
+
+  return (
+    <section aria-labelledby={headingId} className={cn("@container w-full rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5", className)}>
+      <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          <h2 className="font-medium text-sm" id={headingId}>
+            {title}
+          </h2>
+          <p className="text-muted-foreground text-xs">{byUsd ? "Trend of the model spend plus the compute estimate" : "Trend of the turns, since nothing here has a price"}</p>
+        </div>
+        <div className="flex items-center gap-3 text-muted-foreground text-xs tabular-nums">
+          {unmetered > 0 ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="size-1.5 rounded-full bg-warning" />
+              {unmetered} not metered
+            </span>
+          ) : null}
+          <span>
+            {rows.length} {rows.length === 1 ? noun.one : noun.many}
+          </span>
+        </div>
+      </header>
+
+      <div aria-label={title} className="mt-4 text-xs" role="table">
+        <div className={cn(cols, "mb-1 border-b pb-1.5 text-muted-foreground")} role="row">
+          {head("name", "Name")}
+          {head(null, "Trend")}
+          {head("model", "Model spend", "end", "hidden @min-[44rem]:flex")}
+          {head("model", "Spend", "end", "@min-[44rem]:hidden")}
+          {head("compute", "Compute", "end", "hidden @min-[44rem]:flex")}
+          {head(null, "Tokens", "end", "hidden @min-[44rem]:flex")}
+          {head("turns", "Turns", "end")}
+          {head(null, "Not metered", "end", "hidden @min-[44rem]:flex")}
+        </div>
+        <LayoutGroup>
+          <div role="rowgroup">
+            {sorted.length === 0 ? <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing ran in this period.</p> : null}
+            {sorted.map((r) => (
+              <motion.div
+                className={cn(cols, "relative -mx-2 min-h-11 rounded-lg px-2 py-1.5 text-[13px] transition-colors duration-150 hover:bg-accent/60")}
+                data-key={r.key}
+                key={r.key}
+                layout="position"
+                role="row"
+                transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 40 }}
+              >
+                <div className="min-w-0" role="cell">
+                  <span className={cn("block truncate text-foreground", mono ? "font-mono text-xs" : "font-medium")}>{r.name}</span>
+                </div>
+                <div role="cell">
+                  <Sparkline name={r.name} trend={trendOf(r)} />
+                </div>
+                <div className="flex flex-col items-end text-right tabular-nums" role="cell">
+                  <ModelPrice model={r.line.model} />
+                  <span className="whitespace-nowrap text-[11px] text-muted-foreground @min-[44rem]:hidden">
+                    <ComputePrice seconds={r.line.computeSeconds} /> compute
+                  </span>
+                </div>
+                <div className="hidden justify-end tabular-nums @min-[44rem]:flex" role="cell">
+                  <ComputePrice seconds={r.line.computeSeconds} />
+                </div>
+                <div className="hidden justify-end tabular-nums @min-[44rem]:flex" role="cell">
+                  <Tokens tokens={r.line.model.tokens} />
+                </div>
+                <div className="flex justify-end tabular-nums" role="cell">
+                  {r.line.turns}
+                </div>
+                <div className="hidden justify-end text-muted-foreground tabular-nums @min-[44rem]:flex" role="cell">
+                  {r.line.model.unmeteredTurns}
+                </div>
+              </motion.div>
+            ))}
+          </div>
+        </LayoutGroup>
+      </div>
+    </section>
+  );
+}

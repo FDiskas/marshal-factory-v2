@@ -1,7 +1,8 @@
 import { SANDBOX_USD_PER_HOUR } from "@factory/core";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import { SpendChart, type SpendChartSeries, tickIndexes } from "./spend-chart";
+import { SpendChart, type SpendChartSeries } from "./spend-chart";
+import { tickIndexes } from "./spend-buckets";
 
 const day = Date.UTC(2026, 11, 1);
 const series = (over: Partial<SpendChartSeries>): SpendChartSeries => ({ bucket: "day", points: [], firstPartial: false, clipped: false, ...over });
@@ -31,7 +32,7 @@ test("the day table names an unpriced day no price, not $0, and labels compute a
 
 test("a weekly series says so, and the header notes a partial first bucket and a clipped series", () => {
   const html = renderToString(<SpendChart series={series({ bucket: "week", firstPartial: true, clipped: true, points: [{ start: day, modelUsd: 1, computeSeconds: 0, turns: 1 }] })} usdPerHour={SANDBOX_USD_PER_HOUR} />);
-  expect(html).toContain("Model spend by week");
+  expect(html).toContain("Spend by week");
   expect(html).toContain("Week of Dec 1, 2026");
   expect(html).toContain("newest 92 months shown, first week partial");
 });
