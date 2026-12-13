@@ -38,7 +38,6 @@ export const SourceNote = z.discriminatedUnion("kind", [
 ]);
 export type SourceNote = z.infer<typeof SourceNote>;
 
-/** A note the link writes as a comment. */
 export type CommentNote = Exclude<SourceNote, { kind: "moved" }>;
 
 const NOTE_MARK: Readonly<Record<CommentNote["kind"], ThreadState | null>> = { claimed: "started", retried: "working", question: null, pr: "review", failed: "failed", stopped: "stopped", merged: "done" };
@@ -49,7 +48,6 @@ export function markOf(note: SourceNote): ThreadState | null {
   return note.kind === "stopped" && note.fromThread ? "stopped_from_thread" : NOTE_MARK[note.kind];
 }
 
-/** The comment a note writes, or null for one that only marks the thread. */
 export const commentOf = (note: SourceNote): CommentNote | null => (note.kind === "moved" || (note.kind === "stopped" && note.fromThread) ? null : note);
 
 export const Effect = z.discriminatedUnion("op", [
