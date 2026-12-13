@@ -21,7 +21,7 @@ import { migrate } from "@factory/db/migrate";
 import { NO_LONGER_NEEDED, NOTICE_EVENT, slackRowId } from "@factory/sources";
 import { describeDb, FakeSlack, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { type SlackSyncDeps, slackPlan, slackSync } from "./slack-sync";
 
@@ -268,6 +268,19 @@ describeDb("slackSync", () => {
     await ask("the fresh one");
     await sync();
     expect(slack.posts.map((p) => p.text)).toEqual([expect.stringContaining("Fix the fresh one")]);
+  });
+
+  test("a connection saved before notifications existed starts notifying now, without the backlog", async () => {
+    await pg.db.execute(sql`update source_connections set config = config - 'notifyFrom' where source = 'slack'`);
+    const old = await ask("the old backlog");
+    await setQuestion(old.job, old.turn, "the old backlog", [], new Date(clock.getTime() - 60_000));
+    expect(await sync()).toMatchObject({ kind: "synced", done: 0 });
+    expect((await sourceConfig(pg.db, "slack"))?.config.notifyFrom).toBe(clock.toISOString());
+    later(1_000);
+    await ask("the first new one");
+    expect(await sync()).toMatchObject({ done: 1 });
+    expect(slack.posts.map((p) => p.text)).toEqual([expect.stringContaining("Fix the first new one")]);
+    expect((await sourceConfig(pg.db, "slack"))?.config.notifyFrom, "set once").toBe(new Date(clock.getTime() - 1_000).toISOString());
   });
 
   test("a public channel the app never joined is joined before its history is read, so a crashed post is recovered", async () => {

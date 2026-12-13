@@ -46,15 +46,22 @@ export interface SlackPlan {
 
 const NOTHING: SlackPlan = { items: [], notices: [], ops: [], destination: null };
 
+/** A connection saved before notifications existed has no notifyFrom; it starts notifying at the first plan, without the backlog. */
+async function startNotifying(db: Db, now: Date): Promise<string> {
+  const config = await updateSourceConfig(db, "slack", { notifyFrom: now.toISOString() }, (current) => current.notifyFrom === null);
+  return config.notifyFrom ?? now.toISOString();
+}
+
 export async function slackPlan(db: Db, now: Date): Promise<SlackPlan> {
   const connection = await sourceConfig(db, "slack");
-  if (connection?.state !== "connected" || !connection.config.notifyFrom) return NOTHING;
+  if (connection?.state !== "connected") return NOTHING;
   const destination = await slackDestination(db, connection.config);
   if (destination.kind === "blocked") return { ...NOTHING, destination };
+  const notifyFrom = connection.config.notifyFrom ?? (await startNotifying(db, now));
   const items = inboxOf((await listBoard(db, undefined, now)).map((row) => boardCard(row, now)), now);
   const notices = items.flatMap((item) => slackNoticeOf(item) ?? []);
   const rows = await slackMessageRows(db, notices.map((notice) => notice.key));
-  return { items, notices, ops: planSlack(notices, rows, now, new Date(connection.config.notifyFrom)), destination };
+  return { items, notices, ops: planSlack(notices, rows, now, new Date(notifyFrom)), destination };
 }
 
 export type SlackStop = "rate_limited" | "token" | "destination";
