@@ -27,7 +27,7 @@ import { deleteWarmSnapshots, ensureWarmBuild, type WarmStart } from "../warm/bu
 export const ReconcileInput = z.strictObject({ at: z.iso.datetime({ offset: true }) });
 export type ReconcileInput = z.infer<typeof ReconcileInput>;
 
-/** 38 kicks, 5 recipe reads, 2 warm builds, the Slack sync, and the sources poll or the hourly retention start (never in the same minute) leave 3 of Hobby's 50 root-run starts a minute for web kicks and hints. */
+/** 38 kicks, 5 recipe reads, 2 warm builds, the base snapshot build, the Slack sync, and the sources poll or the hourly retention start (never in the same minute) start at most 48 of Hobby's 50 root runs a minute, which leaves 2 for web kicks and hints. */
 export const RECONCILE = { kicksPerTick: 38, recipeReadsPerTick: 5, warmBuildsPerTick: 2, warmDeletesPerTick: 10, sweepEveryMinutes: 10, pruneEveryMinutes: 60, retentionMinute: 2 } as const;
 
 const LIVE_SANDBOX = SANDBOX_STATUSES.filter((status) => status !== "terminated");
