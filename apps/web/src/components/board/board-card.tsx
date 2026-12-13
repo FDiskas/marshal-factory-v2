@@ -117,7 +117,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
         <span className="ms-auto truncate">{harnessLine({ harness: card.harness, model: card.model ?? null })}</span>
       </span>
       <span className="line-clamp-2 break-words leading-snug">{card.title}</span>
-      <span className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs">
+      <span data-meta className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
         <Status card={card} />
         {card.evidence ? <Evidence line={card.evidence} /> : null}
         {card.pr ? (
@@ -125,7 +125,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
             <GitPullRequestIcon className="size-3" aria-hidden />#{card.pr.number}
           </a>
         ) : null}
-        <span className="ms-auto min-w-0 truncate font-mono text-[11px] text-muted-foreground/72">
+        <span className="ms-auto min-w-0 max-w-full truncate font-mono text-[11px] text-muted-foreground/72">
           <Spend model={card.spend.model} computeSeconds={awakeSeconds(card.spend.awake, now)} suffix={card.attempt > 1 && card.spend.model.usd !== null ? " total" : undefined} />
         </span>
         <span className="shrink-0 tabular-nums" title="Time in this stage">

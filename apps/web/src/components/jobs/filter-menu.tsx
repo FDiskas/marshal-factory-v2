@@ -35,6 +35,16 @@ export function filterScope(read: URLSearchParams, layout: JobsLocation["layout"
 }
 
 /**
+ * The filters the page applies, one entry each. A custom period applies only with both days, as in `jobsViewOf`, and its
+ * from and to count as part of it.
+ */
+export function appliedFilters(read: URLSearchParams, layout: JobsLocation["layout"]): string[] {
+  if (layout !== "list") return BOARD.filter((key) => read.has(key));
+  const customApplies = read.has("from") && read.has("to");
+  return [...read.keys()].filter((key) => key !== "from" && key !== "to" && !(key === "period" && read.get(key) === "custom" && !customApplies));
+}
+
+/**
  * The header's funnel opens a plain GET form, so the filters live in the URL. The board's cards carry no source or claim
  * time, so the board filters on repository, agent and model only.
  */
@@ -42,7 +52,7 @@ export function FilterMenu({ location, read, choice, repos }: { location: JobsLo
   const value = (key: string) => read.get(key) ?? "";
   const list = location.layout === "list";
   const kept = list ? [] : LIST_ONLY.flatMap((key) => (read.has(key) ? [[key, value(key)]] : []));
-  const applied = list ? [...read.keys()].filter((key) => key !== "from" && key !== "to") : BOARD.filter((key) => read.has(key));
+  const applied = appliedFilters(read, location.layout);
   return (
     <FilterPopover active={applied.length}>
       <form action="/jobs" aria-label="Filters" className="flex flex-col gap-2">
