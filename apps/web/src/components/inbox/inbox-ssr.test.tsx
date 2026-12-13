@@ -3,8 +3,8 @@ import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { MeProvider } from "@/components/me";
+import { NavItemBadge } from "@/components/shell/app-shell";
 import { BoardProvider } from "../../live/board-provider";
-import { InboxLink } from "./inbox-link";
 import { InboxList } from "./inbox-list";
 
 const READ_AT = new Date("2026-11-30T12:00:00Z").getTime();
@@ -39,7 +39,7 @@ test("the server HTML counts and lists failed items by the board's read time, so
     <BoardProvider initial={cards} readAt={READ_AT}>
       <MeProvider me={{ actor: ActorId.parse("user:me"), role: "owner" }}>
         <ActorNamesProvider names={{}}>
-          <InboxLink />
+          <NavItemBadge source="inbox" collapsed={false} />
           <InboxList />
         </ActorNamesProvider>
       </MeProvider>

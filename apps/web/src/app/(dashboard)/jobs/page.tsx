@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { jobsViewOf, type SearchParams } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -34,9 +35,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     return query ? `/jobs?${query}` : "/jobs";
   };
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
+    <Page title="Jobs" width="6xl">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Jobs</h1>
         <p className="text-sm text-muted-foreground">Every job, newest claim first. The period filters on each job&apos;s last activity: its last stage move or turn.</p>
       </header>
       <form action="/jobs" aria-label="Filters" className="flex flex-wrap items-end gap-3">
@@ -159,6 +159,6 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           </Button>
         ) : null}
       </nav>
-    </main>
+    </Page>
   );
 }

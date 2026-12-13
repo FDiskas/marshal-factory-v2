@@ -18,6 +18,7 @@ import { db } from "../../../services";
 import { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSecret, setRepositoryEnabled } from "./actions";
 import { type Reach, reachableRepos, sameRepo } from "./reach";
 import { noticeOf } from "./result";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -35,9 +36,8 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
     newestOnboardingJobs(db().db),
   ]);
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Repositories">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Repositories</h1>
         <p className="text-sm text-muted-foreground">The repositories the factory works in. The New job form offers the enabled ones.</p>
       </header>
       {notice ? (
@@ -47,7 +47,7 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
       ) : null}
       <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} />
       <Available repos={registered} reach={reach} />
-    </main>
+    </Page>
   );
 }
 

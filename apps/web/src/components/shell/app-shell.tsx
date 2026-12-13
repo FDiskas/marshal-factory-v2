@@ -1,0 +1,263 @@
+"use client";
+
+import type { Role } from "@factory/core";
+import { ChevronsUpDownIcon, LogOutIcon, MoonIcon, PanelLeftIcon, SunIcon, UserIcon } from "lucide-react";
+import { LayoutGroup, MotionConfig, motion } from "motion/react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useTheme } from "next-themes";
+import { createContext, type ReactElement, type ReactNode, use, useEffect, useState, useTransition } from "react";
+import { signOut } from "@/app/actions";
+import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { Button } from "@/components/ui/button";
+import { Kbd } from "@/components/ui/kbd";
+import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { Sheet, SheetPopup, SheetTitle } from "@/components/ui/sheet";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
+import { useBoard } from "../../live/board-provider";
+import { badgeOf } from "../../live/use-board-feed";
+import { useNow } from "../../live/use-now";
+import { activeHref, type NavBadge, navFor, SIDEBAR_COOKIE } from "./nav";
+
+export type SetupProgress = { done: number; total: number };
+
+const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
+
+const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+
+const Shell = createContext<{ openNav: () => void } | null>(null);
+
+export function useShell() {
+  const shell = use(Shell);
+  if (!shell) throw new Error("useShell needs the dashboard layout's AppShell");
+  return shell;
+}
+
+function RailTip({ collapsed, label, children }: { collapsed: boolean; label: ReactNode; children: ReactElement }) {
+  return (
+    <Tooltip disabled={!collapsed}>
+      <TooltipTrigger render={children} />
+      <TooltipPopup side="right" sideOffset={8}>
+        {label}
+      </TooltipPopup>
+    </Tooltip>
+  );
+}
+
+function useInboxCount() {
+  const board = useBoard();
+  return badgeOf(board, new Date(useNow() ?? board.readAt));
+}
+
+export function NavItemBadge({ source, collapsed }: { source: NavBadge; collapsed: boolean }) {
+  const count = useInboxCount();
+  if (source !== "inbox" || count === 0) return null;
+  return collapsed ? (
+    <span aria-hidden className="absolute top-1.5 left-6 size-1.5 rounded-full bg-primary ring-2 ring-background" />
+  ) : (
+    <span data-inbox-badge={count} className="min-w-5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-5 font-semibold text-primary-foreground tabular-nums">
+      {count}
+    </span>
+  );
+}
+
+function AccountMenu({ login, collapsed }: { login: string; collapsed: boolean }) {
+  const { resolvedTheme, setTheme } = useTheme();
+  const [, startTransition] = useTransition();
+  const dark = resolvedTheme === "dark";
+  const fade = cn("transition-opacity duration-150", collapsed && "pointer-events-none opacity-0");
+  return (
+    <Menu>
+      <MenuTrigger
+        aria-label={`Account menu for ${login}`}
+        className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+      >
+        <Avatar className="size-5 shrink-0">
+          <AvatarFallback className="text-[10px]">{login.slice(0, 1).toUpperCase()}</AvatarFallback>
+        </Avatar>
+        <span className={cn("min-w-0 flex-1 truncate", fade)}>{login}</span>
+        <ChevronsUpDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground", fade)} />
+      </MenuTrigger>
+      <MenuPopup align="start" side="top" className="w-52">
+        <MenuLinkItem render={<Link href="/account" />}>
+          <UserIcon />
+          Account
+        </MenuLinkItem>
+        <MenuItem onClick={() => setTheme(dark ? "light" : "dark")}>
+          {dark ? <SunIcon /> : <MoonIcon />}
+          {dark ? "Light mode" : "Dark mode"}
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem onClick={() => startTransition(() => signOut())}>
+          <LogOutIcon />
+          Sign out
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  );
+}
+
+function SetupCard({ setup }: { setup: SetupProgress }) {
+  const percent = Math.round((setup.done / setup.total) * 100);
+  return (
+    <Link
+      href="/setup"
+      aria-label={`${setup.done} of ${setup.total} steps set up, open the checklist`}
+      data-setup-card
+      className="mx-1.5 mb-2 flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="flex items-center justify-between gap-2">
+        <span className="font-medium text-foreground">Finish setup</span>
+        <span className="text-muted-foreground tabular-nums">
+          {setup.done} of {setup.total} set up
+        </span>
+      </span>
+      <span aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
+        <span className="block h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+      </span>
+    </Link>
+  );
+}
+
+function ToggleTip({ collapsed }: { collapsed: boolean }) {
+  return (
+    <span className="flex items-center gap-1.5">
+      {collapsed ? "Expand" : "Collapse"}
+      <Kbd>[</Kbd>
+    </span>
+  );
+}
+
+interface SidebarProps {
+  role: Role;
+  login: string;
+  setup: SetupProgress | null;
+  collapsed: boolean;
+  onToggle?: () => void;
+  onNavigate?: () => void;
+}
+
+function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: SidebarProps) {
+  const pathname = usePathname();
+  const groups = navFor(role);
+  const active = activeHref(groups, pathname);
+  const inboxCount = useInboxCount();
+  const fade = cn("transition-opacity duration-150", collapsed && "pointer-events-none opacity-0");
+  return (
+    <div className="flex h-full min-h-0 flex-col text-sm whitespace-nowrap">
+      <div className="flex h-11 shrink-0 items-center border-b px-1.5">
+        <Link href="/" onClick={onNavigate} className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-primary text-[11px] font-semibold text-primary-foreground">
+            M
+          </span>
+          <span className={cn("min-w-0 truncate font-medium", fade)}>Marshal Factory</span>
+        </Link>
+      </div>
+      <nav aria-label="Main" className="flex min-h-0 flex-1 flex-col gap-4 overflow-x-hidden overflow-y-auto px-1.5 py-2 [scrollbar-width:thin]">
+        {groups.map((group) => (
+          <div key={group.label} className="flex flex-col gap-px">
+            <div className="relative flex h-6 items-center px-2.5">
+              <span className={cn("text-xs text-muted-foreground", fade)}>{group.label}</span>
+              {collapsed ? <span aria-hidden className="absolute inset-x-3 top-1/2 h-px bg-border" /> : null}
+            </div>
+            {group.items.map(({ href, label, icon: Icon, badge }) => {
+              const on = active === href;
+              const name = badge === "inbox" && inboxCount > 0 ? `${label}, ${inboxCount} need you` : label;
+              return (
+                <RailTip key={href} collapsed={collapsed} label={label}>
+                  <Link
+                    href={href}
+                    onClick={onNavigate}
+                    aria-current={on ? "page" : undefined}
+                    aria-label={name}
+                    className={cn(
+                      "relative flex h-7 items-center gap-2 overflow-hidden rounded-md px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
+                      on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                    )}
+                  >
+                    {on ? <motion.span layoutId="sidebar-active" transition={spring} className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-foreground" /> : null}
+                    <Icon aria-hidden className="size-4 shrink-0" />
+                    <span className={cn("min-w-0 flex-1 truncate", fade)}>{label}</span>
+                    {badge ? <NavItemBadge source={badge} collapsed={collapsed} /> : null}
+                  </Link>
+                </RailTip>
+              );
+            })}
+          </div>
+        ))}
+      </nav>
+      {setup && !collapsed ? <SetupCard setup={setup} /> : null}
+      {onToggle && collapsed ? (
+        <div className="flex h-10 shrink-0 items-center justify-center border-t">
+          <RailTip collapsed label={<ToggleTip collapsed />}>
+            <Button aria-label="Expand sidebar" aria-expanded={false} onClick={onToggle} size="icon-sm" variant="ghost">
+              <PanelLeftIcon />
+            </Button>
+          </RailTip>
+        </div>
+      ) : null}
+      <div className="flex h-10 shrink-0 items-center gap-1 border-t px-1.5">
+        <AccountMenu login={login} collapsed={collapsed} />
+        {onToggle && !collapsed ? (
+          <RailTip collapsed label={<ToggleTip collapsed={false} />}>
+            <Button aria-label="Collapse sidebar" aria-expanded onClick={onToggle} size="icon-sm" variant="ghost">
+              <PanelLeftIcon />
+            </Button>
+          </RailTip>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** The dashboard frame: a hairline sidebar that collapses to an icon rail with `[`, and a sheet in its place below md. Each page fills the column with a `Page`. */
+export function AppShell({ role, login, setup, defaultCollapsed, children }: { role: Role; login: string; setup: SetupProgress | null; defaultCollapsed: boolean; children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(defaultCollapsed);
+  const [navOpen, setNavOpen] = useState(false);
+
+  useEffect(() => {
+    document.cookie = `${SIDEBAR_COOKIE}=${collapsed ? "collapsed" : "expanded"}; path=/; max-age=${60 * 60 * 24 * 365}; samesite=lax`;
+  }, [collapsed]);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "[" || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return;
+      setCollapsed((c) => !c);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const sidebar = { role, login, setup };
+  return (
+    <MotionConfig reducedMotion="user">
+      <Shell value={{ openNav: () => setNavOpen(true) }}>
+        <div className="flex h-dvh min-h-0 w-full overflow-hidden bg-background">
+          <LayoutGroup id="sidebar">
+            <motion.header
+              animate={{ width: collapsed ? 48 : 232 }}
+              initial={false}
+              transition={spring}
+              data-collapsed={collapsed || undefined}
+              className="hidden shrink-0 overflow-hidden border-e md:block"
+            >
+              <Sidebar {...sidebar} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+            </motion.header>
+          </LayoutGroup>
+          <Sheet open={navOpen} onOpenChange={setNavOpen}>
+            <SheetPopup side="left" className="w-64 max-w-[85%] md:hidden">
+              <SheetTitle className="sr-only">Navigation</SheetTitle>
+              <LayoutGroup id="sidebar-sheet">
+                <header className="h-full">
+                  <Sidebar {...sidebar} collapsed={false} onNavigate={() => setNavOpen(false)} />
+                </header>
+              </LayoutGroup>
+            </SheetPopup>
+          </Sheet>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
+        </div>
+      </Shell>
+    </MotionConfig>
+  );
+}

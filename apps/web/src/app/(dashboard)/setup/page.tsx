@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
 import { requireCan } from "../../../principal";
 import { setupSteps } from "../../../setup-steps";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -16,9 +17,8 @@ export default async function SetupPage() {
   const steps = await setupSteps();
   const remaining = setupRemaining(steps);
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Setup">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Setup</h1>
         <p className="text-sm text-muted-foreground" data-setup-remaining={remaining}>
           {remaining === 0 ? "Every step is done. The factory is ready for work." : `Follow the steps in order. ${remaining} ${remaining === 1 ? "step is" : "steps are"} left.`}
         </p>
@@ -41,6 +41,6 @@ export default async function SetupPage() {
           </li>
         ))}
       </ol>
-    </main>
+    </Page>
   );
 }

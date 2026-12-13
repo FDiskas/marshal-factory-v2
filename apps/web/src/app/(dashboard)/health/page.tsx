@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardAction, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { healthReadings } from "../../../health-readings";
 import { requirePrincipal } from "../../../principal";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -205,9 +206,8 @@ export default async function HealthPage() {
   const overall = worstLevel(Object.values(health).map((section) => section.level));
   const fix = (href: string, label: string) => (owner ? <FixLink href={href}>{label}</FixLink> : null);
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Health">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Health</h1>
         <p className="text-sm text-muted-foreground" data-overall={overall}>
           {overall === "ok" ? "Everything the factory needs is working." : "Some parts need attention. Each section says why."}
         </p>
@@ -227,6 +227,6 @@ export default async function HealthPage() {
       <Section id="snapshots" title="Snapshots" description="The base image every sandbox starts from, and each repo's warm snapshot." health={health.snapshots} fix={fix("/repos", "Open Repositories")}>
         <Snapshots r={r} />
       </Section>
-    </main>
+    </Page>
   );
 }
