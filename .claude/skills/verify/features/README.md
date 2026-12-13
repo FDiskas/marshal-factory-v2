@@ -13,7 +13,7 @@ This directory is the maintained source for verifying the dashboard's user-facin
 
 - Navigate with paths relative to `VERIFY_BASE_URL`. Encode job ids with `encodeURIComponent`, because they contain a colon.
 - Use roles and accessible names, as each feature file lists them. Run `bun .claude/skills/verify/scripts/drive.ts <path>` to read the live ARIA tree when a name has changed.
-- The sidebar is the page's `banner` landmark, so scope a nav link with `getByRole("banner").getByRole("link", { name })`. Below the `md` breakpoint it moves into a sheet that `Open navigation` opens. `Sign out` and `Account` (`/settings/account`) sit in the menu that the `Account menu for <login>` button opens. Settings pages scope their section links with `getByRole("navigation", { name: "Settings sections" })`.
+- The sidebar is the page's `banner` landmark, so scope a nav link with `getByRole("banner").getByRole("link", { name })`. Below the `md` breakpoint it moves into a sheet that `Open navigation` opens. `Sign out` and `Account` (`/settings/account`) sit in the menu that the `Account menu for <login>` button opens. The `Inbox` link is named `Inbox, N need you` while N is above 0, and shows N as a blue number (`[data-inbox-badge]`); the collapsed rail shows a dot instead. Settings pages scope their section links with `getByRole("navigation", { name: "Settings sections" })`.
 - Wait on visible text or a role, not on a fixed delay. A turn on the default fixture takes about 30 s at 400 ms per frame.
 - Pair each UI proof with a read through `scripts/db.sh`.
 
@@ -30,7 +30,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 
 ## Features
 
-- [Home](./home.md) covers the stats strip, the `Needs you` and `Running` lists, the recent tasks and the composer's focus keys on `/`.
+- [Home](./home.md) covers the greeting, the repository tray, the recent tasks, the header link to the Inbox and the composer's focus keys on `/`.
 - [New job and live timeline](./new-job.md) covers the composer, the job page header, the live timeline, reloads, the repository setup before turn 1, and the stored events behind each row.
 - [Board](./board.md) covers the stage columns, the job cards and the board's live updates.
 - [Job controls](./job-controls.md) covers Stop, Interrupt, Steer, Take over, Hand back, Retry and the Command, Diff and Files tabs.
@@ -46,7 +46,7 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Workspace settings](./settings.md) covers the Settings area and its section nav, the General section on `/settings`, the `settings` row and its `settings.changed` facts, the New job form's preset and the member's 404.
 - [Spend](./spend.md) covers the model spend, tokens and not metered per turn, and the sandbox compute estimate, on the board card and the job page, and the `/spend` page by agent, model and repository.
 - [Jobs list](./jobs-list.md) covers the `/jobs` list grouped by stage, its filters in the URL, its pages, the job side panel and its keys, and `jobs.claimed_at`.
-- [Base snapshot](./base-snapshot.md) covers the home status row for the base sandbox snapshot and its `Build again` button.
+- [Base snapshot](./base-snapshot.md) covers the owner's base sandbox snapshot row on `/health` and its `Build again` button.
 - [Health](./health.md) covers the `/health` page: sources and their last delivery, provider connections, live sandboxes against the group's limit, the last reconcile tick and sweep, snapshots, and what an owner sees that a member does not.
-- [Setup checklist](./setup.md) covers the `/setup` page, its step states, the sidebar link, the setup card and the home page line.
+- [Setup checklist](./setup.md) covers the `/setup` page, its step states, the sidebar link and the sidebar setup row.
 - [Command palette and shortcut sheet](./palette.md) covers the ⌘K palette (jobs, pages, actions), the sidebar Search button, and the `?` shortcut sheet.

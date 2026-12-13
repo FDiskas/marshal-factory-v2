@@ -2,7 +2,7 @@ import { $ } from "bun";
 import { randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
-import { type Dashboard, openDashboard } from "../scripts/drive";
+import { composerPreset, type Dashboard, openDashboard, repoPill } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
@@ -102,8 +102,8 @@ try {
 
   const presetFor = async () => {
     await page.goto("/");
-    await page.getByRole("combobox", { name: "Repository" }).selectOption(repo);
-    return [await page.getByRole("combobox", { name: "Harness" }).inputValue(), await page.getByRole("combobox", { name: "Model" }).inputValue()];
+    await repoPill(page, repo).click();
+    return composerPreset(page);
   };
   const unconnected = await presetFor();
   expect(Bun.deepEquals(unconnected, ["claude", ""]), "a repo default that is not connected (Codex here) makes the New job form start on a connected harness", { preset: unconnected });
