@@ -2,7 +2,7 @@
 
 import { MESSAGE_TEXT_MAX } from "@factory/core";
 import { ChevronDownIcon, SendIcon, XIcon } from "lucide-react";
-import { type ReactNode, useActionState, useState } from "react";
+import { type ReactNode, type RefObject, useActionState, useRef, useState } from "react";
 import { z } from "zod";
 import { MergeButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { Button } from "@/components/ui/button";
@@ -40,10 +40,12 @@ interface ReviewFormProps {
   /** Called with the drafts the message carried, as it carried them, so drafts added or edited while it was sending stay. */
   onSent: (sent: SentDraft[]) => void;
   close?: ReactNode;
+  /** The summary box, which the popover focuses when it opens. */
+  summaryRef?: RefObject<HTMLTextAreaElement | null>;
 }
 
 /** The summary, the drafts and the two verdicts this job offers: Request changes, sent as one steer, and Merge. */
-export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent, close }: ReviewFormProps) {
+export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent, close, summaryRef }: ReviewFormProps) {
   const [summary, setSummary] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const composed = composeReview(summary, drafts.filter((d) => !gone.has(d.id)));
@@ -75,6 +77,7 @@ export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent,
           <input key={draft.id} type="hidden" name={SENT_FIELD} value={JSON.stringify(draft)} />
         ))}
         <Textarea
+          ref={summaryRef}
           aria-label="Review summary"
           rows={3}
           value={summary}
@@ -148,7 +151,8 @@ export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent,
 }
 
 /** The Review button and its popover. The form stays mounted while the popover is closed, so a half-written summary survives. */
-export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "close"> & { open: boolean; onOpen: (open: boolean) => void }) {
+export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "close" | "summaryRef"> & { open: boolean; onOpen: (open: boolean) => void }) {
+  const summary = useRef<HTMLTextAreaElement>(null);
   return (
     <Popover open={open} onOpenChange={onOpen}>
       <PopoverTrigger render={<Button type="button" size="sm" className="press" />}>
@@ -158,9 +162,10 @@ export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "cl
         ) : null}
         <ChevronDownIcon className={cn("transition-transform duration-200", open && "rotate-180")} />
       </PopoverTrigger>
-      <PopoverPopup align="end" portalProps={{ keepMounted: true }} className="w-[min(26rem,calc(100vw-2rem))]">
+      <PopoverPopup align="end" initialFocus={summary} portalProps={{ keepMounted: true }} className="w-[min(24rem,calc(100vw-2rem))] rounded-2xl">
         <ReviewForm
           {...form}
+          summaryRef={summary}
           close={
             <PopoverClose render={<Button type="button" size="icon-xs" variant="ghost" aria-label="Close" />}>
               <XIcon />

@@ -76,11 +76,12 @@ export function ProblemNotice({
   );
 }
 
-export function RefreshButton({ loading, onRefresh }: { loading: boolean; onRefresh: () => void }) {
+/** `compact` is the toolbar form: a ghost button whose label shows only in a wide container. */
+export function RefreshButton({ loading, onRefresh, compact = false }: { loading: boolean; onRefresh: () => void; compact?: boolean }) {
   return (
-    <Button variant="outline" size="sm" className="press" disabled={loading} onClick={onRefresh}>
+    <Button variant={compact ? "ghost" : "outline"} size="sm" className="press" disabled={loading} onClick={onRefresh}>
       <RefreshCwIcon className={cn(loading && "animate-spin")} />
-      Refresh
+      <span className={compact ? "sr-only @3xl:not-sr-only" : undefined}>Refresh</span>
     </Button>
   );
 }
@@ -94,13 +95,22 @@ export function ReadAt({ answer }: { answer: LensAnswer<unknown> | null }) {
   );
 }
 
+export const UNTRUSTED = "Sandbox output, untrusted";
+
+/** The visible label of a region that holds sandbox output. The region itself carries the name for assistive tech. */
+export function UntrustedNote({ className }: { className?: string }) {
+  return (
+    <p aria-hidden className={cn("flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase", className)}>
+      <ShieldAlertIcon className="size-3" />
+      {UNTRUSTED}
+    </p>
+  );
+}
+
 export function Untrusted({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <section aria-label="Sandbox output, untrusted" className={cn("flex flex-col gap-2", className)}>
-      <p aria-hidden className="flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase">
-        <ShieldAlertIcon className="size-3" />
-        Sandbox output, untrusted
-      </p>
+    <section aria-label={UNTRUSTED} className={cn("flex flex-col gap-2", className)}>
+      <UntrustedNote />
       {children}
     </section>
   );

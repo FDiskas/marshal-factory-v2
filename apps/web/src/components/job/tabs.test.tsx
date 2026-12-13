@@ -62,4 +62,20 @@ describe("JobTabs", () => {
     await open("Command");
     expect((screen().getByLabelText("Command draft") as HTMLTextAreaElement).value).toBe("git status");
   });
+
+  test("activating Diff and leaving it keeps the same tab bar mounted, so focus stays on the activated tab, with the review header above it", async () => {
+    render(<Page initial="timeline" />);
+    const tablist = screen().getByRole("tablist");
+    for (const name of ["Diff", "Activity"]) {
+      const tab = screen().getByRole("tab", { name });
+      tab.focus();
+      fireEvent.click(tab);
+      await settle();
+      expect(screen().getByRole("tablist")).toBe(tablist);
+      expect(document.activeElement).toBe(tab);
+    }
+    await open("Diff");
+    const heading = screen().getByRole("heading", { level: 1 });
+    expect(heading.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });
