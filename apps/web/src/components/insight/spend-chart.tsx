@@ -65,7 +65,10 @@ function useWidth() {
 export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; usdPerHour: number }) {
   const { bucket, points, firstPartial, clipped } = series;
   const [metric, setMetric] = useState<Metric>(() => (Object.keys(METRICS) as Metric[]).find((m) => points.some((p) => METRICS[m].valueOf(p, usdPerHour) > 0)) ?? "model");
-  const [active, setActive] = useState<number | null>(null);
+  // Hover wins while the pointer is over a bar; otherwise the keyboard-focused or tapped bar keeps the readout.
+  const [hovered, setHovered] = useState<number | null>(null);
+  const [selected, setSelected] = useState<number | null>(null);
+  const active = hovered ?? selected;
   const [ref, width] = useWidth();
   const svgRef = useRef<SVGSVGElement>(null);
   const { label, zero, valueOf, format, readout } = METRICS[metric];
@@ -83,7 +86,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
   const focused = active === null ? null : points[active];
   const ticks = tickIndexes(points.length);
   const notes = [clipped && `newest ${SPEND_SERIES_MAX} months shown`, firstPartial && `first ${text.one} partial`].filter(Boolean);
-  const tabStop = active ?? points.length - 1;
+  const tabStop = selected ?? points.length - 1;
 
   const moveFocus = (event: KeyboardEvent<SVGGElement>, i: number) => {
     const next = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: points.length - 1 }[event.key];
@@ -121,9 +124,9 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
               width={width}
               height={HEIGHT}
               className="absolute inset-0 overflow-visible"
-              onMouseLeave={() => setActive(null)}
+              onMouseLeave={() => setHovered(null)}
               onBlur={(event) => {
-                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setActive(null);
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setSelected(null);
               }}
             >
               <g aria-hidden>
@@ -148,9 +151,9 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
                     tabIndex={i === tabStop ? 0 : -1}
                     aria-label={`${text.label(p.start)}: ${readout(p, usdPerHour)}`}
                     className="group/bar cursor-default outline-none"
-                    onMouseEnter={() => setActive(i)}
-                    onFocus={() => setActive(i)}
-                    onClick={() => setActive(i)}
+                    onMouseEnter={() => setHovered(i)}
+                    onFocus={() => setSelected(i)}
+                    onClick={() => setSelected(i)}
                     onKeyDown={(event) => moveFocus(event, i)}
                   >
                     <rect x={PAD.l + slot * i} y={PAD.t} width={slot} height={base - PAD.t} className="fill-transparent" />
