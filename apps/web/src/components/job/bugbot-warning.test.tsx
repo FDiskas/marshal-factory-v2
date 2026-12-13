@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MergePanel } from "@/app/(dashboard)/jobs/[id]/controls";
-import { InboxRow } from "@/components/inbox/inbox-row";
+import { InboxRequest } from "@/components/inbox/inbox-request";
 import { MeProvider } from "@/components/me";
 import { EMPTY_VIEW, type JobView } from "../../live/timeline";
 
@@ -38,7 +38,7 @@ describe("the owner's Merge while a required Bugbot has not reviewed", () => {
     expect(html).toMatch(mergeButton);
   });
 
-  test("the inbox row names Bugbot as the handover reason beside Merge", () => {
+  test("the inbox card names Bugbot as the handover reason beside Merge", () => {
     const { reasons } = verdict({ state: "pending" }, BUGBOT_WAIT_MS);
     const card: BoardCard = {
       id: JobId.parse("dashboard:00000000-0000-4000-8000-000000000001"),
@@ -64,7 +64,7 @@ describe("the owner's Merge while a required Bugbot has not reviewed", () => {
     };
     const item = inboxItemOf(card, NOW);
     if (!item) throw new Error("a handover is an inbox item");
-    const html = asOwner(<InboxRow item={item} now={NOW.getTime()} at={NOW} expanded />);
+    const html = asOwner(<InboxRequest item={item} now={NOW.getTime()} at={NOW} />);
     expect(text(html)).toContain(BUGBOT_LATE);
     expect(html).toMatch(mergeButton);
   });

@@ -90,18 +90,16 @@ try {
   member.note({ step: "hubot filed a job", job });
   const jobUrl = new URL(page.url()).pathname;
 
-  const item = page
-    .getByRole("region", { name: "Inbox items" })
-    .getByRole("listitem")
-    .filter({ has: page.getByRole("link", { name: task }) });
-  const question = item.getByRole("region", { name: "Question" });
+  const inbox = page.getByRole("region", { name: "Inbox items" });
+  const item = inbox.getByRole("listitem").filter({ hasText: task });
+  const question = inbox.getByRole("article", { name: task }).getByRole("region", { name: "Question" });
   await page.goto("/inbox");
   await item.getByRole("button", { name: "Details for" }).click({ timeout: TURN_BUDGET_MS });
   await question.waitFor();
   await member.capture("04-hubot-inbox", "main");
 
   await question.getByRole("textbox", { name: "Your answer" }).fill("Continue as before.");
-  await question.getByRole("button", { name: "Send answer" }).click();
+  await inbox.getByRole("button", { name: "Send answer" }).click();
   await page.goto(jobUrl);
   await page.getByRole("list", { name: "Timeline" }).getByText("Turn 2 started").waitFor({ timeout: 60_000 });
   await member.capture("05-hubot-answered", "main");

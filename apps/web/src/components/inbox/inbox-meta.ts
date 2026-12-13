@@ -1,42 +1,25 @@
-import { FAILURE_CAUSES, type FailureCause, type InboxItem, type InboxKind } from "@factory/core";
+import { FAILURE_CAUSES, type FailureCause, type InboxItem, type InboxKind, type JobActions } from "@factory/core";
 import { CircleAlertIcon, GitPullRequestIcon, HandIcon, type LucideIcon, MessageCircleQuestionIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 
 export type Tone = "neutral" | "info" | "warning" | "destructive";
 
-/** Sections render in this order, which follows `INBOX_RANK`, so J/K walks the list the way it reads. */
-export const KIND: Readonly<Record<InboxKind, { section: string; icon: LucideIcon; tone: Tone }>> = {
-  question: { section: "Questions", icon: MessageCircleQuestionIcon, tone: "warning" },
-  revert_failed: { section: "Revert failed", icon: TriangleAlertIcon, tone: "destructive" },
-  review: { section: "Review", icon: GitPullRequestIcon, tone: "info" },
-  idle: { section: "Interrupted", icon: PauseIcon, tone: "neutral" },
-  held_idle: { section: "Idle holds", icon: HandIcon, tone: "warning" },
-  failed: { section: "Failed", icon: CircleAlertIcon, tone: "destructive" },
+/** What each kind is called on the card, and the tone its age pill and reason badge take. */
+export const KIND: Readonly<Record<InboxKind, { label: string; icon: LucideIcon; tone: Tone }>> = {
+  question: { label: "Question", icon: MessageCircleQuestionIcon, tone: "warning" },
+  revert_failed: { label: "Revert failed", icon: TriangleAlertIcon, tone: "destructive" },
+  review: { label: "Review", icon: GitPullRequestIcon, tone: "info" },
+  idle: { label: "Interrupted", icon: PauseIcon, tone: "neutral" },
+  held_idle: { label: "Idle hold", icon: HandIcon, tone: "warning" },
+  failed: { label: "Failed", icon: CircleAlertIcon, tone: "destructive" },
 };
 
-const SECTION_ORDER = Object.keys(KIND) as InboxKind[];
-
-export const TONE_TEXT: Readonly<Record<Tone, string>> = {
-  neutral: "text-muted-foreground",
-  info: "text-info-foreground",
-  warning: "text-warning-foreground",
-  destructive: "text-destructive-foreground",
+/** devl's risk tint, carried by the age pill: how urgent the kind is, at a glance. */
+export const TONE_TINT: Readonly<Record<Tone, string>> = {
+  neutral: "bg-muted text-muted-foreground",
+  info: "bg-info/12 text-info-foreground",
+  warning: "bg-warning/14 text-warning-foreground",
+  destructive: "bg-destructive/12 text-destructive-foreground",
 };
-
-export const TONE_BANNER: Readonly<Record<Tone, string>> = {
-  neutral: "border-border bg-muted/40 text-muted-foreground",
-  info: "border-info/24 bg-info/6 text-foreground",
-  warning: "border-warning/32 bg-warning/6 text-warning-foreground",
-  destructive: "border-destructive/32 bg-destructive/6 text-destructive-foreground",
-};
-
-export interface InboxGroup {
-  kind: InboxKind;
-  items: InboxItem[];
-}
-
-export function groupsOf(items: readonly InboxItem[]): InboxGroup[] {
-  return SECTION_ORDER.map((kind) => ({ kind, items: items.filter((item) => item.kind === kind) })).filter((group) => group.items.length > 0);
-}
 
 const FAILED_REASON: Readonly<Record<FailureCause, string>> = {
   stop: "Stopped",
@@ -80,4 +63,27 @@ export function shortAge(ms: number): string {
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}h`;
   return `${Math.floor(h / 24)}d`;
+}
+
+export interface Shortcuts {
+  Y?: string;
+  N?: string;
+}
+
+/** What Y and N press on the item's card, as the footer hint words it. Only offered actions get a key, and every offered Dismiss gets N. */
+export function shortcutsOf(item: InboxItem, can: Pick<JobActions, "dismiss" | "merge" | "retryJob" | "retryRevert">): Shortcuts {
+  const dismiss = typeof can.dismiss === "string" ? "dismiss" : undefined;
+  switch (item.kind) {
+    case "failed":
+      return { Y: can.retryJob === true && !item.card.acts.retryOpen ? "retry" : undefined, N: dismiss };
+    case "revert_failed":
+      return { Y: can.retryRevert === true ? "retry revert" : undefined, N: dismiss };
+    case "review":
+      return { Y: "no" in can.merge ? undefined : "merge", N: dismiss };
+    case "held_idle":
+    case "idle":
+      return { N: dismiss };
+    case "question":
+      return {};
+  }
 }

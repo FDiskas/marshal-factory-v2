@@ -185,6 +185,22 @@
   --syntax-number: var(--color-amber-800);
   --syntax-type: var(--color-sky-800);
   --syntax-call: var(--color-blue-700);
+
+  /* devl's inbox-zero scenery. The mug, letter and plane take the accent. */
+  --scene-hue: var(--primary);
+  --scene-hue-deep: color-mix(in oklab, var(--primary) 72%, var(--color-black));
+  --scene-sun: var(--color-amber-300);
+  --scene-sun-core: var(--color-amber-400);
+  --scene-leaf: var(--color-emerald-500);
+  --scene-leaf-deep: var(--color-emerald-600);
+  --scene-leaf-light: var(--color-emerald-400);
+  --scene-pot: var(--color-orange-300);
+  --scene-pot-rim: var(--color-orange-400);
+  --scene-sky-top: var(--color-sky-300);
+  --scene-sky-low: var(--color-sky-100);
+  --scene-dawn: var(--color-amber-200);
+  --scene-dusk-top: var(--color-indigo-400);
+  --scene-dusk-low: var(--color-rose-200);
 }
 
 .dark {
@@ -288,6 +304,11 @@
   }
   .press:active {
     transform: scale(0.97);
+  }
+  .dot-grid {
+    background-image: radial-gradient(color-mix(in oklab, var(--color-foreground) 12%, transparent) 1px, transparent 1px);
+    background-position: 50%;
+    background-size: 14px 14px;
   }
 }
 

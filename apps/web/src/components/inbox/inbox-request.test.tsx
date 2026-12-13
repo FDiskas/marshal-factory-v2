@@ -6,7 +6,7 @@ import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { BoardCard as Card } from "@/components/board/board-card";
 import { ComputeRateProvider } from "@/components/compute-rate";
 import { MeProvider } from "@/components/me";
-import { InboxRow } from "./inbox-row";
+import { InboxRequest } from "./inbox-request";
 
 const ME = ActorId.parse("user:me");
 const OTHER = ActorId.parse("user:other");
@@ -48,9 +48,9 @@ const wrap = (node: ReactNode, me: Actor = { actor: ME, role: "owner" }) =>
     </ComputeRateProvider>,
   );
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&rsquo;/g, "'");
-const row = (c: BoardCard, at: Date = NOW) => wrap(<InboxRow item={inboxItemOf(c, at)!} now={at.getTime()} at={at} expanded />);
+const row = (c: BoardCard, at: Date = NOW) => wrap(<InboxRequest item={inboxItemOf(c, at)!} now={at.getTime()} at={at} />);
 
-describe("the held_idle inbox row", () => {
+describe("the held_idle inbox card", () => {
   test("says whose hold went idle and offers Hand back and Dismiss", () => {
     const html = row(heldBy(ME));
     expect(text(html)).toMatch(/Taken over by you, idle since .*\. The factory starts nothing on its own until the job is handed back\./);
@@ -59,7 +59,7 @@ describe("the held_idle inbox row", () => {
     expect(text(row(heldBy(OTHER)))).toContain("Taken over by hubot, idle since");
   });
 
-  test("Dismiss asks for the item the row was computed with, though the card's own acts were computed before the hold went idle", () => {
+  test("Dismiss asks for the item the card was computed with, though the card's own acts were computed before the hold went idle", () => {
     const held = heldBy(ME);
     expect(held.acts.dismissible, "the server read the card before the idle time passed").toBeNull();
     const item = inboxItemOf(held, NOW)!;
@@ -67,7 +67,7 @@ describe("the held_idle inbox row", () => {
   });
 });
 
-describe("the idle inbox row", () => {
+describe("the idle inbox card", () => {
   test("offers Stop beside the message box", () => {
     const interrupted = card({ stage: "implementing", attention: { kind: "interrupted", turn: TurnId.parse("turn_a") }, acts: { ...card().acts, stage: "implementing" } });
     const html = row(interrupted);

@@ -1,118 +1,184 @@
 "use client";
 
-import { type InboxItem, inboxOf, type ItemKey } from "@factory/core";
-import { LayoutGroup, MotionConfig } from "motion/react";
-import { useEffect, useRef, useState } from "react";
-import { EMPTY_TRAY } from "@/components/ascii/art";
-import { AsciiArt } from "@/components/ascii/ascii-art";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { useBoard } from "../../live/board-provider";
-import { useNow } from "../../live/use-now";
-import { useListKeys } from "../kit/use-list-keys";
-import { groupsOf, KIND } from "./inbox-meta";
-import { InboxRow } from "./inbox-row";
+import type { InboxItem, ItemKey } from "@factory/core";
+import { AnimatePresence, LayoutGroup, motion, MotionConfig, useReducedMotion } from "motion/react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { cn } from "@/lib/utils";
+import { insideLayer, isTyping, useListKeys } from "../kit/use-list-keys";
+import { useInboxCursor, useInboxQueue } from "./inbox-keys";
+import { KIND, reasonOf, shortAge, TONE_TINT } from "./inbox-meta";
+import { type Drafts, InboxRequest } from "./inbox-request";
+import { InboxZero } from "./inbox-zero";
 
-function InboxZero() {
-  return (
-    <Empty className="rounded-xl border">
-      <EmptyHeader>
-        <EmptyMedia className="mb-5">
-          <AsciiArt art={EMPTY_TRAY} className="text-xs opacity-72" />
-        </EmptyMedia>
-        <EmptyTitle>Inbox zero</EmptyTitle>
-        <EmptyDescription>Nothing needs you. Questions, PRs to review, failed jobs and failed reverts show up here.</EmptyDescription>
-      </EmptyHeader>
-    </Empty>
-  );
+/** The match on the current card. A card animating out stays mounted but inert, so it never takes a key. */
+function onCurrentCard<T extends Element>(root: HTMLElement, selector: string): T | undefined {
+  return [...root.querySelectorAll<T>(selector)].find((element) => !element.closest("[inert]"));
 }
 
-// Focus is lost when it sat on the body, in a removed row, or in a panel that is collapsing.
-function focusLost(list: HTMLElement): boolean {
-  const focused = document.activeElement;
-  if (focused === null || focused === document.body || !focused.isConnected) return true;
-  return list.contains(focused) && focused.closest("[inert]") !== null;
+/** Y and N press the current card's button that carries that key, as on devl's go-no-go. */
+function pressShortcut(root: HTMLElement, key: string): boolean {
+  const button = onCurrentCard<HTMLButtonElement>(root, `[aria-keyshortcuts="${key}"]:not(:disabled)`);
+  if (!button) return false;
+  button.click();
+  return true;
 }
 
+/**
+ * devl's triage desk as the Inbox: a counted header, the queue as chips (most urgent first), the current item's card,
+ * and a footer with Later and the item's own buttons. J/K walk the queue, Enter opens the job, Y and N act.
+ */
 export function InboxList() {
-  const { cards, readAt } = useBoard();
-  const now = useNow();
-  const at = new Date(now ?? readAt);
-  const groups = groupsOf(inboxOf(cards, at));
-  const ordered: InboxItem[] = groups.flatMap((group) => group.items);
-  const listed = (key: ItemKey) => ordered.some((item) => item.key === key);
-  const [expanded, setExpanded] = useState<ItemKey | null>(null);
-  // Rows opened before stay mounted while collapsed, so their drafts survive.
-  const [opened, setOpened] = useState<readonly ItemKey[]>([]);
-  if (expanded !== null && !listed(expanded)) setExpanded(null);
-  if (opened.some((key) => !listed(key))) setOpened(opened.filter(listed));
-  const expand = (key: ItemKey | null) => {
-    setExpanded(key);
-    if (key !== null) setOpened((keys) => (keys.includes(key) ? keys : [...keys, key]));
+  const { items, at, now, readAt } = useInboxQueue();
+  const ids = items.map((item) => item.key);
+  const reduce = useReducedMotion() ?? false;
+  const uid = useId();
+  const root = useRef<HTMLElement>(null);
+  const store = useRef(new Map<string, string>());
+  const drafts: Drafts = { get: (key) => store.current.get(key), set: (key, text) => void store.current.set(key, text) };
+
+  const { activeId, getItemProps, setActiveId } = useListKeys({
+    ids,
+    initialActiveId: ids[0] ?? null,
+    // The card's title link opens the job, so Enter goes through the same client navigation as a click.
+    onOpen: () => openCurrent(),
+  });
+  if (activeId === null && ids[0] !== undefined) setActiveId(ids[0]);
+  const current: InboxItem | undefined = items.find((item) => item.key === activeId) ?? items[0];
+  const index = current ? ids.indexOf(current.key) : -1;
+  const { setKey } = useInboxCursor();
+  const currentKey = current?.key ?? null;
+  useEffect(() => setKey(currentKey), [setKey, currentKey]);
+
+  // The card enters from the side the person moved toward; a card that left the queue exits upward.
+  const [shown, setShown] = useState<{ key: ItemKey | null; dir: 1 | -1 }>({ key: current?.key ?? null, dir: 1 });
+  if ((current?.key ?? null) !== shown.key) {
+    const was = shown.key === null ? -1 : ids.indexOf(shown.key);
+    setShown({ key: current?.key ?? null, dir: was !== -1 && index < was ? -1 : 1 });
+  }
+
+  // Once this page saw items, emptying the queue earns devl's paper plane. An inbox that was already empty opens on the clear sky.
+  const [sawItems, setSawItems] = useState(items.length > 0);
+  if (!sawItems && items.length > 0) setSawItems(true);
+
+  // Y and N listen where J, K and Enter do, so the advertised keys work before anything on the desk has focus.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (isTyping(event.target) || insideLayer(event.target) || !root.current) return;
+      const key = event.key.toUpperCase();
+      if ((key === "Y" || key === "N") && pressShortcut(root.current, key)) event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const openCurrent = () => (root.current ? onCurrentCard<HTMLAnchorElement>(root.current, "article h4 a")?.click() : undefined);
+
+  const later = () => {
+    if (items.length < 2) return;
+    setActiveId(ids[(index + 1) % ids.length] ?? null);
   };
 
-  const list = useRef<HTMLElement>(null);
-  const titles = useRef(new Map<ItemKey, HTMLAnchorElement>());
-  const rows = useRef(new Map<ItemKey, HTMLElement>());
-  const refocus = useRef(false);
-  const { activeId, getItemProps, setActiveId } = useListKeys({
-    ids: ordered.map((item) => item.key),
-    onOpen: (key) => {
-      if (key === expanded) titles.current.get(key)?.click();
-      else expand(key);
-    },
-    onEscape: () => {
-      if (list.current?.contains(document.activeElement)) refocus.current = true;
-      setExpanded(null);
-    },
-  });
-  useEffect(() => {
-    if (!refocus.current) return;
-    refocus.current = false;
-    if (activeId !== null && list.current && focusLost(list.current)) rows.current.get(activeId)?.focus({ preventScroll: true });
-  });
-  const rowProps = (key: ItemKey) => {
-    const props = getItemProps(key);
-    return {
-      ...props,
-      ref: (row: HTMLElement | null) => {
-        props.ref(row);
-        if (row) {
-          rows.current.set(key, row);
-          return;
-        }
-        if (rows.current.get(key)?.contains(document.activeElement)) refocus.current = true;
-        rows.current.delete(key);
-      },
-    };
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey || event.defaultPrevented) return;
+    if (event.key === "Escape" && isTyping(event.target)) {
+      event.preventDefault();
+      (event.target as HTMLElement).blur();
+      root.current?.focus();
+      return;
+    }
   };
-  const toggle = (key: ItemKey) => {
-    setActiveId(key);
-    expand(key === expanded ? null : key);
-  };
+
+  if (items.length === 0) {
+    return (
+      <section aria-label="Inbox items" className="flex justify-center md:mt-10">
+        <InboxZero celebrate={sawItems} />
+      </section>
+    );
+  }
+
+  const oldest = items.reduce((min, item) => Math.min(min, item.since.getTime()), Number.POSITIVE_INFINITY);
+  const spring = reduce ? { duration: 0 } : { type: "spring" as const, stiffness: 380, damping: 32 };
 
   return (
-    <section ref={list} aria-label="Inbox items" className="@container flex flex-col gap-5">
-      {ordered.length === 0 ? (
-        <InboxZero />
-      ) : (
-        <MotionConfig reducedMotion="user">
-          <LayoutGroup id="inbox">
-            {groups.map((group) => (
-              <div key={group.kind} className="flex flex-col gap-1">
-                <h2 className="flex items-center gap-1.5 px-3 text-xs font-medium text-muted-foreground">
-                  {KIND[group.kind].section}
-                  <span className="tabular-nums text-muted-foreground/72">{group.items.length}</span>
-                </h2>
-                <ol className="flex flex-col">
-                  {group.items.map((item) => (
-                    <InboxRow key={item.key} item={item} now={now} at={at} expanded={item.key === expanded} keepPanel={opened.includes(item.key)} onToggle={() => toggle(item.key)} onOpen={() => titles.current.get(item.key)?.click()} titleRef={(link) => (link ? titles.current.set(item.key, link) : titles.current.delete(item.key))} itemProps={rowProps(item.key)} />
-                  ))}
-                </ol>
-              </div>
-            ))}
-          </LayoutGroup>
-        </MotionConfig>
-      )}
-    </section>
+    <MotionConfig reducedMotion="user">
+      <section
+        aria-label="Inbox items"
+        className="group/review w-full max-w-[460px] self-center rounded-2xl md:mt-10 border bg-card text-card-foreground shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        onKeyDown={onKeyDown}
+        ref={root}
+        tabIndex={-1}
+      >
+        <div className="flex items-center justify-between gap-3 px-4 pt-4">
+          <h2 className="font-medium text-sm">Needs you</h2>
+          <p className="text-muted-foreground text-xs tabular-nums">
+            {items.length} waiting · oldest {shortAge((now ?? readAt) - oldest)}
+          </p>
+        </div>
+
+        <LayoutGroup id={uid}>
+          <ol aria-label="Queue, most urgent first" className="flex min-h-6 flex-wrap items-center gap-1 px-4 pt-2.5">
+            <AnimatePresence initial={false} mode="popLayout">
+              {items.map((item) => {
+                const active = item.key === current?.key;
+                const { tone } = KIND[item.kind];
+                const props = getItemProps(item.key);
+                return (
+                  <motion.li
+                    animate={{ opacity: 1, scale: 1 }}
+                    className={cn("flex h-6 items-center rounded-full text-[11px]", active ? "border bg-muted text-foreground" : "text-muted-foreground")}
+                    data-item={item.key}
+                    data-kind={item.kind}
+                    exit={{ opacity: 0, scale: 0.8 }}
+                    initial={{ opacity: 0, scale: 0.8 }}
+                    key={item.key}
+                    layout
+                    title={`${reasonOf(item)} · ${item.card.title}`}
+                    transition={spring}
+                  >
+                    <button
+                      ref={props.ref}
+                      type="button"
+                      aria-current={active || undefined}
+                      aria-label={`Details for ${item.card.title}`}
+                      data-active={active || undefined}
+                      tabIndex={active ? 0 : -1}
+                      onClick={() => setActiveId(item.key)}
+                      onKeyDown={(event) => {
+                        // A chip is already the current item once it has focus, so Enter opens its job rather than clicking it again.
+                        if (event.key !== "Enter" || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                        event.preventDefault();
+                        if (active) openCurrent();
+                        else setActiveId(item.key);
+                      }}
+                      className={cn("flex h-full scroll-mt-12 scroll-mb-12 items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring", active && "pr-2 pl-0.5")}
+                    >
+                      <motion.span className={cn("rounded-full px-1.5 py-px font-medium font-mono tabular-nums", TONE_TINT[tone])} layout="position" transition={spring}>
+                        {shortAge((now ?? readAt) - item.since.getTime())}
+                      </motion.span>
+                      {active ? (
+                        <motion.span className="max-w-32 truncate" layout="position" transition={spring}>
+                          {reasonOf(item)}
+                        </motion.span>
+                      ) : null}
+                    </button>
+                    <span className="sr-only">
+                      {active ? "" : `${reasonOf(item)}, `}
+                      {item.card.title}, {item.card.repo}
+                    </span>
+                  </motion.li>
+                );
+              })}
+            </AnimatePresence>
+          </ol>
+        </LayoutGroup>
+
+        <div className="relative">
+          <AnimatePresence custom={shown.dir} initial={false} mode="popLayout">
+            {current ? <InboxRequest key={current.key} item={current} now={now} at={at} drafts={drafts} onLater={items.length > 1 ? later : undefined} reduce={reduce} dir={shown.dir} /> : null}
+          </AnimatePresence>
+        </div>
+      </section>
+    </MotionConfig>
   );
 }

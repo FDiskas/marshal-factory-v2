@@ -58,7 +58,7 @@ export function PrControls({ view }: { view: JobView }) {
   );
 }
 
-function AnswerStatus({ question, state, recorded }: { question: CardQuestion; state: AnswerState; recorded: GivenAnswer | undefined }) {
+export function AnswerStatus({ question, state, recorded }: { question: CardQuestion; state: AnswerState; recorded: GivenAnswer | undefined }) {
   if (recorded) {
     return (
       <p className="flex items-center gap-2 text-muted-foreground" aria-live="polite">

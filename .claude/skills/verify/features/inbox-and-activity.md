@@ -1,11 +1,11 @@
 # Inbox and activity
 
-The Inbox lists the jobs that need a person, most urgent first: questions, PRs to review, failed jobs and failed reverts. Items sit under one section per kind (`Questions`, `Revert failed`, `Review`, `Interrupted`, `Idle holds`, `Failed`), each header with a count. A row is one line: kind icon, the title as a link to the job, the repo, a short reason chip (`Needs answer`, `Stopped`, `Setup failed` and so on) and the age. The actions and the full explanation appear only when the row is expanded, one row at a time. The Activity page lists what people did, newest first, with a link to each job.
+The Inbox is devl's triage desk: one card, `Needs you`, with a count (`N waiting · oldest 4m`), the queue as chips most urgent first, the current item's card, and a footer. A chip shows the item's age tinted by kind; the current chip also shows the short reason (`Needs answer`, `Stopped`, `Setup failed` and so on). The card is devl's go-no-go: the kind and repo, the title as a link to the job, the reason and age pill, the full explanation (or the question's own text) in a muted block, the decision's inputs, and a dashed meta line with the key, the PR and `Open job`. The footer holds `Later` and the item's buttons, the primary one last. The Activity page lists what people did, newest first, with a link to each job.
 
 ## Sub-features
 
-- `inbox-empty` shows `Inbox zero` and `Nothing needs you` under a small box-drawing tray when no job needs a person. Local.
-- `inbox-keys` moves a cursor with J and K (or the arrows), expands the active row with Enter, opens its job with a second Enter, and collapses with Esc. The footer shows the hints. Local.
+- `inbox-empty` shows devl's inbox-zero desk, `Inbox zero` and `Nothing needs you`, on a clear sky. The paper plane flies only when the queue empties while the page is open. Local.
+- `inbox-keys` moves through the queue with J and K (or the arrows), opens the current job with Enter, and presses the footer button marked `Y` or `N` (Merge, Retry job or Retry revert, and Dismiss). Esc in a text box leaves it. `Later` moves to the next item and wraps. The page footer shows the hints. Local.
 - `inbox-question` lists the factory's question with `Your answer` and `Send answer`. Local: every local job asks one after turn 1, because its PR cannot open.
 - `inbox-answer` starts a follow-up turn that resumes the agent's session. Local.
 - `inbox-failed` lists a failed job with its reason, `Dismiss` and `Retry job`. Local, after a stop. A job whose repository setup failed reads `The repository's setup failed: <step> (exit <code>).` Local, through `checks/recipe-setup.ts`.
@@ -16,7 +16,7 @@ The Inbox lists the jobs that need a person, most urgent first: questions, PRs t
 ## How to get to it (user POV)
 
 - Choose `Inbox` or `Activity` in the sidebar.
-- On `/inbox`, click a row outside its title, or press Enter on the cursor row, to expand it.
+- On `/inbox`, click a chip in the queue, or press J and K, to bring its item's card up.
 - Choose the `Activity` tab on a job page for that job's entries.
 
 ## Driving it with Playwright
@@ -26,19 +26,19 @@ Preconditions:
 - Baseline from the README, plus one job filed by the new-job recipe.
 
 - **Empty inbox.** Before any job finishes a turn, open `/inbox`. `getByRole("region", { name: "Inbox items" })` reads `Nothing needs you`.
-- **Expand.** Every action and explanation sits in the expanded row. Click `getByRole("button", { name: "Details for" })` inside the item first. The listitem then has `data-expanded` and the button `aria-expanded="true"`.
-- **Question.** After turn 1 ends, the item sits under `Questions` with the chip `Needs answer`. Expanded, `getByRole("region", { name: "Question" })` appears inside it. Its text starts with `No PR: the turn ran in a scratch workspace`.
-- **Answer.** Fill `getByRole("textbox", { name: "Your answer" })` and click `Send answer`. The job page shows `Turn 2 started`, then `Resumed session <id>.`, and the item leaves the Inbox.
-- **Failed.** After a stop, the item sits under `Failed` with the chip `Stopped`. Expanded, its banner reads the last turn's outcome (`Interrupted.` after takeover.ts) and it holds `Dismiss` and a `Retry job` form.
-- **Keyboard.** Press `j`: the first row gets `aria-current="true"` and the blue cursor bar. `Enter` expands it, `Escape` collapses it.
+- **Pick an item.** The queue is `getByRole("list", { name: "Queue, most urgent first" })`. Each listitem holds the title and repo as hidden text and a chip `getByRole("button", { name: "Details for <title>" })`; click it. The chip gets `aria-current="true"` and the card `getByRole("article", { name: <title> })` shows that item. The first item is current on load.
+- **Question.** After turn 1 ends, the item's chip reads `Needs answer`. Its card holds `getByRole("region", { name: "Question" })`, whose text starts with `No PR: the turn ran in a scratch workspace`.
+- **Answer.** Fill `getByRole("textbox", { name: "Your answer" })` in the card and click `Send answer` in the footer, inside the `Inbox items` region. The job page shows `Turn 2 started`, then `Resumed session <id>.`, and the item leaves the Inbox.
+- **Failed.** After a stop, the item's chip reads `Stopped`. Its card reads the last turn's outcome (`Interrupted.` after takeover.ts), holds the `Retry job` form, and the footer has `Dismiss` (key N) and `Retry job` (key Y).
+- **Keyboard.** Press `j`: the next chip gets `aria-current="true"` and focus, and the card follows. `Enter` opens the current job.
 - **Activity.** Open `/activity`. `getByRole("list", { name: "Activity" })` has a listitem `octocat filed` with `getByRole("link", { name: <title> })` pointing at the job page.
 - **After a stop.** Stop the job (see [Job controls](./job-controls.md)). A new first listitem reads `octocat stopped` with the same link.
 - **Proof.** Every activity entry matches a stored human event: `db.sh sql "select type, payload->>'by' from events where payload ? 'by' order by seq"`.
 
 ## Gotchas
 
-- Every local job asks the same question. Scope to your job's item: `getByRole("listitem").filter({ has: getByRole("link", { name: <title> }) })`.
-- A collapsed row holds no form, banner or button other than `Details for <title>`. Expanding another row collapses the first, so expand again after a reload.
-- The repo column hides below about 576 px of list width and the reason chip below 320 px. The text is still in the DOM, so `filter({ hasText: <repo> })` works at any width.
+- Every local job asks the same question. Scope to your job's item: `getByRole("listitem").filter({ hasText: <title> })`, then its card by `getByRole("article", { name: <title> })`.
+- Only the current item has a card, so its forms and footer buttons exist only after you pick it. A reload makes the first item current again. Half-written text survives moving between items, not a reload.
+- The footer's buttons sit outside the card, so scope `Send answer`, `Dismiss` and `Retry job` to the `Inbox items` region, not to the card.
 - The inbox is computed from the board's cards, not stored. An item appears only when a job's projection holds a question, an open PR or a failure.
 - The Activity list is live. Wait for the entry rather than reloading.
