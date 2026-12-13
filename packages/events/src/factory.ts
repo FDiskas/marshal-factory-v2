@@ -1,5 +1,5 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/events/catalog.ts@21ce196
-import { ActorId, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError } from "@factory/core";
+import { ActorId, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError } from "@factory/core";
 import { z } from "zod";
 import { defineEvent } from "./define";
 import { ID_MAX, MODEL_MAX, TEXT_MAX, TITLE_MAX } from "./limits";
@@ -9,7 +9,7 @@ const id = z.string().min(1).max(ID_MAX);
 
 export const HttpsUrl = z.url({ protocol: /^https$/ }).max(500);
 
-/** A job enters the factory, at queued. Its stream is `job:<id>`. Claims stored before P2-1 carry no task. */
+/** A job enters the factory, at queued. Its stream is `job:<id>`. Claims stored before P2-1 carry no task, and claims stored before harness provenance no `harness_from`. */
 export const jobClaimed = defineEvent(
   "job",
   "job.claimed",
@@ -21,6 +21,7 @@ export const jobClaimed = defineEvent(
     task: z.string().min(1).max(TEXT_MAX).optional(),
     harness: z.enum(HARNESS_IDS).default("claude"),
     model: z.string().min(1).max(MODEL_MAX).nullable().default(null),
+    harness_from: z.enum(HARNESS_FROM).nullable().default(null),
   }),
 );
 
