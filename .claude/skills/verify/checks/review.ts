@@ -80,6 +80,15 @@ try {
   await page.getByRole("region", { name: "hello.txt" }).getByText("Say hello, not hi.").waitFor({ timeout: 60_000 });
   note({ step: "two drafts survive a reload", ok: true });
 
+  const treeRows = files.getByRole("button");
+  const current = () => treeRows.evaluateAll((buttons) => buttons.findIndex((b) => b.getAttribute("aria-current") === "true"));
+  const last = (await treeRows.count()) - 1;
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  for (let i = 0; i < last; i++) await page.keyboard.press("j");
+  await page.waitForTimeout(1500);
+  check((await current()) === last, `J to the last file keeps it active after the smooth scroll settles, though it cannot reach the top: ${await current()}`);
+  note({ step: "a jump's own scroll keeps the file it chose", ok: true });
+
   await page.keyboard.press("s");
   await capture("03-split-with-drafts", "main");
   await page.keyboard.press("s");

@@ -3,6 +3,7 @@
 import { MESSAGE_TEXT_MAX } from "@factory/core";
 import { ChevronDownIcon, SendIcon, XIcon } from "lucide-react";
 import { type ReactNode, useActionState, useState } from "react";
+import { z } from "zod";
 import { MergeButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
@@ -12,11 +13,15 @@ import { cn } from "@/lib/utils";
 import { type ControlFormState, controlJob } from "../../../jobs/actions";
 import type { MessageRoute } from "../../../live/timeline";
 import { Reason } from "../reason";
-import { anchorLabel, composeReview, type Draft } from "./message";
+import { anchorLabel, composeReview, type Draft, type SentDraft } from "./message";
 import type { ReviewOffer } from "./offer";
 
-/** Names the drafts a submitted form carries. The wrapper strips it before the form reaches the action. */
+/** The drafts a submitted form carries, one JSON `SentDraft` per field. The wrapper strips them before the form reaches the action. */
 const SENT_FIELD = "sentDraft";
+
+const SentDraftField = z.object({ id: z.string(), body: z.string() });
+
+const sentDraftsOf = (form: FormData): SentDraft[] => form.getAll(SENT_FIELD).map((value) => SentDraftField.parse(JSON.parse(String(value))));
 
 const ROUTE_HINT: Record<MessageRoute, string> = {
   steer: "The agent gets this in its current turn.",
@@ -32,8 +37,8 @@ interface ReviewFormProps {
   offer: ReviewOffer;
   onJump: (draft: Draft) => void;
   onDelete: (id: string) => void;
-  /** Called with the ids of the drafts the message carried, so drafts added while it was sending stay. */
-  onSent: (ids: string[]) => void;
+  /** Called with the drafts the message carried, as it carried them, so drafts added or edited while it was sending stay. */
+  onSent: (sent: SentDraft[]) => void;
   close?: ReactNode;
 }
 
@@ -43,7 +48,7 @@ export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent,
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const composed = composeReview(summary, drafts.filter((d) => !gone.has(d.id)));
   const [state, action, pending] = useActionState(async (previous: ControlFormState, form: FormData) => {
-    const sent = form.getAll(SENT_FIELD).map(String);
+    const sent = sentDraftsOf(form);
     form.delete(SENT_FIELD);
     const next = await controlJob(previous, form);
     if (next.kind === "recorded") {
@@ -66,8 +71,8 @@ export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent,
         <input type="hidden" name="action" value="message" />
         <input type="hidden" name="requestId" value={requestId} />
         <input type="hidden" name="text" value={composed.text} />
-        {composed.sent.map((id) => (
-          <input key={id} type="hidden" name={SENT_FIELD} value={id} />
+        {composed.sent.map((draft) => (
+          <input key={draft.id} type="hidden" name={SENT_FIELD} value={JSON.stringify(draft)} />
         ))}
         <Textarea
           aria-label="Review summary"

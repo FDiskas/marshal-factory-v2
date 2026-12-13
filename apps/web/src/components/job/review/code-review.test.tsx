@@ -6,6 +6,7 @@ import { MeProvider } from "@/components/me";
 import { actsOf, EMPTY_VIEW, type JobView } from "../../../live/timeline";
 import { DiffTab } from "../diff";
 import { lensDom } from "../test-dom";
+import { JUMP_QUIET_MS } from "./code-review";
 import { composeReview, type Draft } from "./message";
 import { reviewOfferOf } from "./offer";
 import { ReviewForm } from "./review-panel";
@@ -38,6 +39,7 @@ lensDom(() => ({ attempt: 1, ok: true, takenAt: "2026-12-01T10:00:00.000Z", valu
 const { act, fireEvent, render, within } = await import("@testing-library/react");
 const screen = () => within(document.body);
 const settle = () => act(async () => {});
+const wait = (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms)));
 
 async function open(view: JobView = EMPTY_VIEW) {
   const rendered = render(
@@ -99,19 +101,41 @@ describe("the review", () => {
     expect(screen().getByText("1 of 2 viewed"), "a V typed into the comment is text, not a shortcut").toBeTruthy();
   });
 
-  test("the scroll a jump starts does not move the active file off the one J or K chose", async () => {
+  test("a jump holds the active file through its own scroll, and scrolling picks again once the window is quiet", async () => {
     window.localStorage.clear();
     await open();
     await press("j");
     await press("k");
-    expect(section("src/retry.ts").dataset.active).toBe("true");
-    fireEvent.scroll(window);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    for (let i = 0; i < 4; i++) {
+      fireEvent.scroll(window);
+      await wait(JUMP_QUIET_MS / 2);
+    }
     expect(section("src/retry.ts").dataset.active, "every section top reads 0 here, so a scroll-driven pick would land on the last file").toBe("true");
-    fireEvent(window, new Event("scrollend"));
+    await wait(JUMP_QUIET_MS + 50);
     fireEvent.scroll(window);
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    await wait(50);
     expect(section("hello.txt").dataset.active, "after the jump settles, scrolling picks the active file again").toBe("true");
+  });
+
+  test("a second jump restarts the hold, so the first jump's end cannot release it", async () => {
+    window.localStorage.clear();
+    await open();
+    await press("j");
+    await wait(JUMP_QUIET_MS * 0.75);
+    await press("k");
+    await wait(JUMP_QUIET_MS * 0.5);
+    fireEvent.scroll(window);
+    await wait(50);
+    expect(section("src/retry.ts").dataset.active).toBe("true");
+  });
+
+  test("a scroll frame scheduled before a jump never runs after it", async () => {
+    window.localStorage.clear();
+    await open();
+    fireEvent.scroll(window);
+    await press("k");
+    await wait(50);
+    expect(section("src/retry.ts").dataset.active).toBe("true");
   });
 
   test("keys still work after a click on a Viewed box, which keeps focus on the checkbox", async () => {
@@ -214,7 +238,7 @@ describe("the review form", () => {
     expect(items.map((item) => item.textContent?.includes("Line no longer in the diff"))).toEqual([true, false]);
     const text = (element.elements.namedItem("text") as HTMLInputElement).value;
     expect(text).toBe(composeReview("", DRAFTS).text);
-    expect([...element.querySelectorAll<HTMLInputElement>('input[name="sentDraft"]')].map((input) => input.value)).toEqual(["d1"]);
+    expect([...element.querySelectorAll<HTMLInputElement>('input[name="sentDraft"]')].map((input) => JSON.parse(input.value))).toEqual([{ id: "d1", body: "Keep three attempts." }]);
   });
 
   test("on a job waiting on its question, Request changes is off and says why, and no Merge is offered", () => {

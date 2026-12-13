@@ -1,6 +1,6 @@
 import { MESSAGE_TEXT_MAX } from "@factory/core";
 import { describe, expect, test } from "bun:test";
-import { composeReview, type Draft } from "./message";
+import { composeReview, type Draft, unsent } from "./message";
 
 const draft = (n: number, body: string, side: "old" | "new" = "new"): Draft => ({ id: `d${n}`, anchor: { path: "src/app.ts", side, line: n }, code: `  line ${n};  `, body });
 
@@ -56,10 +56,21 @@ describe("composeReview", () => {
     expect(text).toBe(`${"s".repeat(MESSAGE_TEXT_MAX - 2)}…`);
   });
 
-  test("sent names the comments the message carries: not blank ones, not ones left out", () => {
-    expect(composeReview("", [draft(1, "Fix"), draft(2, "  "), draft(3, "And this")]).sent).toEqual(["d1", "d3"]);
+  test("sent holds the comments the message carries, as it carries them: not blank ones, not ones left out", () => {
+    expect(composeReview("", [draft(1, "Fix"), draft(2, "  "), draft(3, "And this")]).sent).toEqual([
+      { id: "d1", body: "Fix" },
+      { id: "d3", body: "And this" },
+    ]);
     const drafts = Array.from({ length: 40 }, (_, i) => draft(i + 1, "x".repeat(150)));
     const { sent, left } = composeReview("Summary", drafts);
-    expect(sent).toEqual(drafts.slice(0, drafts.length - left).map((d) => d.id));
+    expect(sent.map((s) => s.id)).toEqual(drafts.slice(0, drafts.length - left).map((d) => d.id));
+  });
+});
+
+describe("unsent", () => {
+  test("a send clears the drafts it carried, and keeps one added or edited while it was pending, with its new text", () => {
+    const { sent } = composeReview("", [draft(1, "Fix"), draft(2, "Rename")]);
+    const now = [draft(1, "Fix"), draft(2, "Rename, and add a test"), draft(3, "Added while sending")];
+    expect(unsent(now, sent)).toEqual([draft(2, "Rename, and add a test"), draft(3, "Added while sending")]);
   });
 });

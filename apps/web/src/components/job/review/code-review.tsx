@@ -11,7 +11,7 @@ import { Untrusted } from "../lens-view";
 import { type Composer, FileReview, type NumberedHunk } from "./diff-file";
 import { FileTree } from "./file-tree";
 import { type Anchor, anchorKey, buildTree, lineCodes, numberLines, partners } from "./lines";
-import type { Draft } from "./message";
+import { type Draft, unsent } from "./message";
 import type { ReviewOffer } from "./offer";
 import { ReviewPanel } from "./review-panel";
 import { useDrafts, useLayout } from "./stored";
@@ -29,8 +29,10 @@ const toggled = (set: ReadonlySet<string>, path: string, on: boolean) => {
 };
 
 const SPLIT_MIN_PX = 640;
-/** How long a jump's smooth scroll may run before scrolling picks the active file again, for browsers without scrollend. */
-const JUMP_SETTLE_MS = 800;
+/** A jump ends once the window has not scrolled for this long. Until then scrolling never picks the active file, so the jump's own smooth scroll cannot override the file it chose. */
+export const JUMP_QUIET_MS = 200;
+/** A section whose top is at most this far below the viewport top is the one being read. */
+const ACTIVE_TOP_PX = 96;
 
 /** Split needs room for two columns of code, so a narrow container shows unified whatever the choice. */
 function useWide(min: number) {
@@ -109,11 +111,10 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
     return counts;
   }, [drafts]);
 
-  const jumping = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startJump = useRef(() => {});
   const goTo = (path: string) => {
+    startJump.current();
     setActive(path);
-    if (jumping.current !== null) clearTimeout(jumping.current);
-    jumping.current = setTimeout(() => (jumping.current = null), JUMP_SETTLE_MS);
     sections.current.get(path)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
 
@@ -185,29 +186,36 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
 
   useEffect(() => {
     let frame = 0;
-    const onScrollEnd = () => {
-      if (jumping.current !== null) clearTimeout(jumping.current);
-      jumping.current = null;
+    let jumpEnd: ReturnType<typeof setTimeout> | undefined;
+    let jumping = false;
+    const holdJump = () => {
+      clearTimeout(jumpEnd);
+      jumpEnd = setTimeout(() => (jumping = false), JUMP_QUIET_MS);
+    };
+    const pick = () => {
+      let current: string | null = null;
+      for (const path of latest.current.paths) {
+        const top = sections.current.get(path)?.getBoundingClientRect().top;
+        if (top !== undefined && top <= ACTIVE_TOP_PX) current = path;
+      }
+      if (current !== null) setActive(current);
     };
     const onScroll = () => {
-      if (jumping.current !== null) return;
+      if (jumping) return holdJump();
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        let current: string | null = null;
-        for (const path of latest.current.paths) {
-          const top = sections.current.get(path)?.getBoundingClientRect().top;
-          if (top !== undefined && top <= 96) current = path;
-        }
-        if (current !== null) setActive(current);
-      });
+      frame = requestAnimationFrame(pick);
+    };
+    startJump.current = () => {
+      jumping = true;
+      cancelAnimationFrame(frame);
+      holdJump();
     };
     window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("scrollend", onScrollEnd);
     return () => {
+      startJump.current = () => {};
       cancelAnimationFrame(frame);
+      clearTimeout(jumpEnd);
       window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("scrollend", onScrollEnd);
-      if (jumping.current !== null) clearTimeout(jumping.current);
     };
   }, []);
 
@@ -273,8 +281,8 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
               onOpen={setReviewOpen}
               onJump={jump}
               onDelete={(id) => setDrafts((all) => all.filter((d) => d.id !== id))}
-              onSent={(ids) => {
-                setDrafts((all) => all.filter((d) => !ids.includes(d.id)));
+              onSent={(sent) => {
+                setDrafts((all) => unsent(all, sent));
                 setReviewOpen(false);
                 setSent(true);
               }}
