@@ -149,7 +149,7 @@ test("the Enter that ends a composition does not submit, and a plain Enter after
   });
   await press("Enter", task(), { keyCode: 229 });
   expect(held.calls, "the confirming Enter right after compositionend is ignored").toBe(0);
-  await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
   await press("Enter", task(), { keyCode: 229 });
   expect(held.calls, "a later Enter submits even when the soft keyboard reports keyCode 229").toBe(1);
 });

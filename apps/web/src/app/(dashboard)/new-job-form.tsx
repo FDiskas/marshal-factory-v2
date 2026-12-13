@@ -50,6 +50,8 @@ const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => fa
 const pill = "cursor-pointer outline-none transition-[background-color,border-color,color,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
 
 /** `preset` is the workspace default, and each repo's own preset already falls back to it. */
+const IME_CONFIRM_MS = 100;
+
 export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, manageRepos = false }: { submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; manageRepos?: boolean }) {
   const reduce = useReducedMotion();
   const [submissionId, setSubmissionId] = useState(() => (spent.has(rendered) ? crypto.randomUUID() : rendered));
@@ -104,14 +106,15 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   };
   useEffect(() => stopStarter, []);
 
-  // Safari fires the Enter that confirms an IME composition after compositionend, with isComposing false.
-  // Composition events, unlike keyCode 229, also leave a soft keyboard's plain Enter alone.
+  // Safari fires the Enter that confirms an IME composition just after compositionend, with isComposing false. An Enter
+  // that close to the end of a composition is that confirmation. A clock, unlike a cleared-later flag, has no race with
+  // the next event, and composition events, unlike keyCode 229, leave a soft keyboard's plain Enter alone.
   const composing = useRef(false);
-  const compositionEnded = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const compositionEndedAt = useRef(Number.NEGATIVE_INFINITY);
   const submitOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
-    if (composing.current) return;
+    if (composing.current || performance.now() - compositionEndedAt.current < IME_CONFIRM_MS) return;
     if (pending) return;
     finishStarter();
     form.current?.requestSubmit();
@@ -191,13 +194,11 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               onChange={(event) => editTask(event.target.value)}
               onKeyDown={submitOnEnter}
               onCompositionStart={() => {
-                if (compositionEnded.current) clearTimeout(compositionEnded.current);
                 composing.current = true;
               }}
               onCompositionEnd={() => {
-                compositionEnded.current = setTimeout(() => {
-                  composing.current = false;
-                }, 0);
+                composing.current = false;
+                compositionEndedAt.current = performance.now();
               }}
               onBlur={() => {
                 composing.current = false;
