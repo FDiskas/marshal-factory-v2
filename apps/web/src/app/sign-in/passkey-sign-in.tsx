@@ -1,7 +1,9 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { KeyRoundIcon } from "lucide-react";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { authClient } from "@/lib/auth-client";
 import { errorCodeOf } from "@/lib/auth-error";
 
@@ -30,11 +32,16 @@ export function PasskeySignIn({ next }: { next: string | null }) {
   }
 
   return (
-    <div>
-      <button type="button" onClick={signIn} disabled={pending}>
+    <div className="flex flex-col gap-2">
+      <Button type="button" variant="outline" size="lg" className="press w-full" onClick={signIn} loading={pending}>
+        <KeyRoundIcon aria-hidden />
         Sign in with a passkey
-      </button>
-      {error ? <p role="alert">{error}</p> : null}
+      </Button>
+      {error ? (
+        <p role="alert" className="text-xs text-pretty text-destructive-foreground">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

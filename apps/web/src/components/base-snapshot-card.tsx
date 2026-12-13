@@ -3,6 +3,7 @@ import type { BaseSnapshotOverview } from "@factory/db";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { AsciiSweep } from "./ascii/ascii-sweep";
 import { buildBaseSnapshotAgain } from "../app/(dashboard)/base-snapshot-actions";
 import { LocalTime } from "./local-time";
 
@@ -46,6 +47,7 @@ export function BaseSnapshotCard({ overview, notice }: { overview: BaseSnapshotO
       <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-muted-foreground">Base sandbox snapshot</span>
         {shown.badge}
+        {shown.state === "building" ? <AsciiSweep className="text-[11px]" /> : null}
         {shown.description ? <span className="min-w-0 text-muted-foreground/72">{shown.description}</span> : null}
         {shown.state === "ready" ? null : <span className="min-w-0 text-muted-foreground/72">{NEEDED}</span>}
         {notice ? (

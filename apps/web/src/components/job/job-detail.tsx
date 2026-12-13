@@ -6,6 +6,7 @@ import { useTransition } from "react";
 import { JobControls, StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { TimelineRow } from "@/app/(dashboard)/jobs/[id]/timeline-row";
 import { JobActivity } from "@/components/activity/job-activity";
+import { AsciiLoader } from "@/components/ascii/ascii-loader";
 import { useMe } from "@/components/me";
 import { Spend } from "@/components/spend";
 import { StageBadge } from "@/components/stage-badge";
@@ -133,6 +134,15 @@ function ShowEarlier({ loadOlder }: { loadOlder: () => Promise<void> }) {
   );
 }
 
+const WORKING_TEXT = { pending: "Starting the sandbox", running: "Agent working" } as const;
+
+/** Sits under the newest timeline row while the latest turn has not ended. */
+function Working({ view }: { view: JobView }) {
+  const state = latestTurn(view)?.state;
+  if (state !== "pending" && state !== "running") return null;
+  return <AsciiLoader label={WORKING_TEXT[state]} className="ps-6.5 pt-1.5" />;
+}
+
 const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
 
 export interface JobDetailProps {
@@ -168,6 +178,7 @@ export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, o
                 </li>
               ))}
             </ol>
+            <Working view={view} />
           </>
         }
         command={<CommandBox job={job} view={view} />}
