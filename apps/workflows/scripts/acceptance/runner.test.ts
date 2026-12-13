@@ -1,36 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import type { Clock } from "./clock";
-import { JOB, jobView, pull, repo } from "./fixtures.test-support";
-import type { RepoReader, RepoSnapshot } from "./github";
+import { emptyRepo, fakeClock, fakeOps, JOB, jobView, pull, repo } from "./fixtures.test-support";
+import type { RepoReader } from "./github";
 import type { Scenario } from "./model";
-import type { JobView, Ops, OpsInputs, OpsOutput, OpsTask } from "./ops";
 import { type RunOptions, run } from "./runner";
 import { BREAK_MAIN, SCENARIOS } from "./scenarios";
+import type { RunState } from "./state";
 
-function fakeClock(): Clock & { slept: number[] } {
-  let now = 0;
-  const slept: number[] = [];
-  return { slept, now: () => now, sleep: async (ms) => void (slept.push(ms), (now += ms)) };
-}
-
-function fakeOps(states: Partial<JobView>[], replies: Partial<{ [T in OpsTask]: (args: OpsInputs[T]) => OpsOutput<T> }> = {}) {
-  const calls: { task: OpsTask; args: unknown[] }[] = [];
-  let read = 0;
-  const ops: Ops = {
-    async run(task, ...args) {
-      calls.push({ task, args });
-      const reply = replies[task] as ((a: typeof args) => unknown) | undefined;
-      if (reply) return reply(args) as never;
-      if (task === "smokeTurn") return { job: JOB, attempt: 1, turn: "turn_1", runId: "trn-1" } as never;
-      if (task === "jobState") return jobView(states[Math.min(read++, states.length - 1)]) as never;
-      throw new Error(`unscripted ${task}`);
-    },
-  };
-  return { ops, calls };
-}
-
-const emptyRepo: RepoReader = { read: async (): Promise<RepoSnapshot> => ({ pulls: [], comments: {}, files: {} }) };
-const OPTIONS: RunOptions = { repo: "ski043/marshal-factory-demo", runDeadline: 10 * 3_600_000, pollMs: 30_000, stopAfter: null };
+const OPTIONS: RunOptions = { repo: "ski043/marshal-factory-demo", runDeadline: 10 * 3_600_000, pollMs: 30_000, stopAfter: null, waitMs: null, save: null };
 
 const scenario = (steps: Scenario["steps"]): Scenario => ({ gate: "live", summary: "test", steps });
 
@@ -163,5 +139,68 @@ describe("revert scenario", () => {
     const { ops } = fakeOps([merged]);
     const outcome = await run("revert", SCENARIOS.revert, { ops, repo: reader([false, true, true, false]), clock: fakeClock(), log: () => {} }, OPTIONS);
     expect(outcome).toEqual({ kind: "passed" });
+  });
+});
+
+describe("park and answer", () => {
+  const HOUR = 3_600_000;
+  const QUESTION = "q:turn_1:0";
+  const waitThenAnswer: Scenario["steps"] = [
+    { do: "start", as: "a", prompt: "ask first" },
+    { do: "park", for: "24h" },
+    { do: "answer", job: "a", option: 0 },
+  ];
+  const answering = () => fakeOps([{ stage: "waiting", question: { id: QUESTION } }], { smokeAnswer: () => ({ job: JOB, ok: true }) });
+  const recorder = () => {
+    const saved: RunState[] = [];
+    return { saved, save: async (s: RunState) => void saved.push(s) };
+  };
+
+  test("a park that ends before the run deadline sleeps through it and goes on", async () => {
+    const clock = fakeClock();
+    const { ops, calls } = answering();
+    const { saved, save } = recorder();
+    const outcome = await run("t", scenario(waitThenAnswer), { ops, repo: emptyRepo, clock, log: () => {} }, { ...OPTIONS, runDeadline: 30 * HOUR, save });
+    expect(outcome).toEqual({ kind: "passed" });
+    expect(clock.slept).toEqual([24 * HOUR]);
+    expect(calls.map((c) => c.task)).toEqual(["smokeTurn", "jobState", "smokeAnswer"]);
+    expect(calls.at(-1)?.args).toEqual([{ job: JOB, questionId: QUESTION, option: 0 }]);
+    expect(saved.map((s) => [s.next, s.resumeAt])).toEqual([
+      [1, null],
+      [2, 24 * HOUR],
+      [2, null],
+      [3, null],
+    ]);
+  });
+
+  test("--wait replaces every park's duration", async () => {
+    const clock = fakeClock();
+    const { ops } = answering();
+    expect(await run("t", scenario(waitThenAnswer), { ops, repo: emptyRepo, clock, log: () => {} }, { ...OPTIONS, waitMs: 60_000 })).toEqual({ kind: "passed" });
+    expect(clock.slept).toEqual([60_000]);
+  });
+
+  test("a park past the run deadline saves where to resume and returns parked", async () => {
+    const clock = fakeClock();
+    const { ops, calls } = answering();
+    const { saved, save } = recorder();
+    const outcome = await run("t", scenario(waitThenAnswer), { ops, repo: emptyRepo, clock, log: () => {} }, { ...OPTIONS, runDeadline: 5 * HOUR, save });
+    expect(outcome).toEqual({ kind: "parked", resumeAt: 24 * HOUR });
+    expect(saved.at(-1)).toMatchObject({ v: 1, scenario: "t", next: 2, bindings: { a: JOB }, resumeAt: 24 * HOUR });
+    expect(calls.map((c) => c.task)).toEqual(["smokeTurn"]);
+    expect(clock.slept).toEqual([]);
+  });
+
+  test("a park past the run deadline with nowhere to save fails instead of losing the job", async () => {
+    const { ops } = answering();
+    const outcome = await run("t", scenario(waitThenAnswer), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, { ...OPTIONS, runDeadline: 5 * HOUR });
+    expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 2, job: null, message: expect.stringContaining("pass --state") }] });
+  });
+
+  test("answering a job with no open question fails without calling smokeAnswer", async () => {
+    const { ops, calls } = fakeOps([{ stage: "implementing" }]);
+    const outcome = await run("t", scenario([waitThenAnswer[0], waitThenAnswer[2]] as Scenario["steps"]), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, OPTIONS);
+    expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 2, job: "a", stage: "implementing", message: "no question is open to answer (stage implementing)" }] });
+    expect(calls.map((c) => c.task)).toEqual(["smokeTurn", "jobState"]);
   });
 });

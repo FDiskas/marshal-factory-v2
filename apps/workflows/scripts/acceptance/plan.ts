@@ -11,6 +11,7 @@ const EXPECT_TEXT: { [K in Expect["kind"]]: (e: Extract<Expect, { kind: K }>) =>
   merged: () => "merged, and its PR merged on GitHub",
   reverted: () => "exactly one factory revert PR merged",
   noDuplicates: () => "no duplicate PRs, comments, merges or reverts",
+  resumed: () => "the answer turn resumed the session of the turn that asked",
   file: (e) => `${e.path} is ${e.present ? "present" : "absent"} on the default branch`,
 };
 
@@ -28,14 +29,19 @@ export function describe(step: Step): string {
       return `${step.action === "take_over" ? "take over" : "hand back"} ${step.job}`;
     case "command":
       return `run command on ${step.job}: ${step.text}`;
+    case "park":
+      return `park for ${step.for} (--wait overrides)`;
+    case "answer":
+      return `answer ${step.job}${"option" in step ? ` with option ${step.option}` : ""}${step.text ? `: ${step.text}` : ""}`;
   }
 }
 
-export function plan(name: string, scenario: Scenario): string[] {
-  const starts = scenario.steps.filter((s) => s.do === "start").length;
+export function plan(name: string, scenario: Scenario, from = 0): string[] {
+  const rest = scenario.steps.slice(from);
+  const starts = rest.filter((s) => s.do === "start").length;
   return [
     `${name} (gate ${scenario.gate}): ${scenario.summary}`,
-    ...scenario.steps.map((step, i) => `  ${i + 1}. ${describe(step)}`),
+    ...rest.map((step, i) => `  ${from + i + 1}. ${describe(step)}`),
     `  ${starts} smokeTurn run${starts === 1 ? "" : "s"}, each a job with model and sandbox spend`,
   ];
 }

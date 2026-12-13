@@ -15,6 +15,7 @@ export type Expect =
   | { kind: "merged" }
   | { kind: "reverted" }
   | { kind: "noDuplicates" }
+  | { kind: "resumed" }
   | { kind: "file"; path: string; present: boolean; because?: string };
 
 export type ExpectKind = Expect["kind"];
@@ -26,7 +27,10 @@ export type Step =
   | { do: "control"; job: JobAlias; action: "interrupt" | "stop" }
   | { do: "takeover"; job: JobAlias; action: "take_over" }
   | { do: "takeover"; job: JobAlias; action: "hand_back"; note?: string }
-  | { do: "command"; job: JobAlias; text: string };
+  | { do: "command"; job: JobAlias; text: string }
+  | { do: "park"; for: Duration }
+  | { do: "answer"; job: JobAlias; option: number; text?: string }
+  | { do: "answer"; job: JobAlias; text: string };
 
 export type Gate = "live" | "crash";
 

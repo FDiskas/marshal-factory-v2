@@ -5,6 +5,7 @@ import type { Scenario } from "./model";
 const SCENARIOS: Record<string, Scenario> = {
   cheap: { gate: "live", summary: "", steps: [] },
   crashy: { gate: "crash", summary: "", steps: [] },
+  waits: { gate: "live", summary: "", steps: [{ do: "park", for: "24h" }] },
 };
 
 const parse = (argv: string, env: Record<string, string> = {}) => parseArgs(argv.split(" ").filter(Boolean), env, SCENARIOS);
@@ -32,11 +33,13 @@ describe("parseArgs", () => {
     expect(parse("run cheap --i-understand-this-costs-money --deadline 2h --poll 10s")).toEqual({
       kind: "run",
       scenarios: ["cheap"],
+      statePath: null,
       dryRun: false,
       local: false,
       stopAfter: null,
       deadlineMs: 7_200_000,
       pollMs: 10_000,
+      waitMs: null,
       paid: true,
     });
   });
@@ -63,11 +66,44 @@ describe("parseArgs", () => {
     expect(refusal("run cheap crashy --i-understand-this-costs-money")).toContain("crashy:");
   });
 
+  test("--wait and --state carry through a run", () => {
+    expect(parse("run waits --local --wait 1m --state s.json")).toMatchObject({ kind: "run", scenarios: ["waits"], waitMs: 60_000, statePath: "s.json" });
+    expect(parse("run cheap crashy --dry-run --state s.json")).toMatchObject({ kind: "run", statePath: "s.json" });
+  });
+
+  test("a scenario that parks runs alone when it saves state", () => {
+    expect(refusal("run cheap waits --dry-run --state s.json")).toBe("waits parks across runs, so with --state it runs alone");
+    expect(parse("run cheap waits --dry-run")).toMatchObject({ kind: "run", scenarios: ["cheap", "waits"] });
+  });
+
+  test("resume reads a state file and takes the run options", () => {
+    expect(parse("resume --state s.json --local --stop-after 5 --deadline 1h --wait 1m")).toEqual({
+      kind: "resume",
+      statePath: "s.json",
+      dryRun: false,
+      local: true,
+      stopAfter: 5,
+      deadlineMs: 3_600_000,
+      pollMs: 30_000,
+      waitMs: 60_000,
+      paid: false,
+    });
+    expect(parse("resume --state s.json")).toMatchObject({ kind: "resume", paid: false });
+  });
+
+  test("resume refuses a missing state file and a scenario name", () => {
+    expect(refusal("resume --local")).toBe("resume needs --state <file>");
+    expect(refusal("resume --state")).toBe('--state takes a file path, not ""');
+    expect(refusal("resume --state --local")).toBe('--state takes a file path, not "--local"');
+    expect(refusal("resume cheap --state s.json")).toBe('resume reads its scenario from --state, not "cheap"');
+  });
+
   test("bad input is a usage error", () => {
     expect(refusal("")).toBe("name a command");
     expect(refusal("go cheap")).toBe("unknown command go");
     expect(refusal("run")).toBe("name at least one scenario");
-    expect(refusal("run nope --dry-run")).toBe("unknown scenario nope; known: cheap, crashy");
+    expect(refusal("run nope --dry-run")).toBe("unknown scenario nope; known: cheap, crashy, waits");
+    expect(refusal("run cheap --dry-run --wait 1d")).toBe('--wait takes a duration like 30s, 20m or 5h, not "1d"');
     expect(refusal("run cheap --dry-run --fast")).toBe("unknown option --fast");
     expect(refusal("run cheap --dry-run --stop-after 0")).toBe('--stop-after takes a step number, not "0"');
     expect(refusal("run cheap --dry-run --stop-after")).toBe('--stop-after takes a step number, not ""');
