@@ -1,13 +1,13 @@
 # Home
 
-`/` is one centered composition for starting a job, adapted from devl's `assistant-start` screen: an animated orb, a greeting, the prompt box, the repository tray under it, and the recent tasks as pills. The composer submits the job ([New job](./new-job.md)). The header band holds one link to the Inbox. Home has no stats, no lists and no board. The setup progress lives in the sidebar card ([Setup checklist](./setup.md)), the base snapshot status on `/health` ([Base snapshot](./base-snapshot.md)), and the counts on `/spend` and `/jobs`.
+`/` is one centered composition for starting a job, adapted from devl's `assistant-start` screen: an animated orb, a greeting, the prompt box, the repository tray under it, and four starting points as pills. The composer submits the job ([New job](./new-job.md)). The header band holds one link to the Inbox. Home has no stats, no lists and no board. The setup progress lives in the sidebar card ([Setup checklist](./setup.md)), the base snapshot status on `/health` ([Base snapshot](./base-snapshot.md)), and the counts on `/spend` and `/jobs`.
 
 ## Sub-features
 
 - `home-greeting` reads `Good morning`, `Good afternoon` or `Good evening` with the signed-in login, from the browser's clock (`dayPartAt`: 5 to 12, 12 to 18, else evening). The server renders `Hello` and the browser swaps the part of the day in before the fade-in shows it. The orb above it speeds up while a start is pending. Local.
 - `home-needs-you` is the link in the header band. It reads `<n> need you` (`1 needs you`) in blue while the Inbox holds items, the same count as the sidebar `Inbox` badge, and `Inbox clear` in muted text at 0. It carries `data-needs-you=<n>` and opens `/inbox`. It updates live from the board feed. Local.
 - `home-tray` is the strip under the prompt box. It holds the `Repository` radio group, one pill per enabled repository, and `Manage`, a link to `/repos`, for the owner. The checked pill turns blue with a check mark. One enabled repository starts checked. With more, none is checked until the owner picks one. Picking a repository resets `Harness` and `Model` to its preset. Local.
-- `home-recent` is the `Recent tasks` group under the tray. It offers up to four distinct titles of the newest dashboard jobs as pills. A click types the title into `Task` and focuses it. It is absent when no dashboard job is on the board. Local.
+- `home-starters` is the `Starting points` group under the tray, shown while `Task` is empty: Fix a bug, Add tests, Build a feature and Upgrade a dependency. A click types the starter's template into `Task`, focuses it and selects the bracketed placeholder to type over. Recent jobs are reachable through ⌘K. Local.
 - `home-placeholder` rotates four example tasks in the empty `Task` box every 3.2 s. It stops while the box holds text or the browser asks for reduced motion. The examples are decorative and hidden from assistive tech. Local.
 - `home-keys` focuses `Task` on `/` or `c` when focus is not in a field, a menu or a dialog. A held key or a key pressed during IME composition does nothing. Enter in `Task` starts the job, except during IME composition or while a start is pending. Local.
 
@@ -24,7 +24,7 @@ Preconditions:
 
 - **Needs you.** After `checks/new-job.ts`, `getByRole("link", { name: /^\d+ needs? you$/ })` has `data-needs-you` of at least 1. A click opens `/inbox`, where `getByRole("region", { name: "Inbox items" })` lists the task. The check asserts both.
 - **Repository.** `repoPill(page, <repo>)` from `scripts/drive.ts` is the pill in `getByRole("radiogroup", { name: "Repository" })`. `composerPreset(page)` reads the harness and model ids the form would post.
-- **Recent tasks.** Click a pill in `getByRole("group", { name: "Recent tasks" })`. `Task` holds its title once the typing settles.
+- **Starting points.** Click a pill in `getByRole("group", { name: "Starting points" })`. `Task` holds the template once the typing settles, with the bracketed part selected.
 - **Keys.** Click the page background, press `/`, and `Task` has focus. Type, press Shift Enter, and the value holds a newline and the URL stays `/`.
 
 ## Gotchas
