@@ -61,22 +61,27 @@ describeDb("the Slack setup page's destination action", () => {
     expect((await sourceConfig(database!.db, "slack"))?.config).toMatchObject({ notifyProblem: null, notifyFailures: 0 });
   });
 
-  test("saving the credentials records one source.saved naming the owner and no credential, and a resubmit records nothing more", async () => {
+  test("saving the credentials records one source.saved naming no credential, and resubmitting an older form changes nothing", async () => {
     const facts = () => database!.db.select({ type: schema.events.type, payload: schema.events.payload }).from(schema.events).where(eq(schema.events.stream, "source:slack"));
-    const form = new FormData();
-    for (const [name, value] of Object.entries({ ...CREDENTIALS, requestId: crypto.randomUUID() })) form.set(name, value);
-    expect(await redirectOf(saveSlack(form))).toContain("result=connecting");
-    expect(await redirectOf(saveSlack(form))).toContain("result=connecting");
+    const formOf = (fields: Record<string, string>) => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries({ ...CREDENTIALS, ...fields })) form.set(name, value);
+      return form;
+    };
+    const older = formOf({ requestId: crypto.randomUUID() });
+    const newer = formOf({ requestId: crypto.randomUUID(), botToken: "xoxb-fake-bot-token-0003" });
+    expect(await redirectOf(saveSlack(older))).toContain("result=connecting");
+    expect(await redirectOf(saveSlack(newer))).toContain("result=connecting");
+    expect(await redirectOf(saveSlack(older)), "the older form again").toContain("result=repeated");
+    expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken, "the newer token stays").toBe("xoxb-fake-bot-token-0003");
     const saved = await facts();
-    expect(saved).toEqual([{ type: "source.saved", payload: { by: actorOf("owner1"), request_id: form.get("requestId") } }]);
-    expect(JSON.stringify(saved)).not.toContain(CREDENTIALS.botToken);
+    expect(saved.map((f) => f.payload)).toEqual([older, newer].map((form) => ({ by: actorOf("owner1"), request_id: form.get("requestId") })));
+    expect(JSON.stringify(saved)).not.toContain("xoxb-");
     const [entry] = (await listActivity(database!.db, { limit: 1 })).entries;
     expect(entry).toMatchObject({ actor: actorOf("owner1"), action: "saved_source", subject: { kind: "source", source: "slack" } });
 
-    const stale = new FormData();
-    for (const [name, value] of Object.entries({ ...CREDENTIALS, botToken: "xoxb-fake-bot-token-0003" })) stale.set(name, value);
-    expect(await redirectOf(saveSlack(stale)), "a form with no request id saves nothing").toContain("result=stale_form");
-    expect(await facts()).toHaveLength(1);
-    expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken).toBe(CREDENTIALS.botToken);
+    expect(await redirectOf(saveSlack(formOf({ botToken: "xoxb-fake-bot-token-0004" }))), "a form with no request id saves nothing").toContain("result=stale_form");
+    expect(await facts()).toHaveLength(2);
+    expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken).toBe("xoxb-fake-bot-token-0003");
   });
 });

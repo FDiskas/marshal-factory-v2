@@ -36,8 +36,9 @@ export async function saveSlack(form: FormData): Promise<void> {
   const database = db().db;
   const known = (await sourceConfig(database, "slack"))?.config;
   const { botToken, signingSecret, clientId, clientSecret } = credentials.data;
-  const { updatedAt } = await database.transaction(async (tx) => {
-    const saved = await saveSourceConnection(
+  const saved = await database.transaction(async (tx) => {
+    if (!(await recordSourceSaved(tx, "slack", me.actor, requestId.data))) return null;
+    return saveSourceConnection(
       tx,
       sealingKey(),
       "slack",
@@ -57,9 +58,9 @@ export async function saveSlack(form: FormData): Promise<void> {
       },
       me.actor,
     );
-    await recordSourceSaved(tx, "slack", me.actor, requestId.data);
-    return saved;
   });
+  if (!saved) redirect(`${SLACK_SETUP_PATH}?result=repeated`);
+  const { updatedAt } = saved;
   forgetSigningSecret();
   let result = "connecting";
   try {

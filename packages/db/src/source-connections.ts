@@ -105,11 +105,15 @@ export async function saveSourceCandidate<S extends ConnectedSource>(db: Queryab
   return saved;
 }
 
-/** Records the owner's save of a source's credentials. Call it in the transaction that writes them; a repeated request id appends nothing. */
-export async function recordSourceSaved(tx: Tx, source: ConnectedSource, by: ActorId, requestId: string): Promise<void> {
+/**
+ * Records the owner's save of a source's credentials, before the transaction writes them. False for a request id already
+ * recorded: the caller then writes nothing, so a resubmitted older form cannot bring back the credentials it carried.
+ */
+export async function recordSourceSaved(tx: Tx, source: ConnectedSource, by: ActorId, requestId: string): Promise<boolean> {
   const stream = sourceStream(source);
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${stream}, 0))`);
-  await insertEvents(tx, stream, [{ type: sourceSaved, source: "web", payload: { by, request_id: requestId }, idempotencyKey: `source.saved:${source}:${requestId}` }], { expectedVersion: await streamHead(tx, stream) });
+  const [appended] = await insertEvents(tx, stream, [{ type: sourceSaved, source: "web", payload: { by, request_id: requestId }, idempotencyKey: `source.saved:${source}:${requestId}` }], { expectedVersion: await streamHead(tx, stream) });
+  return appended?.inserted === true;
 }
 
 export interface SourceConnectionInfo<S extends ConnectedSource> {
