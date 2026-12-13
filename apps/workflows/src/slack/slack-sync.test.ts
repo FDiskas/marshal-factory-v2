@@ -198,6 +198,26 @@ describeDb("slackSync", () => {
     expect(await rows()).toMatchObject([{ state: "open", ts: "1700000000.000001" }]);
   });
 
+  test("a resolve that lands while an edit is still in Slack wins: the late edit puts the resolution back", async () => {
+    const { job, turn } = await ask("the overlap");
+    await sync();
+    const [post] = slack.posts;
+    await setQuestion(job, turn, "A newer question?", ["Yes", "No"]);
+    let resolvedMeanwhile = false;
+    const slowEdit: SlackSyncDeps["fetch"] = async (url, init) => {
+      if (String(url).endsWith("chat.update") && !resolvedMeanwhile) {
+        resolvedMeanwhile = true;
+        await moveOn(job);
+        expect(await sync()).toMatchObject({ done: 1 });
+      }
+      return slack.fetch(url, init);
+    };
+    await sync({ fetch: slowEdit });
+    expect(shownText(post!)).toContain(NO_LONGER_NEEDED);
+    expect(shownText(post!)).not.toContain("A newer question?");
+    expect(await allRows()).toMatchObject([{ state: "resolved" }]);
+  });
+
   test("a Slack outage fails the message, not the run; the next run after the lease posts it", async () => {
     await ask("the outage");
     slack.fail("chat.postMessage", "fatal_error");

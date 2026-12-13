@@ -186,7 +186,7 @@ describeDb("retention on Postgres", () => {
     expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
     expect(await retainJob(pg.db, c.job, later(99), policy), "the message still shows the item").toBe("kept");
     expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job))).toEqual([{ id }]);
-    await resolveSlackMessage(pg.db, id, "No longer needs you", later(99));
+    await resolveSlackMessage(pg.db, { id, state: "open", ts: "1700000000.000100", fingerprint: "f" }, "No longer needs you", later(99));
     expect(await retainJob(pg.db, c.job, later(99), policy)).toBe("pruned");
   });
 

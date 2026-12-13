@@ -71,6 +71,7 @@ export {
   claimSlackMessage,
   editSlackMessage,
   failSlackMessage,
+  forgetSlackFingerprint,
   openSlackMessage,
   reopenSlackMessage,
   resolveSlackMessage,
@@ -84,4 +85,5 @@ export {
   slackMessageById,
   slackMessageRows,
   slackNotifies,
+  type SlackShown,
 } from "./slack-messages";

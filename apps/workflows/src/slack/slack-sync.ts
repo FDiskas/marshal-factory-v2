@@ -1,9 +1,10 @@
-import { boardCard, type InboxItem, inboxOf, itemKeyParts, planSlack, SLACK_SYNC, type SlackMessageRow, type SlackNotice, type SlackOp } from "@factory/core";
+import { type BoardCard, boardCard, type InboxItem, inboxOf, itemKeyParts, planSlack, SLACK_SYNC, type SlackMessageRow, type SlackNotice, type SlackOp } from "@factory/core";
 import {
   claimSlackMessage,
   type Db,
   editSlackMessage,
   failSlackMessage,
+  forgetSlackFingerprint,
   listBoard,
   loadBoardRow,
   openSlackMessage,
@@ -134,6 +135,8 @@ const History = z.object({
   response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
 });
 
+type Shown = { kind: "notice"; fingerprint: string } | { kind: "resolved"; resolution: string };
+
 function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<SlackDestination, { kind: "blocked" }>) {
   const facts: NoticeFacts = { baseUrl: deps.baseUrl };
   const notifyChannel = destination.kind === "channel" ? destination.channel : null;
@@ -203,6 +206,25 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     return z.object({ ts: z.string() }).parse(await call(channel, "chat.postMessage", { ...messageParams(message), metadata })).ts;
   }
 
+  async function showResolved(row: SlackMessageRow, ts: string, card: BoardCard | null, resolution: string): Promise<void> {
+    try {
+      await call(row.channel, "chat.update", { ts, ...messageParams(renderResolved(row, card, resolution, facts)) });
+    } catch (error) {
+      if (!(error instanceof SlackApiError && GONE.has(error.code))) throw error;
+    }
+  }
+
+  /** After a run lost the record to another, puts back what the winner recorded, or marks the row for the next plan to edit. */
+  async function converge(id: string, shown: Shown): Promise<void> {
+    const now = await slackMessageById(deps.db, id);
+    if (now?.state === "resolved" && now.ts && now.resolution !== null && !(shown.kind === "resolved" && shown.resolution === now.resolution)) {
+      const found = await loadBoardRow(deps.db, now.job);
+      await showResolved(now, now.ts, found && boardCard(found, deps.clock()), now.resolution);
+    } else if (now?.state === "open" && !(shown.kind === "notice" && shown.fingerprint === now.fingerprint)) {
+      await forgetSlackFingerprint(deps.db, id, now.fingerprint, deps.clock());
+    }
+  }
+
   async function deliver(channel: string, rowId: string, ts: string, notice: SlackNotice, message: SlackMessage): Promise<string> {
     try {
       await call(channel, "chat.update", { ts, ...messageParams(message) });
@@ -242,8 +264,10 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     const now = await slackMessageById(deps.db, row.id);
     if (now?.state !== "open" || now.ts !== row.ts || now.fingerprint !== row.fingerprint) return false;
     const ts = await deliver(row.channel, row.id, row.ts, notice, renderNotice(notice.item, facts));
-    await editSlackMessage(deps.db, row.id, ts, notice.fingerprint, deps.clock());
-    return true;
+    if (await editSlackMessage(deps.db, row.id, { ts: row.ts, fingerprint: row.fingerprint }, { ts, fingerprint: notice.fingerprint }, deps.clock())) return true;
+    if (ts !== row.ts) await call(row.channel, "chat.delete", { ts });
+    else await converge(row.id, { kind: "notice", fingerprint: notice.fingerprint });
+    return false;
   }
 
   async function reopen(row: SlackMessageRow, notice: SlackNotice): Promise<boolean> {
@@ -261,15 +285,10 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, destination: Exclude<Slack
     const answered = question !== undefined && (await questionAnswered(deps.db, row.job, question));
     const resolution = resolutionOf(row.kind, row.itemKey, { card, questionAnswered: answered });
     const ts = row.ts ?? (await findPosted(row.channel, row.id, row.firstClaimedAt, "stop_for_reinstall"));
-    if (ts) {
-      try {
-        await call(row.channel, "chat.update", { ts, ...messageParams(renderResolved(row, card, resolution, facts)) });
-      } catch (error) {
-        if (!(error instanceof SlackApiError && GONE.has(error.code))) throw error;
-      }
-    }
-    await resolveSlackMessage(deps.db, row.id, resolution, now, ts);
-    return true;
+    if (ts) await showResolved(row, ts, card, resolution);
+    if (await resolveSlackMessage(deps.db, row, resolution, now, ts)) return true;
+    await converge(row.id, { kind: "resolved", resolution });
+    return false;
   }
 
   return {

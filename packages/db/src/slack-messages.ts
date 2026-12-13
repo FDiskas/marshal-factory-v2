@@ -1,5 +1,5 @@
 import { type ItemKey, type JobId, SLACK_SYNC, type SlackKind, type SlackMessageRow } from "@factory/core";
-import { and, desc, eq, gt, gte, inArray, isNotNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { ownerPrincipal } from "./actors";
 import { identitiesOf } from "./identity-links";
 import type { Queryable } from "./pool";
@@ -80,18 +80,39 @@ export async function openSlackMessage(db: Queryable, id: string, by: string, ts
   return opened.length > 0;
 }
 
-export async function editSlackMessage(db: Queryable, id: string, ts: string, fingerprint: string, now: Date): Promise<void> {
-  await db
-    .update(t)
-    .set({ ts, fingerprint, failures: 0, lastError: null, updatedAt: now })
-    .where(and(eq(t.id, id), eq(t.state, "open")));
+export interface SlackShown {
+  ts: string;
+  fingerprint: string;
 }
 
-export async function resolveSlackMessage(db: Queryable, id: string, resolution: string, now: Date, ts: string | null = null): Promise<void> {
+/** Records an edit only while the row still shows what the edit read, so of two overlapping edits, or an edit and a resolve, the loser records nothing. */
+export async function editSlackMessage(db: Queryable, id: string, read: SlackShown, shown: SlackShown, now: Date): Promise<boolean> {
+  const edited = await db
+    .update(t)
+    .set({ ...shown, failures: 0, lastError: null, updatedAt: now })
+    .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.ts, read.ts), eq(t.fingerprint, read.fingerprint)))
+    .returning({ id: t.id });
+  return edited.length > 0;
+}
+
+const UNKNOWN_FINGERPRINT = "";
+
+/** Marks an open row as showing something unknown, so the next plan edits it again. */
+export async function forgetSlackFingerprint(db: Queryable, id: string, fingerprint: string, now: Date): Promise<void> {
   await db
     .update(t)
+    .set({ fingerprint: UNKNOWN_FINGERPRINT, updatedAt: now })
+    .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.fingerprint, fingerprint)));
+}
+
+/** Records a resolution only while the row is as the resolve read it, so an edit recorded meanwhile makes the next plan resolve again. */
+export async function resolveSlackMessage(db: Queryable, read: Pick<SlackMessageRow, "id" | "state" | "ts" | "fingerprint">, resolution: string, now: Date, ts: string | null = null): Promise<boolean> {
+  const resolved = await db
+    .update(t)
     .set({ state: "resolved", resolution, failures: 0, lastError: null, updatedAt: now, ...(ts ? { ts } : {}) })
-    .where(and(eq(t.id, id), ne(t.state, "resolved")));
+    .where(and(eq(t.id, read.id), ne(t.state, "resolved"), eq(t.state, read.state), eq(t.fingerprint, read.fingerprint), read.ts === null ? isNull(t.ts) : eq(t.ts, read.ts)))
+    .returning({ id: t.id });
+  return resolved.length > 0;
 }
 
 export async function failSlackMessage(db: Queryable, id: string, error: string, now: Date): Promise<void> {
