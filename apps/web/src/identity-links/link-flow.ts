@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { ConnectedSource } from "@factory/core";
 import { type Db, linkIdentity, type SealingKeys, type SourceConnectionInfo, sourceConfig, sourceInbound, workspaceOf } from "@factory/db";
 import { acceptState, issueState, type StateFlow } from "../oauth-state";
@@ -69,7 +70,8 @@ export async function finishLink(deps: LinkDeps, me: LinkSession, query: { state
     return "exchange_failed";
   }
   if (proved.workspaceId !== deps.client.workspaceId) return "wrong_workspace";
-  const result = await linkIdentity(deps.db, me.userId, { provider: source, ...proved }, new Date(deps.now));
+  const requestId = createHash("sha256").update(query.state ?? "").digest("hex");
+  const result = await linkIdentity(deps.db, me.userId, { provider: source, ...proved }, requestId, new Date(deps.now));
   if (result.kind === "moved") console.info(JSON.stringify({ level: "info", msg: "identity link moved", provider: source, externalId: proved.externalId, from: result.from, to: me.userId }));
   return result.kind;
 }

@@ -30,6 +30,7 @@ function ProviderForm({ action, provider, label, children }: { action: (form: Fo
   return (
     <form action={action}>
       <input type="hidden" name="provider" value={provider} />
+      <input type="hidden" name="requestId" value={crypto.randomUUID()} />
       <Button type="submit" variant="outline" size="sm" aria-label={label}>
         {children}
       </Button>

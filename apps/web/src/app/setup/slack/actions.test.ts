@@ -1,11 +1,13 @@
 import { actorOf } from "@factory/core";
-import { createDatabase, type Database, saveSourceConnection, sealingKeysFrom, sourceConfig, updateSourceConfig } from "@factory/db";
+import { createDatabase, type Database, listActivity, saveSourceConnection, schema, sealingKeysFrom, sourceConfig, sourceOutbound, updateSourceConfig } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
+import { eq } from "drizzle-orm";
 import * as services from "../../../services";
 
 let database: Database | undefined;
+const KEYS = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "n".repeat(32) });
 
 mock.module("../../../principal", () => ({
   requireCan: async () => ({ id: "owner1", actor: actorOf("owner1"), login: "octocat", role: "owner", sessionId: "s1" }),
@@ -16,9 +18,14 @@ mock.module("../../../services", () => ({
     if (!database) throw new Error("the action reached the database");
     return database;
   },
+  sealingKey: () => KEYS,
+  tasks: async () => ({ start: async () => ({ runId: "trn-1" }) }),
 }));
 
-const { changeSlackDestination } = await import("./actions");
+const { changeSlackDestination, saveSlack } = await import("./actions");
+
+const CREDENTIALS = { botToken: "xoxb-fake-bot-token-0002", signingSecret: "a".repeat(32), clientId: "123.456", clientSecret: "b".repeat(32), notify: "owner_dm", channel: "" };
+const redirectOf = (run: Promise<unknown>) => run.then(() => "", (thrown: { digest?: string }) => thrown.digest ?? "");
 
 describeDb("the Slack setup page's destination action", () => {
   let pg: TestDatabase;
@@ -35,7 +42,7 @@ describeDb("the Slack setup page's destination action", () => {
   test("saving a destination clears the problem and starts the owner's DM failure streak over", async () => {
     await saveSourceConnection(
       database!.db,
-      sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "n".repeat(32) }),
+      KEYS,
       "slack",
       {
         config: { teamId: "T0FACTORY", teamName: "Factory Team", botUserId: "U0BOT", oauthClientId: null, notify: { kind: "owner_dm" }, notifyFrom: null },
@@ -52,5 +59,24 @@ describeDb("the Slack setup page's destination action", () => {
     const error = (await changeSlackDestination(form).catch((thrown: unknown) => thrown)) as { digest?: string };
     expect(error.digest).toContain("result=destination_saved");
     expect((await sourceConfig(database!.db, "slack"))?.config).toMatchObject({ notifyProblem: null, notifyFailures: 0 });
+  });
+
+  test("saving the credentials records one source.saved naming the owner and no credential, and a resubmit records nothing more", async () => {
+    const facts = () => database!.db.select({ type: schema.events.type, payload: schema.events.payload }).from(schema.events).where(eq(schema.events.stream, "source:slack"));
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ ...CREDENTIALS, requestId: crypto.randomUUID() })) form.set(name, value);
+    expect(await redirectOf(saveSlack(form))).toContain("result=connecting");
+    expect(await redirectOf(saveSlack(form))).toContain("result=connecting");
+    const saved = await facts();
+    expect(saved).toEqual([{ type: "source.saved", payload: { by: actorOf("owner1"), request_id: form.get("requestId") } }]);
+    expect(JSON.stringify(saved)).not.toContain(CREDENTIALS.botToken);
+    const [entry] = (await listActivity(database!.db, { limit: 1 })).entries;
+    expect(entry).toMatchObject({ actor: actorOf("owner1"), action: "saved_source", subject: { kind: "source", source: "slack" } });
+
+    const stale = new FormData();
+    for (const [name, value] of Object.entries({ ...CREDENTIALS, botToken: "xoxb-fake-bot-token-0003" })) stale.set(name, value);
+    expect(await redirectOf(saveSlack(stale)), "a form with no request id saves nothing").toContain("result=stale_form");
+    expect(await facts()).toHaveLength(1);
+    expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken).toBe(CREDENTIALS.botToken);
   });
 });

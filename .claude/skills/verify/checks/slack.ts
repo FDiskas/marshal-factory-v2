@@ -1,6 +1,6 @@
 import { ItemKey, JobId, RepoFullName, SLACK_SYNC } from "@factory/core";
 import { createDatabase, linkIdentity, schema, sealingKeysFrom, seedRepo, updateSourceConfig } from "@factory/db";
-import { FakeSlack } from "@factory/testing";
+import { FakeSlack, linkRequestId } from "@factory/testing";
 import { eq } from "drizzle-orm";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -45,6 +45,8 @@ try {
   expect(saved?.state === "connecting", "Connect Slack saves the connection as connecting", { result: new URL(page.url()).searchParams.get("result") });
   expect(!JSON.stringify(saved).includes(slack.botToken) && !JSON.stringify(saved).includes(slack.signingSecret), "the row holds no secret in the clear");
   await capture("03-setup-slack-saved");
+  const savedFact = (await database.db.select({ payload: schema.events.payload }).from(schema.events).where(eq(schema.events.stream, "source:slack")))[0]?.payload;
+  expect(savedFact !== undefined && !JSON.stringify(savedFact).includes(slack.botToken), "Connect Slack records one source.saved that names no credential", { savedFact });
 
   const connected = await connectSlack({ db: database.db, keys, fetch: slack.fetch }, { savedAt: saved!.updatedAt.toISOString() }, { runId: "verify", last: false });
   expect(connected.kind === "connected", "connectSlack, run against the saved row with the fake Slack, connects it", { connected });
@@ -93,7 +95,7 @@ try {
 
   await seedRepo(database.db, RepoFullName.parse(REPO));
   const [owner] = await database.db.select({ id: schema.users.id }).from(schema.users).where(eq(schema.users.githubLogin, "octocat"));
-  await linkIdentity(database.db, owner!.id, { provider: "slack", externalId: "U0OCTO", workspaceId: slack.team.id, displayName: "Octo Cat" });
+  await linkIdentity(database.db, owner!.id, { provider: "slack", externalId: "U0OCTO", workspaceId: slack.team.id, displayName: "Octo Cat" }, linkRequestId());
 
   const composer = await post(slack.command("U0OCTO", "Fix the flaky login test"));
   const composerBody = (await composer.json()) as Record<string, unknown>;

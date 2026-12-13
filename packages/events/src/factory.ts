@@ -1,5 +1,5 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/events/catalog.ts@21ce196
-import { ActorId, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError } from "@factory/core";
+import { ActorId, CONNECTED_SOURCES, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError } from "@factory/core";
 import { z } from "zod";
 import { defineEvent } from "./define";
 import { ID_MAX, MODEL_MAX, TEXT_MAX, TITLE_MAX } from "./limits";
@@ -503,3 +503,22 @@ export const repoSecretSaved = defineEvent("repo", "repo.secret_saved", 1, z.str
 
 /** The owner removes a saved secret of the repo on /repos. Key `repo.secret_removed:<repo>:<name>:<request_id>`. */
 export const repoSecretRemoved = defineEvent("repo", "repo.secret_removed", 1, z.strictObject({ by: ActorId, request_id: z.uuid(), name: SecretName }));
+
+const provider = z.enum(CONNECTED_SOURCES);
+
+/**
+ * A person proved an external account on /account and linked it to themselves, on `account:<user id>`. `request_id` is the
+ * sha256 of the single-use link state. `moved_from` names the user who held the link before, if any. Key `identity.linked:<request_id>`.
+ */
+export const identityLinked = defineEvent(
+  "account",
+  "identity.linked",
+  1,
+  z.strictObject({ by: ActorId, request_id: z.string().regex(/^[0-9a-f]{64}$/, "expected a sha256 hex digest"), provider, display_name: name, moved_from: ActorId.nullable() }),
+);
+
+/** A person disconnects their linked account on /account, on `account:<user id>`. Key `identity.unlinked:<user id>:<provider>:<request_id>`. */
+export const identityUnlinked = defineEvent("account", "identity.unlinked", 1, z.strictObject({ by: ActorId, request_id: z.uuid(), provider }));
+
+/** The owner saves a source's credentials on its setup page, on `source:<source>`. Never names a credential. Key `source.saved:<source>:<request_id>`. */
+export const sourceSaved = defineEvent("source", "source.saved", 1, z.strictObject({ by: ActorId, request_id: z.uuid() }));

@@ -1,4 +1,4 @@
-import type { JobId, RepoFullName } from "@factory/core";
+import type { ConnectedSource, JobId, RepoFullName } from "@factory/core";
 import { type Activity, activityOf, FACTORY_CONTROL_REASONS, type LoggedFact } from "@factory/events";
 import { type SQL, sql } from "drizzle-orm";
 import { feedEventOf } from "./feed";
@@ -7,7 +7,7 @@ import type { LogEvent } from "./read";
 import { HUMAN_TYPE_LIST } from "./schema";
 import { parseStream, SETTINGS_STREAM, type StreamKey } from "./streams";
 
-export type ActivitySubject = { kind: "job"; job: JobId; title: string | null } | { kind: "member"; login: string } | { kind: "settings" } | { kind: "repo"; repo: RepoFullName };
+export type ActivitySubject = { kind: "job"; job: JobId; title: string | null } | { kind: "member"; login: string } | { kind: "settings" } | { kind: "repo"; repo: RepoFullName } | { kind: "account" } | { kind: "source"; source: ConnectedSource };
 
 export type ActivityEntry = Activity & { subject: ActivitySubject };
 
@@ -20,7 +20,7 @@ export interface ActivityPage {
 const FACTORY_CONTROL_LIST = sql.raw(FACTORY_CONTROL_REASONS.map((reason) => `'${reason}'`).join(", "));
 
 /** ACTIVITY's row for control.requested returns null for the factory's own stops, so the page never counts one. */
-const HUMAN = sql`e.type in (${HUMAN_TYPE_LIST}) and (e.job is not null or e.stream like 'member:%' or e.stream = ${SETTINGS_STREAM} or e.stream like 'repo:%') and not (e.type = 'control.requested' and e.payload->>'reason' in (${FACTORY_CONTROL_LIST}))`;
+const HUMAN = sql`e.type in (${HUMAN_TYPE_LIST}) and (e.job is not null or e.stream like 'member:%' or e.stream = ${SETTINGS_STREAM} or e.stream like 'repo:%' or e.stream like 'account:%' or e.stream like 'source:%') and not (e.type = 'control.requested' and e.payload->>'reason' in (${FACTORY_CONTROL_LIST}))`;
 
 export const activityQuery = ({ before, limit }: { before?: number | undefined; limit: number }): SQL => sql`
   select e.seq, e.tx::text as tx, e.stream, e.stream_version as "streamVersion", e.job, e.type, e.version, e.source,
@@ -39,6 +39,8 @@ function subjectOf(key: StreamKey, job: JobId, title: string | null): ActivitySu
   if (key.kind === "member") return { kind: "member", login: key.login };
   if (key.kind === "settings") return { kind: "settings" };
   if (key.kind === "repo") return { kind: "repo", repo: key.repo };
+  if (key.kind === "account") return { kind: "account" };
+  if (key.kind === "source") return { kind: "source", source: key.source };
   return { kind: "job", job, title };
 }
 

@@ -1,8 +1,9 @@
 "use server";
 
 import { connectLinearKey, RepoFullName } from "@factory/core";
-import { isEnabledRepo, lockSourceConnection, patchSourceConnection, saveSourceCandidate, sourceConfig } from "@factory/db";
+import { isEnabledRepo, lockSourceConnection, patchSourceConnection, recordSourceSaved, saveSourceCandidate, sourceConfig } from "@factory/db";
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { requireCan } from "../../../../principal";
 import { db, sealingKey, tasks } from "../../../../services";
 
@@ -22,6 +23,8 @@ async function startCheck(savedAt: Date, recheckedAt: Date | null): Promise<Line
 
 export async function saveLinear(_previous: LinearFormState, form: FormData): Promise<LinearFormState> {
   const owner = await requireCan("change_settings");
+  const requestId = z.uuid().safeParse(form.get("requestId"));
+  if (!requestId.success) return { kind: "error", message: "The form is incomplete. Reload the page." };
   const apiKey = field(form, "apiKey");
   const oauthClientId = field(form, "oauthClientId") || null;
   const oauthClientSecret = field(form, "oauthClientSecret") || null;
@@ -60,6 +63,7 @@ export async function saveLinear(_previous: LinearFormState, form: FormData): Pr
       },
       owner.actor,
     );
+    await recordSourceSaved(tx, "linear", owner.actor, requestId.data);
     return updatedAt;
   });
   revalidatePath("/setup/linear");

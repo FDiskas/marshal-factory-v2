@@ -1,7 +1,7 @@
 "use server";
 
 import { connectSlackKey } from "@factory/core";
-import { saveSourceConnection, sourceConfig, updateSourceConfig } from "@factory/db";
+import { recordSourceSaved, saveSourceConnection, sourceConfig, updateSourceConfig } from "@factory/db";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireCan } from "../../../principal";
@@ -29,31 +29,37 @@ export async function saveSlack(form: FormData): Promise<void> {
   const me = await requireCan("change_settings");
   const credentials = Credentials.safeParse({ botToken: field(form, "botToken"), signingSecret: field(form, "signingSecret"), clientId: field(form, "clientId"), clientSecret: field(form, "clientSecret") });
   const notify = destinationOf(form);
+  const requestId = z.uuid().safeParse(form.get("requestId"));
+  if (!requestId.success) redirect(`${SLACK_SETUP_PATH}?result=stale_form`);
   if (!credentials.success) redirect(`${SLACK_SETUP_PATH}?result=${credentials.error.issues[0]?.message ?? "bad_token"}`);
   if (!notify.success) redirect(`${SLACK_SETUP_PATH}?result=bad_channel`);
   const database = db().db;
   const known = (await sourceConfig(database, "slack"))?.config;
   const { botToken, signingSecret, clientId, clientSecret } = credentials.data;
-  const { updatedAt } = await saveSourceConnection(
-    database,
-    sealingKey(),
-    "slack",
-    {
-      config: {
-        teamId: known?.teamId ?? null,
-        teamName: known?.teamName ?? null,
-        botUserId: known?.botUserId ?? null,
-        oauthClientId: clientId,
-        notify: notify.data,
-        notifyFrom: known?.notifyFrom ?? null,
-        notifyProblem: null,
+  const { updatedAt } = await database.transaction(async (tx) => {
+    const saved = await saveSourceConnection(
+      tx,
+      sealingKey(),
+      "slack",
+      {
+        config: {
+          teamId: known?.teamId ?? null,
+          teamName: known?.teamName ?? null,
+          botUserId: known?.botUserId ?? null,
+          oauthClientId: clientId,
+          notify: notify.data,
+          notifyFrom: known?.notifyFrom ?? null,
+          notifyProblem: null,
+        },
+        inbound: { signingSecret, oauthClientSecret: clientSecret },
+        outbound: { botToken },
+        state: "connecting",
       },
-      inbound: { signingSecret, oauthClientSecret: clientSecret },
-      outbound: { botToken },
-      state: "connecting",
-    },
-    me.actor,
-  );
+      me.actor,
+    );
+    await recordSourceSaved(tx, "slack", me.actor, requestId.data);
+    return saved;
+  });
   forgetSigningSecret();
   let result = "connecting";
   try {

@@ -21,7 +21,7 @@ import {
 
 import { migrate } from "@factory/db/migrate";
 import { NO_LONGER_NEEDED, NOTICE_EVENT, slackRowId } from "@factory/sources";
-import { describeDb, FakeSlack, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
+import { describeDb, FakeSlack, freshDatabase, linkRequestId, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
@@ -67,7 +67,7 @@ describeDb("slackSync", () => {
       },
       actorOf("owner1"),
     );
-    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U0OWNER", workspaceId: slack.team.id, displayName: "Octo Cat" });
+    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U0OWNER", workspaceId: slack.team.id, displayName: "Octo Cat" }, linkRequestId());
   });
 
   const deps = (over: Partial<SlackSyncDeps> = {}): SlackSyncDeps => ({ db: pg.db, keys, baseUrl: BASE, clock: () => clock, runId: randomUUID(), fetch: slack.fetch, log: () => {}, ...over });
@@ -470,7 +470,7 @@ describeDb("slackSync", () => {
 
   test("the owner's DM needs the owner's Slack link in the connected workspace; until then nothing is planned or claimed", async () => {
     await pg.db.delete(schema.identityLinks);
-    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U0ELSEWHERE", workspaceId: "T0OTHER", displayName: "Octo Cat" });
+    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U0ELSEWHERE", workspaceId: "T0OTHER", displayName: "Octo Cat" }, linkRequestId());
     await ask("the unlinked owner");
     expect(await sync()).toMatchObject({ kind: "blocked", why: expect.stringContaining("has not linked a Slack account") });
     expect((await slackPlan(pg.db, clock)).ops).toEqual([]);

@@ -2,7 +2,7 @@ import { actorOf, AttemptNumber, DEFAULT_SETTINGS, type JobId, jobIdOf, linearAc
 import { claimJob, createDatabase, type Database, linkIdentity, readStream, schema, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { moveStageNow, retryFailedJob } from "@factory/db/testing";
-import { describeDb, FakeLinear, type FakeLinearUser, freshDatabase, type TestDatabase } from "@factory/testing";
+import { describeDb, FakeLinear, type FakeLinearUser, freshDatabase, linkRequestId, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { admits } from "../admits";
@@ -43,7 +43,7 @@ describeDb("ingest a Linear issue", () => {
     await pg.db.insert(schema.users).values({ id: "owner1", name: "Octo Cat", email: "octocat@example.test", githubLogin: "octocat" });
     await pg.db.insert(schema.accounts).values({ id: "acc1", userId: "owner1", providerId: "github", accountId: "583231" });
     await pg.db.insert(schema.ownerBinding).values({ githubId: "583231", githubLogin: "octocat" });
-    await linkIdentity(pg.db, "owner1", { provider: "linear", externalId: owner.id, workspaceId: linear.organization.id, displayName: owner.name });
+    await linkIdentity(pg.db, "owner1", { provider: "linear", externalId: owner.id, workspaceId: linear.organization.id, displayName: owner.name }, linkRequestId());
   });
   afterAll(async () => {
     await pg?.end();
