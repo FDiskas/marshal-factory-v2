@@ -134,8 +134,10 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
       </div>
     );
   const own = shown === null ? null : shown === selected ? panel : settled ? loadedContent : null;
-  // While the next job loads, the last one stays in place, dimmed, instead of a blank panel.
-  return { content: own ?? loadedContent ?? panel ?? null, pending: shown !== null && own == null };
+  // While the next job loads, the last job's content stays in place, dimmed, instead of a blank panel. A failure belongs to
+  // the job it was for, so it is never carried over to the next one.
+  const previous = loaded !== null && !loaded.ok && loaded.job !== shown ? null : loadedContent;
+  return { content: own ?? previous ?? panel ?? null, pending: shown !== null && own == null };
 }
 
 /** Every card seen since the page was read; a new read of the page starts over. */
