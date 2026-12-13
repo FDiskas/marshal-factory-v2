@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, type ControlFormState, controlJob, type DismissState, dismissItem, type MergeFormState, approveMerge, type RetryJobState, type RevertFormState, retryJob, retryRevert } from "../../jobs/actions";
 import { NO_TEXT } from "../../jobs/refusals";
 import { FAILURE_TEXT, outcomeText } from "../../live/format";
-import { KIND, reasonOf, shortAge, TONE_TINT } from "./inbox-meta";
+import { KIND, reasonOf, shortAge, shortcutsOf, TONE_TINT } from "./inbox-meta";
 
 const press = "transition-[scale,box-shadow,background-color] duration-150 ease-out active:scale-[0.97]";
 const easeOut = [0.23, 1, 0.32, 1] as const;
@@ -204,7 +204,7 @@ function useMessage(card: BoardCard, offer: JobActions["steer"], drafts: Drafts,
   };
 }
 
-function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts, draftKey: string): Parts {
+function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts, draftKey: string, k?: string): Parts {
   const id = useId();
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState(async (previous: RetryJobState, form: FormData) => {
@@ -248,11 +248,11 @@ function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts
         <FormError state={state} />
       </form>
     ),
-    actions: <ActionButton form={id} icon={<RotateCcwIcon />} k="Y" label="Retry job" pending={waiting} disabled={offer !== true} variant="default" />,
+    actions: <ActionButton form={id} icon={<RotateCcwIcon />} k={k} label="Retry job" pending={waiting} disabled={offer !== true} variant="default" />,
   };
 }
 
-function useMerge(card: BoardCard, offer: JobActions["merge"]): Parts {
+function useMerge(card: BoardCard, offer: JobActions["merge"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState<MergeFormState, FormData>(approveMerge, { kind: "idle" });
@@ -266,11 +266,11 @@ function useMerge(card: BoardCard, offer: JobActions["merge"]): Parts {
         <FormError state={state} />
       </form>
     ),
-    actions: <ActionButton form={id} icon={<GitMergeIcon />} k="Y" label="Merge" pending={pending || state.kind === "recorded"} variant="default" />,
+    actions: <ActionButton form={id} icon={<GitMergeIcon />} k={k} label="Merge" pending={pending || state.kind === "recorded"} variant="default" />,
   };
 }
 
-function useRetryRevert(card: BoardCard, offer: JobActions["retryRevert"]): Parts {
+function useRetryRevert(card: BoardCard, offer: JobActions["retryRevert"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState<RevertFormState, FormData>(retryRevert, { kind: "idle" });
@@ -283,13 +283,15 @@ function useRetryRevert(card: BoardCard, offer: JobActions["retryRevert"]): Part
         <FormError state={state} />
       </form>
     ),
-    actions: <ActionButton form={id} icon={<Undo2Icon />} k="Y" label="Retry revert" pending={pending || state.kind === "recorded"} variant="destructive" />,
+    actions: <ActionButton form={id} icon={<Undo2Icon />} k={k} label="Retry revert" pending={pending || state.kind === "recorded"} variant="destructive" />,
   };
 }
 
-function useCan(item: InboxItem, at: Date) {
+export function useCan(item: InboxItem, at: Date) {
   return jobActions({ ...item.card.acts, dismissible: dismissibleItemOf(item.card, at) }, useMe());
 }
+
+const keyOf = (label: string | undefined, key: "Y" | "N") => (label ? key : undefined);
 
 interface KindProps {
   item: InboxItem;
@@ -324,9 +326,10 @@ function NoPrRequest(props: KindProps) {
 function ReviewRequest(props: KindProps) {
   const { item, drafts } = props;
   const can = useCan(item, props.at);
-  const dismiss = useDismiss(item, can.dismiss);
+  const keys = shortcutsOf(item, can);
+  const dismiss = useDismiss(item, can.dismiss, keyOf(keys.N, "N"));
   const changes = useMessage(item.card, can.steer, drafts, `${item.key}:changes`, { label: "Request changes", placeholder: "Tell the agent what to change in the PR", button: "Request changes", primary: false });
-  const merge = useMerge(item.card, can.merge);
+  const merge = useMerge(item.card, can.merge, keyOf(keys.Y, "Y"));
   return (
     <Frame
       {...props}
@@ -351,8 +354,9 @@ function ReviewRequest(props: KindProps) {
 function FailedRequest(props: KindProps) {
   const { item, drafts } = props;
   const can = useCan(item, props.at);
-  const dismiss = useDismiss(item, can.dismiss, "N");
-  const retry = useRetry(item.card, can.retryJob, drafts, `${item.key}:note`);
+  const keys = shortcutsOf(item, can);
+  const dismiss = useDismiss(item, can.dismiss, keyOf(keys.N, "N"));
+  const retry = useRetry(item.card, can.retryJob, drafts, `${item.key}:note`, keyOf(keys.Y, "Y"));
   return (
     <Frame
       {...props}
@@ -375,8 +379,9 @@ function FailedRequest(props: KindProps) {
 function RevertRequest(props: KindProps) {
   const { item } = props;
   const can = useCan(item, props.at);
-  const dismiss = useDismiss(item, can.dismiss, "N");
-  const revert = useRetryRevert(item.card, can.retryRevert);
+  const keys = shortcutsOf(item, can);
+  const dismiss = useDismiss(item, can.dismiss, keyOf(keys.N, "N"));
+  const revert = useRetryRevert(item.card, can.retryRevert, keyOf(keys.Y, "Y"));
   return (
     <Frame
       {...props}
@@ -425,7 +430,7 @@ function HeldRequest(props: KindProps) {
   const { item } = props;
   const { card } = item;
   const can = useCan(item, props.at);
-  const dismiss = useDismiss(item, can.dismiss, "N");
+  const dismiss = useDismiss(item, can.dismiss, keyOf(shortcutsOf(item, can).N, "N"));
   const handBack = card.driver && (can.handBack === true || can.handBack === "force");
   return (
     <Frame

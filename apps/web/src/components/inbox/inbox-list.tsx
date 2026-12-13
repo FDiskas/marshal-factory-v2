@@ -1,12 +1,11 @@
 "use client";
 
-import { type InboxItem, inboxOf, type ItemKey } from "@factory/core";
+import type { InboxItem, ItemKey } from "@factory/core";
 import { AnimatePresence, LayoutGroup, motion, MotionConfig, useReducedMotion } from "motion/react";
-import { type KeyboardEvent, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { useBoard } from "../../live/board-provider";
-import { useNow } from "../../live/use-now";
 import { isTyping, useListKeys } from "../kit/use-list-keys";
+import { useInboxCursor, useInboxQueue } from "./inbox-keys";
 import { KIND, reasonOf, shortAge, TONE_TINT } from "./inbox-meta";
 import { type Drafts, InboxRequest } from "./inbox-request";
 import { InboxZero } from "./inbox-zero";
@@ -24,10 +23,7 @@ function pressShortcut(root: HTMLElement, key: string): boolean {
  * and a footer with Later and the item's own buttons. J/K walk the queue, Enter opens the job, Y and N act.
  */
 export function InboxList() {
-  const { cards, readAt } = useBoard();
-  const now = useNow();
-  const at = new Date(now ?? readAt);
-  const items = inboxOf(cards, at);
+  const { items, at, now, readAt } = useInboxQueue();
   const ids = items.map((item) => item.key);
   const reduce = useReducedMotion() ?? false;
   const uid = useId();
@@ -44,6 +40,9 @@ export function InboxList() {
   if (activeId === null && ids[0] !== undefined) setActiveId(ids[0]);
   const current: InboxItem | undefined = items.find((item) => item.key === activeId) ?? items[0];
   const index = current ? ids.indexOf(current.key) : -1;
+  const { setKey } = useInboxCursor();
+  const currentKey = current?.key ?? null;
+  useEffect(() => setKey(currentKey), [setKey, currentKey]);
 
   // The card enters from the side the person moved toward; a card that left the queue exits upward.
   const [shown, setShown] = useState<{ key: ItemKey | null; dir: 1 | -1 }>({ key: current?.key ?? null, dir: 1 });

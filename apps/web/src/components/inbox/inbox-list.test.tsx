@@ -25,6 +25,7 @@ const { BoardProvider } = await import("../../live/board-provider");
 const { MeProvider } = await import("@/components/me");
 const { ActorNamesProvider } = await import("@/components/activity/actor-names");
 const { InboxList } = await import("./inbox-list");
+const { InboxCursor, InboxKeys } = await import("./inbox-keys");
 const { MotionGlobalConfig } = await import("motion/react");
 MotionGlobalConfig.skipAnimations = true;
 
@@ -148,6 +149,32 @@ describe("the inbox desk", () => {
     await feed({ type: "remove", ids: [asking.id] });
     await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Failed job"));
     expect(chip("Failed job").getAttribute("aria-current")).toBe("true");
+  });
+
+  test("the footer hints follow the current item: no Y or N for a question, retry and dismiss for a failed job, none on an empty inbox", async () => {
+    const withHints = (cards: BoardCard[]) =>
+      render(
+        <BoardProvider initial={cards} readAt={READ_AT}>
+          <MeProvider me={{ actor: ActorId.parse("user:me"), role: "owner" }}>
+            <ActorNamesProvider names={{}}>
+              <InboxCursor>
+                <footer data-testid="hints">
+                  <InboxKeys />
+                </footer>
+                <InboxList />
+              </InboxCursor>
+            </ActorNamesProvider>
+          </MeProvider>
+        </BoardProvider>,
+      );
+    const hints = () => screen().getByTestId("hints").textContent ?? "";
+    const { unmount } = withHints([failed, asking]);
+    expect(hints()).toBe("JKmoveEnteropen job");
+    await press("j");
+    await waitFor(() => expect(hints()).toBe("JKmoveEnteropen jobYretryNdismiss"));
+    unmount();
+    withHints([]);
+    expect(hints()).toBe("");
   });
 
   test("an empty inbox reads Inbox zero", () => {

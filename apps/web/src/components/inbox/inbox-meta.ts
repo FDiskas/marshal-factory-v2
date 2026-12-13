@@ -1,4 +1,4 @@
-import { FAILURE_CAUSES, type FailureCause, type InboxItem, type InboxKind } from "@factory/core";
+import { FAILURE_CAUSES, type FailureCause, type InboxItem, type InboxKind, type JobActions } from "@factory/core";
 import { CircleAlertIcon, GitPullRequestIcon, HandIcon, type LucideIcon, MessageCircleQuestionIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 
 export type Tone = "neutral" | "info" | "warning" | "destructive";
@@ -63,4 +63,27 @@ export function shortAge(ms: number): string {
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}h`;
   return `${Math.floor(h / 24)}d`;
+}
+
+export interface Shortcuts {
+  Y?: string;
+  N?: string;
+}
+
+/** What Y and N press on the item's card, as the footer hint words it. Only offered actions get a key. */
+export function shortcutsOf(item: InboxItem, can: Pick<JobActions, "dismiss" | "merge" | "retryJob" | "retryRevert">): Shortcuts {
+  const dismiss = typeof can.dismiss === "string" ? "dismiss" : undefined;
+  switch (item.kind) {
+    case "failed":
+      return { Y: can.retryJob === true && !item.card.acts.retryOpen ? "retry" : undefined, N: dismiss };
+    case "revert_failed":
+      return { Y: can.retryRevert === true ? "retry revert" : undefined, N: dismiss };
+    case "review":
+      return { Y: "no" in can.merge ? undefined : "merge" };
+    case "held_idle":
+      return { N: dismiss };
+    case "question":
+    case "idle":
+      return {};
+  }
 }
