@@ -70,3 +70,17 @@ export function ChecksPanel({ checks }: { checks: ChecksView | null }) {
     </DetailRow>
   );
 }
+
+/** The checks in one bordered pill, as a review header shows them: `3/3 checks`, running, or not run. */
+export function ChecksPill({ checks, className }: { checks: ChecksView; className?: string }) {
+  const passed = checks.checks.filter((c) => c.passed).length;
+  const failed = passed < checks.checks.length;
+  const Icon = checks.error ? TriangleAlertIcon : failed ? CircleXIcon : CircleCheckIcon;
+  const tone = checks.error ? "text-warning-foreground" : failed ? "text-destructive-foreground" : "text-success-foreground";
+  return (
+    <span title={checks.running ? undefined : checksTitle(checks)} className={`items-center gap-1.5 rounded-lg border px-2 py-1 text-xs ${className ?? "flex"}`}>
+      {checks.running ? <Spinner className="size-3" /> : <Icon aria-hidden className={`size-3.5 ${tone}`} />}
+      <span className="tabular-nums">{checks.running ? "Checks running" : checks.error ? "Checks did not run" : `${passed}/${checks.checks.length} checks`}</span>
+    </span>
+  );
+}
