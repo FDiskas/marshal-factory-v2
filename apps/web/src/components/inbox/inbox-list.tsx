@@ -10,9 +10,14 @@ import { KIND, reasonOf, shortAge, TONE_TINT } from "./inbox-meta";
 import { type Drafts, InboxRequest } from "./inbox-request";
 import { InboxZero } from "./inbox-zero";
 
+/** The match on the current card. A card animating out stays mounted but inert, so it never takes a key. */
+function onCurrentCard<T extends Element>(root: HTMLElement, selector: string): T | undefined {
+  return [...root.querySelectorAll<T>(selector)].find((element) => !element.closest("[inert]"));
+}
+
 /** Y and N press the current card's button that carries that key, as on devl's go-no-go. */
 function pressShortcut(root: HTMLElement, key: string): boolean {
-  const button = root.querySelector<HTMLButtonElement>(`[aria-keyshortcuts="${key}"]:not(:disabled)`);
+  const button = onCurrentCard<HTMLButtonElement>(root, `[aria-keyshortcuts="${key}"]:not(:disabled)`);
   if (!button) return false;
   button.click();
   return true;
@@ -67,7 +72,7 @@ export function InboxList() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const openCurrent = () => root.current?.querySelector<HTMLAnchorElement>("article h4 a")?.click();
+  const openCurrent = () => (root.current ? onCurrentCard<HTMLAnchorElement>(root.current, "article h4 a")?.click() : undefined);
 
   const later = () => {
     if (items.length < 2) return;

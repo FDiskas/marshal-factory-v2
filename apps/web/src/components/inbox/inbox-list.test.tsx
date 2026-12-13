@@ -210,6 +210,27 @@ describe("the inbox desk", () => {
     expect(dismissed).toBe(1);
   });
 
+  test("Y, N and Enter skip a card that is still animating out, which stays mounted but inert", async () => {
+    mount([failed]);
+    const current = card().closest<HTMLElement>(".group\\/request")!;
+    const leaving = current.cloneNode(true) as HTMLElement;
+    leaving.setAttribute("inert", "");
+    current.before(leaving);
+    const clicks = { leaving: 0, current: 0 };
+    const count = (root: HTMLElement, side: keyof typeof clicks) => {
+      for (const el of root.querySelectorAll('[aria-keyshortcuts="N"], article h4 a'))
+        el.addEventListener("click", (event) => {
+          event.preventDefault();
+          clicks[side]++;
+        });
+    };
+    count(leaving, "leaving");
+    count(current, "current");
+    await press("n");
+    await press("Enter");
+    expect(clicks).toEqual({ leaving: 0, current: 2 });
+  });
+
   test("an empty inbox reads Inbox zero", () => {
     mount([]);
     expect(screen().getByRole("region", { name: "Inbox items" }).textContent).toContain("Nothing needs you");
