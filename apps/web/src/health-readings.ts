@@ -1,13 +1,12 @@
-import { baseSnapshotPhase, CONNECTED_SOURCES, type HealthReadings, type HookReading, isLoginProviderId, loginStateAt, type Source, type SourceReading } from "@factory/core";
-import { deliveriesBySource, latestLogins, listConnections, listRepos, newestBaseSnapshotOverview, type Queryable, readHeartbeats, sourceConfig, warmSnapshotOverviews } from "@factory/db";
+import { baseSnapshotPhase, type HealthReadings, type HookReading, isLoginProviderId, loginStateAt, type Source, type SourceReading } from "@factory/core";
+import { connectedSources, deliveriesBySource, latestLogins, listConnections, listRepos, newestBaseSnapshotOverview, type Queryable, readHeartbeats, warmSnapshotOverviews } from "@factory/db";
 import { authConfig } from "./auth";
 import { storedApp } from "./github/app";
 import { readHookState } from "./github/hook-state";
 import { db } from "./services";
 
 async function sourcesWithReceiver(q: Queryable): Promise<Source[]> {
-  const connected = await Promise.all(CONNECTED_SOURCES.map(async (source) => ((await sourceConfig(q, source)) ? [source] : [])));
-  return ["github", ...connected.flat()];
+  return ["github", ...(await connectedSources(q))];
 }
 const HOOK_WAIT_MS = 3_000;
 

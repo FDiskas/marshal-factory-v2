@@ -6,7 +6,7 @@ import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
 import { sourceConnections } from "./schema";
 import { sealingKeysFrom, unseal } from "./sealed";
-import { resealSourceConnections, saveSourceConnection, setSourceState, sourceConfig, sourceInbound, sourceOutbound, updateSourceConfig, workspaceOf } from "./source-connections";
+import { connectedSources, resealSourceConnections, saveSourceConnection, setSourceState, sourceConfig, sourceInbound, sourceOutbound, updateSourceConfig, workspaceOf } from "./source-connections";
 
 const keys = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "a".repeat(32) });
 const OWNER = actorOf("owner1");
@@ -171,5 +171,14 @@ describeDb("source connections on Postgres", () => {
     await Bun.sleep(5);
     await updateSourceConfig(pg.db, "slack", { teamName: "Renamed" });
     expect(await at()).toBeGreaterThan(failed);
+  });
+
+  test("connected sources are listed even when a stored config no longer reads", async () => {
+    expect(await connectedSources(pg.db)).toEqual([]);
+    await saveSourceConnection(pg.db, keys, "slack", slack, OWNER);
+    await saveSourceConnection(pg.db, keys, "linear", linear, OWNER);
+    await pg.db.execute(sql`update source_connections set config = '{"unexpected": true}'::jsonb where source = 'linear'`);
+    await expect(sourceConfig(pg.db, "linear")).rejects.toThrow();
+    expect(await connectedSources(pg.db)).toEqual(["linear", "slack"]);
   });
 });

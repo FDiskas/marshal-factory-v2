@@ -90,6 +90,12 @@ export async function sourceConfig<S extends ConnectedSource>(db: Queryable, sou
   return row ? { config: CONFIG[source].parse(row.config) as SourceConfig[S], state: row.state, detail: row.detail, updatedAt: row.updatedAt } : null;
 }
 
+/** The sources with a stored connection, read without parsing their config, so one unreadable row hides no other reading. */
+export async function connectedSources(db: Queryable): Promise<ConnectedSource[]> {
+  const rows = await db.select({ source: sourceConnections.source }).from(sourceConnections);
+  return rows.map((row) => row.source).sort();
+}
+
 export async function setSourceState(db: Queryable, source: ConnectedSource, state: SourceConnectionState, detail: string | null = null): Promise<boolean> {
   const updated = await db.update(sourceConnections).set({ state, detail, updatedAt: new Date() }).where(eq(sourceConnections.source, source)).returning({ source: sourceConnections.source });
   return updated.length > 0;
