@@ -205,17 +205,13 @@ describeDb("notes on a job's GitHub issue", () => {
     expect(attemptBranch((await jobRow(f.job)).key, 2)).toMatch(/^factory\/.+-a2$/);
   });
 
-  test("a human merge says so with the PR's URL and closes the issue as completed", async () => {
+  test("a human merge says so with the PR's URL and closes the issue as completed, and a pull request note not yet started never follows it", async () => {
     const f = await atPr(509, 1);
     github.mergePull(1, "jan");
     await run(f.job);
     await run(f.job, { clock: later });
     expect(await stage(f.job)).toBe("merged");
-    expect(notesOn(509)).toEqual([
-      expect.stringContaining("is working on this issue"),
-      expect.stringContaining("opened a pull request for this issue: https://github.com/acme/web/pull/1."),
-      expect.stringContaining("merged https://github.com/acme/web/pull/1 for this issue."),
-    ]);
+    expect(notesOn(509)).toEqual([expect.stringContaining("is working on this issue"), expect.stringContaining("merged https://github.com/acme/web/pull/1 for this issue.")]);
     expect(issueOf(509)).toMatchObject({ state: "closed", stateReason: "completed", labels: ["factory"] });
   });
 
