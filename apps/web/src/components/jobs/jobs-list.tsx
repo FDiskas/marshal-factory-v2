@@ -1,113 +1,121 @@
 "use client";
 
-import { awakeSeconds, jobPath, STAGE_GROUPS, type StageGroup } from "@factory/core";
-import { ChevronRightIcon, ListIcon } from "lucide-react";
+import { jobPath, STAGE_GROUPS, type StageGroup } from "@factory/core";
+import { ArchiveIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, CircleDotIcon, CircleXIcon, ListIcon, type LucideIcon } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { STAGE_META } from "@/components/board/stage-meta";
 import { shortAge } from "@/components/home/home-model";
-import { Spend } from "@/components/spend";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import type { ListRow, RowGroup } from "./jobs-model";
 import { type JobsNav, openOnPlainClick } from "./jobs-nav";
 import { jobsHref } from "./jobs-url";
 import { JobsLink } from "./keep-job";
+import { EmptyPane } from "./empty-pane";
+import { StatusMark, toneDot } from "./status-pill";
 
-const COLUMNS = 8;
+const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
 
-function Status({ row }: { row: ListRow }) {
+const GROUP_ICON: Readonly<Record<StageGroup, { icon: LucideIcon; tone: string }>> = {
+  waiting: { icon: CircleAlertIcon, tone: STAGE_META.waiting.tone },
+  active: { icon: CircleDotIcon, tone: "text-warning-foreground" },
+  failed: { icon: CircleXIcon, tone: STAGE_META.failed.tone },
+  merged: { icon: CircleCheckIcon, tone: STAGE_META.merged.tone },
+  archived: { icon: ArchiveIcon, tone: "text-muted-foreground/72" },
+};
+
+/** The row's one pill: its short status, or the stage name when nothing is worth saying. */
+function RowStatus({ row }: { row: ListRow }) {
   const { status } = row;
-  return (
-    <span className="flex min-w-0 items-center gap-1">
-      {status ? (
-        <Badge variant={status.tone} className="max-w-full" title={status.line}>
-          {status.busy ? <Spinner className="size-2.5" /> : null}
-          <span className="truncate">{status.label}</span>
-        </Badge>
-      ) : (
-        <span className="truncate text-xs text-muted-foreground">{STAGE_META[row.stage].label}</span>
-      )}
-      {row.archived ? (
-        <Badge variant="outline" className="font-normal text-muted-foreground">
-          archived
-        </Badge>
-      ) : null}
-    </span>
+  return status ? (
+    <StatusMark pill label={status.label} dot={toneDot(status.tone)} busy={status.busy} title={status.line} className="max-w-40" />
+  ) : (
+    <StatusMark pill label={STAGE_META[row.stage].label} dot={STAGE_META[row.stage].dot} className="max-w-40" />
   );
 }
 
 function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
   const selected = nav.selected === row.id;
   const open = () => nav.open(row.id);
+  const stage = STAGE_META[row.stage];
   return (
-    <tr
+    <motion.li
       {...nav.itemProps(row.id)}
+      animate={{ height: "auto", opacity: 1 }}
+      className="group/issue scroll-mt-9 border-b outline-none last:border-b-0"
+      initial={{ height: 0, opacity: 0 }}
+      transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
       data-job={row.id}
       data-selected={selected || undefined}
-      onClick={(event) => {
-        if (!event.defaultPrevented) openOnPlainClick(event, open);
-      }}
-      className={cn(
-        "group h-10 scroll-mt-9 cursor-pointer border-b outline-none transition-colors hover:bg-accent/40 focus-visible:bg-accent/60 data-active:bg-accent/60",
-        selected && "bg-primary/4 ring-1 ring-primary ring-inset hover:bg-primary/6 data-active:bg-primary/6",
-      )}
     >
-      <td className="w-8 ps-4 pe-0">
-        <span aria-label={STAGE_META[row.stage].label} title={STAGE_META[row.stage].label} className={cn("block size-2 rounded-full", STAGE_META[row.stage].dot, row.live && "animate-pulse motion-reduce:animate-none")} />
-      </td>
-      <td className="hidden w-24 px-2 font-mono text-xs whitespace-nowrap text-muted-foreground @lg:table-cell">{row.key}</td>
-      <td data-title className="w-full max-w-0 truncate px-2 font-medium">
-        <Link href={jobPath(row.id)} title={row.title} onClick={(event) => openOnPlainClick(event, open)} className="outline-none focus-visible:underline">
+      <Link
+        href={jobPath(row.id)}
+        onClick={(event) => openOnPlainClick(event, open)}
+        className={cn(
+          "relative flex h-10 w-full cursor-pointer items-center gap-3 px-4 text-left outline-none transition-colors duration-150 hover:bg-accent/60 focus-visible:bg-accent group-data-active/issue:bg-accent @3xl:h-9 @3xl:px-5",
+          selected && "bg-accent",
+        )}
+      >
+        <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-foreground", selected ? "block" : "hidden group-data-active/issue:block")} />
+        <span className="hidden w-20 shrink-0 font-mono text-muted-foreground text-xs @md:block">{row.key}</span>
+        <stage.icon role="img" aria-label={stage.label} className={cn("size-3.5 shrink-0", stage.tone, row.live && "animate-pulse motion-reduce:animate-none")} />
+        <span data-title className="min-w-0 flex-1 truncate text-[13px]">
           {row.title}
-        </Link>
-      </td>
-      <td className="w-32 max-w-32 px-2">
-        <Status row={row} />
-      </td>
-      <td className="hidden w-44 max-w-44 truncate px-2 font-mono text-xs text-muted-foreground @2xl:table-cell">{row.repo}</td>
-      <td className="hidden w-44 max-w-44 px-2 @5xl:table-cell">
-        <Badge variant="outline" className="max-w-full font-normal text-muted-foreground">
-          <span className="truncate">{row.agent}</span>
-        </Badge>
-      </td>
-      <td className="hidden w-40 max-w-40 truncate px-2 text-right font-mono text-xs text-muted-foreground @4xl:table-cell">
-        <Spend model={row.spend.model} computeSeconds={awakeSeconds(row.spend.awake, now)} />
-      </td>
-      <td className="w-12 pe-4 ps-2 text-right text-xs text-muted-foreground tabular-nums" title={`Last activity ${row.lastActivityAt.toISOString().slice(0, 16).replace("T", " ")} UTC`}>
-        {shortAge(now - row.lastActivityAt.getTime())}
-      </td>
-    </tr>
+        </span>
+        <RowStatus row={row} />
+        <span className="hidden w-40 shrink-0 truncate text-right text-muted-foreground text-xs @3xl:block">{row.agent}</span>
+        <span className="hidden w-8 shrink-0 text-right text-muted-foreground text-xs tabular-nums @xl:block" title={`Last activity ${row.lastActivityAt.toISOString().slice(0, 16).replace("T", " ")} UTC`}>
+          {shortAge(now - row.lastActivityAt.getTime())}
+        </span>
+      </Link>
+    </motion.li>
   );
 }
 
-function GroupHeader({ group, count, collapsed, onToggle }: { group: StageGroup; count: number; collapsed: boolean; onToggle: () => void }) {
+function Group({ group, rows, collapsed, onToggle, now, nav }: RowGroup & { collapsed: boolean; onToggle: () => void; now: number; nav: JobsNav }) {
+  const { icon: Icon, tone } = GROUP_ICON[group];
+  const label = STAGE_GROUPS[group].label;
   return (
-    <tr>
-      <th colSpan={COLUMNS} scope="colgroup" className="sticky top-0 z-[1] h-9 border-b bg-muted/72 p-0 text-left font-medium backdrop-blur-sm">
-        <button type="button" aria-expanded={!collapsed} onClick={onToggle} className="flex h-9 w-full items-center gap-2 px-4 text-[13px] outline-none focus-visible:bg-accent">
-          <ChevronRightIcon aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform duration-150", !collapsed && "rotate-90")} />
-          {STAGE_GROUPS[group].label}
-          <span className="text-xs font-normal text-muted-foreground tabular-nums">{count}</span>
+    <section data-group={group}>
+      <div className="sticky top-0 z-10 flex h-9 items-center border-b bg-background pe-2">
+        <button
+          aria-expanded={!collapsed}
+          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @3xl:ps-5"
+          onClick={onToggle}
+          type="button"
+        >
+          <ChevronRightIcon aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform duration-200 ease-out", !collapsed && "rotate-90")} />
+          <Icon aria-hidden className={cn("size-3.5", tone)} />
+          <span className="font-medium text-[13px]">{label}</span>
+          <span className="text-muted-foreground text-xs tabular-nums">{rows.length}</span>
         </button>
-      </th>
-    </tr>
+      </div>
+      <AnimatePresence initial={false}>
+        {collapsed ? null : (
+          <motion.ul aria-label={label} animate={{ height: "auto" }} className="overflow-hidden" exit={{ height: 0 }} initial={{ height: 0 }} transition={spring}>
+            <AnimatePresence initial={false}>
+              {rows.map((row) => (
+                <Row key={row.id} row={row} now={now} nav={nav} />
+              ))}
+            </AnimatePresence>
+          </motion.ul>
+        )}
+      </AnimatePresence>
+    </section>
   );
 }
 
 export function JobsList({ groups, collapsed, onToggle, now, nav }: { groups: readonly RowGroup[]; collapsed: ReadonlySet<StageGroup>; onToggle: (group: StageGroup) => void; now: number; nav: JobsNav }) {
   return (
-    <table aria-label="Jobs" className="w-full border-collapse text-[13px]">
-      {groups.map(({ group, rows }) => (
-        <tbody key={group} data-group={group}>
-          <GroupHeader group={group} count={rows.length} collapsed={collapsed.has(group)} onToggle={() => onToggle(group)} />
-          {collapsed.has(group) ? null : rows.map((row) => <Row key={row.id} row={row} now={now} nav={nav} />)}
-        </tbody>
-      ))}
-    </table>
+    <MotionConfig reducedMotion="user">
+      <section aria-label="Jobs" className="min-w-0">
+        {groups.map(({ group, rows }) => (
+          <Group key={group} group={group} rows={rows} collapsed={collapsed.has(group)} onToggle={() => onToggle(group)} now={now} nav={nav} />
+        ))}
+      </section>
+    </MotionConfig>
   );
 }
 
@@ -118,22 +126,20 @@ export function MovedOutState() {
   unfiltered.delete("stage");
   unfiltered.delete("after");
   return (
-    <Empty className="m-4 border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <ListIcon />
-        </EmptyMedia>
-        <EmptyTitle>No jobs match</EmptyTitle>
-        <EmptyDescription>Every job on this page moved to another stage while the page was open.</EmptyDescription>
-      </EmptyHeader>
-      <EmptyContent className="flex-row justify-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => router.refresh()}>
-          Reload
-        </Button>
-        <Button variant="ghost" size="sm" render={<JobsLink href={jobsHref(unfiltered, {})} />}>
-          Clear the stage filter
-        </Button>
-      </EmptyContent>
-    </Empty>
+    <EmptyPane
+      icon={ListIcon}
+      title="No jobs match"
+      body="Every job on this page moved to another stage while the page was open."
+      action={
+        <>
+          <Button variant="outline" size="sm" onClick={() => router.refresh()}>
+            Reload
+          </Button>
+          <Button variant="ghost" size="sm" render={<JobsLink href={jobsHref(unfiltered, {})} />}>
+            Clear the stage filter
+          </Button>
+        </>
+      }
+    />
   );
 }
