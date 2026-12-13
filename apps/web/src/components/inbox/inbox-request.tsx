@@ -404,7 +404,7 @@ function RevertRequest(props: KindProps) {
 function IdleRequest(props: KindProps) {
   const { item, drafts } = props;
   const can = useCan(item, props.at);
-  const dismiss = useDismiss(item, can.dismiss);
+  const dismiss = useDismiss(item, can.dismiss, keyOf(shortcutsOf(item, can).N, "N"));
   const message = useMessage(item.card, can.steer, drafts, `${item.key}:message`, { label: "Send a message", placeholder: "Tell the agent how to continue", button: "Send", primary: true });
   return (
     <Frame

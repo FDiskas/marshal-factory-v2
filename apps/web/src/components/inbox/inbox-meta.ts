@@ -70,7 +70,7 @@ export interface Shortcuts {
   N?: string;
 }
 
-/** What Y and N press on the item's card, as the footer hint words it. Only offered actions get a key. */
+/** What Y and N press on the item's card, as the footer hint words it. Only offered actions get a key, and every offered Dismiss gets N. */
 export function shortcutsOf(item: InboxItem, can: Pick<JobActions, "dismiss" | "merge" | "retryJob" | "retryRevert">): Shortcuts {
   const dismiss = typeof can.dismiss === "string" ? "dismiss" : undefined;
   switch (item.kind) {
@@ -79,11 +79,11 @@ export function shortcutsOf(item: InboxItem, can: Pick<JobActions, "dismiss" | "
     case "revert_failed":
       return { Y: can.retryRevert === true ? "retry revert" : undefined, N: dismiss };
     case "review":
-      return { Y: "no" in can.merge ? undefined : "merge" };
+      return { Y: "no" in can.merge ? undefined : "merge", N: dismiss };
     case "held_idle":
+    case "idle":
       return { N: dismiss };
     case "question":
-    case "idle":
       return {};
   }
 }

@@ -177,6 +177,39 @@ describe("the inbox desk", () => {
     expect(hints()).toBe("");
   });
 
+  test("Enter on the focused current chip opens its job once, and Enter in the answer box opens nothing", async () => {
+    mount([failed, asking]);
+    let opened = 0;
+    const counting = () =>
+      within(card()).getByRole("link", { name: card().getAttribute("aria-label") ?? "" }).addEventListener("click", (event) => {
+        event.preventDefault();
+        opened++;
+      });
+    await act(() => fireEvent.keyDown(within(desk()).getByRole("textbox", { name: "Your answer" }), { key: "Enter" }));
+    await press("j");
+    expect(document.activeElement).toBe(chip("Failed job"));
+    await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Failed job"));
+    counting();
+    await act(() => fireEvent.keyDown(chip("Failed job"), { key: "Enter" }));
+    expect(opened).toBe(1);
+  });
+
+  test("N on the page body presses the offered Dismiss before anything on the desk has focus, and N typed into a box does not", async () => {
+    mount([failed]);
+    let dismissed = 0;
+    within(desk())
+      .getByRole("button", { name: /Dismiss/ })
+      .addEventListener("click", (event) => {
+        event.preventDefault();
+        dismissed++;
+      });
+    expect(document.activeElement).toBe(document.body);
+    await act(() => fireEvent.keyDown(within(desk()).getByRole("textbox"), { key: "n" }));
+    expect(dismissed).toBe(0);
+    await press("n");
+    expect(dismissed).toBe(1);
+  });
+
   test("an empty inbox reads Inbox zero", () => {
     mount([]);
     expect(screen().getByRole("region", { name: "Inbox items" }).textContent).toContain("Nothing needs you");

@@ -4,7 +4,7 @@ import type { InboxItem, ItemKey } from "@factory/core";
 import { AnimatePresence, LayoutGroup, motion, MotionConfig, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
-import { isTyping, useListKeys } from "../kit/use-list-keys";
+import { insideLayer, isTyping, useListKeys } from "../kit/use-list-keys";
 import { useInboxCursor, useInboxQueue } from "./inbox-keys";
 import { KIND, reasonOf, shortAge, TONE_TINT } from "./inbox-meta";
 import { type Drafts, InboxRequest } from "./inbox-request";
@@ -35,7 +35,7 @@ export function InboxList() {
     ids,
     initialActiveId: ids[0] ?? null,
     // The card's title link opens the job, so Enter goes through the same client navigation as a click.
-    onOpen: () => root.current?.querySelector<HTMLAnchorElement>("article h4 a")?.click(),
+    onOpen: () => openCurrent(),
   });
   if (activeId === null && ids[0] !== undefined) setActiveId(ids[0]);
   const current: InboxItem | undefined = items.find((item) => item.key === activeId) ?? items[0];
@@ -55,6 +55,20 @@ export function InboxList() {
   const [sawItems, setSawItems] = useState(items.length > 0);
   if (!sawItems && items.length > 0) setSawItems(true);
 
+  // Y and N listen where J, K and Enter do, so the advertised keys work before anything on the desk has focus.
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      if (isTyping(event.target) || insideLayer(event.target) || !root.current) return;
+      const key = event.key.toUpperCase();
+      if ((key === "Y" || key === "N") && pressShortcut(root.current, key)) event.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const openCurrent = () => root.current?.querySelector<HTMLAnchorElement>("article h4 a")?.click();
+
   const later = () => {
     if (items.length < 2) return;
     setActiveId(ids[(index + 1) % ids.length] ?? null);
@@ -68,9 +82,6 @@ export function InboxList() {
       root.current?.focus();
       return;
     }
-    if (isTyping(event.target) || !root.current) return;
-    const key = event.key.toUpperCase();
-    if ((key === "Y" || key === "N") && pressShortcut(root.current, key)) event.preventDefault();
   };
 
   if (items.length === 0) {
@@ -128,6 +139,13 @@ export function InboxList() {
                       data-active={active || undefined}
                       tabIndex={active ? 0 : -1}
                       onClick={() => setActiveId(item.key)}
+                      onKeyDown={(event) => {
+                        // A chip is already the current item once it has focus, so Enter opens its job rather than clicking it again.
+                        if (event.key !== "Enter" || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                        event.preventDefault();
+                        if (active) openCurrent();
+                        else setActiveId(item.key);
+                      }}
                       className={cn("flex h-full scroll-mt-12 scroll-mb-12 items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring", active && "pr-2 pl-0.5")}
                     >
                       <motion.span className={cn("rounded-full px-1.5 py-px font-medium font-mono tabular-nums", TONE_TINT[tone])} layout="position" transition={spring}>
