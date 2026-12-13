@@ -246,6 +246,16 @@ describeDb("ingest a Linear issue", () => {
     expect(await retries(f.job)).toEqual([{ from: 1, note: "Use the v2 endpoint.", by: linearActor(alice.id, alice.name), request_id: uuidOf("retry", f.job, 1, labeledAt) }]);
   });
 
+  test("removing the factory label and adding it again retries the failed job while its issue is still In Progress, and files no new job from a started issue", async () => {
+    const f = await failedJob();
+    expect(linear.stateOf(f.issue.id).name).toBe("In Progress");
+    expect(await ingest(deps(), relabeled(f, 2_000))).toMatchObject({ kind: "intent", job: f.job, state: { ok: true } });
+    expect(await retries(f.job)).toHaveLength(1);
+    const fresh = linear.seedIssue({ state: "In Progress" });
+    const event = delivered(linear.issueDelivery(fresh.id, "update", alice, linear.label(fresh.id, "factory", alice).updatedFrom));
+    expect(await ingest(deps(), event)).toEqual({ kind: "dropped", why: "withdrawn" });
+  });
+
   test("a relabel after the last attempt failed is refused once in Linear's words, naming the limit", async () => {
     const f = await failedJob();
     linear.move(f.issue.id, "Todo", owner);

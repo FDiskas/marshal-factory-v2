@@ -17,7 +17,7 @@ export type IngestRefusal = (typeof INGEST_REFUSALS)[number];
 export const refusalMarker = (reason: IngestRefusal, ref: SourceRef): string => `refused:${reason}:${externalIdOf(ref)}`;
 
 /**
- * withdrawn: a file event's thread is not fileable by the time it is read. not_a_retry: the event files only new jobs and
+ * withdrawn: a file event's thread is not fileable by the time it is read, or for a retry not open and filed. not_a_retry: the event files only new jobs and
  * the job failed. stale_filing: the thread's last filing on a failed job is the factory's own or predates the attempt's
  * end, so a late delivery of it retries nothing. retry_open: a retry of the failed job is already asked for. stale_attempt: the job left the attempt the
  * relabel read. still_filed: a stop event's thread is open and filed again. marking: the retry note that puts back the label
@@ -75,7 +75,7 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
   const failed = row?.stage === "failed" ? row : null;
   if (failed && event.newOnly) return dropped("not_a_retry");
   const thread = await link.current(ref);
-  if (!thread.fileable) return dropped("withdrawn");
+  if (!(failed ? thread.open && thread.filed : thread.fileable)) return dropped("withdrawn");
   const repo = thread.repo ?? event.repo;
   if (!repo) return refuse("no_repo");
   if (!(await isEnabledRepo(deps.db, repo))) return refuse("repo_unavailable");

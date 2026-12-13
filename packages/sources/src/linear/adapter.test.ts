@@ -66,13 +66,20 @@ describe("linearIssues.parse", () => {
     });
   });
 
-  test("an issue created with the label files; the label on a started issue, or an edit of a filed issue, does not", () => {
+  test("an issue created with the label files; an edit of a filed issue does not", () => {
     const { linear, alice, parse } = world();
     const created = linear.seedIssue({ labels: ["factory"] });
     expect(parse(linear.issueDelivery(created.id, "create", alice))).toMatchObject({ kind: "file" });
-    const started = linear.seedIssue({ state: "In Progress" });
-    expect(parse(linear.issueDelivery(started.id, "update", alice, linear.label(started.id, "factory", alice).updatedFrom))).toEqual({ kind: "ignore", why: "other_label" });
     expect(parse(linear.issueDelivery(created.id, "update", alice, { title: "Old title" })), "a title edit").toEqual({ kind: "ignore", why: "other_label" });
+  });
+
+  test("the label added to a started issue files as a relabel, so it can retry a failed job; a move between started states files nothing", () => {
+    const { linear, alice, parse } = world();
+    const started = linear.seedIssue({ state: "In Progress" });
+    const relabel = parse(linear.issueDelivery(started.id, "update", alice, linear.label(started.id, "factory", alice).updatedFrom));
+    expect(relabel).toMatchObject({ kind: "file", by: { id: alice.id } });
+    expect(relabel).not.toHaveProperty("newOnly");
+    expect(parse(linear.issueDelivery(started.id, "update", alice, linear.move(started.id, "In Review", alice).updatedFrom)), "a move between started states").toEqual({ kind: "ignore", why: "other_label" });
   });
 
   test("an issue moved back to an unstarted state while labeled files only a new job, so the move never retries a failed one", () => {

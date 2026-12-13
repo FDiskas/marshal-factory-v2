@@ -10,7 +10,7 @@ export interface SourceThread {
   open: boolean;
   /** Carries the factory label. */
   filed: boolean;
-  /** May file a job now: open and filed, and in a state the source files from. */
+  /** May file a new job now: open and filed, and in a state the source files from. A retry needs only open and filed. */
   fileable: boolean;
   title: string;
   body: string;

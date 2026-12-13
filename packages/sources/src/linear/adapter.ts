@@ -36,7 +36,6 @@ function labelAdded(payload: LinearPayload, labelId: string): boolean {
   return Array.isArray(before) && !before.includes(labelId);
 }
 
-
 function issueEvent(payload: LinearPayload): SourceEvent {
   const issue = LinearIssueData.safeParse(payload.data);
   if (!issue.success) return ignore("unrecognized");
@@ -48,7 +47,7 @@ function issueEvent(payload: LinearPayload): SourceEvent {
   const label = factoryLabelOf(issue.data.labels);
   if (!label) return changed(payload, "labelIds") ? { kind: "stop", ref, why: "unlabeled", by } : ignore("other_label");
   const relabeled = labelAdded(payload, label.id);
-  if (state !== "unstarted" || !(relabeled || payload.action === "create" || changed(payload, "stateId"))) return ignore("other_label");
+  if (!relabeled && (state !== "unstarted" || !(payload.action === "create" || changed(payload, "stateId")))) return ignore("other_label");
   if (!by) return ignore("bot");
   const task = taskOf(issue.data.title, issue.data.description ?? "");
   return relabeled ? { kind: "file", ref, repo: null, task, by } : { kind: "file", ref, repo: null, task, by, newOnly: true };
