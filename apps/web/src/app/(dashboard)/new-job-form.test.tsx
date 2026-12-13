@@ -22,14 +22,15 @@ HTMLFormElement.prototype.requestSubmit = function (this: HTMLFormElement) {
 };
 
 // Held submits stay pending until released; other test files keep the real action.
-let held: { calls: number; release: () => void } | null = null;
+let held: { calls: number; release: () => void; result?: ActionState } | null = null;
 mock.module("../../jobs/actions", () => ({
   ...actions,
   createJob: (previous: ActionState, form: FormData) => {
     if (!held) return actions.createJob(previous, form);
     held.calls++;
     const { promise, resolve } = Promise.withResolvers<ActionState>();
-    held.release = () => resolve({ error: null });
+    const result = held.result ?? { error: null };
+    held.release = () => resolve(result);
     return promise;
   },
 }));
@@ -144,4 +145,36 @@ test("leaving the box mid-composition does not block Enter afterwards", async ()
   });
   await press("Enter", task());
   expect(held.calls).toBe(1);
+});
+
+test("the Enter that confirms a composition inserts no newline", async () => {
+  render(<Composer />);
+  await act(() => {
+    task().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    task().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  const confirm = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+  await act(() => {
+    task().dispatchEvent(confirm);
+  });
+  expect(confirm.defaultPrevented).toBe(true);
+});
+
+test("a refused submit keeps the chosen model", async () => {
+  held = { calls: 0, release: () => {}, result: { error: "Pick a repository." } };
+  render(<Composer />);
+  const model = document.querySelector<HTMLSelectElement>("#model")!;
+  const option = [...model.options].find((o) => o.value !== "")!.value;
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setValue.call(task(), "Add a health route");
+    task().dispatchEvent(new Event("input", { bubbles: true }));
+    model.value = option;
+    model.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await press("Enter", task());
+  await act(async () => held?.release());
+  await act(async () => {});
+  expect(document.querySelector<HTMLSelectElement>("#model")!.value).toBe(option);
+  expect(task().value).toBe("Add a health route");
 });

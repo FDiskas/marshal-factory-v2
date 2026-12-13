@@ -3,7 +3,7 @@
 import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
 import { TASK_MAX } from "@factory/events";
 import { ArrowUpIcon, HistoryIcon } from "lucide-react";
-import { type KeyboardEvent, useActionState, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { FormError } from "@/components/form-error";
 import { recentTasks } from "@/components/home/home-model";
 import { KbdHint } from "@/components/kit/kbd-hint";
@@ -37,6 +37,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
   const preset = presetOf(repo);
   const [harness, setHarness] = useState<HarnessId>(preset.harness);
   const [task, setTask] = useState("");
+  const [model, setModel] = useState(preset.model ?? "");
   const [state, action, pending] = useActionState((previous: ActionState, form: FormData) => {
     spent.add(String(form.get("submissionId")));
     return createJob(previous, form);
@@ -66,11 +67,21 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
   // Safari fires the Enter that confirms an IME composition after compositionend, with isComposing false.
   // Composition events, unlike keyCode 229, also leave a soft keyboard's plain Enter alone.
   const composing = useRef(false);
+  const compositionEnded = useRef<ReturnType<typeof setTimeout> | null>(null);
   const submitOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || composing.current) return;
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
+    if (composing.current) return;
     if (pending) return;
     form.current?.requestSubmit();
+  };
+
+  // Dispatching from onSubmit, not the form's action prop, keeps React from resetting the fields after a refused submit.
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending) return;
+    const data = new FormData(event.currentTarget);
+    startTransition(() => action(data));
   };
 
   const reuse = (title: string) => {
@@ -79,7 +90,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
   };
 
   return (
-    <form ref={form} action={action} className="flex flex-col gap-3">
+    <form ref={form} onSubmit={submit} className="flex flex-col gap-3">
       <input type="hidden" name="submissionId" value={submissionId} />
       <div className="rounded-2xl border bg-card shadow-xs/5 transition-[border-color,box-shadow] focus-within:border-ring/64 focus-within:ring-[3px] focus-within:ring-ring/16 has-aria-invalid:border-destructive/36">
         <label htmlFor="task" className="sr-only">
@@ -96,10 +107,11 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
           onChange={(event) => setTask(event.target.value)}
           onKeyDown={submitOnEnter}
           onCompositionStart={() => {
+            if (compositionEnded.current) clearTimeout(compositionEnded.current);
             composing.current = true;
           }}
           onCompositionEnd={() => {
-            setTimeout(() => {
+            compositionEnded.current = setTimeout(() => {
               composing.current = false;
             }, 0);
           }}
@@ -121,8 +133,10 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
               value={repo}
               className="max-w-full font-mono sm:max-w-64"
               onChange={(event) => {
+                const next = presetOf(event.target.value);
                 setRepo(event.target.value);
-                setHarness(presetOf(event.target.value).harness);
+                setHarness(next.harness);
+                setModel(next.model ?? "");
               }}
             >
               {repos.length > 1 ? (
@@ -136,14 +150,24 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
                 </PillOption>
               ))}
             </PillSelect>
-            <PillSelect id="harness" name="harness" label="Harness" value={harness} onChange={(event) => setHarness(event.target.value as HarnessId)}>
+            <PillSelect
+              id="harness"
+              name="harness"
+              label="Harness"
+              value={harness}
+              onChange={(event) => {
+                const next = event.target.value as HarnessId;
+                setHarness(next);
+                setModel(next === preset.harness ? (preset.model ?? "") : "");
+              }}
+            >
               {HARNESS_IDS.map((id) => (
                 <PillOption key={id} value={id} disabled={!usable(id, connected)}>
                   {usable(id, connected) ? HARNESSES[id].label : `${HARNESSES[id].label} (not connected)`}
                 </PillOption>
               ))}
             </PillSelect>
-            <PillSelect key={`${repo}:${harness}`} id="model" name="model" label="Model" defaultValue={harness === preset.harness ? (preset.model ?? "") : ""}>
+            <PillSelect id="model" name="model" label="Model" value={model} onChange={(event) => setModel(event.target.value)}>
               <PillOption value="">Default model</PillOption>
               {HARNESSES[harness].models.map((model) => (
                 <PillOption key={model.id} value={model.id}>
