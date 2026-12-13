@@ -131,11 +131,13 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
     const onKeyDown = (event: KeyboardEvent) => {
       if (!pageKey(event)) return;
       const now = latest.current;
+      const key = event.key.toLowerCase();
+      if (event.repeat && key !== "j" && key !== "k") return;
       const at = now.active === null ? -1 : now.paths.indexOf(now.active);
-      switch (event.key.toLowerCase()) {
+      switch (key) {
         case "j":
         case "k": {
-          const next = now.paths[Math.min(Math.max(at + (event.key.toLowerCase() === "j" ? 1 : -1), 0), now.paths.length - 1)];
+          const next = now.paths[Math.min(Math.max(at + (key === "j" ? 1 : -1), 0), now.paths.length - 1)];
           if (next === undefined) return;
           event.preventDefault();
           now.goTo(next);
