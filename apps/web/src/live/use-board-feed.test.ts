@@ -9,6 +9,7 @@ const card = (n: number, over: Partial<BoardCard> = {}): BoardCard => ({
   key: `d-job${n}`,
   title: `Job ${n}`,
   harness: "claude",
+  model: null,
   repo: RepoFullName.parse("acme/web"),
   stage: "queued",
   stageAt: new Date(`2026-11-26T10:0${n}:00Z`),

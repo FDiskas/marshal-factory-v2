@@ -38,6 +38,7 @@ const base = (n: number, over: Partial<BoardCard>): BoardCard => ({
   key: `d-job${n}`,
   title: `Job ${n}`,
   harness: "claude",
+  model: null,
   repo: RepoFullName.parse("acme/web"),
   stage: "waiting",
   stageAt: new Date(READ_AT - n * 60_000),

@@ -16,6 +16,7 @@ function card(n: number, stage: Stage, extra: Partial<BoardCard> = {}): BoardCar
     key: `d-job${n}`,
     title: `Job ${n}`,
     harness: "claude",
+    model: null,
     repo: RepoFullName.parse("acme/web"),
     stage,
     stageAt: new Date(READ_AT - 5 * 60_000),

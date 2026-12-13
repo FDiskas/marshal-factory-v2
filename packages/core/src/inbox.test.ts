@@ -22,6 +22,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   key: "d-inbox007",
   title: "Rename the limit",
   harness: "claude",
+  model: null,
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: new Date("2026-11-26T10:00:00Z"),

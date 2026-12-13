@@ -13,6 +13,7 @@ function card(stage: Stage, { age = 60_000, attention = null, live = false, sour
     key: `d-${n}`,
     title: title ?? `Job ${next}`,
     harness: "claude",
+    model: null,
     repo: RepoFullName.parse("acme/web"),
     stage,
     stageAt: new Date(NOW.getTime() - age),

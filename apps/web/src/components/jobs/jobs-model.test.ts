@@ -13,6 +13,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   key: "d-key",
   title: "A job",
   harness: "claude",
+  model: null,
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: AT,
@@ -130,15 +131,24 @@ describe("the board columns", () => {
   test("filter by repository and agent, and show Failed only while it holds a job", () => {
     const other = card({ repo: RepoFullName.parse("acme/api") });
     const mine = card();
-    const columns = boardColumnsOf([other, mine], { repo: "acme/web", harness: null });
+    const columns = boardColumnsOf([other, mine], { repo: "acme/web", harness: null, model: null });
     expect(columns.map((c) => c.stage)).not.toContain("failed");
     expect(columns.flatMap((c) => c.cards.map((x) => x.id))).toEqual([mine.id]);
-    expect(boardColumnsOf([card({ stage: "failed" })], { repo: null, harness: null }).map((c) => c.stage)).toContain("failed");
+    expect(boardColumnsOf([card({ stage: "failed" })], { repo: null, harness: null, model: null }).map((c) => c.stage)).toContain("failed");
+  });
+
+  test("filter by model, where the agent's default matches only a job with no model", () => {
+    const named = card({ harness: "codex", model: "gpt-6.2-sol" });
+    const plain = card();
+    const ids = (model: Parameters<typeof boardColumnsOf>[1]["model"]) => boardColumnsOf([named, plain], { repo: null, harness: null, model }).flatMap((c) => c.cards.map((x) => x.id));
+    expect(ids({ kind: "named", model: "gpt-6.2-sol" })).toEqual([named.id]);
+    expect(ids({ kind: "default" })).toEqual([plain.id]);
+    expect(ids(null).sort()).toEqual([named.id, plain.id].sort());
   });
 
   test("Merged shows its newest cards until expanded", () => {
     const merged = Array.from({ length: TERMINAL_LIMIT + 3 }, () => card({ stage: "merged" }));
-    const column = boardColumnsOf(merged, { repo: null, harness: null }).find((c) => c.stage === "merged")!;
+    const column = boardColumnsOf(merged, { repo: null, harness: null, model: null }).find((c) => c.stage === "merged")!;
     expect(shownCards(column, new Set()).hidden).toBe(3);
     expect(shownCards(column, new Set(["merged"])).cards).toHaveLength(TERMINAL_LIMIT + 3);
   });
