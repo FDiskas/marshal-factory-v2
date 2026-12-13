@@ -1,6 +1,6 @@
 import { PR_BODY_MAX, PR_TITLE_MAX } from "@factory/core";
 
-const ZWSP = "\u200b";
+export const ZWSP = "\u200b";
 const AT_ENTITY = /&(?:#0*64(?![0-9])|#x0*40(?![0-9a-f])|commat(?![a-z0-9]));?/gi;
 const MENTION = /(?<![A-Za-z0-9_])@(?=[A-Za-z0-9])/g;
 const CLOSING = /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b/gi;
@@ -28,4 +28,7 @@ const clip = (text: string, max: number) => {
 
 export const prTitle = (title: string) => clip(neutralize(title), PR_TITLE_MAX);
 
-export const prBody = (body: string) => `${HEADER}${clip(neutralize(body), PR_BODY_MAX - HEADER.length - FOOTER.length)}${FOOTER}`;
+export const prBody = (body: string, factorySection = "") => {
+  const head = factorySection ? `${factorySection}\n\n${HEADER}` : HEADER;
+  return `${head}${clip(neutralize(body), PR_BODY_MAX - head.length - FOOTER.length)}${FOOTER}`;
+};

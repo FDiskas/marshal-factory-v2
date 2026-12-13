@@ -1,9 +1,9 @@
 import { actorOf, AttemptNumber, attemptBranch, type HarnessId, type JobId, RECIPE_PATH, RepoFullName, reportMoveId, type RunStatus, SandboxGroupId, type TaskName, type TaskStarter, type TurnId } from "@factory/core";
 import { append, appendTurnLines, claimJob, saveConnection, seedRepo, unsealConnection, createDatabase, type Database, insertEvents, llmTurnToken, loadPrHandoff, moveStage, readStream, revivePr, schema, sealingKeysFrom, turnHead, turnIdOf, unsealRepoSecrets } from "@factory/db";
-import { PR_FAILURE_TEXT, type StageReport, turnDispatched, turnRequested } from "@factory/events";
+import { PR_FAILURE_TEXT, type PrEvidence, type StageReport, turnDispatched, turnRequested } from "@factory/events";
 import { migrate } from "@factory/db/migrate";
 import { type DriverBundle, loadDriverBundle } from "@factory/driver/host";
-import { gitHubApp, prReader, pullRequests } from "@factory/github";
+import { gitHubApp, prReader, pullRequests, type ScreenshotEvidence } from "@factory/github";
 import { baseProvision, type SandboxApi, SandboxClient } from "@factory/sandbox";
 import { describeDb, FAKE_ACP_AGENT, FakeGitHub, freshDatabase, GitHttpRepo, LocalSandboxApi, type TestDatabase, NO_LIMIT, started } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -11,6 +11,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
+import type { z } from "zod";
 import { auditTurn } from "../ops/audit";
 import type { TurnDeps } from "../turn/deps";
 import { noCrash } from "../turn/crash";
@@ -26,6 +27,8 @@ import { runTurn } from "../turn/run-turn";
 import { connectionStore, jobPrSecrets, prSecrets } from "../services";
 import { openPr, OpenPrInput, PR_CRASH_POINTS, type PrCrashPoint, type PrDeps } from "./open-pr";
 import { seedReadyBaseSnapshot } from "../dev/seed-base-snapshot";
+
+const _evidenceFitsPrOpened = (evidence: ScreenshotEvidence): z.input<typeof PrEvidence> => evidence;
 
 const LLM_KEY = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "k".repeat(32) });
 

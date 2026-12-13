@@ -276,7 +276,7 @@ export const turnStarted     = defineEvent("attempt", "turn.started", 1, z.stric
 export const turnEnded       = defineEvent("attempt", "turn.ended", 1, z.strictObject({ turn_id: TurnId, outcome: TurnOutcome, last_seq: count, cost_usd: z.number().nonnegative().nullable() }));
 export const prDispatched    = defineEvent("attempt", "pr.dispatched", 1, z.strictObject({ turn_id: TurnId, request_seq: z.number().int().positive().nullable(), run_id: id }));
 export const prOpened        = defineEvent("attempt", "pr.opened", 1, z.strictObject({ turn_id: TurnId, number: z.number().int().positive(), url: z.url(), head_sha: z.string().regex(/^[0-9a-f]{40}$/),
-                                evidence: PrEvidence.optional() })); // step 7; evidence: the turn's screenshots under the create-only refs/factory/evidence/<turn>/<commit> and the claimed ones left out, with a SCREENSHOT_REJECTIONS reason
+                                evidence: PrEvidence.optional() })); // step 7; evidence: the turn's screenshots, re-encoded, under the create-only refs/factory/evidence/<turn>/<commit> and the claimed ones left out, with a SCREENSHOT_REJECTIONS reason
 ```
 
 ```ts
