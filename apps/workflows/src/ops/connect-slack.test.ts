@@ -53,6 +53,26 @@ describeDb("connectSlack", () => {
     expect((await sourceConfig(pg.db, "slack"))?.state).toBe("failed");
   });
 
+  test("a Slack outage or a short rate limit throws so the task retries, and leaves the connection connecting", async () => {
+    const { updatedAt } = await save(slack.botToken);
+    for (const failure of ["fatal_error", "ratelimited", "request_timeout"]) {
+      slack.fail("auth.test", failure);
+      await expect(connectSlack(deps(), { savedAt: updatedAt.toISOString() })).rejects.toThrow(failure);
+      expect((await sourceConfig(pg.db, "slack"))?.state).toBe("connecting");
+    }
+    slack.fail("auth.test", null);
+    const outage = { ...deps(), fetch: async () => new Response("bad gateway", { status: 502 }) };
+    await expect(connectSlack(outage, { savedAt: updatedAt.toISOString() })).rejects.toThrow("http_502");
+    expect((await sourceConfig(pg.db, "slack"))?.state).toBe("connecting");
+  });
+
+  test("a rate limit longer than the check waits fails the connection with a reason that says to check again later", async () => {
+    const { updatedAt } = await save(slack.botToken);
+    slack.rateLimit("auth.test", 600);
+    expect(await connectSlack(deps(), { savedAt: updatedAt.toISOString() })).toEqual({ kind: "failed", reason: expect.stringContaining("rate-limited") });
+    expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "failed", detail: expect.stringContaining("press Save on /setup/slack") });
+  });
+
   test("a run for an older save, or a retry after the owner changed the destination, checks the token saved now", async () => {
     const { updatedAt: older } = await save("xoxb-not-the-right-token");
     await save(slack.botToken);
