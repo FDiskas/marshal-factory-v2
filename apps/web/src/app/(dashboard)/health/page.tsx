@@ -11,7 +11,7 @@ import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { healthReadings } from "../../../health-readings";
-import { tickSummary, type WarmState, warmState } from "../../../health-view";
+import { tickSummary, warmLabel, warmLine } from "../../../health-view";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 
@@ -171,19 +171,6 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
 
 const BASE = { ready: "Ready", building: "Building", not_started: "Not built yet", failed: "Last build failed", exhausted: "Three builds failed in a row" } as const;
 
-const WARM_LINE: Record<WarmState, string> = {
-  ready: "Ready",
-  building: "Building, jobs start from the base until it is ready",
-  failed: "Last build failed, jobs start from the base",
-  stale: "Stale, built on an older base, so jobs start from the base until a rebuild finishes",
-  retired: "Retired, so jobs start from the base snapshot until a rebuild finishes",
-};
-
-function warmLine(w: HealthReadings["warm"][number]): string {
-  const state = warmState(w);
-  return state === "ready" && w.newest !== "ready" ? `Ready, newest build ${w.newest}` : WARM_LINE[state];
-}
-
 /** `base` replaces the plain Base row for an owner, who can see a failed build's error and start it again. */
 function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
   return (
@@ -200,7 +187,7 @@ function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
           {r.warm.map((w) => (
             <div key={w.repo} className="contents" data-warm={w.repo}>
               <dt>{w.repo}</dt>
-              <dd data-warm-state={warmState(w)}>{warmLine(w)}</dd>
+              <dd data-warm-state={w.state}>{warmLine(w)}</dd>
             </div>
           ))}
         </Rows>
@@ -216,7 +203,7 @@ const barsOf = (builds: readonly BuildMark[], owner: boolean): BarBuild[] =>
 
 function imagesOf(r: HealthReadings, history: Awaited<ReturnType<typeof snapshotHistory>>, owner: boolean): BarImage[] {
   const warm = r.warm.map((w): BarImage => {
-    return { id: w.repo, name: w.repo, detail: "warm snapshot", state: warmState(w), builds: barsOf(history.warm.find((h) => h.repo === w.repo)?.builds ?? [], owner) };
+    return { id: w.repo, name: w.repo, detail: "warm snapshot", state: warmLabel(w.state), builds: barsOf(history.warm.find((h) => h.repo === w.repo)?.builds ?? [], owner) };
   });
   if (history.base.length === 0 && warm.length === 0) return [];
   return [{ id: "base", name: "Base image", detail: "every sandbox starts here", state: BASE_IMAGE[r.base], builds: barsOf(history.base, owner) }, ...warm];

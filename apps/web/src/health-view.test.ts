@@ -1,22 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { openingCheck, tickSummary, warmState } from "./health-view";
+import { openingCheck, tickSummary, warmLabel, warmLine } from "./health-view";
 
-describe("warmState", () => {
-  test("a repo without a ready snapshot on the current base is stale when its newest build is ready on another base, never unbuilt", () => {
-    expect(warmState({ ready: false, newest: "ready" })).toBe("stale");
-    expect(warmState({ ready: false, newest: "building" })).toBe("building");
-    expect(warmState({ ready: false, newest: "failed" })).toBe("failed");
+describe("warm snapshot labels", () => {
+  test("Health names the db's warm state and calls it retired only when nothing usable is left", () => {
+    expect(warmLabel("stale")).toBe("stale");
+    expect(warmLabel("none")).toBe("retired");
+    expect(warmLine({ state: "stale", ready: false })).toContain("older base");
+    expect(warmLine({ state: "none", ready: false })).toStartWith("Retired");
   });
 
-  test("a repo whose newest build was retired reads retired, not built on an older base", () => {
-    expect(warmState({ ready: false, newest: "gone" })).toBe("retired");
-    expect(warmState({ ready: true, newest: "gone" })).toBe("ready");
-  });
-
-  test("a ready snapshot on the current base still serves while a newer build runs or fails", () => {
-    expect(warmState({ ready: true, newest: "ready" })).toBe("ready");
-    expect(warmState({ ready: true, newest: "failed" })).toBe("ready");
-    expect(warmState({ ready: true, newest: "building" })).toBe("ready");
+  test("a build in flight or a failure says whether the ready snapshot still serves", () => {
+    expect(warmLine({ state: "building", ready: true })).toBe("Building, the ready snapshot serves meanwhile");
+    expect(warmLine({ state: "failed", ready: false })).toBe("Last build failed, jobs start from the base snapshot");
   });
 });
 

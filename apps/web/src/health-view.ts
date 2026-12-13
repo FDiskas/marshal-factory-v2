@@ -1,16 +1,25 @@
-import type { HealthLevel, TickStep, WarmReading } from "@factory/core";
+import type { HealthLevel, TickStep, WarmReading, WarmSnapshotState } from "@factory/core";
 
-export type WarmState = "ready" | "building" | "failed" | "stale" | "retired";
+/** How Health labels a warm snapshot. It reads the repo's `state` from the same db overview /repos shows, and only names it. */
+export type WarmLabel = "ready" | "building" | "failed" | "stale" | "retired";
 
-/**
- * A warm overview exists only once a build row does, so a repo's warm snapshot is never unbuilt. Without a ready snapshot on the
- * current base, a newest build that is ready was built on an older base (stale), and one that is gone was retired, for any reason.
- * Either way jobs start from the base snapshot.
- */
-export function warmState(w: Pick<WarmReading, "ready" | "newest">): WarmState {
-  if (w.newest === "building" || w.newest === "failed") return w.ready ? "ready" : w.newest;
-  if (w.ready) return "ready";
-  return w.newest === "gone" ? "retired" : "stale";
+/** `none` only happens once every build that was ready is gone, so nothing usable is left: the snapshot was retired. */
+export const warmLabel = (state: WarmSnapshotState): WarmLabel => (state === "none" ? "retired" : state);
+
+export function warmLine(w: Pick<WarmReading, "state" | "ready">): string {
+  const meanwhile = w.ready ? "the ready snapshot serves meanwhile" : "jobs start from the base snapshot meanwhile";
+  switch (w.state) {
+    case "ready":
+      return "Ready";
+    case "building":
+      return `Building, ${meanwhile}`;
+    case "failed":
+      return `Last build failed, ${w.ready ? "the ready snapshot still serves" : "jobs start from the base snapshot"}`;
+    case "stale":
+      return "Stale, built on an older base, so jobs start from the base snapshot until a rebuild finishes";
+    case "none":
+      return "Retired, so jobs start from the base snapshot until a rebuild finishes";
+  }
 }
 
 const TICK_LABEL: Record<TickStep["state"], string> = { ran: "ran", failed: "failed", skipped: "not due" };

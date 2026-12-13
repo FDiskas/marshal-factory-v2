@@ -335,27 +335,23 @@ function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecip
     </>
   ) : null;
   const inUse = readyLine ?? staleLine ?? ON_BASE;
-  let state: "none" | "building" | "ready" | "stale" | "failed" = "none";
+  const state = overview?.state ?? "none";
   let line: ReactNode = hasRecipe ? `No warm snapshot yet. ${ON_BASE}` : `No recipe, so no warm snapshot. ${ON_BASE}`;
   if (newest?.status === "building") {
-    state = "building";
     line = (
       <>
         Building since <LocalTime iso={newest.startedAt.toISOString()} /> at main <span className="font-mono">{newest.mainSha.slice(0, 7)}</span>. {inUse}
       </>
     );
   } else if (newest?.status === "failed") {
-    state = "failed";
     line = (
       <>
         Last build failed <LocalTime iso={newest.finishedAt.toISOString()} />. {inUse}
       </>
     );
-  } else if (ready) {
-    state = "ready";
+  } else if (state === "ready") {
     line = readyLine;
-  } else if (stale) {
-    state = "stale";
+  } else if (state === "stale") {
     line = staleLine;
   }
   return (

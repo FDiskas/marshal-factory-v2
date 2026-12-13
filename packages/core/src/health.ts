@@ -3,6 +3,7 @@ import type { LoginState } from "./connect-login";
 import type { ConnectionMethod, ProviderId } from "./harness";
 import type { Source } from "./ids";
 import type { BaseSnapshotPhase } from "./setup";
+import type { WarmSnapshotState } from "./snapshot-build";
 import { SWEEP_REASONS } from "./sweep";
 
 export const HEALTH = { tickStaleMs: 3 * 60_000, tickDeadMs: 15 * 60_000, sweepStaleMs: 25 * 60_000, sandboxWarnShare: 0.8, stepMessageChars: 200 } as const;
@@ -88,6 +89,8 @@ export interface WarmReading {
   repo: string;
   ready: boolean;
   newest: "building" | "ready" | "failed" | "gone";
+  /** The same state /repos shows, from `warmSnapshotState`. */
+  state: WarmSnapshotState;
 }
 
 export interface HealthReadings {
