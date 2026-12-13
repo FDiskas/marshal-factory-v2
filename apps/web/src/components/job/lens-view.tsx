@@ -3,7 +3,7 @@
 import { AlertTriangleIcon, GitPullRequestIcon, MoonIcon, RefreshCwIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { LocalTime } from "@/components/local-time";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { LensAnswer, LensProblem, LensRead } from "../../lens/client";
@@ -64,10 +64,10 @@ export function ProblemNotice({
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {text.showPr && pr ? (
-          <a href={pr.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
+          <Button variant="outline" size="sm" render={<a href={pr.url} target="_blank" rel="noreferrer" />}>
             <GitPullRequestIcon />
             PR #{pr.number}
-          </a>
+          </Button>
         ) : null}
         {action}
         {text.retry && refresh ? <RefreshButton {...refresh} /> : null}

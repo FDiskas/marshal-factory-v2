@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ActivityList } from "@/components/activity/activity-list";
 import { ActivityLive } from "@/components/activity/activity-live";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
@@ -46,10 +46,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         </ActorNamesProvider>
       )}
       {page.next !== null ? (
-        <Link href={`/activity?before=${page.next}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "self-center" })}>
+        <Button variant="ghost" size="sm" className="self-center" render={<Link href={`/activity?before=${page.next}`} />}>
           <ChevronDownIcon />
           Older
-        </Link>
+        </Button>
       ) : null}
     </main>
   );

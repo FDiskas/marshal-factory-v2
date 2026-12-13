@@ -4,9 +4,8 @@ import Link from "next/link";
 import { signOut } from "@/app/actions";
 import { InboxLink } from "@/components/inbox/inbox-link";
 import { ThemeToggle } from "@/components/theme-toggle";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 
-const navLink = buttonVariants({ variant: "ghost", size: "sm" });
 const label = "sr-only sm:not-sr-only";
 
 export function SiteHeader({ login, role }: { login: string; role: Role }) {
@@ -18,56 +17,56 @@ export function SiteHeader({ login, role }: { login: string; role: Role }) {
           <span className={label}>Marshal Factory</span>
         </Link>
         <div className="flex min-w-0 items-center gap-0.5 sm:gap-1">
-          <Link href="/account" aria-label="Account" className={navLink}>
+          <Button variant="ghost" size="sm" render={<Link href="/account" aria-label="Account" />}>
             <UserIcon aria-hidden className="sm:hidden" />
             <span className={label}>{login}</span>
-          </Link>
+          </Button>
           <InboxLink />
-          <Link href="/activity" aria-label="Activity" className={navLink}>
+          <Button variant="ghost" size="sm" render={<Link href="/activity" aria-label="Activity" />}>
             <ActivityIcon aria-hidden className="sm:hidden" />
             <span className={label}>Activity</span>
-          </Link>
-          <Link href="/jobs" aria-label="Jobs" className={navLink}>
+          </Button>
+          <Button variant="ghost" size="sm" render={<Link href="/jobs" aria-label="Jobs" />}>
             <ListIcon aria-hidden className="sm:hidden" />
             <span className={label}>Jobs</span>
-          </Link>
-          <Link href="/spend" aria-label="Spend" className={navLink}>
+          </Button>
+          <Button variant="ghost" size="sm" render={<Link href="/spend" aria-label="Spend" />}>
             <ReceiptIcon aria-hidden className="sm:hidden" />
             <span className={label}>Spend</span>
-          </Link>
-          <Link href="/health" aria-label="Health" className={navLink}>
+          </Button>
+          <Button variant="ghost" size="sm" render={<Link href="/health" aria-label="Health" />}>
             <HeartPulseIcon aria-hidden className="sm:hidden" />
             <span className={label}>Health</span>
-          </Link>
+          </Button>
           {can(role, "change_settings") && (
             <>
-              <Link href="/repos" aria-label="Repositories" className={navLink}>
+              <Button variant="ghost" size="sm" render={<Link href="/repos" aria-label="Repositories" />}>
                 <FolderGitIcon aria-hidden className="sm:hidden" />
                 <span className={label}>Repositories</span>
-              </Link>
-              <Link href="/settings" aria-label="Settings" className={navLink}>
+              </Button>
+              <Button variant="ghost" size="sm" render={<Link href="/settings" aria-label="Settings" />}>
                 <SlidersHorizontalIcon aria-hidden className="sm:hidden" />
                 <span className={label}>Settings</span>
-              </Link>
-              <Link href="/setup" aria-label="Setup" className={navLink}>
+              </Button>
+              <Button variant="ghost" size="sm" render={<Link href="/setup" aria-label="Setup" />}>
                 <ListChecksIcon aria-hidden className="sm:hidden" />
                 <span className={label}>Setup</span>
-              </Link>
-              <Link href="/connect" aria-label="Connect" className={navLink}>
+              </Button>
+              <Button variant="ghost" size="sm" render={<Link href="/connect" aria-label="Connect" />}>
                 <KeyRoundIcon aria-hidden className="sm:hidden" />
                 <span className={label}>Connect</span>
-              </Link>
-              <Link href="/setup/github-app" aria-label="GitHub App" className={navLink}>
+              </Button>
+              <Button variant="ghost" size="sm" render={<Link href="/setup/github-app" aria-label="GitHub App" />}>
                 <PlugIcon aria-hidden className="sm:hidden" />
                 <span className={label}>GitHub App</span>
-              </Link>
+              </Button>
             </>
           )}
           {can(role, "manage_members") && (
-            <Link href="/members" aria-label="Members" className={navLink}>
+            <Button variant="ghost" size="sm" render={<Link href="/members" aria-label="Members" />}>
               <UsersIcon aria-hidden className="sm:hidden" />
               <span className={label}>Members</span>
-            </Link>
+            </Button>
           )}
           <ThemeToggle />
           <form action={signOut}>

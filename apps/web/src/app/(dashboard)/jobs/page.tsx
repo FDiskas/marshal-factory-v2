@@ -7,7 +7,7 @@ import { LocalTime } from "@/components/local-time";
 import { ComputeCell, ModelPriceCell, TokensCell } from "@/components/spend-cells";
 import { StageBadge } from "@/components/stage-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -90,9 +90,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           <Button type="submit" size="sm">
             Apply
           </Button>
-          <Link href="/jobs" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Button variant="ghost" size="sm" render={<Link href="/jobs" />}>
             Clear
-          </Link>
+          </Button>
         </div>
       </form>
       {page.rows.length === 0 ? (
@@ -148,15 +148,15 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       )}
       <nav aria-label="Pages" className="flex justify-center gap-2">
         {view.after !== null ? (
-          <Link href={pageHref(null)} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Button variant="ghost" size="sm" render={<Link href={pageHref(null)} />}>
             Newest
-          </Link>
+          </Button>
         ) : null}
         {page.next !== null ? (
-          <Link href={pageHref(cursorText(page.next))} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Button variant="ghost" size="sm" render={<Link href={pageHref(cursorText(page.next))} />}>
             <ChevronDownIcon />
             Older
-          </Link>
+          </Button>
         ) : null}
       </nav>
     </main>
