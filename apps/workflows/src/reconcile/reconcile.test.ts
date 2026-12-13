@@ -1,4 +1,4 @@
-import { BaseSnapshotBuildId, type SnapshotBuildStatus, baseBuildKey, JOB_LIMITS, ProvisionHash, RepoFullName, type RunStatus, SandboxGroupId, SandboxId, SnapshotId, SWEEP, type TaskName, type TaskStarter, type TurnId, WarmKey, WarmSnapshotBuildId } from "@factory/core";
+import { actorOf, QuestionId, BaseSnapshotBuildId, type SnapshotBuildStatus, baseBuildKey, JOB_LIMITS, ProvisionHash, RepoFullName, type RunStatus, SandboxGroupId, SandboxId, SnapshotId, SWEEP, type TaskName, type TaskStarter, type TurnId, WarmKey, WarmSnapshotBuildId } from "@factory/core";
 import {
   checksSandboxNameOf,
   claimJob,
@@ -17,7 +17,10 @@ import {
   recordRecipeRead,
   recordTurnFact,
   sandboxNameOf,
+  saveSourceConnection,
+  updateSourceConfig,
   schema,
+  sealingKeysFrom,
   seedRepo,
   type TurnFact,
 } from "@factory/db";
@@ -337,6 +340,30 @@ describeDb("reconcile against Postgres", () => {
     expect(retentions(), "a repeated tick in the hour starts under the same key").toEqual([`retention:${hour / 3_600_000}`, `retention:${hour / 3_600_000}`]);
   });
 
+  test("slackSync starts only in a minute when Slack is connected and has something to change, keyed by the minute", async () => {
+    const w = world(() => new Date());
+    const at = minute(new Date());
+    const syncs = () => w.starts.filter((s) => s.task === "slackSync").map((s) => s.key);
+    const claimed = started(await claim());
+    await pg.db
+      .update(schema.jobs)
+      .set({ stage: "waiting", question: { id: QuestionId.parse(`q:${claimed.turn}:1`), source: "agent", text: "Which file?", options: [], turn: claimed.turn, asked_at: at.toISOString() } })
+      .where(eq(schema.jobs.id, claimed.job));
+    expect((await reconcile(w.deps, { at: at.toISOString() })).slack, "not connected: nothing to do").toEqual({ ops: 0, runId: null });
+    const keys = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "r".repeat(32) });
+    const config = { teamId: "T1", teamName: "T", botUserId: "U1", oauthClientId: null, notify: { kind: "owner_dm" as const }, notifyFrom: new Date(0).toISOString() };
+    await saveSourceConnection(pg.db, keys, "slack", { config, inbound: { signingSecret: "s", oauthClientSecret: null }, outbound: { botToken: "xoxb-x" }, state: "connected" }, actorOf("owner1"));
+    try {
+      expect((await reconcile(w.deps, { at: at.toISOString() })).slack, "the owner's DM with no linked owner: nothing can progress, so nothing starts").toEqual({ ops: 0, runId: null });
+      await updateSourceConfig(pg.db, "slack", { notify: { kind: "channel", id: "C0FACTORY" } });
+      expect((await reconcile(w.deps, { at: at.toISOString() })).slack).toMatchObject({ ops: expect.any(Number), runId: expect.any(String) });
+      expect(syncs()).toEqual([`slackSync:${at.getTime() / 60_000}`]);
+    } finally {
+      await pg.db.delete(schema.sourceConnections);
+      await pg.db.update(schema.jobs).set({ stage: "implementing", question: null }).where(eq(schema.jobs.id, claimed.job));
+    }
+  });
+
   test("the sweep runs every 10th minute, terminates old orphans and settled builders, and keeps young and live sandboxes", async () => {
     const live = await claim().then(started);
     const w = world(() => new Date());
@@ -415,7 +442,7 @@ describeDb("reconcile against Postgres", () => {
     const beats = await readHeartbeats(pg.db);
     expect(beats.sweep, "the sweep's reading stays until the next sweep").toEqual({ at: tenth, reading: { listed: 3, group: { state: "counted", inGroup: 2, limit: 4 }, swept: {} } });
     expect(beats.tick?.at).toEqual(off);
-    expect(beats.tick?.steps.map((step) => `${step.name}:${step.state}`)).toEqual(["kicks:ran", "builds:ran", "recipes:ran", "warm:ran", "sweep:skipped", "prune:skipped", "poll:skipped", "retention:skipped"]);
+    expect(beats.tick?.steps.map((step) => `${step.name}:${step.state}`)).toEqual(["kicks:ran", "builds:ran", "recipes:ran", "warm:ran", "sweep:skipped", "prune:skipped", "poll:skipped", "retention:skipped", "slack:ran"]);
   });
 
   test("a failing step is reported and the steps after it still run", async () => {
