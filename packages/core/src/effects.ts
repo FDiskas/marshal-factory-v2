@@ -87,7 +87,7 @@ export const EffectResult = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("head_moved") }),
   z.strictObject({ kind: z.literal("blocked"), message: z.string().max(1_000) }),
   z.strictObject({ kind: z.literal("refused"), reasons }),
-  z.strictObject({ kind: z.literal("commented"), commentId: z.number().int().positive(), action: z.enum(["created", "edited"]) }),
+  z.strictObject({ kind: z.literal("commented"), commentId: z.union([z.number().int().positive(), z.string().min(1).max(100)]), action: z.enum(["created", "edited"]) }),
   z.strictObject({ kind: z.literal("closed"), commentId: z.number().int().positive() }),
   z.strictObject({ kind: z.literal("already_closed") }),
   z.strictObject({ kind: z.literal("already_merged") }),

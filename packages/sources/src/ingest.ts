@@ -1,4 +1,4 @@
-import { AS_FACTORY, AttemptNumber, can, type ExternalSource, externalIdOf, type JobId, jobIdOf, MAX_ATTEMPTS, noteEffectId, parseAnswer, type SourceRef } from "@factory/core";
+import { AS_FACTORY, AttemptNumber, can, type ExternalSource, externalIdOf, type JobId, jobIdOf, noteEffectId, parseAnswer, type SourceRef } from "@factory/core";
 import { effectLanded, type IntentState, isEnabledRepo, questionOf, schema, submitIntent } from "@factory/db";
 import { eq } from "drizzle-orm";
 import { type SourceEvent, taskOf } from "./events";
@@ -7,17 +7,17 @@ import { intake, type IntakeDeps } from "./intake";
 import type { SourceLink } from "./link";
 
 export interface IngestDeps extends IntakeDeps {
-  links: { readonly [S in ExternalSource]: SourceLink<S> | null };
+  links: { readonly [S in ExternalSource]?: SourceLink<S> | null };
 }
 
-export const INGEST_REFUSALS = ["repo_unavailable", "not_permitted", "job_pruned", "too_many_attempts"] as const;
+export const INGEST_REFUSALS = ["repo_unavailable", "not_permitted", "no_repo", "job_pruned", "too_many_attempts"] as const;
 export type IngestRefusal = (typeof INGEST_REFUSALS)[number];
 
 /** One per thread and reason, so a repeat edits the refusal instead of posting another. */
 export const refusalMarker = (reason: IngestRefusal, ref: SourceRef): string => `refused:${reason}:${externalIdOf(ref)}`;
 
 /**
- * withdrawn: a file event's thread is closed or unfiled by the time it is read. stale_filing: the thread's last filing on a
+ * withdrawn: a file event's thread is not fileable by the time it is read. stale_filing: the thread's last filing on a
  * failed job is the factory's own or predates the attempt's end, so a late delivery of it retries nothing. retry_open: a
  * retry of the failed job is already asked for. stale_attempt: the job left the attempt the relabel read. still_filed: a stop event's thread is open
  * and filed again. marking: the factory has not yet put back the label a retry needs. stale_reply: the reply was written
@@ -46,13 +46,6 @@ export type IngestOutcome =
 
 type Of<K extends SourceEvent["kind"]> = Extract<SourceEvent, { kind: K }>;
 
-const REFUSALS: Readonly<Record<IngestRefusal, (ref: SourceRef) => string>> = {
-  repo_unavailable: (ref) => `The factory does not work on ${ref.repo}. Ask the factory's owner to add and enable the repository, then add the label again.`,
-  not_permitted: (ref) => `Only people with write access to ${ref.repo} can file an issue with the factory.`,
-  job_pruned: () => "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
-  too_many_attempts: () => `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
-};
-
 const dropped = (why: DropReason): IngestOutcome => ({ kind: "dropped", why });
 
 /** Applies one source event. Safe to run twice: the claim, the stop key, the answer key and each refusal comment dedupe. */
@@ -74,14 +67,16 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
   const { ref } = event;
   const job = jobIdOf(ref);
   const refuse = async (reason: IngestRefusal): Promise<IngestOutcome> => {
-    await link.post(ref, refusalMarker(reason, ref), REFUSALS[reason](ref));
+    await link.post(ref, refusalMarker(reason, ref), link.refusal(reason, ref));
     return { kind: "refused", ref, reason };
   };
   const [row] = await deps.db.select({ stage: schema.jobs.stage, stageAt: schema.jobs.stageAt, stopRequestedAt: schema.jobs.stopRequestedAt, attempt: schema.jobs.attempt }).from(schema.jobs).where(eq(schema.jobs.id, job));
   const failed = row?.stage === "failed" ? row : null;
   const thread = await link.current(ref);
-  if (!thread.open || !thread.filed) return dropped("withdrawn");
-  if (!(await isEnabledRepo(deps.db, event.repo))) return refuse("repo_unavailable");
+  if (!thread.fileable) return dropped("withdrawn");
+  const repo = thread.repo ?? event.repo;
+  if (!repo) return refuse("no_repo");
+  if (!(await isEnabledRepo(deps.db, repo))) return refuse("repo_unavailable");
   const endedAt = failed && (failed.stopRequestedAt ?? failed.stageAt);
   const filing = endedAt && link.lastFiled ? await link.lastFiled(ref) : null;
   if (endedAt && filing && (filing.bot || filing.at <= endedAt)) return dropped("stale_filing");
@@ -103,7 +98,7 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
         return { kind: "intent", job, state };
     }
   }
-  const result = await intake(deps, { source: ref.source, externalId: externalIdOf(ref), task: taskOf(thread.title, thread.body), repo: event.repo, by: actor.actor });
+  const result = await intake(deps, { source: ref.source, externalId: externalIdOf(ref), task: taskOf(thread.title, thread.body), repo, by: actor.actor });
   return result.kind === "claimed" ? { kind: "claimed", job: result.claimed.job } : refuse(result.reason);
 }
 

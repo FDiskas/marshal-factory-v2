@@ -1,10 +1,10 @@
-import { type Actor, clipText, githubActor, jobIdOf, NOTE_MAX, type RepoFullName, type SourceRef, type ThreadState } from "@factory/core";
+import { type Actor, clipText, type GithubRef, githubActor, jobIdOf, MAX_ATTEMPTS, NOTE_MAX, type RepoFullName, type SourceNote, type ThreadState } from "@factory/core";
 import { principalOfGitHubUser, type Queryable } from "@factory/db";
-import type { FiledIssue, LabelSpec, PrReader, RepoRole } from "@factory/github";
+import { type FiledIssue, type LabelSpec, neutralize, type PrReader, type RepoRole } from "@factory/github";
 import type { SourceEvent } from "./events";
 import { FACTORY_LABEL, FAILED_LABEL, githubIssues } from "./github-issues";
-import { INGEST_REFUSALS, refusalMarker } from "./ingest";
-import type { PollTargets, ScanOptions, SourceLink } from "./link";
+import { INGEST_REFUSALS, type IngestRefusal, refusalMarker } from "./ingest";
+import { defineLink, type PollTargets, type ScanOptions, type SourceLink } from "./link";
 
 export type IssueClient = Pick<
   PrReader,
@@ -36,9 +36,47 @@ const markerOf = (marker: string) => `<!-- factory:${marker} -->`;
 export const POLL = { maxGets: 60, maxNewClaims: 10 } as const;
 export type PollBudget = { readonly maxGets: number; readonly maxNewClaims: number };
 
+const REFUSALS: Readonly<Record<IngestRefusal, (ref: GithubRef) => string>> = {
+  repo_unavailable: (ref) => `The factory does not work on ${ref.repo}. Ask the factory's owner to add and enable the repository, then add the label again.`,
+  not_permitted: (ref) => `Only people with write access to ${ref.repo} can file an issue with the factory.`,
+  no_repo: (ref) => `The factory could not tell which repository ${ref.repo}#${ref.number} belongs to.`,
+  job_pruned: () => "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
+  too_many_attempts: () => `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
+};
+
+const LAST_ATTEMPT = `That was the factory's last attempt at this issue, so it cannot be retried.`;
+
+const quoted = (text: string) => neutralize(text).split("\n").map((line) => `> ${line}`).join("\n");
+
+function noteBody(note: SourceNote, jobUrl: string | null): string {
+  switch (note.kind) {
+    case "claimed":
+      return [
+        `**Marshal Factory** is working on this issue.${jobUrl ? ` Follow the job at ${jobUrl}.` : ""}`,
+        "It comments here when it has a question or if the job fails. Remove the `factory` label or close the issue to stop it.",
+      ].join("\n\n");
+    case "question": {
+      const options = note.options.map((option, i) => `${i + 1}. ${neutralize(option)}`);
+      const ask = options.length > 0 ? "Reply with an option number, or write your answer." : "Reply with your answer.";
+      return ["**Marshal Factory** has a question:", quoted(note.text), ...(options.length > 0 ? [options.join("\n")] : []), ask].join("\n\n");
+    }
+    case "retried":
+      return `**Marshal Factory** is trying this issue again: attempt ${note.attempt}, on a new branch.${jobUrl ? ` Follow the job at ${jobUrl}.` : ""}`;
+    case "failed":
+      return [
+        `**Marshal Factory** could not finish this issue because ${note.text}.`,
+        note.last ? LAST_ATTEMPT : `Add the \`factory\` label again to retry it${jobUrl ? `, or retry it from ${jobUrl}` : ""}.`,
+      ].join("\n\n");
+    case "stopped":
+      return [`**Marshal Factory** stopped working on this issue: the job was stopped${jobUrl ? ` at ${jobUrl}` : ""}.`, note.last ? LAST_ATTEMPT : "Add the `factory` label again to start a new attempt."].join("\n\n");
+    case "merged":
+      return `**Marshal Factory** merged ${note.url} for this issue.`;
+  }
+}
+
 export function githubLink(client: IssueClient, db: Queryable, budget: PollBudget = POLL): SourceLink<"github"> {
-  return {
-    source: "github",
+  const post = (ref: GithubRef, marker: string, body: string, since?: Date | null) => client.upsertIssueComment(ref.repo, ref.number, markerOf(marker), `${body}\n\n${markerOf(marker)}`, since);
+  return defineLink("github", {
     async verify(user, ref, act) {
       const principal = await principalOfGitHubUser(db, user.id);
       const actor: Actor = principal ? { actor: principal.actor, role: principal.role } : { actor: githubActor(user.id, user.login), role: "member" };
@@ -48,9 +86,12 @@ export function githubLink(client: IssueClient, db: Queryable, budget: PollBudge
     },
     async current(ref) {
       const issue = await client.issue(ref.repo, ref.number);
-      return { open: issue.open, filed: issue.labels.includes(FACTORY_LABEL), title: issue.title, body: issue.body };
+      const filed = issue.labels.includes(FACTORY_LABEL);
+      return { open: issue.open, filed, fileable: issue.open && filed, title: issue.title, body: issue.body, repo: ref.repo };
     },
-    post: (ref, marker, body, since) => client.upsertIssueComment(ref.repo, ref.number, markerOf(marker), `${body}\n\n${markerOf(marker)}`, since),
+    post,
+    note: (ref, marker, note, { jobUrl, since }) => post(ref, marker, noteBody(note, jobUrl), since),
+    refusal: (reason, ref) => REFUSALS[reason](ref),
     async mark({ repo, number }, state) {
       const want = THREAD[state];
       const issue = await client.issue(repo, number);
@@ -72,7 +113,7 @@ export function githubLink(client: IssueClient, db: Queryable, budget: PollBudge
       return labeled && { at: new Date(labeled.at), by: { source: "github", id: labeled.by.id, login: labeled.by.login }, bot: labeled.by.bot };
     },
     scan: (targets, options) => scanIssues(client, targets, options, budget),
-  };
+  });
 }
 
 /** Starts one row further along each tick, so reads cut short by the budget reach every row within as many ticks as there are rows. */
@@ -87,7 +128,7 @@ const byKey = <T>(key: (row: T) => string) => (a: T, b: T) => (key(a) < key(b) ?
  * Stateless: it derives every event from GitHub's current state and the factory's rows, and `ingest` dedupes each one
  * against what a webhook already applied. Events are built with `githubIssues.parse`, so they pass the webhook's filters.
  */
-async function* scanIssues(client: IssueClient, targets: PollTargets, { tick, log }: ScanOptions, budget: PollBudget): AsyncGenerator<SourceEvent> {
+async function* scanIssues(client: IssueClient, targets: PollTargets<GithubRef>, { tick, log }: ScanOptions, budget: PollBudget): AsyncGenerator<SourceEvent> {
   let gets = 0;
   let limit = budget.maxGets;
   const unread = { repos: 0, stops: 0, labelers: 0, questions: 0 };
@@ -116,7 +157,7 @@ async function* scanIssues(client: IssueClient, targets: PollTargets, { tick, lo
   const lists = new Map<RepoFullName, { numbers: ReadonlySet<number>; complete: boolean }>();
   const ended = new Map(targets.failed.map((f) => [f.job, f.endedAt]));
   /** `endedAt`: set for a failed job's thread, which files again only by a label added after its attempt began to end. */
-  const labeled: { ref: SourceRef; issue: FiledIssue; endedAt: Date | null }[] = [];
+  const labeled: { ref: GithubRef; issue: FiledIssue; endedAt: Date | null }[] = [];
   for (const repo of rotated([...targets.repos].sort(), tick)) {
     if (!spend("repos")) continue;
     const listed = await tried({ repo }, () => client.filedIssues(repo, FACTORY_LABEL));
