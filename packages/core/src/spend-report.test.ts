@@ -123,4 +123,24 @@ describe("summarizeSpend over time", () => {
     expect(summary.series.points.reduce((n, p) => n + p.line.turns, 0), "the days lose no turn").toBe(summary.total.turns);
     expect(summary.series.points.reduce((n, p) => n + p.line.computeSeconds, 0), "the days lose no compute").toBe(summary.total.computeSeconds);
   });
+  test("each group's trend is its own line per bucket of the series, and the groups add up to the series", () => {
+    const window = { from: day1, until: day1 + 3 * DAY };
+    const summary = summarizeIn(
+      [priced(0.5, { endedAt: day1 + 1000 }), priced(0.25, { endedAt: day1 + 2 * DAY + 1000 }), counted({ endedAt: day1 + DAY + 1000 })],
+      [awake(0, { awake: [{ from: day1 + DAY - 1_800_000, to: day1 + DAY + 1_800_000 }] })],
+      window,
+      RATE,
+    );
+    expect(summary.byRepo.map((g) => [g.repo, g.trend.map((l) => [l.turns, l.model.usd, l.computeSeconds])])).toEqual([
+      [web, [[1, 0.5, 1800], [0, null, 1800], [1, 0.25, 0]]],
+      [api, [[0, null, 0], [1, null, 0], [0, null, 0]]],
+    ]);
+    for (const groups of [summary.byHarness, summary.byModel, summary.byRepo]) {
+      for (const group of groups) expect(group.trend).toHaveLength(summary.series.points.length);
+      summary.series.points.forEach((point, i) => {
+        expect(groups.reduce((n, g) => n + (g.trend[i]?.turns ?? 0), 0), "a bucket loses no turn across groups").toBe(point.line.turns);
+        expect(groups.reduce((n, g) => n + (g.trend[i]?.computeSeconds ?? 0), 0), "a bucket loses no compute across groups").toBe(point.line.computeSeconds);
+      });
+    }
+  });
 });
