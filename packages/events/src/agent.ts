@@ -1,4 +1,4 @@
-import { HARNESS_IDS, REPORTED_STAGES, reportedTokens, StopReason, type TurnTokens } from "@factory/core";
+import { HARNESS_IDS, REPORTED_STAGES, reportedTokens, ScreenshotClaims, StopReason, type TurnTokens } from "@factory/core";
 import { z } from "zod";
 import { defineEvent } from "./define";
 import { ID_MAX, MESSAGE_PART_MAX, PATH_MAX, PREVIEW_MAX, SUMMARY_MAX, TEXT_MAX, TITLE_MAX } from "./limits";
@@ -25,7 +25,12 @@ export const PrAssessment = z.strictObject({
 });
 export type PrAssessment = z.infer<typeof PrAssessment>;
 
-export const PrRequest = z.strictObject({ title: z.string().min(1).max(200), body: z.string().max(TEXT_MAX), assessment: PrAssessment.optional() });
+export const PrRequest = z.strictObject({
+  title: z.string().min(1).max(200),
+  body: z.string().max(TEXT_MAX),
+  assessment: PrAssessment.optional(),
+  screenshots: ScreenshotClaims.optional(),
+});
 export type PrRequest = z.infer<typeof PrRequest>;
 
 export const sessionReady = defineEvent(

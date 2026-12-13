@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { ANSWER_TEXT_MAX, AttemptNumber, briefOf, composeTurnPrompt, NOTE_MAX, ORIGIN_TASK_MAX, REPORTED_STAGES, PROMPT_MAX } from "@factory/core";
+import { ANSWER_TEXT_MAX, AttemptNumber, briefOf, composeTurnPrompt, NOTE_MAX, ORIGIN_TASK_MAX, REPORTED_STAGES, PROMPT_MAX, SCREENSHOT_CAPTION_MAX, SCREENSHOT_LIMITS, ScreenshotName } from "@factory/core";
 import * as agent from "./agent";
 import type { EventSpec } from "./define";
 import * as factory from "./factory";
@@ -121,7 +121,21 @@ const largest: AgentEvent[] = [
     type: "stage.reported",
     payload: { stage: "waiting", summary: wide(SUMMARY_MAX), question: { text: wide(SUMMARY_MAX), options: [wide(TITLE_MAX), wide(TITLE_MAX), wide(TITLE_MAX)] } },
   },
-  { type: "pr.requested", payload: { title: wide(200), body: wide(TEXT_MAX) } },
+  {
+    type: "pr.requested",
+    payload: {
+      title: wide(200),
+      body: wide(TEXT_MAX),
+      assessment: {
+        recommendation: "handover",
+        interpretation: wide(2000),
+        assumptions: Array.from({ length: 12 }, () => wide(500)),
+        confidence: { confident: false, reason: wide(1000) },
+        notes: wide(2000),
+      },
+      screenshots: Array.from({ length: SCREENSHOT_LIMITS.count }, (_, i) => ({ file: ScreenshotName.parse(`${i}${"a".repeat(95)}.png`), caption: wide(SCREENSHOT_CAPTION_MAX) })),
+    },
+  },
   { type: "agent.usage", payload: { session_cost_usd: Number.MAX_VALUE, context_used: Number.MAX_SAFE_INTEGER, context_size: Number.MAX_SAFE_INTEGER } },
   { type: "control.received", payload: { control_id: id, control: "cancel" } },
   { type: "driver.notice", payload: { level: "error", code: id, message: wide(SUMMARY_MAX) } },
@@ -147,8 +161,49 @@ describe("line size", () => {
   });
 });
 
+describe("pr.requested", () => {
+  const request = { title: "Add hello", body: "b", assessment: { recommendation: "merge", interpretation: "Add hello.txt.", assumptions: [], confidence: { confident: true } } };
+
+  test("a request stored before screenshots still parses, and one with claims keeps them", () => {
+    expect<unknown>(agent.PrRequest.parse(request)).toEqual(request);
+    const claimed = { ...request, screenshots: [{ file: "home.png", caption: "The home page" }] };
+    expect<unknown>(agent.PrRequest.parse(claimed)).toEqual(claimed);
+  });
+
+  test("refuses a claim that names a path", () => {
+    expect(agent.PrRequest.safeParse({ ...request, screenshots: [{ file: "../home.png", caption: "x" }] }).success).toBe(false);
+  });
+});
+
 describe("pr.opened", () => {
-  const opened = (url: string) => factory.prOpened.payload.safeParse({ turn_id: "dashboard_0f0f.1.1", number: 7, url, head_sha: "a".repeat(40) });
+  const base = { turn_id: "dashboard_0f0f.1.1", number: 7, url: "https://github.com/o/r/pull/7", head_sha: "a".repeat(40) };
+  const opened = (url: string) => factory.prOpened.payload.safeParse({ ...base, url });
+  const shot = { file: "home.png", caption: "The home page", blob_sha: "b".repeat(40), sha256: "c".repeat(64), bytes: 70, width: 1280, height: 800 };
+  const evidence = { ref: `refs/factory/evidence/dashboard_0f0f.1.1/${"d".repeat(40)}`, commit_sha: "d".repeat(40), shots: [shot], rejected: [{ file: "big.png", reason: "too_large" }] };
+
+  test("a row stored before screenshots still parses, and one with evidence keeps it", () => {
+    expect<unknown>(factory.prOpened.payload.parse(base)).toEqual(base);
+    expect<unknown>(factory.prOpened.payload.parse({ ...base, evidence })).toEqual({ ...base, evidence });
+  });
+
+  test("evidence where nothing was stored keeps only the rejected files", () => {
+    const refused = { ref: null, commit_sha: null, shots: [], rejected: [{ file: "home.png", reason: "store_refused" }] };
+    expect<unknown>(factory.prOpened.payload.parse({ ...base, evidence: refused })).toEqual({ ...base, evidence: refused });
+  });
+
+  test.each([
+    ["a ref outside refs/factory/evidence", { ...evidence, ref: `refs/heads/main/${"d".repeat(40)}` }],
+    ["a ref named for the turn alone", { ...evidence, ref: "refs/factory/evidence/dashboard_0f0f.1.1" }],
+    ["a ref named for another commit", { ...evidence, ref: `refs/factory/evidence/dashboard_0f0f.1.1/${"e".repeat(40)}` }],
+    ["a ref whose turn is not a turn id", { ...evidence, ref: `refs/factory/evidence/../main/${"d".repeat(40)}` }],
+    ["a reason outside the list", { ...evidence, rejected: [{ file: "big.png", reason: "nope" }] }],
+    ["a file both stored and rejected", { ...evidence, rejected: [{ file: "home.png", reason: "secret" }] }],
+    ["shots without the commit that holds them", { ...evidence, ref: null, commit_sha: null }],
+    ["a ref without a commit", { ...evidence, shots: [], commit_sha: null }],
+    ["more files than a claim may name", { ...evidence, rejected: ["1", "2", "3", "4", "5", "6"].map((n) => ({ file: `${n}.png`, reason: "missing" })) }],
+  ])("refuses evidence with %s", (_, bad) => {
+    expect(factory.prOpened.payload.safeParse({ ...base, evidence: bad }).success).toBe(false);
+  });
 
   test("keeps an https link to the pull request", () => {
     expect(opened("https://github.com/o/r/pull/7").success).toBe(true);

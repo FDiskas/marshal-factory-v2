@@ -1,4 +1,4 @@
-import { assessmentInputSchema, normalizeAssessment, REPORTED_STAGES } from "@factory/core";
+import { assessmentInputSchema, normalizeAssessment, REPORTED_STAGES, ScreenshotClaims } from "@factory/core";
 import { PrRequest, StageReport, SUMMARY_MAX, TEXT_MAX, TITLE_MAX } from "@factory/events";
 import { createConnection } from "node:net";
 import { basename, dirname } from "node:path";
@@ -44,6 +44,7 @@ const TOOLS = [
         title: { type: "string", minLength: 1, maxLength: 200 },
         body: { type: "string", maxLength: TEXT_MAX },
         assessment: { ...z.toJSONSchema(assessmentInputSchema, { io: "input", unrepresentable: "any" }), description: "Your assessment of the work: the factory decides whether to merge from it." },
+        screenshots: { ...z.toJSONSchema(ScreenshotClaims, { io: "input", unrepresentable: "any" }), description: "PNG screenshots of the visible changes, each with a caption." },
       },
       required: ["title", "body", "assessment"],
       additionalProperties: false,
@@ -52,11 +53,8 @@ const TOOLS = [
 ] as const;
 
 const PrRequestArgs = z
-  .strictObject({ title: PrRequest.shape.title, body: PrRequest.shape.body, assessment: assessmentInputSchema })
-  .transform(({ assessment, ...rest }) => {
-    const { screenshots: _, ...normalized } = normalizeAssessment(assessment);
-    return PrRequest.parse({ ...rest, assessment: normalized });
-  });
+  .strictObject({ title: PrRequest.shape.title, body: PrRequest.shape.body, assessment: assessmentInputSchema, screenshots: ScreenshotClaims.optional() })
+  .transform(({ assessment, screenshots, ...rest }) => PrRequest.parse({ ...rest, assessment: normalizeAssessment(assessment), ...(screenshots?.length ? { screenshots } : {}) }));
 
 const text = (message: string, isError = false) => ({ content: [{ type: "text", text: message }], ...(isError ? { isError: true } : {}) });
 
