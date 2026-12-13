@@ -200,7 +200,7 @@ function Actions({ item, now, at }: { item: InboxItem; now: number | null; at: D
   const question = card.attention?.kind === "question" ? card.attention : null;
   const handBack = actions.includes("hand_back") && card.driver && (can.handBack === true || can.handBack === "force");
   return (
-    <div className="flex flex-col gap-3 pt-1 pb-3 ps-9 pe-3 text-sm">
+    <div className="flex flex-col gap-3 pt-1 pb-3 ps-3 pe-3 text-sm @md:ps-9">
       <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         <span className="font-mono">{card.key}</span>
         <span className="truncate font-mono">{card.repo}</span>
@@ -261,7 +261,7 @@ export function InboxRow({ item, now, at, expanded, onToggle, titleRef, itemProp
             {card.title}
           </Link>
         </span>
-        <span className="pointer-events-none relative hidden w-40 shrink-0 truncate text-right font-mono text-xs text-muted-foreground/72 @xl:block">{card.repo}</span>
+        <span className="pointer-events-none relative hidden w-40 shrink-0 truncate text-right font-mono @3xl:w-52 text-xs text-muted-foreground/72 @xl:block">{card.repo}</span>
         <span className="pointer-events-none relative hidden h-5 shrink-0 items-center rounded-full border px-2 text-[11px] text-muted-foreground @xs:inline-flex">{reasonOf(item)}</span>
         <span className="pointer-events-none relative w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums" title="Waiting this long">
           {now === null ? "" : shortAge(now - item.since.getTime())}

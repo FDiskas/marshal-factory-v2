@@ -64,9 +64,10 @@ export function reasonOf(item: InboxItem): string {
     case "held_idle":
       return "Hold idle";
     case "failed":
-      if (attention?.kind === "failed") return attention.setup ? "Setup failed" : "Turn failed";
+      if (attention?.kind === "failed" && attention.setup) return "Setup failed";
+      if (isFailureCause(item.card.stageCause)) return FAILED_REASON[item.card.stageCause];
       if (attention?.kind === "closed") return "PR closed";
-      return isFailureCause(item.card.stageCause) ? FAILED_REASON[item.card.stageCause] : "Failed";
+      return attention?.kind === "failed" ? "Turn failed" : "Failed";
   }
 }
 
