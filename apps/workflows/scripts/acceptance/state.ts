@@ -1,6 +1,7 @@
 import { JobId } from "@factory/core";
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { parseDuration } from "./args";
 import type { Scenario, Step } from "./model";
 
 export const RunState = z.strictObject({
@@ -10,8 +11,10 @@ export const RunState = z.strictObject({
   next: z.number().int().min(0),
   bindings: z.record(z.string(), JobId),
   resumeAt: z.number().int().nullable(),
+  pendingAnswer: z.strictObject({ step: z.number().int().min(0), questionId: z.string(), requestId: z.uuid() }).nullable(),
 });
 export type RunState = z.infer<typeof RunState>;
+export type PendingAnswer = NonNullable<RunState["pendingAnswer"]>;
 
 export const stepsHash = (steps: readonly Step[]) => createHash("sha256").update(JSON.stringify(steps)).digest("hex");
 
@@ -36,5 +39,10 @@ export function decodeState(text: string, scenarios: Readonly<Record<string, Sce
 
 export type ParkDecision = { kind: "sleep"; ms: number } | { kind: "park"; resumeAt: number };
 
-export const parkDecision = (now: number, resumeAt: number, runDeadline: number): ParkDecision =>
-  resumeAt <= runDeadline ? { kind: "sleep", ms: Math.max(0, resumeAt - now) } : { kind: "park", resumeAt };
+export const STEP_BUDGET_FLOOR_MS = 5 * 60_000;
+
+export const remainingBudget = (steps: readonly Step[], next: number) =>
+  Math.max(STEP_BUDGET_FLOOR_MS, steps.slice(next).reduce((sum, s) => sum + (s.do === "expect" && s.within ? (parseDuration(s.within) ?? 0) : 0), 0));
+
+export const parkDecision = (now: number, resumeAt: number, runDeadline: number, budgetMs: number): ParkDecision =>
+  resumeAt + budgetMs <= runDeadline ? { kind: "sleep", ms: Math.max(0, resumeAt - now) } : { kind: "park", resumeAt };

@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { JOB } from "./fixtures.test-support";
 import type { Scenario } from "./model";
-import { decodeState, encodeState, parkDecision, type RunState, stepsHash } from "./state";
+import { decodeState, encodeState, parkDecision, remainingBudget, type RunState, STEP_BUDGET_FLOOR_MS, stepsHash } from "./state";
 
 const steps: Scenario["steps"] = [
   { do: "start", as: "a", prompt: "p" },
   { do: "park", for: "24h" },
 ];
 const SCENARIOS: Record<string, Scenario> = { waits: { gate: "live", summary: "", steps } };
-const STATE: RunState = { v: 1, scenario: "waits", stepsHash: stepsHash(steps), next: 2, bindings: { a: JOB }, resumeAt: 86_400_000 };
+const STATE: RunState = { v: 1, scenario: "waits", stepsHash: stepsHash(steps), next: 2, bindings: { a: JOB }, resumeAt: 86_400_000, pendingAnswer: null };
 
 describe("run state", () => {
   test("survives a round trip through its file text", () => {
@@ -29,9 +29,21 @@ describe("run state", () => {
 });
 
 describe("parkDecision", () => {
-  test("sleeps when the park ends by the run deadline, and parks when it ends after", () => {
-    expect(parkDecision(1_000, 5_000, 5_000)).toEqual({ kind: "sleep", ms: 4_000 });
-    expect(parkDecision(1_000, 5_001, 5_000)).toEqual({ kind: "park", resumeAt: 5_001 });
-    expect(parkDecision(9_000, 5_000, 20_000)).toEqual({ kind: "sleep", ms: 0 });
+  test("sleeps only when the park and the steps after it fit before the run deadline", () => {
+    expect(parkDecision(1_000, 5_000, 6_000, 1_000)).toEqual({ kind: "sleep", ms: 4_000 });
+    expect(parkDecision(1_000, 5_000, 6_000, 1_001)).toEqual({ kind: "park", resumeAt: 5_000 });
+    expect(parkDecision(9_000, 5_000, 20_000, 1_000)).toEqual({ kind: "sleep", ms: 0 });
+  });
+
+  test("the budget after a park is the sum of the steps' windows, never under the floor", () => {
+    const after: Scenario["steps"] = [
+      { do: "park", for: "24h" },
+      { do: "answer", job: "a", text: "alpha" },
+      { do: "expect", job: "a", that: [{ kind: "resumed" }], within: "30m" },
+      { do: "expect", job: "a", that: [{ kind: "merged" }], within: "90m" },
+      { do: "expect", job: "a", that: [{ kind: "noDuplicates" }] },
+    ];
+    expect(remainingBudget(after, 1)).toBe(120 * 60_000);
+    expect(remainingBudget(after, 4)).toBe(STEP_BUDGET_FLOOR_MS);
   });
 });

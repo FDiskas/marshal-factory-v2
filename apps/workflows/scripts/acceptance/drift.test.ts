@@ -11,6 +11,7 @@ import { SCENARIO_NAMES, SCENARIOS } from "./scenarios";
 
 const REPO = "ski043/marshal-factory-demo";
 const QUESTION = QuestionId.parse("q:turn_1:0");
+const REQUEST = "5b0c3f4e-8d7a-4f1e-9c2b-6a3d1e0f7b8c";
 
 type OpsStep = Exclude<Step, { do: "expect" | "park" }>;
 
@@ -25,7 +26,7 @@ function parseStep(step: OpsStep) {
     case "command":
       return SmokeCommandInput.safeParse(inputs.command(step, JOB));
     case "answer":
-      return AnswerInput.safeParse(inputs.answer(step, JOB, QUESTION));
+      return AnswerInput.safeParse(inputs.answer(step, JOB, QUESTION, REQUEST));
   }
 }
 
@@ -36,7 +37,7 @@ test.each(SCENARIO_NAMES)("every ops call in %s parses through the task's real i
 });
 
 test("smokeAnswer takes an option, a text, or both, and keeps both", () => {
-  expect(AnswerInput.safeParse(inputs.answer({ do: "answer", job: "a", option: 0 }, JOB, QUESTION)).error).toBeUndefined();
-  expect(AnswerInput.safeParse(inputs.answer({ do: "answer", job: "a", text: "alpha" }, JOB, QUESTION)).error).toBeUndefined();
-  expect(AnswerInput.safeParse(inputs.answer({ do: "answer", job: "a", option: 1, text: "beta" }, JOB, QUESTION)).data).toMatchObject({ option: 1, text: "beta" });
+  expect(AnswerInput.safeParse(inputs.answer({ do: "answer", job: "a", option: 0 }, JOB, QUESTION, REQUEST)).error).toBeUndefined();
+  expect(AnswerInput.safeParse(inputs.answer({ do: "answer", job: "a", text: "alpha" }, JOB, QUESTION, REQUEST)).error).toBeUndefined();
+  expect(AnswerInput.safeParse(inputs.answer({ do: "answer", job: "a", option: 1, text: "beta" }, JOB, QUESTION, REQUEST)).data).toMatchObject({ option: 1, text: "beta" });
 });

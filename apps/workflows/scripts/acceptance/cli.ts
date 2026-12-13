@@ -7,7 +7,7 @@ import { opsClient, renderRunTask } from "./ops";
 import { plan } from "./plan";
 import { type Outcome, type Ports, type Resume, run } from "./runner";
 import { SCENARIOS } from "./scenarios";
-import { decodeState, encodeState, parkDecision } from "./state";
+import { decodeState, encodeState, parkDecision, remainingBudget } from "./state";
 
 type Env = Record<string, string | undefined>;
 
@@ -84,9 +84,9 @@ export async function main(argv: readonly string[], env: Env, io: Io, scenarios:
     if (!ports) return EXIT.refused;
     const runDeadline = ports.clock.now() + args.deadlineMs;
     if (state.resumeAt !== null) {
-      const decision = parkDecision(ports.clock.now(), state.resumeAt, runDeadline);
+      const decision = parkDecision(ports.clock.now(), state.resumeAt, runDeadline, remainingBudget(scenario.steps, state.next));
       if (decision.kind === "park") {
-        io.print(`not yet: ${state.scenario} resumes at ${iso(state.resumeAt)}, after this run's deadline`);
+        io.print(`not yet: ${state.scenario} resumes at ${iso(state.resumeAt)}, too late for its remaining steps before this run's deadline`);
         return EXIT.notYet;
       }
       if (decision.ms > 0) {
@@ -94,7 +94,7 @@ export async function main(argv: readonly string[], env: Env, io: Io, scenarios:
         await ports.clock.sleep(decision.ms);
       }
     }
-    const from: Resume = { next: state.next, bindings: state.bindings };
+    const from: Resume = { next: state.next, bindings: state.bindings, pendingAnswer: state.pendingAnswer };
     return report([[state.scenario, await run(state.scenario, scenario, ports, options(runDeadline), from)]], args, io);
   }
 

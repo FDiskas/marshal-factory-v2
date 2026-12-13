@@ -47,7 +47,7 @@ export const OPS = {
     turns: z.array(Turn),
     controls: z.array(Control),
   }),
-  smokeAnswer: z.looseObject({ job: JobId, ...Intent }),
+  smokeAnswer: z.looseObject({ job: JobId, ...Intent, refusal: z.string().optional(), answer: z.looseObject({ questionId: z.string(), option: z.number().int().nullable(), text: z.string() }).optional() }),
   smokeControl: z.looseObject({ job: JobId, ...Intent }),
   smokeTakeover: z.looseObject({ job: JobId, ...Intent, driver: z.unknown().nullable() }),
   smokeCommand: z.looseObject({ job: JobId, id: z.string(), ok: z.boolean().optional(), command: CommandState }),

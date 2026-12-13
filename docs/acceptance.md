@@ -22,8 +22,10 @@ bun apps/workflows/scripts/acceptance/cli.ts resume --state acceptance-state.jso
 - `resume --state <file>` loads a saved state and goes on from the next step with the same jobs. It takes the same options as `run`. With `--dry-run` it prints the steps that are left and calls nothing.
 - A failed read of `jobState`, a command, or GitHub is retried 3 times with backoff before it counts. Inside a step's wait window the kit keeps polling after that. A one-shot check fails with `read failed 3 times`, which is a read error and not an unmet expectation.
 - The kit exits 0 when every scenario passed, 1 when one failed, and 2 for a usage error or a refused gate. A failure line names the step, the job, its last stage, and the expectation that did not hold.
-- The kit exits 3 when a park ends after the run deadline. It saves the state first and prints the resume time in a `PARK` line.
-- `resume` exits 75 when the park ends after this run's deadline. It sleeps instead when the park ends before the deadline.
+- A park sleeps in the same run only when its end, plus the time the steps after it need, comes before the run deadline. The steps after it need the sum of their `within` windows, and at least 5 minutes.
+- The kit exits 3 when a park does not fit. It saves the state first and prints the resume time in a `PARK` line.
+- `resume` exits 75 under the same rule, when the park ends too late for the remaining steps before this run's deadline. Otherwise it sleeps until the park ends.
+- The kit saves the question id and a request id before it sends an answer. If the answer was recorded but its result was lost, `resume` sends the same answer again, and the factory's `already_answered` reply with the same answer counts as success.
 
 The GitHub workflow `.github/workflows/acceptance.yml` runs the same command. Start it from the Actions tab with **Run workflow**. Pick the scenarios, and clear **dry_run** for a live run. Two runs never overlap.
 

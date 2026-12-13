@@ -164,13 +164,15 @@ describe("park and answer", () => {
     expect(outcome).toEqual({ kind: "passed" });
     expect(clock.slept).toEqual([24 * HOUR]);
     expect(calls.map((c) => c.task)).toEqual(["smokeTurn", "jobState", "smokeAnswer"]);
-    expect(calls.at(-1)?.args).toEqual([{ job: JOB, questionId: QUESTION, option: 0 }]);
+    expect(calls.at(-1)?.args).toEqual([{ job: JOB, questionId: QUESTION, option: 0, requestId: expect.any(String) }]);
     expect(saved.map((s) => [s.next, s.resumeAt])).toEqual([
       [1, null],
       [2, 24 * HOUR],
       [2, null],
+      [2, null],
       [3, null],
     ]);
+    expect(saved[3]?.pendingAnswer).toMatchObject({ step: 2, questionId: QUESTION });
   });
 
   test("--wait replaces every park's duration", async () => {
@@ -195,6 +197,37 @@ describe("park and answer", () => {
     const { ops } = answering();
     const outcome = await run("t", scenario(waitThenAnswer), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, { ...OPTIONS, runDeadline: 5 * HOUR });
     expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 2, job: null, message: expect.stringContaining("pass --state") }] });
+  });
+
+  test("an answer whose result was lost is sent again with the same request and counts once", async () => {
+    const answered = { questionId: QUESTION, option: 0, text: "", by: "ops" };
+    let sends = 0;
+    const { ops, calls } = fakeOps([{ stage: "waiting", question: { id: QUESTION } }, { stage: "implementing" }], {
+      smokeAnswer: () => {
+        if (sends++ === 0) throw new Error("smokeAnswer failed: connection reset");
+        return { job: JOB, ok: false, refusal: "already_answered", answer: answered };
+      },
+    });
+    const { saved, save } = recorder();
+    const steps = scenario([waitThenAnswer[0], waitThenAnswer[2]] as Scenario["steps"]);
+    expect(await run("t", steps, { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, { ...OPTIONS, save })).toMatchObject({ kind: "failed", failures: [{ step: 2 }] });
+    const last = saved.at(-1) as RunState;
+    expect(last.next).toBe(1);
+    const resumed = await run("t", steps, { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, { ...OPTIONS, save }, { next: last.next, bindings: last.bindings, pendingAnswer: last.pendingAnswer });
+    expect(resumed).toEqual({ kind: "passed" });
+    const sent = calls.filter((c) => c.task === "smokeAnswer").map((c) => c.args[0] as { requestId: string });
+    expect(sent).toHaveLength(2);
+    expect(sent[0]?.requestId).toBeString();
+    expect(sent[1]?.requestId).toBe(sent[0]?.requestId as string);
+    expect(saved.at(-1)).toMatchObject({ next: 2, pendingAnswer: null });
+  });
+
+  test("an answer refused because someone else answered differently fails", async () => {
+    const { ops } = fakeOps([{ stage: "waiting", question: { id: QUESTION } }], {
+      smokeAnswer: () => ({ job: JOB, ok: false, refusal: "already_answered", answer: { questionId: QUESTION, option: 1, text: "", by: "user:owner" } }),
+    });
+    const outcome = await run("t", scenario([waitThenAnswer[0], waitThenAnswer[2]] as Scenario["steps"]), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, OPTIONS);
+    expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 2, message: expect.stringContaining("already_answered") }] });
   });
 
   test("answering a job with no open question fails without calling smokeAnswer", async () => {

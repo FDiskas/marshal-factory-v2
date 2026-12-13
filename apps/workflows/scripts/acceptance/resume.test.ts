@@ -68,6 +68,16 @@ describe("a run split across a long park", () => {
     expect(later.clock.slept[0]).toBe(2 * HOUR);
   });
 
+  test("resume that would wake with no time left for the steps after the park exits 75 instead of sleeping", async () => {
+    const h = harness();
+    await h.cli("run waits --local --deadline 5h --state s.json");
+    const later = harness(24 * HOUR - 10 * 60_000);
+    later.files.set("s.json", h.files.get("s.json") as string);
+    expect(await later.cli("resume --state s.json --local --deadline 20m")).toBe(EXIT.notYet);
+    expect(later.clock.slept).toEqual([]);
+    expect(later.calls).toEqual([]);
+  });
+
   test("resume after the park answers the bound job and passes without a second smokeTurn", async () => {
     const h = harness();
     await h.cli("run waits --local --deadline 5h --state s.json");
@@ -75,7 +85,7 @@ describe("a run split across a long park", () => {
     later.files.set("s.json", h.files.get("s.json") as string);
     expect(await later.cli("resume --state s.json --local")).toBe(EXIT.passed);
     expect(later.calls.map((c) => c.task)).toEqual(["jobState", "smokeAnswer", "jobState"]);
-    expect(later.calls[1]?.args).toEqual([{ job: JOB, questionId: QUESTION, option: 0 }]);
+    expect(later.calls[1]?.args).toEqual([{ job: JOB, questionId: QUESTION, option: 0, requestId: expect.any(String) }]);
     expect(later.clock.slept).toEqual([]);
   });
 

@@ -7,7 +7,8 @@ import type { RepoReader } from "./github";
 import type { JobAlias, Failure, Scenario, Step } from "./model";
 import type { CommandView, Ops, OpsInputs, TakeoverView } from "./ops";
 import { describe } from "./plan";
-import { parkDecision, type RunState, stepsHash } from "./state";
+import { randomUUID } from "node:crypto";
+import { type PendingAnswer, parkDecision, remainingBudget, type RunState, stepsHash } from "./state";
 
 export interface Ports {
   ops: Ops;
@@ -28,6 +29,7 @@ export interface RunOptions {
 export interface Resume {
   next: number;
   bindings: Readonly<Record<JobAlias, JobId>>;
+  pendingAnswer?: PendingAnswer | null;
 }
 
 export type Outcome = { kind: "passed" } | { kind: "failed"; failures: Failure[] } | { kind: "parked"; resumeAt: number };
@@ -44,7 +46,7 @@ export const inputs = {
   takeover: (s: StepOf<"takeover">, job: JobId): OpsInputs["smokeTakeover"][0] =>
     s.action === "take_over" ? { job, action: "take_over" } : { job, action: "hand_back", ...(s.note ? { note: s.note } : {}) },
   command: (s: StepOf<"command">, job: JobId): OpsInputs["smokeCommand"][0] => ({ job, action: "run", text: s.text }),
-  answer: (s: StepOf<"answer">, job: JobId, questionId: QuestionId): OpsInputs["smokeAnswer"][0] => ({ job, questionId, ...("option" in s ? { option: s.option } : {}), ...(s.text ? { text: s.text } : {}) }),
+  answer: (s: StepOf<"answer">, job: JobId, questionId: QuestionId, requestId: string) => ({ job, questionId, requestId, ...("option" in s ? { option: s.option } : {}), ...(s.text ? { text: s.text } : {}) }) satisfies OpsInputs["smokeAnswer"][0],
 };
 
 class StepFailed extends Error {}
@@ -57,6 +59,7 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
   const stages = new Map<JobAlias, Stage>();
   const takeovers = new Map<JobAlias, TakeoverView>();
   const commands = new Map<JobAlias, CommandView>();
+  let pendingAnswer = from.pendingAnswer ?? null;
   const steps = scenario.steps.slice(0, opts.stopAfter ?? scenario.steps.length);
 
   const jobOf = (alias: JobAlias) => {
@@ -131,7 +134,7 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     commands.set(step.job, shown);
   }
 
-  async function execute(step: Step): Promise<void> {
+  async function execute(step: Step, at: number): Promise<void> {
     switch (step.do) {
       case "start": {
         const started = await ops.run("smokeTurn", inputs.start(step, opts.repo));
@@ -151,23 +154,34 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
       }
       case "command":
         return runCommand(step);
-      case "answer": {
-        const job = jobOf(step.job);
-        const state = await ops.run("jobState", { job });
-        stages.set(step.job, state.stage);
-        if (!state.question) throw new StepFailed(`no question is open to answer (stage ${state.stage})`);
-        return refusedUnless(await ops.run("smokeAnswer", inputs.answer(step, job, QuestionId.parse(state.question.id))));
-      }
+      case "answer":
+        return answer(step, at);
     }
   }
 
+  async function answer(step: StepOf<"answer">, at: number): Promise<void> {
+    const job = jobOf(step.job);
+    if (pendingAnswer?.step !== at) {
+      const state = await ops.run("jobState", { job });
+      stages.set(step.job, state.stage);
+      if (!state.question) throw new StepFailed(`no question is open to answer (stage ${state.stage})`);
+      pendingAnswer = { step: at, questionId: state.question.id, requestId: randomUUID() };
+      await save(at, null);
+    }
+    const sent = inputs.answer(step, job, QuestionId.parse(pendingAnswer.questionId), pendingAnswer.requestId);
+    const result = await ops.run("smokeAnswer", sent);
+    const ours = result.refusal === "already_answered" && result.answer?.questionId === sent.questionId && result.answer.option === (sent.option ?? null) && result.answer.text === (sent.text ?? "");
+    if (!ours) refusedUnless(result);
+    pendingAnswer = null;
+  }
+
   const hash = stepsHash(scenario.steps);
-  const save = (next: number, resumeAt: number | null) => opts.save?.({ v: 1, scenario: name, stepsHash: hash, next, bindings: Object.fromEntries(jobs), resumeAt });
+  const save = (next: number, resumeAt: number | null) => opts.save?.({ v: 1, scenario: name, stepsHash: hash, next, bindings: Object.fromEntries(jobs), resumeAt, pendingAnswer });
 
   async function park(step: StepOf<"park">, next: number): Promise<number | null> {
     const resumeAt = clock.now() + (opts.waitMs ?? parseDuration(step.for) ?? 0);
-    const decision = parkDecision(clock.now(), resumeAt, opts.runDeadline);
-    if (decision.kind === "park" && !opts.save) throw new StepFailed(`the park ends at ${new Date(resumeAt).toISOString()}, after the run deadline; pass --state to park across runs`);
+    const decision = parkDecision(clock.now(), resumeAt, opts.runDeadline, remainingBudget(steps, next));
+    if (decision.kind === "park" && !opts.save) throw new StepFailed(`the park ends at ${new Date(resumeAt).toISOString()}, too late for the remaining steps before the run deadline; pass --state to park across runs`);
     await save(next, resumeAt);
     if (decision.kind === "park") return resumeAt;
     log(`      sleeping until ${new Date(resumeAt).toISOString()}`);
@@ -186,7 +200,7 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
           log(`      parked until ${new Date(resumeAt).toISOString()}`);
           return { kind: "parked", resumeAt };
         }
-      } else await execute(step);
+      } else await execute(step, i);
       if (step.do !== "expect") await save(i + 1, null);
       log(`      ok (${Math.round((clock.now() - began) / 1000)}s)`);
     } catch (error) {
