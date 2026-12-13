@@ -372,7 +372,9 @@ So the idempotency key gives "no duplicates" and the version fence gives "no gap
   report.sock     UDS, root:runner 0660
   control/        <controlId>.json files uploaded by the host
   driver.err      the driver's stderr and the agent's, 0600 root; `start_failed` returns its tail with the turn's secrets scrubbed
-  out/            step 7 change sets
+  changes.json    the change set, 0600 root
+  screenshots.json  the claimed screenshots as a ScreenshotReadout, 0600 root
+/workspace/.screenshots/<turnId>/                        runner 0700, created and emptied as runner at turn start; beside the checkout, so never committed
 ```
 
 **Commands** (built only by `protocol.ts`, run only through `DriverHost`):
@@ -384,6 +386,7 @@ So the idempotency key gives "no duplicates" and the version fence gives "no gap
 | `node driver.js follow <turn> --after <seq> --max-ms <ms>` | **A pure viewer: it never starts anything.** It skips `after` complete lines (it counts newlines and checks that the next line's `seq` is `after + 1`). Every 200 ms it prints new complete lines and holds any trailing partial. Exit `finished` right after printing `driver.finished`. If no new bytes arrive and the owner is dead: read once more to EOF, print the complete lines, drop a torn tail, and exit `lost` (or `finished` if the last line was terminal). Owner absent → `not_started`. `--max-ms` elapsed → `paused` | stdout = lines; exit code `FOLLOW_EXIT` |
 | `node driver.js reap <turn>` | SIGTERM, then SIGKILL after 5 s, to the agent's process group from `agent.pid` and the driver's own process group if it is still alive. Safe on any state | JSON |
 | `node driver.js changes --base <sha> --max-files N --max-bytes M` | Step 7. Writes `out/changes-<nonce>.json` and prints its path and size. The host downloads it with `readFile`, because buffered exec keeps only 256 KiB. Git runs as `runner` over a root-owned `GIT_DIR` (the work tree and object store are the agent's; config, hooks and `info/` are not), with no system or global config, a minimal env and a 120 s timeout per call, so no filter, hook or diff driver the agent configured runs. A submodule entry refuses the change set instead of being dropped: the command prints `{ refused }`, and the host throws `ChangeSetRefused`, which openPr settles as `pr.failed` on the first attempt rather than retrying | JSON |
+| `node driver.mjs screenshots <turn> <name...>` | Names parse as `ScreenshotName` (unique, at most `SCREENSHOT_LIMITS.count`), or the command fails. The directory's realpath must equal its path, or every name is `not_regular`. Per name: `lstat` gives `missing`, `not_regular` (a link, FIFO, device or directory), `too_large` or `over_total`; `head -c <fileBytes+1>` as `runner` reads it, and a failed read, a byte count other than the lstat size, or a second lstat with another inode, device or size is `unreadable`. Writes `screenshots.json` and prints nothing. `host.screenshots(turn, claims)` returns the file's JSON unparsed, or `null` when the command, the read or the JSON parse fails; the store's `inspectScreenshots` is the trusted check | nothing; the readout is `screenshots.json` |
 
 ```ts
 export const FOLLOW_EXIT = { finished: 0, paused: 64, lost: 65, notStarted: 66, protocolMismatch: 67 } as const;   // off 1/2/126/127/137
@@ -490,7 +493,7 @@ export const initialDriverState: DriverState;
 ACP lifecycle, as `driverStep` encodes it:
 
 1. `boot` → `initialize` (protocol v1, `fs: false`, `terminal: false`).
-2. If `resume` is set and the agent advertises `loadSession` → `session/load` (phase `loading`). Otherwise → `session/new` (phase `creating`). `mcpServers` always holds `{ name: "factory", command: "node", args: [bundle/report-mcp.js], env: [{ name: "FACTORY_REPORT_SOCKET", value: paths.socket }] }`.
+2. If `resume` is set and the agent advertises `loadSession` → `session/load` (phase `loading`). Otherwise → `session/new` (phase `creating`). `mcpServers` always holds `{ name: "factory", command: "node", args: [bundle/report-mcp.js], env: [{ name: "FACTORY_REPORT_SOCKET", value: paths.socket }, { name: "FACTORY_CHECKOUT", value: cwd }, { name: "FACTORY_SCREENSHOTS_DIR", value: screenshotDir(cwd, turn) }] }`. `FACTORY_SCREENSHOTS_DIR` is left out when the driver could not prepare that directory or finds it reached through a link; the driver logs the failure to stderr and the tool then says screenshots are unavailable this turn.
 3. A failed load falls back to `session/new` and emits `driver.notice warn`. A load that succeeds sets `resumed: true`.
 4. When `session/new` resolves → `session/set_mode` with the profile's `modeAfterNew` (Claude's `bypassPermissions`; the others set none). Then, for a profile whose model goes through the session (all but Claude) and a turn with a model, `session/set_config_option { configId: "model", value }` when the new or loaded session lists a `model` config option, else a `model_unsupported` warning. **A failure of either is fatal for the turn:** the driver emits `driver.notice error`, then `driver.finished { stop: "error" }`. This catches a broken snapshot instead of running unattended in `auto`.
 5. Emit `session.ready`, then `prompt.sent`, then send `session/prompt`.
@@ -559,6 +562,7 @@ export type ReportReply = { ok: true; seq: number } | { ok: false; error: string
 - Tool descriptions are written for `ToolSearch`:
   - `report_stage`: "Report the job's current stage. Call it at every stage change."
   - `request_pr`: "Ask the factory to open a pull request for the work in this checkout. Call it once, when the work is done and checks pass. Then end your turn."
+  - `request_pr.screenshots` names `FACTORY_SCREENSHOTS_DIR`, read at `tools/list`, and says the files are never committed. Before recording, the tool checks each claimed file there (regular, under the caps, PNG signature) and refuses with a fix-it message; it runs as the agent and is not trusted.
 
 **Steer and interrupt (seam only).** Both arrive the same way as Phase 1's `stop`: a `ControlMessage` uploaded to `control/<controlId>.json`. The driver parses each new file. A file that doesn't parse yet is retried for up to 5 s and then ignored with a notice. The driver records `control.received` and processes ids in name order. Because the log records each applied id, a rescan never applies a control twice. In Phase 1, `cancel` and `steer` are `driver.notice warn "not supported"` branches of an exhaustive switch. In Phase 3, steer is `cancelling` with a follow-up prompt in the same session.
 

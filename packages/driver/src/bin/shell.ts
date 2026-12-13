@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, chmodSync, chownSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname } from "node:path";
-import { type AgentPid, CHECKOUT_ENV, ControlMessage, REPORT_SOCKET_ENV, type ReportReply, type TurnAuth, type TurnInput, type TurnPaths } from "../protocol";
+import { type AgentPid, CHECKOUT_ENV, ControlMessage, REPORT_SOCKET_ENV, type ReportReply, SCREENSHOTS_ENV, screenshotDir, type TurnAuth, type TurnInput, type TurnPaths } from "../protocol";
 import { AcpConnection } from "./acp";
 import type { AuthOf, HarnessProfile } from "./harness";
 import { type DriverFinished, type DriverInput, type DriverOutput, type DriverState, driverStep, initialDriverState, type ReportConnectionId } from "./core";
@@ -9,6 +9,7 @@ import type { LogWriter } from "./log";
 import { type AgentLimits, agentLimits, prlimitArgs, TURN_LIMITS } from "./limits";
 import { agentTasks, killAgentProcesses, stopAgent } from "./processes";
 import { serveReports } from "./report-socket";
+import { prepareScreenshotDir } from "./screenshots";
 
 export interface AgentUser {
   uid: number;
@@ -60,6 +61,10 @@ export async function runDriver(run: DriverRun): Promise<void> {
 
   const creds = `${run.credsRoot}/${profile.harness}`;
   writeCredentials(creds, profile, input, user);
+  const screenshots = screenshotDir(input.cwd, input.turn_id);
+  const prepared = prepareScreenshotDir(input.cwd, input.turn_id, user);
+  if (!prepared.ok) process.stderr.write(`preparing ${screenshots} failed: ${prepared.error}\n`);
+  const screenshotsEnv = prepared.ok ? [{ name: SCREENSHOTS_ENV, value: screenshots }] : [];
   const limits = user ? agentLimits(readFileSync("/proc/self/limits", "utf8")) : null;
   const command = limits ? withProcessLimits(profile.command, limits) : profile.command;
   const agent = spawn(command[0] as string, command.slice(1), {
@@ -160,7 +165,7 @@ export async function runDriver(run: DriverRun): Promise<void> {
     for (const message of controls.poll(Date.now(), (name, error) => dispatch({ kind: "control.rejected", name, error }))) dispatch({ kind: "control", message, now: Date.now() });
   }, CONTROL_POLL_MS);
 
-  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }] }, now: Date.now() });
+  dispatch({ kind: "boot", input, profile, mcp: { name: "factory", command: "node", args: [run.reportMcp], env: [{ name: REPORT_SOCKET_ENV, value: paths.socket }, { name: CHECKOUT_ENV, value: input.cwd }, ...screenshotsEnv] }, now: Date.now() });
 
   const last = await finished;
   clearInterval(ticker);
