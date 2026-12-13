@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { PeriodFields } from "@/components/list-filters";
 import { ComputeCell, ModelPriceCell, TokensCell } from "@/components/spend-cells";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { computePrice, formatTokens, formatUsd } from "@/live/format";
 import { type SearchParams, spendViewOf } from "../../../list-query";
@@ -65,13 +65,13 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
 
 function Total({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return (
-    <Card size="sm" title={title}>
+    <Card title={title}>
       <CardHeader>
         <CardDescription>{label}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardPanel>
         <p className="text-xl font-semibold tabular-nums">{children}</p>
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }
@@ -84,7 +84,7 @@ function Breakdown({ title, rows }: { title: string; rows: { key: string; name: 
           <h2>{title}</h2>
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardPanel>
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing ran in this period.</p>
         ) : (
@@ -113,7 +113,7 @@ function Breakdown({ title, rows }: { title: string; rows: { key: string; name: 
             </TableBody>
           </Table>
         )}
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }

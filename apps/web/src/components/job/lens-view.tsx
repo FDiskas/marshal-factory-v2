@@ -3,7 +3,7 @@
 import { AlertTriangleIcon, GitPullRequestIcon, MoonIcon, RefreshCwIcon, ShieldAlertIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { LocalTime } from "@/components/local-time";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import type { LensAnswer, LensProblem, LensRead } from "../../lens/client";
@@ -53,7 +53,7 @@ export function ProblemNotice({
   const Icon = refusal === "timeout" ? MoonIcon : AlertTriangleIcon;
   return (
     <div role="status" className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center text-balance">
-      <div className={cn("flex size-8 items-center justify-center rounded-lg bg-muted", text.tone === "warning" && "text-warning", text.tone === "destructive" && "text-destructive")}>
+      <div className={cn("flex size-8 items-center justify-center rounded-lg bg-muted", text.tone === "warning" && "text-warning-foreground", text.tone === "destructive" && "text-destructive-foreground")}>
         <Icon aria-hidden className="size-4" />
       </div>
       <div className="flex max-w-sm flex-col gap-1">
@@ -64,10 +64,10 @@ export function ProblemNotice({
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {text.showPr && pr ? (
-          <a href={pr.url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline", size: "sm" })}>
-            <GitPullRequestIcon data-icon="inline-start" />
+          <Button variant="outline" size="sm" render={<a href={pr.url} target="_blank" rel="noreferrer" />}>
+            <GitPullRequestIcon />
             PR #{pr.number}
-          </a>
+          </Button>
         ) : null}
         {action}
         {text.retry && refresh ? <RefreshButton {...refresh} /> : null}
@@ -79,7 +79,7 @@ export function ProblemNotice({
 export function RefreshButton({ loading, onRefresh }: { loading: boolean; onRefresh: () => void }) {
   return (
     <Button variant="outline" size="sm" className="press" disabled={loading} onClick={onRefresh}>
-      <RefreshCwIcon data-icon="inline-start" className={cn(loading && "animate-spin")} />
+      <RefreshCwIcon className={cn(loading && "animate-spin")} />
       Refresh
     </Button>
   );

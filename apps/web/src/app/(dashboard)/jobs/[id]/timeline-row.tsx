@@ -31,7 +31,7 @@ import { LocalTime } from "@/components/local-time";
 import { CheckList, checksTitle } from "@/components/job/checks";
 import { StageBadge } from "@/components/stage-badge";
 import { Badge } from "@/components/ui/badge";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { type ExternalSource, JobId, sourceRefOf } from "@factory/core";
@@ -61,9 +61,9 @@ function Row({ icon: Icon, tone, at, children }: { icon: LucideIcon; tone?: "mut
           aria-hidden
           className={cn(
             "size-4",
-            tone === "success" && "text-success",
-            tone === "warning" && "text-warning",
-            tone === "destructive" && "text-destructive",
+            tone === "success" && "text-success-foreground",
+            tone === "warning" && "text-warning-foreground",
+            tone === "destructive" && "text-destructive-foreground",
             (tone === undefined || tone === "muted") && "text-muted-foreground",
           )}
         />
@@ -189,15 +189,15 @@ function Tool({ item }: { item: Of<"tool"> }) {
           <span className="truncate font-mono text-xs">{item.title}</span>
           {item.diffs.length > 0 ? (
             <span className="shrink-0 font-mono text-[11px] tabular-nums">
-              <span className="text-success">+{item.diffs.reduce((n, d) => n + d.added, 0)}</span> <span className="text-destructive">−{item.diffs.reduce((n, d) => n + d.removed, 0)}</span>
+              <span className="text-success-foreground">+{item.diffs.reduce((n, d) => n + d.added, 0)}</span> <span className="text-destructive-foreground">−{item.diffs.reduce((n, d) => n + d.removed, 0)}</span>
             </span>
           ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-1.5">
-            {StatusIcon ? <StatusIcon className={cn("size-3.5", item.status === "completed" ? "text-success" : "text-destructive")} /> : <Spinner className="size-3.5 text-muted-foreground" />}
+            {StatusIcon ? <StatusIcon className={cn("size-3.5", item.status === "completed" ? "text-success-foreground" : "text-destructive-foreground")} /> : <Spinner className="size-3.5 text-muted-foreground" />}
             <ChevronRightIcon className="size-3.5 text-muted-foreground transition-transform duration-150 ease-out group-data-[panel-open]/tool:rotate-90" />
           </span>
         </CollapsibleTrigger>
-        <CollapsibleContent className="flex flex-col gap-3 pt-2">
+        <CollapsiblePanel className="flex flex-col gap-3 pt-2">
           {item.input ? <Pre label={item.toolKind === "execute" ? "Command" : "Input"}>{item.input}</Pre> : null}
           {item.diffs.length > 0 ? (
             <div className="flex flex-col gap-1">
@@ -207,7 +207,7 @@ function Tool({ item }: { item: Of<"tool"> }) {
                   <li key={diff.path} className="flex gap-3">
                     <span className="truncate">{diff.path}</span>
                     <span className="ml-auto tabular-nums">
-                      <span className="text-success">+{diff.added}</span> <span className="text-destructive">−{diff.removed}</span>
+                      <span className="text-success-foreground">+{diff.added}</span> <span className="text-destructive-foreground">−{diff.removed}</span>
                     </span>
                   </li>
                 ))}
@@ -216,7 +216,7 @@ function Tool({ item }: { item: Of<"tool"> }) {
           ) : null}
           {item.output ? <Pre label="Output">{item.output}</Pre> : null}
           {!item.input && !item.output && item.diffs.length === 0 ? <span className="text-xs text-muted-foreground">No input or output was recorded.</span> : null}
-        </CollapsibleContent>
+        </CollapsiblePanel>
       </Row>
     </Collapsible>
   );
@@ -240,9 +240,9 @@ function Turn({ item }: { item: Of<"turn"> }) {
               <span className="text-muted-foreground">Turn {item.n} requested</span>
               <ChevronRightIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-data-[panel-open]/prompt:rotate-90" />
             </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2">
+            <CollapsiblePanel className="pt-2">
               <Pre label="Prompt">{mark.prompt}</Pre>
-            </CollapsibleContent>
+            </CollapsiblePanel>
           </Row>
         </Collapsible>
       );
@@ -396,7 +396,7 @@ export function TimelineRow({ item, job }: { item: TimelineItem; job: string }) 
               </span>
               <ChevronRightIcon className="ml-auto size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-data-[panel-open]/pr:rotate-90" />
             </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2">{item.request?.body ? <Pre label="Body">{item.request.body}</Pre> : null}</CollapsibleContent>
+            <CollapsiblePanel className="pt-2">{item.request?.body ? <Pre label="Body">{item.request.body}</Pre> : null}</CollapsiblePanel>
           </Row>
         </Collapsible>
       );
@@ -414,7 +414,7 @@ export function TimelineRow({ item, job }: { item: TimelineItem; job: string }) 
     case "pr_failed":
       return (
         <Row icon={XCircleIcon} tone="destructive" at={item.at}>
-          <span className="text-destructive">
+          <span className="text-destructive-foreground">
             {PR_FAILURE_TEXT[item.reason]}. {item.detail}
           </span>
           <span className="text-muted-foreground">{PR_FAILURE_HINTS[item.reason]}</span>
@@ -427,7 +427,7 @@ export function TimelineRow({ item, job }: { item: TimelineItem; job: string }) 
         </Row>
       ) : (
         <Row icon={XCircleIcon} tone="destructive" at={item.at}>
-          <span className="text-destructive">
+          <span className="text-destructive-foreground">
             Setup failed: {item.result.step}
             {item.result.exitCode === null ? "" : ` (exit ${item.result.exitCode})`}.
           </span>
@@ -442,7 +442,7 @@ export function TimelineRow({ item, job }: { item: TimelineItem; job: string }) 
       const failed = item.error !== null || item.checks.some((c) => !c.passed);
       return (
         <Row icon={failed ? XCircleIcon : ListChecksIcon} tone={item.error ? "warning" : failed ? "destructive" : "success"} at={item.at}>
-          <span className={item.error ? "text-warning" : failed ? "text-destructive" : undefined}>{checksTitle(item)}.</span>
+          <span className={item.error ? "text-warning-foreground" : failed ? "text-destructive-foreground" : undefined}>{checksTitle(item)}.</span>
           {item.error ? <span className="text-muted-foreground">{item.error}</span> : <CheckList checks={item.checks} />}
         </Row>
       );
@@ -465,7 +465,7 @@ export function TimelineRow({ item, job }: { item: TimelineItem; job: string }) 
     case "notice":
       return (
         <Row icon={item.level === "error" ? XCircleIcon : item.level === "warn" ? AlertTriangleIcon : InfoIcon} tone={item.level === "error" ? "destructive" : item.level === "warn" ? "warning" : "muted"} at={item.at}>
-          <span className={cn(item.level === "error" ? "text-destructive" : "text-muted-foreground")}>
+          <span className={cn(item.level === "error" ? "text-destructive-foreground" : "text-muted-foreground")}>
             {item.actor ? (
               <>
                 <Who actor={item.actor} className="text-muted-foreground" />{" "}

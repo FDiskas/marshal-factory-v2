@@ -31,7 +31,7 @@ function TakenOver({ by }: { by: string }) {
 function Attention({ card }: { card: Card }) {
   const attention = card.attention;
   if (!attention) return null;
-  if (attention.kind === "failed") return <p className="line-clamp-2 text-xs text-destructive">{outcomeText(attention.outcome, card.repo)}</p>;
+  if (attention.kind === "failed") return <p className="line-clamp-2 text-xs text-destructive-foreground">{outcomeText(attention.outcome, card.repo)}</p>;
   if (attention.kind === "slot") return <WaitingForSlot />;
   if (attention.kind === "stopping") {
     return (
@@ -50,10 +50,10 @@ function Attention({ card }: { card: Card }) {
       </p>
     );
   }
-  if (attention.kind === "handover") return <p className="line-clamp-2 text-xs text-warning">{attention.reason}</p>;
+  if (attention.kind === "handover") return <p className="line-clamp-2 text-xs text-warning-foreground">{attention.reason}</p>;
   if (attention.kind === "would_merge") {
     return (
-      <p className="flex items-center gap-1 text-xs text-success">
+      <p className="flex items-center gap-1 text-xs text-success-foreground">
         <GitMergeIcon aria-hidden className="size-3 shrink-0" />
         Would merge
       </p>
@@ -85,7 +85,7 @@ function Attention({ card }: { card: Card }) {
   }
   if (attention.kind === "reverted") {
     return (
-      <p className="flex items-center gap-1 text-xs text-warning">
+      <p className="flex items-center gap-1 text-xs text-warning-foreground">
         <Undo2Icon aria-hidden className="size-3 shrink-0" />
         Reverted #{attention.number}
       </p>
@@ -93,7 +93,7 @@ function Attention({ card }: { card: Card }) {
   }
   if (attention.kind === "revert_failed") {
     return (
-      <p className="flex gap-1 text-xs text-destructive">
+      <p className="flex gap-1 text-xs text-destructive-foreground">
         <TriangleAlertIcon aria-hidden className="mt-px size-3 shrink-0" />
         <span className="line-clamp-2">Main is red; the revert failed</span>
       </p>
@@ -102,7 +102,7 @@ function Attention({ card }: { card: Card }) {
   if (attention.kind === "red_preexisting") return <p className="text-xs text-muted-foreground">Main was already red before this merge</p>;
   if (attention.kind === "question") {
     return (
-      <p className="flex gap-1 text-xs text-warning">
+      <p className="flex gap-1 text-xs text-warning-foreground">
         <MessageCircleQuestionIcon aria-hidden className="mt-px size-3 shrink-0" />
         <span className="line-clamp-2">{attention.text}</span>
       </p>
@@ -110,7 +110,7 @@ function Attention({ card }: { card: Card }) {
   }
   if (attention.kind === "taken_over") return <TakenOver by={attention.by} />;
   const reason = StoredPrFailure.safeParse(attention.reason);
-  return <p className="line-clamp-2 text-xs text-warning">{reason.success ? PR_FAILURE_HINTS[reason.data] : "The PR could not be opened."}</p>;
+  return <p className="line-clamp-2 text-xs text-warning-foreground">{reason.success ? PR_FAILURE_HINTS[reason.data] : "The PR could not be opened."}</p>;
 }
 
 function Ci({ ci }: { ci: Card["ci"] }) {
@@ -125,7 +125,7 @@ function Ci({ ci }: { ci: Card["ci"] }) {
   }
   if (ci.state === "passed") {
     return (
-      <p className="flex items-center gap-1 text-xs text-success">
+      <p className="flex items-center gap-1 text-xs text-success-foreground">
         <CircleCheckIcon aria-hidden className="size-3 shrink-0" />
         CI passed
       </p>
@@ -133,7 +133,7 @@ function Ci({ ci }: { ci: Card["ci"] }) {
   }
   if (ci.state === "failed") {
     return (
-      <p className="flex items-center gap-1 text-xs text-destructive">
+      <p className="flex items-center gap-1 text-xs text-destructive-foreground">
         <CircleXIcon aria-hidden className="size-3 shrink-0" />
         <span className="truncate">CI failed: {ci.names.join(", ")}</span>
       </p>
@@ -147,7 +147,7 @@ function Ci({ ci }: { ci: Card["ci"] }) {
   );
 }
 
-const EVIDENCE_TONE = { success: "text-success", destructive: "text-destructive", warning: "text-warning", muted: "text-muted-foreground" } as const;
+const EVIDENCE_TONE = { success: "text-success-foreground", destructive: "text-destructive-foreground", warning: "text-warning-foreground", muted: "text-muted-foreground" } as const;
 
 function Evidence({ line }: { line: Card["evidence"] }) {
   if (!line) return null;

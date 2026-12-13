@@ -22,13 +22,13 @@ This page names version families, not pins. The `package.json` files at the root
 |---|---|
 | **Next.js 16** (App Router) | Dashboard, server actions, route handlers for webhooks and SSE |
 | **React 19** | UI |
-| **Tailwind CSS 4** + **shadcn/ui** on **Base UI** (`@base-ui/react`) | Components, the same setup as V1 |
+| **Tailwind CSS 4** + **coss ui** on **Base UI** (`@base-ui/react`) | Theme tokens and primitives from the coss registry, installed with the shadcn CLI. One blue accent (`--primary`, `--ring`); stage colours are `--stage-*` tokens in `globals.css` |
 | **lucide-react** | Icons |
 | **motion** | Board transitions |
 | **next-themes** | Dark/light |
 | Diff tab | Our own component in `apps/web/src/components/job/diff.tsx`. No diff library is installed |
 | Forms | No form library is installed |
-| Chat/timeline UI | Built on shadcn. The timeline renders *factory events*, not AI SDK messages, so we own the component |
+| Chat/timeline UI | Built on the coss primitives. The timeline renders *factory events*, not AI SDK messages, so we own the component |
 | SSE | Native `ReadableStream` route handlers, `EventSource` in the browser |
 
 ## Auth

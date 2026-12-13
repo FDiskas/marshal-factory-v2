@@ -91,7 +91,7 @@ The other database scripts run `packages/db/src/cli.ts` and need `DATABASE_URL`.
 
 | Files | Source |
 |---|---|
-| `apps/web/src/components/ui/` | shadcn components. Add or update them with the shadcn CLI, which reads `apps/web/components.json`. |
+| `apps/web/src/components/ui/` | coss ui components. Add or update them with `bunx shadcn@latest add @coss/<name> --overwrite` from `apps/web`; `components.json` registers `@coss`. `native-select.tsx` is the one shadcn component left, because coss has none. |
 | `packages/db/drizzle/` | `bun run db:generate`. ESLint ignores this folder. |
 | The driver's `dist/` folder | `bun run build:driver`. It is gitignored. |
 | `AGENTS.md` and `next-env.d.ts` inside apps/web | `next dev` writes them. Both are gitignored. |

@@ -6,8 +6,8 @@ import { setupSteps } from "../../../setup-steps";
 
 export const dynamic = "force-dynamic";
 
-const BADGE: Record<SetupStepState, { label: string; variant: "default" | "outline" | "secondary" }> = {
-  done: { label: "Done", variant: "default" },
+const BADGE: Record<SetupStepState, { label: string; variant: "success" | "outline" | "secondary" }> = {
+  done: { label: "Done", variant: "success" },
   todo: { label: "To do", variant: "outline" },
 };
 

@@ -3,8 +3,8 @@ import { type SlackDeliveryHealth, type SlackDestination, slackDeliveryHealth, s
 import { SLACK_PATHS, slackManifest } from "@factory/sources";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Card, CardDescription, CardPanel, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { authConfig } from "../../../auth";
@@ -30,9 +30,9 @@ const RESULTS: Record<string, string> = {
 
 type Connection = SourceConnectionInfo<"slack">;
 
-const STATE: Record<Connection["state"], { label: string; variant: "default" | "outline" | "destructive" }> = {
+const STATE: Record<Connection["state"], { label: string; variant: "success" | "outline" | "destructive" }> = {
   connecting: { label: "Checking", variant: "outline" },
-  connected: { label: "Connected", variant: "default" },
+  connected: { label: "Connected", variant: "success" },
   failed: { label: "Failed", variant: "destructive" },
 };
 
@@ -70,14 +70,14 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
             , choose <em>From a manifest</em>, pick the workspace and paste this. It points Slack at {new URL(SLACK_PATHS.commands, base).host}. Then click <em>Install to Workspace</em>.
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardPanel className="flex flex-col gap-3">
           <pre data-manifest className="max-h-72 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">
             {manifest}
           </pre>
           <a className="w-fit underline underline-offset-4" href="/setup/slack/manifest" download="factory-slack-manifest.json">
             Download the manifest
           </a>
-        </CardContent>
+        </CardPanel>
       </Card>
       <Card>
         <CardHeader>
@@ -87,10 +87,10 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
             the bot token. If <code>/factory</code> answers <code>dispatch_failed</code> in Slack, the signing secret is wrong: paste it again.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardPanel>
           <form action={saveSlack}>
             <input type="hidden" name="requestId" value={crypto.randomUUID()} />
-            <FieldGroup>
+            <div className="flex w-full flex-col gap-5">
               <Secret name="botToken" label="Bot User OAuth Token" placeholder="xoxb-…" />
               <Secret name="signingSecret" label="Signing Secret" />
               <Field>
@@ -102,9 +102,9 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
               <Button type="submit" className="w-fit">
                 {connection ? "Save and check again" : "Connect Slack"}
               </Button>
-            </FieldGroup>
+            </div>
           </form>
-        </CardContent>
+        </CardPanel>
       </Card>
       {connection && (
         <Card>
@@ -112,16 +112,16 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
             <CardTitle>Notifications</CardTitle>
             <CardDescription>Where questions, reviews and failures go. Changing it keeps the credentials.</CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardPanel>
             <form action={changeSlackDestination}>
-              <FieldGroup>
+              <div className="flex w-full flex-col gap-5">
                 <Destination connection={connection} />
                 <Button type="submit" variant="outline" className="w-fit">
                   Save destination
                 </Button>
-              </FieldGroup>
+              </div>
             </form>
-          </CardContent>
+          </CardPanel>
         </Card>
       )}
       <Card>
@@ -151,12 +151,12 @@ function Status({ connection, destination, health }: { connection: Connection; d
       </div>
       {connection.detail && <p className="text-muted-foreground">{connection.detail}</p>}
       {destination?.kind === "blocked" && (
-        <p data-slack-blocked className="text-destructive">
+        <p data-slack-blocked className="text-destructive-foreground">
           Notifications are off. {destination.why}
         </p>
       )}
       {health && health.stuck > 0 && (
-        <p data-slack-stuck className="text-destructive">
+        <p data-slack-stuck className="text-destructive-foreground">
           {health.stuck === 1 ? "1 notification" : `${health.stuck} notifications`} stopped after {SLACK_SYNC.maxFailures} failed tries. Save and check again to retry.
         </p>
       )}

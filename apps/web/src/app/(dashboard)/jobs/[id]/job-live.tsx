@@ -33,7 +33,7 @@ function TurnStatus({ turn, repo }: { turn: TurnSummary | null; repo: string | n
   if (!turn) return null;
   const live = !isTerminalTurn(turn.state);
   return (
-    <span className={cn("flex items-center gap-1.5", turn.state === "failed" && "text-destructive")}>
+    <span className={cn("flex items-center gap-1.5", turn.state === "failed" && "text-destructive-foreground")}>
       {live ? <Spinner className="size-3" /> : null}
       {STATE_TEXT[turn.state]}
       {turn.outcome && turn.outcome !== "done" ? <span className="text-muted-foreground">({outcomeText(turn.outcome, repo)})</span> : null}
@@ -100,7 +100,7 @@ function ShowEarlier({ loadOlder }: { loadOlder: () => Promise<void> }) {
   const [pending, startTransition] = useTransition();
   return (
     <Button type="button" variant="ghost" size="sm" disabled={pending} className="press self-center" onClick={() => startTransition(loadOlder)}>
-      {pending ? <Spinner data-icon="inline-start" /> : <ChevronUpIcon data-icon="inline-start" />}
+      {pending ? <Spinner /> : <ChevronUpIcon />}
       Show earlier
     </Button>
   );

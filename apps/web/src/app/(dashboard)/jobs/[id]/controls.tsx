@@ -6,8 +6,8 @@ import { CircleDotIcon, GitMergeIcon, MessageCircleQuestionIcon, RotateCcwIcon, 
 import { useActionState, useState } from "react";
 import {
   AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
+  AlertDialogClose,
+  AlertDialogPopup,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -29,10 +29,10 @@ function RetryPr({ turn }: { turn: string }) {
     <form action={action} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="turn" value={turn} />
       <Button type="submit" variant="outline" size="sm" disabled={pending} className="press">
-        {pending ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
+        {pending ? <Spinner /> : <RotateCcwIcon />}
         Retry PR
       </Button>
-      {state.error ? <span className="text-xs text-destructive">{state.error}</span> : null}
+      {state.error ? <span className="text-xs text-destructive-foreground">{state.error}</span> : null}
     </form>
   );
 }
@@ -72,9 +72,9 @@ function AnswerStatus({ question, state, recorded }: { question: CardQuestion; s
     case "already_answered":
       return <p className="text-muted-foreground" aria-live="polite">Already answered by <Who actor={state.answer.by} className="" />: {answerText(question, state.answer)}</p>;
     case "closed":
-      return <p className="text-destructive" aria-live="polite">This question is closed. The job moved on, so no turn was started.</p>;
+      return <p className="text-destructive-foreground" aria-live="polite">This question is closed. The job moved on, so no turn was started.</p>;
     case "error":
-      return <p className="text-destructive" aria-live="polite">{state.message}</p>;
+      return <p className="text-destructive-foreground" aria-live="polite">{state.message}</p>;
     case "idle":
     case "recorded":
       return null;
@@ -89,7 +89,7 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
   return (
     <section aria-label="Question" className="flex flex-col gap-3 rounded-lg border border-warning/40 bg-warning/5 px-3 py-3 text-sm">
       <p className="flex gap-2 font-medium text-pretty">
-        <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+        <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
         <span className="min-w-0 break-words whitespace-pre-wrap">{question.text}</span>
       </p>
       <form action={action} className="flex flex-col gap-3">
@@ -116,7 +116,7 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
         <div className="flex flex-wrap items-center justify-between gap-2">
           {blocked && !answered ? <Reason no={blocked} /> : <AnswerStatus question={question} state={state} recorded={answered} />}
           <Button type="submit" size="sm" disabled={locked} className="press ms-auto">
-            {pending ? <Spinner data-icon="inline-start" /> : <SendIcon data-icon="inline-start" />}
+            {pending ? <Spinner /> : <SendIcon />}
             Send answer
           </Button>
         </div>
@@ -133,7 +133,7 @@ const ROUTE_TEXT: Record<MessageRoute, { label: string; hint: string; button: st
 
 function ControlError({ state }: { state: ControlFormState }) {
   return state.kind === "error" ? (
-    <p className="text-xs text-destructive" aria-live="polite">
+    <p className="text-xs text-destructive-foreground" aria-live="polite">
       {state.message}
     </p>
   ) : null;
@@ -164,7 +164,7 @@ function MessageBox({ job, route, blocked }: { job: string; route: MessageRoute;
       <div className="flex flex-wrap items-center justify-between gap-2">
         {blocked ? <Reason no={blocked} /> : <ControlError state={state} />}
         <Button type="submit" size="sm" disabled={pending || blocked !== null || text.trim() === ""} className="press ms-auto">
-          {pending ? <Spinner data-icon="inline-start" /> : <SendIcon data-icon="inline-start" />}
+          {pending ? <Spinner /> : <SendIcon />}
           {button}
         </Button>
       </div>
@@ -191,7 +191,7 @@ function InterruptButton({ job, blocked }: { job: string; blocked: No | null }) 
     <form action={formAction} className="flex flex-col items-end gap-1">
       {fields}
       <Button type="submit" variant="outline" size="sm" disabled={pending || blocked !== null} className="press">
-        {pending ? <Spinner data-icon="inline-start" /> : <CircleDotIcon data-icon="inline-start" />}
+        {pending ? <Spinner /> : <CircleDotIcon />}
         Interrupt
       </Button>
       {blocked ? <Reason no={blocked} className="max-w-56 text-right" /> : <ControlError state={state} />}
@@ -205,10 +205,10 @@ export function StopButton({ job }: { job: string }) {
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
         <AlertDialogTrigger render={<Button variant="destructive" size="sm" disabled={pending} className="press" />}>
-          {pending ? <Spinner data-icon="inline-start" /> : <SquareIcon data-icon="inline-start" />}
+          {pending ? <Spinner /> : <SquareIcon />}
           Stop job
         </AlertDialogTrigger>
-        <AlertDialogContent>
+        <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>Stop this job?</AlertDialogTitle>
             <AlertDialogDescription>Ends the job and frees its slot. The PR stays open.</AlertDialogDescription>
@@ -216,13 +216,13 @@ export function StopButton({ job }: { job: string }) {
           <form action={formAction}>
             {fields}
             <AlertDialogFooter>
-              <AlertDialogCancel>Keep running</AlertDialogCancel>
+              <AlertDialogClose render={<Button variant="outline" />}>Keep running</AlertDialogClose>
               <Button type="submit" variant="destructive" disabled={pending} className="press">
                 Stop job
               </Button>
             </AlertDialogFooter>
           </form>
-        </AlertDialogContent>
+        </AlertDialogPopup>
       </AlertDialog>
       <ControlError state={state} />
     </div>
@@ -271,11 +271,11 @@ export function MergeButton({ job, headSha }: { job: string; headSha: string }) 
       <input type="hidden" name="headSha" value={headSha} />
       <input type="hidden" name="requestId" value={requestId} />
       <Button type="submit" size="sm" disabled={pending || state.kind === "recorded"} className="press">
-        {pending || state.kind === "recorded" ? <Spinner data-icon="inline-start" /> : <GitMergeIcon data-icon="inline-start" />}
+        {pending || state.kind === "recorded" ? <Spinner /> : <GitMergeIcon />}
         Merge
       </Button>
       {state.kind === "error" ? (
-        <p className="text-xs text-destructive" aria-live="polite">
+        <p className="text-xs text-destructive-foreground" aria-live="polite">
           {state.message}
         </p>
       ) : null}
@@ -293,11 +293,11 @@ export function RetryRevertButton({ job }: { job: string }) {
       <input type="hidden" name="job" value={job} />
       <input type="hidden" name="requestId" value={requestId} />
       <Button type="submit" size="sm" variant="destructive" disabled={pending || state.kind === "recorded"} className="press">
-        {pending || state.kind === "recorded" ? <Spinner data-icon="inline-start" /> : <Undo2Icon data-icon="inline-start" />}
+        {pending || state.kind === "recorded" ? <Spinner /> : <Undo2Icon />}
         Retry revert
       </Button>
       {state.kind === "error" ? (
-        <p className="text-xs text-destructive" aria-live="polite">
+        <p className="text-xs text-destructive-foreground" aria-live="polite">
           {state.message}
         </p>
       ) : null}
@@ -329,7 +329,7 @@ function WatchPanel({ job, view }: { job: string; view: JobView }) {
   return (
     <section aria-label="Watch" className={`flex flex-col gap-1 rounded-lg border px-3 py-2.5 text-sm ${failed ? "border-destructive/40 bg-destructive/5" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p className={`flex items-center gap-1.5 font-medium ${failed ? "text-destructive" : ""}`}>
+        <p className={`flex items-center gap-1.5 font-medium ${failed ? "text-destructive-foreground" : ""}`}>
           {busy ? <Spinner className="size-3.5" /> : null}
           {WATCH_TITLE[title]}
           {watch.state === "reverted" && watch.revertNumber ? <span className="font-normal text-muted-foreground">#{watch.revertNumber}</span> : null}
@@ -337,7 +337,7 @@ function WatchPanel({ job, view }: { job: string; view: JobView }) {
         {can.retryRevert === true ? <RetryRevertButton job={job} /> : null}
       </div>
       {detail ? <p className="break-words text-pretty text-muted-foreground">{detail}</p> : null}
-      {failed && watch.retried ? <p className="text-pretty text-xs text-destructive">The retry failed too. Restore main by hand.</p> : null}
+      {failed && watch.retried ? <p className="text-pretty text-xs text-destructive-foreground">The retry failed too. Restore main by hand.</p> : null}
     </section>
   );
 }
@@ -360,8 +360,8 @@ export function MergePanel({ job, view }: { job: string; view: JobView }) {
         </div>
         {offer ? <MergeButton key={`${offer.headSha}:${merging ?? ""}`} job={job} headSha={offer.headSha} /> : "no" in merge && merge.no === "held_by" ? <Reason no={merge} className="max-w-64 text-right" /> : null}
       </div>
-      {decision.blockers.length > 0 ? <ReasonList title="Blocks any merge" items={decision.blockers} tone="text-destructive" /> : null}
-      {decision.reasons.length > 0 ? <ReasonList title={offer ? "Your Merge overrules" : "The factory does not merge on its own"} items={decision.reasons} tone="text-warning" /> : null}
+      {decision.blockers.length > 0 ? <ReasonList title="Blocks any merge" items={decision.blockers} tone="text-destructive-foreground" /> : null}
+      {decision.reasons.length > 0 ? <ReasonList title={offer ? "Your Merge overrules" : "The factory does not merge on its own"} items={decision.reasons} tone="text-warning-foreground" /> : null}
     </section>
   );
 }

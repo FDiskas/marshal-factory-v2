@@ -9,6 +9,7 @@ const STATIC_SECURITY_HEADERS = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  experimental: { mcpServer: false },
   transpilePackages: ["@factory/core", "@factory/db", "@factory/driver", "@factory/events", "@factory/github", "@factory/sandbox", "@factory/sources"],
   headers: async () => [{ source: "/:path*", headers: STATIC_SECURITY_HEADERS }],
 };

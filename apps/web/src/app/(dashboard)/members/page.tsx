@@ -12,7 +12,7 @@ const DateOnly = ({ at }: { at: Date }) => <time dateTime={at.toISOString()}>{at
 
 const STATE = {
   invited: { label: "Invited", variant: "outline" },
-  active: { label: "Member", variant: "default" },
+  active: { label: "Member", variant: "secondary" },
   removed: { label: "Removed", variant: "secondary" },
 } as const;
 
@@ -48,7 +48,7 @@ export default async function MembersPage() {
             <tr data-login={owner.toLowerCase()} data-state="owner">
               <td className="py-2.5 pr-3 font-medium">{owner}</td>
               <td className="py-2.5 pr-3">
-                <Badge>Owner</Badge>
+                <Badge variant="secondary">Owner</Badge>
               </td>
               <td className="hidden py-2.5 pr-3 text-muted-foreground sm:table-cell">Set by {OWNER_LOGIN_SETTING}</td>
               <td className="hidden sm:table-cell" />
