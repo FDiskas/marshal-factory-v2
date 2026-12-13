@@ -30,7 +30,7 @@ async function save(owner: Dashboard, values: { harness?: string; model?: string
   if (values.maxRunning !== undefined) await form.getByRole("spinbutton", { name: "Max running jobs" }).fill(values.maxRunning);
   if (values.rate !== undefined) await form.getByRole("spinbutton", { name: "Compute rate (USD an hour)" }).fill(values.rate);
   await form.getByRole("button", { name: "Save" }).click();
-  const outcome = form.locator("[role=status]:not(svg), [role=alert]");
+  const outcome = form.locator("[data-save-bar] [role=status]:not(svg)").filter({ hasNotText: /unsaved changes/i });
   await outcome.waitFor();
   return outcome.innerText();
 }

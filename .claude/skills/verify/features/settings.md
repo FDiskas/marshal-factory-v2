@@ -15,7 +15,7 @@ The owner sets the factory-wide defaults on `/settings`: the default harness, th
 - `settings-cap` holds a job at queued when the row's cap is reached. Covered by `packages/sources/src/intake.test.ts`; locally every turn replays the same recording, so a check would only restate that test.
 - `settings-activity` lists `octocat changed the settings` with the changes as its detail. Local.
 - `settings-owner-only` gives a member 404 on `/settings` and no sidebar link. Local, with hubot signed in through an invite.
-- `settings-save-bar` is the sticky bar at the foot of the General form. It reads `Unsaved changes` with `Discard` once a field differs from the saved row, and holds the save result otherwise. Save stays enabled, so a save with nothing changed still answers. Local.
+- `settings-save-bar` is the sticky bar at the foot of the General form. It reads `Unsaved changes` with `Discard` once a field differs from the saved row, so switching a field away and back clears it, and holds the save result otherwise. Save stays enabled, so a save with nothing changed still answers. Local.
 
 ## How to get to it (user POV)
 
@@ -29,7 +29,7 @@ Preconditions:
 - Baseline from the README, on a fresh run: `up.sh`'s `db:migrate` creates the row as `claude`, no model, 3 jobs. `bun .claude/skills/verify/checks/settings.ts` runs every local sub-feature in about 10 s, and puts the defaults back at the end.
 
 - **Form.** `getByRole("form", { name: "Settings" })` holds `getByRole("combobox", { name: "Default harness" })`, `getByRole("combobox", { name: "Default model" })` (its empty value is `Harness default`), `getByRole("spinbutton", { name: "Max running jobs" })`, `getByRole("spinbutton", { name: "Compute rate (USD an hour)" })` and `getByRole("button", { name: "Save" })`.
-- **Result.** `Saved.` or `Nothing changed.` is a `status` span in the save bar; a refusal is the form's `alert`. `Unsaved changes` is not a `status`, so it never reads as a result. The Save button's spinner is an `svg` with role `status`, so read `[role=status]:not(svg)`.
+- **Result.** The save bar holds one `status` paragraph whose text changes: `No unsaved changes`, `Unsaved changes`, then `Saved.`, `Nothing changed.` or the refusal. A refusal keeps the edits and `Discard`. Read the result as `[data-save-bar] [role=status]:not(svg)` filtered to text without `unsaved changes`; the Save button's spinner is an `svg` with role `status`.
 - **Database.** `db.sh rows "select default_harness, default_model, max_running, compute_usd_per_hour from settings"` and `db.sh sql "select stream_version, payload from events where stream = 'settings:workspace'"`.
 
 ## Gotchas
