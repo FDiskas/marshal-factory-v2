@@ -48,7 +48,7 @@ describe("paletteGroups", () => {
   test("a job title query puts Jobs first with the best match on top, and opens the job page", () => {
     const [first] = paletteGroups("login", sources);
     expect(first?.label).toBe("Jobs");
-    expect(first?.items[0]).toMatchObject({ kind: "job", href: "/jobs/dashboard:00000000-0000-4000-8000-000000000002", stage: "pr" });
+    expect(first?.items[0]).toMatchObject({ kind: "job", href: "/jobs/dashboard%3A00000000-0000-4000-8000-000000000002", stage: "pr" });
   });
 
   test("a job is found by its key or its repo", () => {

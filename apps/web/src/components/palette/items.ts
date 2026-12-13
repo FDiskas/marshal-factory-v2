@@ -1,4 +1,4 @@
-import type { BoardCard, Role, Stage } from "@factory/core";
+import { type BoardCard, jobPath, type Role, type Stage } from "@factory/core";
 import { KeyboardIcon, LogOutIcon, type LucideIcon, MoonIcon, PanelLeftIcon, SquarePenIcon, SunIcon } from "lucide-react";
 import { settingsSectionsFor } from "../settings/sections";
 import { navFor } from "../shell/nav";
@@ -43,7 +43,7 @@ export function goToItems(role: Role, setupDone: boolean): PaletteItem[] {
 export const jobItems = (cards: readonly BoardCard[]): PaletteItem[] =>
   cards
     .toSorted((a, b) => b.stageAt.getTime() - a.stageAt.getTime())
-    .map((card) => ({ kind: "job", id: card.id, label: card.title, href: `/jobs/${card.id}`, jobKey: card.key, repo: card.repo, stage: card.stage }));
+    .map((card) => ({ kind: "job", id: card.id, label: card.title, href: jobPath(card.id), jobKey: card.key, repo: card.repo, stage: card.stage }));
 
 export const actionItems = ({ dark, collapsed }: { dark: boolean; collapsed: boolean }): PaletteItem[] => [
   { kind: "action", id: "new-job", label: "New job", action: "new-job", icon: SquarePenIcon, keywords: ["create", "task", "composer"] },

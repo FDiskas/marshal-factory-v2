@@ -62,7 +62,7 @@ test("⌘K opens the palette, typing filters, Enter opens the job, and Escape cl
   await waitFor(() => expect(optionNames()).toEqual(["Rename MAX_ITEMS, d-job1, Merged"]));
 
   await press("Enter", search());
-  expect(navigate).toHaveBeenCalledWith("/jobs/dashboard:00000000-0000-4000-8000-000000000001");
+  expect(navigate).toHaveBeenCalledWith("/jobs/dashboard%3A00000000-0000-4000-8000-000000000001");
   await waitFor(() => expect(palette()).toBeNull());
 
   await press("k", document.body, { ctrlKey: true });
