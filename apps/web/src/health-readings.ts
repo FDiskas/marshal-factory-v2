@@ -1,4 +1,4 @@
-import { baseSnapshotPhase, type HealthReadings, type HookReading, loginStateAt, type SourceReading } from "@factory/core";
+import { baseSnapshotPhase, type HealthReadings, type HookReading, isLoginProviderId, loginStateAt, type SourceReading } from "@factory/core";
 import { deliveriesBySource, latestLogins, listConnections, listRepos, newestBaseSnapshotOverview, readHeartbeats, warmSnapshotOverviews } from "@factory/db";
 import { authConfig } from "./auth";
 import { storedApp } from "./github/app";
@@ -53,7 +53,7 @@ export async function healthReadings(now: Date, { askGitHub }: { askGitHub: bool
   return {
     sources: [...delivered, ...quiet],
     hook,
-    connections: connections.map((c) => ({ provider: c.provider, method: c.method, updatedAt: c.updatedAt, login: loginOf.get(c.provider) ?? null })),
+    connections: connections.map((c) => ({ provider: c.provider, method: c.method, updatedAt: c.updatedAt, login: isLoginProviderId(c.provider) ? (loginOf.get(c.provider) ?? null) : null })),
     serverKey: Boolean(process.env.ANTHROPIC_API_KEY),
     tick: beats.tick,
     sweep: beats.sweep,

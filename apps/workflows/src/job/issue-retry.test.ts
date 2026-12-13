@@ -57,9 +57,9 @@ describeDb("retrying a failed job from its GitHub issue", () => {
 
   const failedTurn: TurnFact[] = [
     { kind: "sandbox_reserved", name: "fx-relabel", recipeHash: null },
-    { kind: "sandbox_attached", name: "fx-relabel", sandboxId, snapshotId: SnapshotId.parse("snp-relabel") },
+    { kind: "sandbox_attached", name: "fx-relabel", sandboxId, snapshotId: SnapshotId.parse("snp-relabel"), credential: "proxy" },
     { kind: "workspace_prepared", path: "/workspace/relabel", baseSha: "e".repeat(40), mode: "clone" },
-    { kind: "turn_started", runId: "trn-turn", sandboxId, deadline: new Date(Date.now() + 3_600_000) },
+    { kind: "turn_started", runId: "trn-turn", sandboxId, deadline: new Date(Date.now() + 3_600_000), credential: "proxy" },
     { kind: "turn_ended", outcome: "failed_agent", lastSeq: 0, costUsd: null },
   ];
 
