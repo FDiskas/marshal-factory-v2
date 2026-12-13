@@ -111,9 +111,15 @@ export const DEFAULT_JOB_HARNESS: JobHarness = { harness: "claude", model: null 
 export const HARNESS_FROM = ["label", "picked", "repo", "workspace", "default"] as const;
 export type HarnessFrom = (typeof HARNESS_FROM)[number];
 
+/** A choice that leaves `model` out takes it from the first lower layer on the same harness, else the harness's default. */
+export interface HarnessChoice {
+  harness: HarnessId;
+  model?: string | null;
+}
+
 export interface HarnessLayer {
   from: HarnessFrom;
-  value: JobHarness | null;
+  value: HarnessChoice | null;
 }
 
 export interface ResolvedHarness extends JobHarness {
@@ -122,8 +128,12 @@ export interface ResolvedHarness extends JobHarness {
 
 /** Layers run most specific first: a label or the person's pick, the repo, then the workspace. The first that names a harness wins, and its model travels with it. */
 export function resolveHarness(layers: readonly HarnessLayer[]): ResolvedHarness {
-  const layer = layers.find((l) => l.value !== null);
-  return layer?.value ? { ...layer.value, from: layer.from } : { ...DEFAULT_JOB_HARNESS, from: "default" };
+  const at = layers.findIndex((l) => l.value !== null);
+  const layer = layers[at];
+  if (!layer?.value) return { ...DEFAULT_JOB_HARNESS, from: "default" };
+  const { harness, model } = layer.value;
+  const inherited = () => layers.slice(at + 1).find((l) => l.value?.harness === harness)?.value?.model ?? null;
+  return { harness, model: model === undefined ? inherited() : model, from: layer.from };
 }
 
 export const offersModel = (harness: HarnessId, model: string | null) => model === null || HARNESSES[harness].models.some((m) => m.id === model);
