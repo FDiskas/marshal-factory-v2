@@ -32,7 +32,7 @@ try {
   assert(turns === stored && turns > 0, `the Turns total counts every turn that ran and ended in the last 30 days: ${turns} vs ${stored}`);
   assert(/Model spend \$\d+\.\d+/.test(totalsText), `the total shows the model spend: ${totalsText}`);
   assert(/Compute estimate (~\$\d+\.\d+|<\$0\.01)/.test(totalsText), `the total shows the compute estimate: ${totalsText}`);
-  const estimateTitle = await totals.getByText("Compute estimate").locator("..").locator("..").getAttribute("title");
+  const estimateTitle = await totals.locator('xpath=.//dt[normalize-space()="Compute estimate"]/following-sibling::dd[1]//*[@title]').getAttribute("title");
   assert(estimateTitle?.startsWith("Up to $"), `the compute total says how it is estimated: ${estimateTitle}`);
 
   for (const [table, name] of [
