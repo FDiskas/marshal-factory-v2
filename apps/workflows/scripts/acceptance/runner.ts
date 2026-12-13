@@ -1,0 +1,162 @@
+import type { JobId, Stage } from "@factory/core";
+import { parseDuration } from "./args";
+import type { Clock } from "./clock";
+import { stepDeadline } from "./deadline";
+import { check, jobBranches, needsOf, type Snapshot, terminalMiss } from "./expect";
+import type { RepoReader } from "./github";
+import type { JobAlias, Failure, Scenario, Step } from "./model";
+import type { CommandView, Ops, OpsInputs, TakeoverView } from "./ops";
+import { describe } from "./plan";
+
+export interface Ports {
+  ops: Ops;
+  repo: RepoReader;
+  clock: Clock;
+  log: (line: string) => void;
+}
+
+export interface RunOptions {
+  repo: string;
+  runDeadline: number;
+  pollMs: number;
+  stopAfter: number | null;
+}
+
+export type Outcome = { kind: "passed" } | { kind: "failed"; failures: Failure[] };
+
+type StepOf<D extends Step["do"]> = Extract<Step, { do: D }>;
+
+const COMMAND_WAIT_MS = 10 * 60_000;
+const READ_TRIES = 3;
+const READ_BACKOFF_MS = 2_000;
+
+export const inputs = {
+  start: (s: StepOf<"start">, repo: string): OpsInputs["smokeTurn"][0] => ({ prompt: s.prompt, repo, ...(s.harness ? { harness: s.harness } : {}), ...(s.model ? { model: s.model } : {}) }),
+  control: (s: StepOf<"control">, job: JobId): OpsInputs["smokeControl"][0] => ({ job, action: s.action, ...(s.action === "message" ? { text: s.text } : {}) }),
+  takeover: (s: StepOf<"takeover">, job: JobId): OpsInputs["smokeTakeover"][0] =>
+    s.action === "take_over" ? { job, action: "take_over" } : { job, action: "hand_back", ...(s.note ? { note: s.note } : {}) },
+  command: (s: StepOf<"command">, job: JobId): OpsInputs["smokeCommand"][0] => ({ job, action: "run", text: s.text }),
+};
+
+class StepFailed extends Error {}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export async function run(name: string, scenario: Scenario, ports: Ports, opts: RunOptions): Promise<Outcome> {
+  const { ops, clock, log } = ports;
+  const jobs = new Map<JobAlias, JobId>();
+  const stages = new Map<JobAlias, Stage>();
+  const takeovers = new Map<JobAlias, TakeoverView>();
+  const commands = new Map<JobAlias, CommandView>();
+  const steps = scenario.steps.slice(0, opts.stopAfter ?? scenario.steps.length);
+
+  const jobOf = (alias: JobAlias) => {
+    const job = jobs.get(alias);
+    if (!job) throw new StepFailed(`no job is bound to ${alias}; start it in an earlier step`);
+    return job;
+  };
+
+  const refusedUnless = (result: { ok?: boolean | undefined }) => {
+    if (result.ok === false) throw new StepFailed(`refused: ${JSON.stringify(result)}`);
+  };
+
+  async function read<T>(what: () => Promise<T>): Promise<T> {
+    for (let tried = 1; ; tried++) {
+      try {
+        return await what();
+      } catch (error) {
+        if (error instanceof StepFailed) throw error;
+        if (tried === READ_TRIES) throw new Error(`read failed ${READ_TRIES} times: ${message(error)}`);
+        await clock.sleep(READ_BACKOFF_MS * 2 ** (tried - 1));
+      }
+    }
+  }
+
+  async function snapshot(step: StepOf<"expect">): Promise<Snapshot> {
+    const reads = needsOf(step.that);
+    const alias = step.job ?? null;
+    const job = alias !== null ? await ops.run("jobState", { job: jobOf(alias) }) : null;
+    if (alias !== null && job) stages.set(alias, job.stage);
+    const repo = reads.repo ? await ports.repo.read({ heads: reads.repo.jobHeads && job ? jobBranches(job.job, job.attempt) : [], reverts: reads.repo.reverts, files: reads.repo.files }) : null;
+    return { job, takeover: alias !== null ? (takeovers.get(alias) ?? null) : null, command: alias !== null ? (commands.get(alias) ?? null) : null, repo };
+  }
+
+  async function awaitExpect(step: StepOf<"expect">): Promise<void> {
+    const withinMs = step.within ? parseDuration(step.within) : null;
+    const began = clock.now();
+    const deadline = stepDeadline(began, withinMs, opts.runDeadline);
+    for (;;) {
+      let misses: string[];
+      try {
+        const snap = await read(() => snapshot(step));
+        misses = check(step.that, snap);
+        const terminal = misses.length > 0 ? terminalMiss(step.that, snap) : null;
+        if (terminal) throw new StepFailed(`${terminal}: ${misses.join("; ")}`);
+      } catch (error) {
+        if (error instanceof StepFailed) throw error;
+        misses = [message(error)];
+      }
+      if (misses.length === 0) return;
+      if (withinMs === null || clock.now() + opts.pollMs > deadline) throw new StepFailed(`${misses.join("; ")}${step.within ? ` (waited ${Math.round((clock.now() - began) / 1000)}s of ${step.within})` : ""}`);
+      await clock.sleep(opts.pollMs);
+    }
+  }
+
+  async function runCommand(step: StepOf<"command">): Promise<void> {
+    const job = jobOf(step.job);
+    const started = await ops.run("smokeCommand", inputs.command(step, job));
+    refusedUnless(started);
+    const deadline = stepDeadline(clock.now(), COMMAND_WAIT_MS, opts.runDeadline);
+    let shown = started;
+    let readError: string | null = null;
+    while (shown.command.state !== "ended") {
+      if (clock.now() + opts.pollMs > deadline) throw new StepFailed(`command ${started.id} is still ${shown.command.state}${readError ? ` (${readError})` : ""}`);
+      await clock.sleep(opts.pollMs);
+      try {
+        shown = await read(() => ops.run("smokeCommand", { job, action: "show", id: started.id }));
+        readError = null;
+      } catch (error) {
+        readError = message(error);
+      }
+    }
+    commands.set(step.job, shown);
+  }
+
+  async function execute(step: Step): Promise<void> {
+    switch (step.do) {
+      case "start": {
+        const started = await ops.run("smokeTurn", inputs.start(step, opts.repo));
+        jobs.set(step.as, started.job);
+        log(`      ${step.as} is ${started.job}`);
+        return;
+      }
+      case "expect":
+        return awaitExpect(step);
+      case "control":
+        return refusedUnless(await ops.run("smokeControl", inputs.control(step, jobOf(step.job))));
+      case "takeover": {
+        const result = await ops.run("smokeTakeover", inputs.takeover(step, jobOf(step.job)));
+        refusedUnless(result);
+        takeovers.set(step.job, result);
+        return;
+      }
+      case "command":
+        return runCommand(step);
+    }
+  }
+
+  for (const [i, step] of steps.entries()) {
+    const began = clock.now();
+    log(`[${name} ${i + 1}/${scenario.steps.length}] ${describe(step)}`);
+    try {
+      await execute(step);
+      log(`      ok (${Math.round((clock.now() - began) / 1000)}s)`);
+    } catch (error) {
+      const alias = step.do === "start" ? step.as : (step.job ?? null);
+      const failure: Failure = { step: i + 1, job: alias, stage: alias !== null ? (stages.get(alias) ?? null) : null, message: message(error) };
+      log(`      FAIL step ${failure.step}${alias ? ` job ${alias}${jobs.get(alias) ? ` (${jobs.get(alias)})` : ""}` : ""}${failure.stage ? ` at stage ${failure.stage}` : ""}: ${failure.message}`);
+      return { kind: "failed", failures: [failure] };
+    }
+  }
+  return { kind: "passed" };
+}

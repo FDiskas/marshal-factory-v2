@@ -1,0 +1,97 @@
+import { JobId, Stage } from "@factory/core";
+import { Render } from "@renderinc/sdk";
+import { z } from "zod";
+import type { AnswerInput, ControlOpsInput, JobStateInput } from "../../src/ops/question";
+import type { SmokeInput } from "../../src/ops/smoke";
+import type { SmokeCommandInput } from "../../src/ops/smoke-command";
+import type { SmokeTakeoverInput } from "../../src/ops/smoke-takeover";
+
+export type OpsInputs = {
+  smokeTurn: [z.input<typeof SmokeInput>];
+  jobState: [z.input<typeof JobStateInput>];
+  smokeAnswer: [z.input<typeof AnswerInput>];
+  smokeControl: [z.input<typeof ControlOpsInput>];
+  smokeTakeover: [z.input<typeof SmokeTakeoverInput>];
+  smokeCommand: [z.input<typeof SmokeCommandInput>];
+  auditTurn: [turn: string, opts?: { terminate?: boolean }];
+};
+
+const Intent = { ok: z.boolean() };
+
+const Turn = z.looseObject({
+  id: z.string(),
+  attempt: z.number().int(),
+  n: z.number().int(),
+  state: z.string(),
+  outcome: z.string().nullable(),
+  sessionId: z.string().nullable(),
+  resumed: z.boolean().nullable(),
+});
+
+const Control = z.looseObject({ id: z.string(), kind: z.string(), steerApplied: z.boolean().nullable() });
+
+const CommandState = z.looseObject({
+  state: z.enum(["requested", "running", "ended", "unknown"]),
+  ended: z.looseObject({ outcome: z.string(), exit_code: z.number().int().nullable() }).nullable(),
+});
+
+export const OPS = {
+  smokeTurn: z.looseObject({ job: JobId, attempt: z.number().int(), turn: z.string().nullable(), runId: z.string().nullable() }),
+  jobState: z.looseObject({
+    job: JobId,
+    stage: Stage,
+    attempt: z.number().int(),
+    question: z.looseObject({ id: z.string() }).nullable(),
+    pr: z.looseObject({ number: z.number().int().nullable(), state: z.string(), head: z.string().nullable() }),
+    turns: z.array(Turn),
+    controls: z.array(Control),
+  }),
+  smokeAnswer: z.looseObject({ job: JobId, ...Intent }),
+  smokeControl: z.looseObject({ job: JobId, ...Intent }),
+  smokeTakeover: z.looseObject({ job: JobId, ...Intent, driver: z.unknown().nullable() }),
+  smokeCommand: z.looseObject({ job: JobId, id: z.string(), ok: z.boolean().optional(), command: CommandState }),
+  auditTurn: z.looseObject({ pass: z.boolean(), failures: z.array(z.string()) }),
+} satisfies { [T in keyof OpsInputs]: z.ZodType };
+
+export type OpsTask = keyof OpsInputs;
+export type OpsOutput<T extends OpsTask> = z.output<(typeof OPS)[T]>;
+export type JobView = OpsOutput<"jobState">;
+export type CommandView = OpsOutput<"smokeCommand">;
+export type TakeoverView = OpsOutput<"smokeTakeover">;
+
+export type RunTask = (task: string, args: unknown[]) => Promise<{ status: string; results?: unknown; error?: string }>;
+
+export interface Ops {
+  run<T extends OpsTask>(task: T, ...args: OpsInputs[T]): Promise<OpsOutput<T>>;
+}
+
+export class OpsError extends Error {
+  constructor(
+    readonly task: OpsTask,
+    readonly status: string,
+    readonly detail: string,
+  ) {
+    super(`${task} ${status}: ${detail}`);
+    this.name = "OpsError";
+  }
+}
+
+const SUCCEEDED: ReadonlySet<string> = new Set(["succeeded", "completed"]);
+
+export function opsClient(runTask: RunTask, slug: string): Ops {
+  return {
+    async run(task, ...args) {
+      const run = await runTask(`${slug}/${task}`, args);
+      if (!SUCCEEDED.has(run.status)) throw new OpsError(task, run.status, run.error ?? "no error reported");
+      const value = Array.isArray(run.results) ? run.results[0] : run.results;
+      const parsed = OPS[task].safeParse(value);
+      if (!parsed.success) throw new OpsError(task, "malformed", z.prettifyError(parsed.error));
+      return parsed.data as OpsOutput<typeof task>;
+    },
+  };
+}
+
+export function renderRunTask({ token, localDevUrl }: { token: string; localDevUrl?: string }): RunTask {
+  const workflows = new Render(localDevUrl ? { token, useLocalDev: true, localDevUrl } : { token, useLocalDev: false }).workflows;
+  return (task, args) => workflows.runTask(task, args);
+}
