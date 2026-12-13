@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { BoardCard as Card } from "@/components/board/board-card";
+import { ComputeRateProvider } from "@/components/compute-rate";
 import { MeProvider } from "@/components/me";
 import { InboxRow } from "./inbox-row";
 
@@ -39,9 +40,11 @@ const heldBy = (by: ActorId) =>
 
 const wrap = (node: ReactNode, me: Actor = { actor: ME, role: "owner" }) =>
   renderToStaticMarkup(
-    <MeProvider me={me}>
-      <ActorNamesProvider names={{ [OTHER]: "hubot" }}>{node}</ActorNamesProvider>
-    </MeProvider>,
+    <ComputeRateProvider usdPerHour={0.158}>
+      <MeProvider me={me}>
+        <ActorNamesProvider names={{ [OTHER]: "hubot" }}>{node}</ActorNamesProvider>
+      </MeProvider>
+    </ComputeRateProvider>,
   );
 const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&#x27;|&rsquo;/g, "'");
 const row = (c: BoardCard, at: Date = NOW) => wrap(<InboxRow item={inboxItemOf(c, at)!} now={at.getTime()} at={at} />);

@@ -3,6 +3,7 @@ import type { FeedEvent } from "@factory/db";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
+import { ComputeRateProvider } from "@/components/compute-rate";
 import { MeProvider } from "@/components/me";
 import { JobLive } from "../app/(dashboard)/jobs/[id]/job-live";
 import { BoardProvider } from "../live/board-provider";
@@ -43,16 +44,20 @@ const at = (event: FeedEvent["event"], stream: FeedEvent["stream"], ms: number):
 };
 
 test("the server HTML of the board prices a running job's compute at the board's read time", () => {
-  const html = renderToString(
-    <BoardProvider initial={[card]} readAt={READ_AT}>
-      <MeProvider me={ME}>
-        <ActorNamesProvider names={{}}>
-          <Board />
-        </ActorNamesProvider>
-      </MeProvider>
-    </BoardProvider>,
-  );
-  expect(html, "20 minutes awake at $0.158 an hour").toContain("~$0.05 compute");
+  const board = (usdPerHour: number) =>
+    renderToString(
+      <ComputeRateProvider usdPerHour={usdPerHour}>
+        <BoardProvider initial={[card]} readAt={READ_AT}>
+          <MeProvider me={ME}>
+            <ActorNamesProvider names={{}}>
+              <Board />
+            </ActorNamesProvider>
+          </MeProvider>
+        </BoardProvider>
+      </ComputeRateProvider>,
+    );
+  expect(board(0.158), "20 minutes awake at $0.158 an hour").toContain("~$0.05 compute");
+  expect(board(0.6), "20 minutes awake at the owner's $0.60 an hour").toContain("~$0.20 compute");
 });
 
 test("the server HTML of the job page prices compute at the server's render time", () => {
@@ -62,11 +67,13 @@ test("the server HTML of the job page prices compute at the server's render time
     at({ type: "turn.started", payload: { turn_id: TURN, run_id: "trn-1", sandbox_id: SandboxId.parse("sbx-a"), deadline: new Date(READ_AT + 60 * MIN).toISOString() } }, "attempt", -20 * MIN),
   ]);
   const html = renderToString(
-    <MeProvider me={ME}>
-      <ActorNamesProvider names={{}}>
-        <JobLive job={card.id} initial={view} initialTab="timeline" readAt={READ_AT} />
-      </ActorNamesProvider>
-    </MeProvider>,
+    <ComputeRateProvider usdPerHour={0.158}>
+      <MeProvider me={ME}>
+        <ActorNamesProvider names={{}}>
+          <JobLive job={card.id} initial={view} initialTab="timeline" readAt={READ_AT} />
+        </ActorNamesProvider>
+      </MeProvider>
+    </ComputeRateProvider>,
   );
   expect(html).toContain("~$0.05 compute");
 });
@@ -82,11 +89,13 @@ test("the server HTML of the Attempts list leaves an earlier attempt's kept-unti
     } } }, "attempt", -5 * MIN),
   ]);
   const html = renderToString(
-    <MeProvider me={ME}>
-      <ActorNamesProvider names={{}}>
-        <JobLive job={card.id} initial={view} initialTab="timeline" readAt={READ_AT} />
-      </ActorNamesProvider>
-    </MeProvider>,
+    <ComputeRateProvider usdPerHour={0.158}>
+      <MeProvider me={ME}>
+        <ActorNamesProvider names={{}}>
+          <JobLive job={card.id} initial={view} initialTab="timeline" readAt={READ_AT} />
+        </ActorNamesProvider>
+      </MeProvider>
+    </ComputeRateProvider>,
   );
   expect(html, "an empty time element carrying only the instant").toMatch(new RegExp(`Sandbox kept until (<!-- -->)?<time dateTime="${keptUntil.toISOString()}"></time>`));
 });

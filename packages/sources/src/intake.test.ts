@@ -95,7 +95,7 @@ describeDb("intake", () => {
   });
 
   test("an issue that names no harness takes the workspace default harness and model from the settings row", async () => {
-    await changeSettings(pg.db, { next: { defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: 50 }, by: actorOf("owner1"), requestId: crypto.randomUUID() });
+    await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: 50 }, by: actorOf("owner1"), requestId: crypto.randomUUID() });
     const ref = issue(4);
     const result = await intake({ db: pg.db, tasks: async () => recordingTasks(), settings: await loadSettings(pg.db) }, fromIssue(ref));
     if (result.kind !== "claimed") throw new Error(`refused: ${result.reason}`);
@@ -108,7 +108,7 @@ describeDb("intake", () => {
 
   test("a max running lowered on the settings row holds the next job back", async () => {
     const live = (await pg.db.select().from(schema.turns).where(inArray(schema.turns.state, ["pending", "running"]))).length;
-    const at = { defaultHarness: "claude", defaultModel: null, maxRunning: live + 1 } as const;
+    const at = { ...DEFAULT_SETTINGS, maxRunning: live + 1 };
     await changeSettings(pg.db, { next: at, by: actorOf("owner1"), requestId: crypto.randomUUID() });
     const deps = async () => ({ db: pg.db, tasks: async () => recordingTasks(), settings: await loadSettings(pg.db) });
     const first = await intake(await deps(), fromIssue(issue(6)));

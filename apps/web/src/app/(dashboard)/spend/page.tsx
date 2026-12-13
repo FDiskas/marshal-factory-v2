@@ -1,5 +1,5 @@
-import { harnessLabel, modelLabel, SANDBOX_USD_PER_HOUR, type SpendLine, totalTokens } from "@factory/core";
-import { spendSummary } from "@factory/db";
+import { formatRate, harnessLabel, modelLabel, type SpendLine, totalTokens } from "@factory/core";
+import { loadSettings, spendSummary } from "@factory/db";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PeriodFields } from "@/components/list-filters";
@@ -21,7 +21,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
   await requirePrincipal();
   const now = new Date();
   const view = spendViewOf(await searchParams, now);
-  const summary = await spendSummary(db().db, view.period, now);
+  const [summary, { computeUsdPerHour }] = await Promise.all([spendSummary(db().db, view.period, now), loadSettings(db().db)]);
   const { total } = summary;
   return (
     <Page title="Spend" width="5xl">
@@ -40,8 +40,8 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         <Total label="Model spend" title="What the harnesses priced. Codex and Cursor report no price; their turns count in Tokens.">
           {total.model.usd === null ? "no price" : formatUsd(total.model.usd)}
         </Total>
-        <Total label="Compute estimate" title={`Up to $${SANDBOX_USD_PER_HOUR.toFixed(3)} an hour while a sandbox is awake. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`}>
-          {total.computeSeconds > 0 ? computePrice(total.computeSeconds) : "none"}
+        <Total label="Compute estimate" title={`Up to ${formatRate(computeUsdPerHour)} while a sandbox is awake, the compute rate on the Settings page. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`}>
+          {total.computeSeconds > 0 ? computePrice(total.computeSeconds, computeUsdPerHour) : "none"}
         </Total>
         <Total label="Tokens">{total.model.tokens === null ? "none" : formatTokens(totalTokens(total.model.tokens))}</Total>
         <Total label="Turns" title="Turns that ran and ended in the period. Not metered turns reported neither a price nor tokens.">

@@ -1,6 +1,6 @@
 "use client";
 
-import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
+import { COMPUTE_RATE_LIMIT, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardFooter } from "@/components/ui/card";
@@ -54,6 +54,11 @@ export function SettingsForm({ settings, connected }: { settings: WorkspaceSetti
               <FieldLabel htmlFor="maxRunning">Max running jobs</FieldLabel>
               <Input id="maxRunning" name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} required defaultValue={settings.maxRunning} className="w-32 tabular-nums" />
               <FieldDescription>Jobs past this many wait at queued until a running one ends. Lowering it stops no running job.</FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="computeUsdPerHour">Compute rate (USD an hour)</FieldLabel>
+              <Input id="computeUsdPerHour" name="computeUsdPerHour" type="number" inputMode="decimal" min={0} max={COMPUTE_RATE_LIMIT} step={0.001} required defaultValue={settings.computeUsdPerHour} className="w-32 tabular-nums" />
+              <FieldDescription>What one sandbox costs per hour awake. The compute estimate on every job and on Spend uses it, past jobs included. The default is Render&apos;s list price for a 1 CPU / 2 GB sandbox.</FieldDescription>
             </Field>
           </div>
         </CardPanel>

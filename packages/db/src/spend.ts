@@ -4,6 +4,7 @@ import { and, eq, gt, gte, inArray, isNotNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Queryable, Tx } from "./pool";
 import { CLOCK_TYPE_LIST, events, jobs, prunedJobs, prunedTurns, turns } from "./schema";
+import { loadSettings } from "./settings";
 import { attemptStream, jobStream, parseStream } from "./streams";
 
 export const sessionShareUsd = (alias: string) => {
@@ -122,5 +123,6 @@ async function readSpendSummary(db: Tx, { from, to }: Period, now: Date): Promis
       ...[...subjects].map(([job, subject]) => ({ ...subject, secondsInPeriod: awakeSeconds(jobAwake([...(clocks.get(job)?.values() ?? [])]), until, from.getTime()) })),
       ...prunedJobRows.map(({ awake, ...subject }) => ({ ...subject, secondsInPeriod: awakeSeconds(prunedAwakeOf(awake), until, from.getTime()) })),
     ],
+    (await loadSettings(db)).computeUsdPerHour,
   );
 }

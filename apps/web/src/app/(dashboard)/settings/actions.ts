@@ -11,8 +11,10 @@ export type SettingsState = { kind: "idle" } | { kind: "saved" } | { kind: "unch
 
 const RequestId = z.uuid();
 
+const numberOf = (value: FormDataEntryValue | null) => (typeof value === "string" && value.trim() !== "" ? Number(value) : Number.NaN);
+
 const settingsOf = (form: FormData) =>
-  WorkspaceSettings.safeParse({ defaultHarness: form.get("defaultHarness"), defaultModel: form.get("defaultModel") || null, maxRunning: Number(form.get("maxRunning")) });
+  WorkspaceSettings.safeParse({ defaultHarness: form.get("defaultHarness"), defaultModel: form.get("defaultModel") || null, maxRunning: numberOf(form.get("maxRunning")), computeUsdPerHour: numberOf(form.get("computeUsdPerHour")) });
 
 // The save already stands; a lost kick only leaves a waiting job for the reconcile cron.
 async function kickWaiting(maxRunning: number, requestId: string): Promise<void> {
@@ -31,8 +33,7 @@ export async function saveSettings(_previous: SettingsState, form: FormData): Pr
   if (!next.success) return { kind: "error", message: next.error.issues[0]?.message ?? "Those settings are not valid." };
   const result = await changeSettings(db().db, { next: next.data, by: owner.actor, requestId: requestId.data });
   if (result === "unchanged") return { kind: "unchanged" };
-  revalidatePath("/settings");
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   await kickWaiting(next.data.maxRunning, requestId.data);
   return { kind: "saved" };
 }

@@ -10,7 +10,7 @@ const signInScript = join(import.meta.dir, "../scripts/sign-in.ts");
 const HUBOT_STATE = join(RUN_DIR, "hubot.json");
 
 const rows = async (query: string) => (await $`${db} rows ${query}`.text()).trim();
-const settingsRow = () => rows("select default_harness || '|' || coalesce(default_model, '-') || '|' || max_running from settings");
+const settingsRow = () => rows("select default_harness || '|' || coalesce(default_model, '-') || '|' || max_running || '|' || compute_usd_per_hour from settings");
 const settingsFacts = async () => Number(await rows("select count(*) from events where stream = 'settings:workspace'"));
 
 async function signIn(who: string, out: string, invite: string): Promise<{ ok: boolean; output: string }> {
@@ -20,14 +20,15 @@ async function signIn(who: string, out: string, invite: string): Promise<{ ok: b
 }
 
 /** Starts from a fresh /settings, so no earlier save's message is read as this one's. */
-async function save(owner: Dashboard, values: { harness?: string; model?: string; maxRunning?: string; noBrowserLimits?: boolean }): Promise<string> {
+async function save(owner: Dashboard, values: { harness?: string; model?: string; maxRunning?: string; rate?: string; noBrowserLimits?: boolean }): Promise<string> {
   const { page } = owner;
   await page.goto("/settings");
-  if (values.noBrowserLimits) await page.getByRole("spinbutton", { name: "Max running jobs" }).evaluate((input) => input.removeAttribute("min"));
+  if (values.noBrowserLimits) for (const name of ["Max running jobs", "Compute rate (USD an hour)"]) await page.getByRole("spinbutton", { name }).evaluate((input) => input.removeAttribute("min"));
   const form = page.getByRole("form", { name: "Settings" });
   if (values.harness !== undefined) await form.getByRole("combobox", { name: "Default harness" }).selectOption(values.harness);
   if (values.model !== undefined) await form.getByRole("combobox", { name: "Default model" }).selectOption(values.model);
   if (values.maxRunning !== undefined) await form.getByRole("spinbutton", { name: "Max running jobs" }).fill(values.maxRunning);
+  if (values.rate !== undefined) await form.getByRole("spinbutton", { name: "Compute rate (USD an hour)" }).fill(values.rate);
   await form.getByRole("button", { name: "Save" }).click();
   const outcome = form.locator("[role=status]:not(svg), [role=alert]");
   await outcome.waitFor();
@@ -44,7 +45,7 @@ let member: Dashboard | undefined;
 try {
   const { page } = owner;
   const before = await settingsRow();
-  expect(before === "claude|-|3", "up.sh's db:migrate created the row from FACTORY_MAX_RUNNING_JOBS=3", { before });
+  expect(before === "claude|-|3|0.158", "up.sh's db:migrate created the row from FACTORY_MAX_RUNNING_JOBS=3 and the default rate", { before });
   const factsBefore = await settingsFacts();
 
   await page.goto("/");
@@ -60,7 +61,7 @@ try {
   const cap = await page.getByRole("spinbutton", { name: "Max running jobs" }).inputValue();
   expect(cap === "2", "after the save the form still shows the saved cap", { cap });
   await owner.capture("02-settings-saved", "main");
-  expect((await settingsRow()) === "claude|claude-sonnet-5-5|2", "the row holds the new model and cap", { row: await settingsRow() });
+  expect((await settingsRow()) === "claude|claude-sonnet-5-5|2|0.158", "the row holds the new model and cap", { row: await settingsRow() });
   const fact = await rows("select payload->'changes' from events where stream = 'settings:workspace' order by seq desc limit 1");
   expect((await settingsFacts()) === factsBefore + 1, "the save appended one settings.changed");
   expect(
@@ -76,7 +77,20 @@ try {
   const refused = await save(owner, { maxRunning: "0", noBrowserLimits: true });
   expect(refused === "At least one job must be able to run.", "a cap of 0 is refused by the server with a reason", { refused });
   await owner.capture("03-settings-refused", "main");
-  expect((await settingsRow()) === "claude|claude-sonnet-5-5|2", "the refused save left the row as it was");
+  expect((await settingsRow()) === "claude|claude-sonnet-5-5|2|0.158", "the refused save left the row as it was");
+
+  const rated = await save(owner, { rate: "0.316" });
+  expect(rated === "Saved.", "saving a new compute rate says Saved.", { rated });
+  await owner.capture("03b-settings-rate-saved", "main");
+  expect((await settingsRow()) === "claude|claude-sonnet-5-5|2|0.316", "the row holds the new rate", { row: await settingsRow() });
+  const rateFact = await rows("select payload->'changes' from events where stream = 'settings:workspace' order by seq desc limit 1");
+  expect(Bun.deepEquals(JSON.parse(rateFact), { compute_usd_per_hour: { from: 0.158, to: 0.316 } }), "settings.changed names only the rate", { rateFact });
+  await page.goto("/spend");
+  const estimate = await page.locator('[title*="while a sandbox is awake"]').first().getAttribute("title");
+  expect(estimate?.includes("$0.316/h") === true, "/spend prices compute at the saved rate", { estimate });
+  await owner.capture("03c-spend-at-new-rate", "main");
+  const negative = await save(owner, { rate: "-1", noBrowserLimits: true });
+  expect(negative === "The compute rate cannot be negative.", "a negative rate is refused by the server with a reason", { negative });
 
   await page.goto("/");
   const harness = await page.getByRole("combobox", { name: "Harness" }).inputValue();
@@ -89,6 +103,7 @@ try {
   const line = (await activity.innerText()).split("\n");
   expect(line.some((row) => row.startsWith("octocat changed the settings")), "activity shows octocat changed the settings");
   expect(line.some((row) => row.includes("Default model: Harness default → Sonnet 5.5; Max running jobs: 3 → 2")), "the activity row says what changed");
+  expect(line.some((row) => row.includes("Compute rate: $0.158/h → $0.316/h")), "the rate change has its own activity row");
   await owner.capture("05-activity", "main");
 
   await page.goto("/members");
@@ -105,8 +120,8 @@ try {
   expect(response?.status() === 404, "/settings answers 404 to a member", { status: response?.status() });
   await member.capture("06-member-settings-404");
 
-  await save(owner, { model: "", maxRunning: "3" });
-  expect((await settingsRow()) === "claude|-|3", "the check puts the defaults back for later checks");
+  await save(owner, { model: "", maxRunning: "3", rate: "0.158" });
+  expect((await settingsRow()) === "claude|-|3|0.158", "the check puts the defaults back for later checks");
 
   await page.goto("/members");
   const seat = page.getByRole("table", { name: "Members" }).locator('tr[data-login="hubot"]');
