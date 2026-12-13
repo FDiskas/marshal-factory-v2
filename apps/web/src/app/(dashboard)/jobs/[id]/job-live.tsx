@@ -56,13 +56,14 @@ function useTab(initial: JobTab): [JobTab, (tab: JobTab) => void] {
 const PAGE_FRAME = "mx-auto flex w-full max-w-3xl flex-col px-4 py-8";
 /** The review spans the page and sticks its toolbar and tree under the page header (h-11) and above the footer (h-10). */
 const DIFF_FRAME = "flex w-full flex-col [--review-bottom:2.5rem] [--review-top:2.75rem]";
+const TIMELINE_FRAME = "flex w-full flex-col";
 
 export function JobLive({ job, initial, initialTab, readAt }: { job: string; initial: JobView; initialTab: JobTab; readAt: number }) {
   const { view, status, lastInitialKey, loadOlder } = useJobFeed(job, initial);
   const [tab, setTab] = useTab(initialTab);
   useFollowBottom(view.items.at(-1)?.key ?? "", tab === "timeline");
   return (
-    <div className={tab === "diff" ? DIFF_FRAME : PAGE_FRAME}>
+    <div className={tab === "diff" ? DIFF_FRAME : tab === "timeline" ? TIMELINE_FRAME : PAGE_FRAME}>
       <JobDetail job={job} view={view} status={status} lastInitialKey={lastInitialKey} loadOlder={loadOlder} tab={tab} onTab={setTab} readAt={readAt} />
     </div>
   );
