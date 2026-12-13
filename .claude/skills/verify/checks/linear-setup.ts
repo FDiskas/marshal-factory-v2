@@ -27,7 +27,7 @@ async function settle(until: string) {
 }
 async function remainingCountsOnlyRequiredSteps() {
   const remaining = Number(await page.locator("[data-setup-remaining]").getAttribute("data-setup-remaining"));
-  const required = await page.locator('li[data-state="todo"]:not([data-step="linear"])').count();
+  const required = await page.locator('li[data-state="todo"]:not([data-optional])').count();
   return remaining === required;
 }
 async function save(fields: { apiKey?: string; defaultRepo?: string }) {
