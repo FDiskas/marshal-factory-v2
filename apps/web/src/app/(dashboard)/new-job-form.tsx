@@ -63,8 +63,11 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
     return () => window.removeEventListener("keydown", focusComposer);
   }, []);
 
+  // Safari fires the Enter that confirms an IME composition after compositionend, with isComposing false.
+  // Composition events, unlike keyCode 229, also leave a soft keyboard's plain Enter alone.
+  const composing = useRef(false);
   const submitOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || composing.current) return;
     event.preventDefault();
     if (pending) return;
     form.current?.requestSubmit();
@@ -92,6 +95,14 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
           value={task}
           onChange={(event) => setTask(event.target.value)}
           onKeyDown={submitOnEnter}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            setTimeout(() => {
+              composing.current = false;
+            }, 0);
+          }}
           aria-invalid={state.error ? true : undefined}
           aria-describedby={state.error ? "task-error" : undefined}
           placeholder="Add a /health route that returns the build's commit sha"

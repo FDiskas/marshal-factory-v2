@@ -110,3 +110,22 @@ test("Enter while a submit is pending does not submit again", async () => {
   await act(async () => {});
   expect(held.calls, "the presses during the pending submit queued nothing").toBe(1);
 });
+
+test("the Enter that ends a composition does not submit, and a plain Enter after it does, whatever its keyCode", async () => {
+  held = { calls: 0, release: () => {} };
+  render(<Composer />);
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setValue.call(task(), "日本語のタスク");
+    task().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    task().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    task().dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+  });
+  await press("Enter", task(), { keyCode: 229 });
+  expect(held.calls, "the confirming Enter right after compositionend is ignored").toBe(0);
+  await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  await press("Enter", task(), { keyCode: 229 });
+  expect(held.calls, "a later Enter submits even when the soft keyboard reports keyCode 229").toBe(1);
+});
