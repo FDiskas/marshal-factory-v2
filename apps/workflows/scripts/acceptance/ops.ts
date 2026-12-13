@@ -1,4 +1,4 @@
-import { JobId, Stage } from "@factory/core";
+import { JobId, Stage, TurnKind } from "@factory/core";
 import { Render } from "@renderinc/sdk";
 import { z } from "zod";
 import type { AnswerInput, ControlOpsInput, JobStateInput } from "../../src/ops/question";
@@ -22,6 +22,7 @@ const Turn = z.looseObject({
   id: z.string(),
   attempt: z.number().int(),
   n: z.number().int(),
+  kind: TurnKind,
   state: z.string(),
   outcome: z.string().nullable(),
   sessionId: z.string().nullable(),
@@ -46,7 +47,7 @@ export const OPS = {
     turns: z.array(Turn),
     controls: z.array(Control),
   }),
-  smokeAnswer: z.looseObject({ job: JobId, ...Intent }),
+  smokeAnswer: z.looseObject({ job: JobId, ...Intent, refusal: z.string().optional(), answer: z.looseObject({ questionId: z.string(), option: z.number().int().nullable(), text: z.string() }).optional() }),
   smokeControl: z.looseObject({ job: JobId, ...Intent }),
   smokeTakeover: z.looseObject({ job: JobId, ...Intent, driver: z.unknown().nullable() }),
   smokeCommand: z.looseObject({ job: JobId, id: z.string(), ok: z.boolean().optional(), command: CommandState }),
@@ -58,6 +59,7 @@ export type OpsOutput<T extends OpsTask> = z.output<(typeof OPS)[T]>;
 export type JobView = OpsOutput<"jobState">;
 export type CommandView = OpsOutput<"smokeCommand">;
 export type TakeoverView = OpsOutput<"smokeTakeover">;
+export type TurnView = JobView["turns"][number];
 
 export type RunTask = (task: string, args: unknown[]) => Promise<{ status: string; results?: unknown; error?: string }>;
 

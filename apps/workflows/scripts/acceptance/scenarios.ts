@@ -9,6 +9,8 @@ export const harnessPrompt = (harness: HarnessId) =>
 
 export const TAKEOVER_PROMPT = "Append one line to acceptance/takeover.md (create the file and its folder if missing) that says a takeover acceptance run passed. Change nothing else.";
 export const STEER_TEXT = "Also keep the line under 80 characters.";
+export const WAIT_RESUME_PROMPT =
+  'Before you change any file, ask the owner one question and wait for the answer: which word should go into acceptance/wait-resume.md, "alpha" or "beta"? Ask it by calling the report_stage tool with stage waiting and a question with exactly the two options alpha and beta, then end your turn. When the answer arrives, append one line with the chosen word to acceptance/wait-resume.md (create the file and its folder if missing). Ask nothing else and change nothing else.';
 export const BREAK_MAIN_PROMPT = `Create the file ${BREAK_MAIN} at the repo root with the single line "acceptance revert check". Change nothing else.`;
 
 const expect = (job: string, that: Expect[], within?: Duration): Step => ({ do: "expect", job, that, ...(within ? { within } : {}) });
@@ -57,6 +59,19 @@ export const SCENARIOS = {
       expect("job", [{ kind: "merged" }], "90m"),
       expect("job", [{ kind: "reverted" }], "75m"),
       { do: "expect", that: [{ kind: "file", path: BREAK_MAIN, present: false }], within: "5m" },
+      expect("job", [{ kind: "noDuplicates" }]),
+    ],
+  },
+  "wait-resume": {
+    gate: "live",
+    summary: "A job asks one question, waits 24 hours, and the answer resumes the same agent session to a merged PR.",
+    steps: [
+      { do: "start", as: "job", prompt: WAIT_RESUME_PROMPT },
+      expect("job", [{ kind: "questionOpen" }], "30m"),
+      { do: "park", for: "24h" },
+      { do: "answer", job: "job", text: "alpha" },
+      expect("job", [{ kind: "resumed" }], "30m"),
+      expect("job", [{ kind: "merged" }], "90m"),
       expect("job", [{ kind: "noDuplicates" }]),
     ],
   },

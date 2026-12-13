@@ -3,6 +3,7 @@ import { jobCommentMarker } from "@factory/github";
 import { check, needsOf, terminalMiss } from "./expect";
 import { JOB, jobView, pull, repo, snap } from "./fixtures.test-support";
 import type { Expect } from "./model";
+import type { TurnView } from "./ops";
 
 const BRANCH = "factory/d-qey73zrm";
 const BRANCH_A2 = "factory/d-qey73zrm-a2";
@@ -11,7 +12,7 @@ const byBot = (body: string) => ({ body, bot: true });
 const byHuman = (body: string) => ({ body, bot: false });
 const REVERT_BODY = "Main went red.\n\n<!-- factory:revert:mrg_1 -->";
 
-const turn = (n: number, state: string) => ({ id: `turn_${n}`, attempt: 1, n, state, outcome: null, sessionId: null, resumed: null });
+const turn = (n: number, state: string): TurnView => ({ id: `turn_${n}`, attempt: 1, n, kind: "start", state, outcome: null, sessionId: null, resumed: null });
 const ok = (that: Expect[], s: Parameters<typeof check>[1]) => expect(check(that, s)).toEqual([]);
 const misses = (that: Expect[], s: Parameters<typeof check>[1]) => check(that, s);
 
@@ -77,6 +78,18 @@ describe("each expectation", () => {
     expect(misses([{ kind: "reverted" }], snap({ job, repo: repo({ pulls: [original, pull({ number: 9, head: "x", title: 'Revert "Other" (#17)', body: REVERT_BODY, merged: true })] }) }))).toEqual([
       "PR #7 has 0 revert PRs, expected exactly one",
     ]);
+  });
+
+  test("resumed holds when the answer turn ran the asking turn's session and says it resumed", () => {
+    const asked = { ...turn(1, "ended"), sessionId: "ses_1" };
+    const answer = (over: Partial<TurnView> = {}): TurnView => ({ ...turn(2, "ended"), kind: "answer", sessionId: "ses_1", resumed: true, ...over });
+    const resumedIn = (turns: TurnView[]) => misses([{ kind: "resumed" }], snap({ job: jobView({ turns }) }));
+    expect(resumedIn([asked, answer()])).toEqual([]);
+    expect(resumedIn([asked, answer(), { ...turn(3, "ended"), kind: "ci_fix", sessionId: "ses_9" }])).toEqual([]);
+    expect(resumedIn([asked, answer({ sessionId: "ses_2" })])).toEqual(["answer turn 2 ran session ses_2, not ses_1 from turn 1"]);
+    expect(resumedIn([asked, answer({ resumed: false })])).toEqual(["answer turn 2 reports resumed false, expected true"]);
+    expect(resumedIn([asked, answer({ sessionId: null, resumed: null })])).toEqual(["answer turn 2 is ended and has no session yet"]);
+    expect(resumedIn([asked])).toEqual(["no turn has run since the question was answered"]);
   });
 
   test("file", () => {

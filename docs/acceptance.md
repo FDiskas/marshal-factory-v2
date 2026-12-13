@@ -10,14 +10,22 @@ The acceptance kit in `apps/workflows/scripts/acceptance/` runs most items. It s
 bun apps/workflows/scripts/acceptance/cli.ts list
 bun apps/workflows/scripts/acceptance/cli.ts run harnesses takeover revert --dry-run
 bun apps/workflows/scripts/acceptance/cli.ts run harnesses --i-understand-this-costs-money
+bun apps/workflows/scripts/acceptance/cli.ts resume --state acceptance-state.json --i-understand-this-costs-money
 ```
 
 - `--dry-run` prints each scenario's steps and calls nothing. It reads no secret and builds no client.
 - A live run refuses to start without `--i-understand-this-costs-money`.
 - `--local` runs against the disposable local factory from the [verify skill](../.claude/skills/verify/SKILL.md). Load `.verify/current/env` first. Locally a turn ends at `waiting`, because the scratch workspace has no GitHub remote, so combine `--local` with `--stop-after N` to stop before the first GitHub step.
 - `--deadline 330m` caps the whole run, and `--poll 30s` sets how often the kit reads `jobState`.
+- `--wait 1m` replaces the length of every park step. Use it to run a long wait in minutes.
+- `--state <file>` saves where the run is after each job starts and at each park. A scenario that parks runs alone when you pass `--state`.
+- `resume --state <file>` loads a saved state and goes on from the next step with the same jobs. It takes the same options as `run`. With `--dry-run` it prints the steps that are left and calls nothing.
 - A failed read of `jobState`, a command, or GitHub is retried 3 times with backoff before it counts. Inside a step's wait window the kit keeps polling after that. A one-shot check fails with `read failed 3 times`, which is a read error and not an unmet expectation.
 - The kit exits 0 when every scenario passed, 1 when one failed, and 2 for a usage error or a refused gate. A failure line names the step, the job, its last stage, and the expectation that did not hold.
+- A park sleeps in the same run only when its end, plus the time the steps after it need, comes before the run deadline. The steps after it need the sum of their `within` windows, and at least 5 minutes.
+- The kit exits 3 when a park does not fit. It saves the state first and prints the resume time in a `PARK` line.
+- `resume` exits 75 under the same rule, when the park ends too late for the remaining steps before this run's deadline. Otherwise it sleeps until the park ends.
+- The kit saves the question id and a request id before it sends an answer. If the answer was recorded but its result was lost, `resume` sends the same answer again, and the factory's `already_answered` reply with the same answer counts as success.
 
 The GitHub workflow `.github/workflows/acceptance.yml` runs the same command. Start it from the Actions tab with **Run workflow**. Pick the scenarios, and clear **dry_run** for a live run. Two runs never overlap.
 
@@ -96,7 +104,34 @@ The scenario starts one job per harness. Each job adds one line to its own file,
 
 ## §9.4 Wait and resume
 
-The kit does not run this item yet. Run it by hand: start a job whose prompt makes the agent ask a question, wait 24 hours, answer with `smokeAnswer`, and read `jobState`. The next turn must have the same `sessionId` as the turn that asked, and `resumed: true`.
+The `wait-resume` scenario starts a job whose prompt makes the agent ask one question before it writes anything. The agent asks with the `report_stage` tool, at stage `waiting`, with the options `alpha` and `beta`. The kit checks that the question is open, parks for 24 hours, and answers with the text `alpha`. It answers with text and not an option, because the question the local factory asks has no options. It then checks that the answer turn runs the same agent session as the turn that asked, and that the job merges.
+
+The kit finds the answer turn as the latest turn of kind `answer` in `jobState`. The turn just before it asked the question. The check passes when both turns have the same non-null `sessionId` and the answer turn has `resumed: true`.
+
+**Run it locally.** Start the local factory from the verify skill and load `.verify/current/env`. Locally the first turn always ends at `waiting` with a question, and no job merges, so stop after step 5.
+
+```sh
+bun apps/workflows/scripts/acceptance/cli.ts run wait-resume --local --wait 1m --stop-after 5
+```
+
+To try a split run locally, give the park more time than the deadline. The first command exits 3. A `resume` before the park ends exits 75, and a `resume` after it passes.
+
+```sh
+bun apps/workflows/scripts/acceptance/cli.ts run wait-resume --local --wait 3m --deadline 1m --state wait.json --stop-after 5
+bun apps/workflows/scripts/acceptance/cli.ts resume --state wait.json --local --stop-after 5
+```
+
+**Run it in CI.** A GitHub job runs for at most 6 hours, so the 24-hour wait spans two runs.
+
+1. Start **Acceptance** with **Run workflow**. Set **scenarios** to `wait-resume` and clear **dry_run**. The run starts the job, sees the question, and parks. It saves `acceptance-state.json` as the artifact `acceptance-state` and succeeds with a notice that names its run id.
+2. After 24 hours, start **Acceptance** again with **resume_from** set to that run id. The run downloads the state, answers the question, and waits for the merge.
+3. If the second run starts too early, it succeeds with a notice and saves the state again. Start a third run later with **resume_from** set to the second run's id.
+
+The artifact is kept for 7 days, so resume within that time.
+
+- **Cost.** One small job. The sandbox suspends after 15 idle minutes, so the wait costs almost nothing. The answer starts one more turn in the same sandbox.
+- **Time.** 24 hours of waiting, plus about 30 to 60 minutes of work across both runs.
+- **Pass.** The question opens within 30 minutes. After the answer, the answer turn has the same `sessionId` as the turn that asked and `resumed: true` within 30 minutes. The job reaches `merged` with its PR merged on GitHub, and nothing is duplicated.
 
 ## §9.5 Takeover
 

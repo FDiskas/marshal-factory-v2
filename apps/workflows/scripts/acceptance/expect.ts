@@ -3,7 +3,7 @@ import { jobKeyOf } from "@factory/db";
 import { jobCommentMarker } from "@factory/github";
 import { type PullView, REVERT_MARKER_PREFIX, type RepoQuery, type RepoSnapshot } from "./github";
 import type { Expect, ExpectKind } from "./model";
-import type { CommandView, JobView, TakeoverView } from "./ops";
+import type { CommandView, JobView, TakeoverView, TurnView } from "./ops";
 
 export interface Snapshot {
   job: JobView | null;
@@ -63,6 +63,20 @@ function duplicates(job: JobView, repo: RepoSnapshot): string[] {
       const reverts = repo.pulls.filter(isRevertOf(p.number));
       return reverts.length > 1 ? [`PR #${p.number} has ${reverts.length} revert PRs: ${list(reverts)}`] : [];
     }),
+  ];
+}
+
+function resumed(job: JobView): string[] {
+  const at = job.turns.findLastIndex((t) => t.kind === "answer");
+  if (at === -1) return ["no turn has run since the question was answered"];
+  const asked = job.turns[at - 1];
+  const answer = job.turns[at] as TurnView;
+  if (!asked) return [`answer turn ${answer.n} has no turn before it that asked`];
+  if (asked.sessionId === null) return [`turn ${asked.n}, which asked, has no session id`];
+  if (answer.sessionId === null) return [`answer turn ${answer.n} is ${answer.state} and has no session yet`];
+  return [
+    ...(answer.sessionId === asked.sessionId ? [] : [`answer turn ${answer.n} ran session ${answer.sessionId}, not ${asked.sessionId} from turn ${asked.n}`]),
+    ...(answer.resumed === true ? [] : [`answer turn ${answer.n} reports resumed ${answer.resumed}, expected true`]),
   ];
 }
 
@@ -126,6 +140,7 @@ export const EXPECT: { [K in ExpectKind]: { needs: Needs; check: Check<K> } } = 
       }),
   },
   noDuplicates: { needs: { job: true, heads: true, reverts: true }, check: (_, s) => withRepo(s, duplicates) },
+  resumed: { needs: JOB, check: (_, s) => withJob(s, resumed) },
   file: {
     needs: { job: false, heads: false, reverts: false },
     check: (e, s) => {

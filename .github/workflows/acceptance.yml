@@ -11,6 +11,10 @@ on:
         description: Print the plan and call nothing
         type: boolean
         default: true
+      resume_from:
+        description: Run id of a parked run to resume from its saved state. Leave empty to start fresh.
+        type: string
+        default: ""
   schedule:
     - cron: "17 3 * * *"
 
@@ -46,19 +50,58 @@ jobs:
        (github.event_name == 'schedule' && vars.ACCEPTANCE_NIGHTLY == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - name: Download the parked run's state
+        if: github.event_name == 'workflow_dispatch' && inputs.resume_from != ''
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: acceptance-state
+          run-id: ${{ inputs.resume_from }}
+          github-token: ${{ github.token }}
       - name: Run the scenarios against the deployed factory
         env:
+          RESUME_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_from || '' }}
           SCENARIOS: ${{ github.event_name == 'schedule' && (vars.ACCEPTANCE_NIGHTLY_SCENARIOS || 'harnesses') || inputs.scenarios }}
           RENDER_API_KEY: ${{ secrets.ACCEPTANCE_RENDER_API_KEY }}
           ACCEPTANCE_GITHUB_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
           ACCEPTANCE_REPO: ${{ vars.ACCEPTANCE_REPO }}
           FACTORY_WORKFLOW_SLUG: ${{ vars.FACTORY_WORKFLOW_SLUG }}
         run: |
-          read -ra names <<< "$SCENARIOS"
-          bun apps/workflows/scripts/acceptance/cli.ts run "${names[@]}" --deadline 330m --i-understand-this-costs-money
+          set +e
+          if [ -n "$RESUME_FROM" ]; then
+            bun apps/workflows/scripts/acceptance/cli.ts resume --state acceptance-state.json --deadline 330m --i-understand-this-costs-money
+          else
+            read -ra names <<< "$SCENARIOS"
+            bun apps/workflows/scripts/acceptance/cli.ts run "${names[@]}" --state acceptance-state.json --deadline 330m --i-understand-this-costs-money
+          fi
+          code=$?
+          set -e
+          case "$code" in
+            3)
+              echo "::notice title=Acceptance parked::A scenario parked. After the resume time in the PARK line, run this workflow again with resume_from=$GITHUB_RUN_ID."
+              exit 0
+              ;;
+            75)
+              echo "::notice title=Acceptance not due yet::The parked scenario is not due. After the resume time printed above, run this workflow again with resume_from=$GITHUB_RUN_ID."
+              exit 0
+              ;;
+            *)
+              exit "$code"
+              ;;
+          esac
+      - name: Upload the run state
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: acceptance-state
+          path: acceptance-state.json
+          retention-days: 7
+          if-no-files-found: ignore
