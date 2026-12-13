@@ -1,6 +1,6 @@
 import { boardCard, inboxItemOf, type Principal, slackSyncKey } from "@factory/core";
 import { type IntentRefusal, loadBoardRow, pressSlackMessage, slackMessageById, submitIntent } from "@factory/db";
-import { ephemeral, pendingText, pressRequestId, renderNotice, type SlackPress, slackIntent, type SlackReply } from "@factory/sources";
+import { ephemeral, pendingText, pressRequestId, renderNotice, renderResolved, type SlackPress, slackIntent, type SlackReply } from "@factory/sources";
 import { dismissMessage, NO_TEXT, retryJobMessage } from "../jobs/refusals";
 import { type Acting, log, type SlackDeps } from "./context";
 
@@ -47,8 +47,19 @@ export async function actOnNotice(deps: SlackDeps, me: Principal, request: Act, 
     const result = await submitIntent(deps.db, deps.tasks, me, row.job, built.intent);
     say("slack press", { action: request.press.action, job: row.job, ok: result.ok });
     if (!result.ok) return answer(ephemeral(refusalText(request.press, result)));
-    const pending = pendingText(request.press, me.login);
-    if (await pressSlackMessage(deps.db, row.id, now)) await answer({ replace_original: true, ...renderNotice(item, { baseUrl: deps.baseUrl }, { kind: "pending", text: pending }) });
+    if (await pressSlackMessage(deps.db, row.id, now)) {
+      const facts = { baseUrl: deps.baseUrl };
+      const pending = renderNotice(item, facts, { kind: "pending", text: pendingText(request.press, me.login) });
+      const current = async () => {
+        const latest = await slackMessageById(deps.db, row.id);
+        if (latest?.state === "open") return pending;
+        return latest?.state === "resolved" && latest.resolution !== null ? renderResolved(latest, card, latest.resolution, facts) : null;
+      };
+      const shown = await current();
+      if (shown) await answer({ replace_original: true, ...shown });
+      const after = shown === pending ? await current() : null;
+      if (after && after !== pending) await answer({ replace_original: true, ...after });
+    }
     await kick(deps, request.triggerId);
   } catch (error) {
     say("a slack press failed", { action: request.press.action, error: String(error) });

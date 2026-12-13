@@ -17,7 +17,7 @@ import {
   seedRepo,
 } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
-import { inboxActionId, pressRequestId, slackNoticeOf, slackRowId } from "@factory/sources";
+import { inboxActionId, NO_LONGER_NEEDED, pressRequestId, slackNoticeOf, slackRowId } from "@factory/sources";
 import { describeDb, FakeSlack, freshDatabase, NO_LIMIT, started, type TestDatabase, triggerId } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
@@ -70,10 +70,10 @@ describeDb("acting on slack notifications", () => {
     slack.responses.length = 0;
   });
 
-  async function press(user: string, rowId: string, action: InboxAction, input: { option?: number; text?: string } = {}, trigger = triggerId()) {
+  async function press(user: string, rowId: string, action: InboxAction, input: { option?: number; text?: string } = {}, trigger = triggerId(), fetch: SlackDeps["fetch"] = (url, init) => slack.fetch(url, init)) {
     const tasks = recordingTasks();
     const deferred: Promise<void>[] = [];
-    const deps: SlackDeps = { db: pg.db, tasks: async () => tasks, signingSecret: async () => slack.signingSecret, baseUrl: "https://factory.example", afterResponse: (work) => void deferred.push(work()), fetch: (url, init) => slack.fetch(url, init), log: () => {} };
+    const deps: SlackDeps = { db: pg.db, tasks: async () => tasks, signingSecret: async () => slack.signingSecret, baseUrl: "https://factory.example", afterResponse: (work) => void deferred.push(work()), fetch, log: () => {} };
     const typed = input.text !== undefined;
     const request = slack.blockAction(
       user,
@@ -204,6 +204,20 @@ describeDb("acting on slack notifications", () => {
     await pg.db.update(schema.slackMessages).set({ state: "resolved" }).where(eq(schema.slackMessages.id, other.rowId));
     const late = await press(OWNER, other.rowId, "answer", { option: 0 });
     expect(late.reply).toMatchObject({ response_type: "ephemeral", text: expect.stringContaining("already settled") });
+  });
+
+  test("a message a sync resolves while the press replies ends on the resolution, not the pending line", async () => {
+    const { rowId } = await question();
+    const resolvedMeanwhile: SlackDeps["fetch"] = async (url, init) => {
+      if (String(url).includes("hooks.slack.com") && (await slackMessageById(pg.db, rowId))?.state === "open") {
+        await pg.db.update(schema.slackMessages).set({ state: "resolved", resolution: NO_LONGER_NEEDED }).where(eq(schema.slackMessages.id, rowId));
+      }
+      return slack.fetch(url, init);
+    };
+    const { reply } = await press(OWNER, rowId, "answer", { option: 0 }, triggerId(), resolvedMeanwhile);
+    expect(reply).toMatchObject({ replace_original: true });
+    expect(JSON.stringify(reply)).toContain(NO_LONGER_NEEDED);
+    expect(JSON.stringify(reply)).not.toContain("Answered by");
   });
 
   test("a press while the message is still being posted records nothing and asks to press again", async () => {
