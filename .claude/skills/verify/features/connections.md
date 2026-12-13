@@ -4,7 +4,7 @@ The Harnesses settings page (`/settings/harnesses`) lists the harnesses a job ca
 
 ## Sub-features
 
-- `conn-list` shows Claude Code as `Server key` until it has a connection, and Codex, Cursor and Grok Build as `Not connected`. Every card that offers a subscription shows the licence notice (`[data-subscription-terms]`). Local.
+- `conn-list` shows Claude Code as running on the factory's server key (`[data-server-key]` in its status line) until it has a connection, and Codex, Cursor and Grok Build as `Not connected`. Every card that offers a subscription shows the licence notice (`[data-subscription-terms]`). Local.
 - `conn-token` saves a Claude setup token, refuses an API key pasted in its place, and shows `Subscription · token ending <last 4>`. A Claude job then records `credential: subscription` on `turn.started`, `cost_usd` null on `turn.ended`. The job page shows `Subscription`, and the turn, header, board card, the `/jobs` panel and `/spend` show its tokens or `not metered`, never a dollar amount. Local.
 - `conn-key` saves an API key and marks the provider connected. Local.
 - `conn-form` enables the harness in the job form's `Harness` combobox once its provider is connected. Local.
@@ -20,7 +20,7 @@ Preconditions:
 
 - Baseline from the README.
 
-- **List.** Open `/settings/harnesses`. The Claude card (`[data-harness="claude"]`) reads `Server key`, and each other provider reads `Not connected`.
+- **List.** Open `/settings/harnesses`. The Claude card (`[data-harness="claude"]`) has `[data-server-key]` in its status line, and each other provider reads `Not connected`. A connected card shows `Saved <time>` and `Disconnect` in its footer.
 - **Token.** In the Claude card fill `#claude-setup-token` with `sk-ant-oat01-` plus at least 20 characters and click `Save` in `form[data-credential-form="setup_token"]`. A status reads `Claude Code subscription token saved.`, and the card has `data-connected="subscription"`. A pasted `sk-ant-api…` value is refused with `That is an Anthropic API key.`
 - **Save a key.** Fill the `API key` textbox in the Codex section (placeholder `Codex API key`) with a fake value, and click the `Save` button in the same form. A status reads `Codex API key saved.`, and the section reads `API key · key ending <last 4> Connected`.
 - **Form.** Open `/`. The `Harness` combobox lists `Codex` without `(not connected)`, and it is enabled.

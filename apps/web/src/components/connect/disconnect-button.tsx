@@ -17,7 +17,7 @@ import { disconnect } from "../../app/(dashboard)/settings/harnesses/actions";
 export function DisconnectButton({ provider, label }: { provider: ProviderId; label: string }) {
   return (
     <AlertDialog>
-      <AlertDialogTrigger render={<Button variant="outline" size="sm" />}>Disconnect</AlertDialogTrigger>
+      <AlertDialogTrigger render={<Button variant="destructive-outline" size="sm" />}>Disconnect</AlertDialogTrigger>
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>Disconnect {label}?</AlertDialogTitle>
@@ -26,7 +26,7 @@ export function DisconnectButton({ provider, label }: { provider: ProviderId; la
         <form action={disconnect}>
           <input type="hidden" name="provider" value={provider} />
           <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" />}>Keep it</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="ghost" />}>Keep it</AlertDialogClose>
             <Button type="submit" variant="destructive">
               Disconnect
             </Button>

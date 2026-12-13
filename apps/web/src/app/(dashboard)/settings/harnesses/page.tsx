@@ -2,6 +2,8 @@ import { HARNESSES, isLiveLogin, isLoginProviderId, PROVIDER_IDS } from "@factor
 import { latestLogins, listConnections } from "@factory/db";
 import { ProviderCard } from "@/components/connect/harness-card";
 import { LoginPoller } from "@/components/connect/login-panel";
+import { SettingsHeader } from "@/components/kit/settings";
+import { settingsSection } from "@/components/settings/sections";
 import { requireCan } from "../../../../principal";
 import { db } from "../../../../services";
 import { noticeOf } from "./result";
@@ -16,18 +18,21 @@ export default async function HarnessesPage({ searchParams }: { searchParams: Pr
   const connections = new Map(connectionRows.map((row) => [row.provider, row]));
   const logins = new Map(loginRows.map((row) => [row.provider, row]));
   const now = new Date();
+  const { label, description } = settingsSection("/settings/harnesses");
   return (
     <>
-      <p className="text-pretty text-muted-foreground text-sm">The harnesses a job can run on. Connect one with an API key or a subscription.</p>
-      {notice ? (
-        <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
-          {notice}
-        </p>
-      ) : null}
+      <SettingsHeader title={label} description={description} />
       <LoginPoller open={loginRows.some((login) => isLiveLogin(login, now))} />
-      {PROVIDER_IDS.map((id) => (
-        <ProviderCard key={id} spec={HARNESSES[id]} provider={id} connection={connections.get(id) ?? null} login={isLoginProviderId(id) ? (logins.get(id) ?? null) : null} now={now} />
-      ))}
+      <div className="flex flex-col gap-4">
+        {notice ? (
+          <p role="status" className="rounded-xl border bg-card px-4 py-3 text-sm">
+            {notice}
+          </p>
+        ) : null}
+        {PROVIDER_IDS.map((id) => (
+          <ProviderCard key={id} spec={HARNESSES[id]} provider={id} connection={connections.get(id) ?? null} login={isLoginProviderId(id) ? (logins.get(id) ?? null) : null} now={now} />
+        ))}
+      </div>
     </>
   );
 }

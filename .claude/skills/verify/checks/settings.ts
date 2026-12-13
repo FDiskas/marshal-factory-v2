@@ -123,10 +123,11 @@ try {
   expect((await settingsRow()) === "claude|-|3|0.158", "the check puts the defaults back for later checks");
 
   await page.goto("/settings/members");
-  const seat = page.getByRole("table", { name: "Members" }).locator('tr[data-login="hubot"]');
-  await seat.getByRole("button", { name: "Remove" }).click();
+  const seat = page.getByRole("region", { name: "Members" }).locator('li[data-login="hubot"]');
+  await seat.getByRole("button", { name: "Actions for hubot" }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
-  await page.getByRole("table", { name: "Members" }).locator('tr[data-login="hubot"][data-state="removed"]').waitFor();
+  await page.getByRole("region", { name: "Members" }).locator('li[data-login="hubot"][data-state="removed"]').waitFor();
 
   const rebuild = await $`${db} rebuild-check`.nothrow().quiet();
   await Bun.write(join(owner.evidence, "rebuild-check.txt"), `${rebuild.stdout}${rebuild.stderr}`);

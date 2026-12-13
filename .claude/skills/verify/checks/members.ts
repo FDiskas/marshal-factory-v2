@@ -35,14 +35,19 @@ const tokenOf = (link: string) => new URL(link).pathname.split("/").at(-1) ?? ""
 
 async function seatRow(owner: Dashboard, login: string) {
   await owner.page.goto("/settings/members");
-  return owner.page.getByRole("table", { name: "Members" }).locator(`tr[data-login="${login}"]`);
+  return owner.page.getByRole("region", { name: "Members" }).locator(`li[data-login="${login}"]`);
 }
 
 async function removeOnMembersPage(owner: Dashboard, login: string, button: "Remove" | "Revoke", step: string): Promise<void> {
   const row = await seatRow(owner, login);
-  await row.getByRole("button", { name: button }).click();
+  if (button === "Remove") {
+    await row.getByRole("button", { name: `Actions for ${login}` }).click();
+    await owner.page.getByRole("menuitem", { name: "Remove" }).click();
+  } else {
+    await row.getByRole("button", { name: button }).click();
+  }
   await owner.page.getByRole("alertdialog").getByRole("button", { name: button }).click();
-  await owner.page.getByRole("table", { name: "Members" }).locator(`tr[data-login="${login}"][data-state="removed"]`).waitFor();
+  await owner.page.getByRole("region", { name: "Members" }).locator(`li[data-login="${login}"][data-state="removed"]`).waitFor();
   await owner.capture(step, "main");
 }
 

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
-import { openDashboard, repoPill } from "../scripts/drive";
+import { openDashboard, repoPill, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const TURN_BUDGET_MS = 600_000;
@@ -53,11 +53,11 @@ const dashboard = await openDashboard("recipe-setup");
 const { page, note, capture } = dashboard;
 
 async function addRepo(repo: string, short: string) {
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Add ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} added.`).waitFor();
   const row = page.getByRole("list", { name: "Registered repositories" }).getByRole("listitem", { name: repo });
-  await reloadUntil(page, "/repos", row.getByText(`Recipe ${short}.`), `Recipe ${short}.`);
+  await reloadUntil(page, reposPath(repo), row.getByText(`Recipe ${short}.`), `Recipe ${short}.`);
 }
 
 async function startJob(repo: string, task: string): Promise<string> {
@@ -134,7 +134,7 @@ try {
   note({ step: "projections equal a replay", rebuildExit: rebuild.exitCode });
 
   for (const repo of Object.values(repos)) {
-    await page.goto("/repos");
+    await page.goto(reposPath(repo));
     await page.getByRole("button", { name: `Disable ${repo}` }).click();
     await page.getByRole("status").getByText(`${repo} disabled.`).waitFor();
   }

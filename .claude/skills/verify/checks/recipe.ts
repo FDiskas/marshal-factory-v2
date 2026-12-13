@@ -5,7 +5,7 @@ import { $ } from "bun";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
-import { openDashboard } from "../scripts/drive";
+import { openDashboard, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const db = join(import.meta.dir, "../scripts/db.sh");
@@ -31,7 +31,7 @@ const check = (ok: boolean, message: string) => {
 async function reloadUntil(page: Page, row: Locator, text: string, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    await page.goto("/repos");
+    await page.goto(reposPath(repo));
     if (await row.getByText(text).isVisible()) return;
     if (Date.now() > deadline) throw new Error(`${repo} never showed ${JSON.stringify(text)}; the row reads ${JSON.stringify(await row.textContent())}`);
     await Bun.sleep(1_000);
@@ -43,7 +43,7 @@ const dashboard = await openDashboard("recipe");
 const { page, note, capture } = dashboard;
 try {
   const first = served.github.refs.get(`${repo}#main`) ?? "";
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Add ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} added.`).waitFor();
   const row = page.getByRole("list", { name: "Registered repositories" }).getByRole("listitem", { name: repo });

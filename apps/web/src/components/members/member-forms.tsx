@@ -1,7 +1,7 @@
 "use client";
 
-import type { SeatState } from "@factory/core";
-import { CheckIcon, CopyIcon, UserPlusIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, EllipsisIcon, UserMinusIcon } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useActionState, useEffect, useId, useState } from "react";
 import {
   AlertDialog,
@@ -11,20 +11,23 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { FormError } from "@/components/form-error";
-import { SettingsRow, SettingsRows, settingsHelpId } from "@/components/kit/settings";
 import { Input } from "@/components/ui/input";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import { invite, type InviteState, remove, type RemoveState } from "../../app/(dashboard)/settings/members/actions";
 
-function useInvite() {
+const easeOut = [0.23, 1, 0.32, 1] as const;
+const press = "transition-[color,background-color,box-shadow,scale] duration-150 ease-out active:scale-[0.97]";
+
+function useInvite(onInvited?: () => void) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState(async (previous: InviteState, form: FormData) => {
     const next = await invite(previous, form);
     setRequestId(crypto.randomUUID());
+    if (next.kind === "invited") onInvited?.();
     return next;
   }, { kind: "idle" });
   return { requestId, state, action, pending };
@@ -32,6 +35,7 @@ function useInvite() {
 
 function InviteLink({ login, path, expiresAt }: { login: string; path: string; expiresAt: string }) {
   const [copied, setCopied] = useState(false);
+  const reduce = useReducedMotion();
   const link = new URL(path, window.location.origin).toString();
   useEffect(() => {
     if (!copied) return;
@@ -39,64 +43,84 @@ function InviteLink({ login, path, expiresAt }: { login: string; path: string; e
     return () => clearTimeout(timer);
   }, [copied]);
   return (
-    <div role="status" className="flex flex-col gap-1.5 rounded-lg border bg-muted/30 p-3 text-left" data-invite-for={login}>
-      <span className="text-sm font-medium">Send this link to {login}. It is shown only now.</span>
+    <motion.div
+      animate={{ opacity: 1, y: 0 }}
+      className="flex basis-full flex-col gap-2 rounded-xl border bg-card p-3 text-left"
+      data-invite-for={login}
+      initial={reduce ? false : { opacity: 0, y: 6 }}
+      role="status"
+      transition={{ duration: 0.2, ease: easeOut }}
+    >
+      <span className="font-medium text-sm">Send this link to {login}. It is shown only now.</span>
       <div className="flex gap-2">
         <Input readOnly value={link} aria-label={`Invite link for ${login}`} data-testid="invite-link" className="font-mono text-xs" onFocus={(e) => e.currentTarget.select()} />
         <Button
           type="button"
           variant="outline"
-          className="shrink-0"
+          className={cn(press, "min-w-24 shrink-0")}
           onClick={() => {
             void navigator.clipboard.writeText(link).then(() => setCopied(true));
           }}
         >
-          {copied ? <CheckIcon /> : <CopyIcon />}
+          {copied ? <CheckIcon className="text-success-foreground" /> : <CopyIcon />}
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <span className="text-xs text-muted-foreground">It admits the GitHub account {login} once, until {new Date(expiresAt).toLocaleString()}.</span>
-    </div>
+      <span className="text-muted-foreground text-xs">It admits the GitHub account {login} once, until {new Date(expiresAt).toLocaleString()}.</span>
+    </motion.div>
   );
 }
 
 export function InviteForm() {
   const id = useId();
-  const { requestId, state, action, pending } = useInvite();
+  const [login, setLogin] = useState("");
+  // Cleared on success, so a second click cannot re-invite the login and void the link shown only now.
+  const { requestId, state, action, pending } = useInvite(() => setLogin(""));
   return (
     <form action={action} className="flex flex-col gap-3" aria-label="Invite a member">
       <input type="hidden" name="requestId" value={requestId} />
-      <SettingsRows>
-        <SettingsRow label="GitHub login" htmlFor={id} help="Inviting a login that already has an open invite replaces its link." wide>
-          <div className="flex w-full flex-col gap-1.5">
-            <div className="flex gap-2">
-              <Input id={id} aria-describedby={settingsHelpId(id)} name="login" required autoComplete="off" spellCheck={false} placeholder="hubot" aria-invalid={state.kind === "error" ? true : undefined} />
-              <Button type="submit" disabled={pending} className="shrink-0">
-                {pending ? <Spinner /> : <UserPlusIcon />}
-                Invite
-              </Button>
-            </div>
-            {state.kind === "error" ? <FormError className="text-xs">{state.message}</FormError> : null}
-          </div>
-        </SettingsRow>
-      </SettingsRows>
+      <div className="flex flex-col gap-2 rounded-xl border bg-card p-3 sm:flex-row sm:items-start">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+          <Input
+            aria-describedby={state.kind === "error" ? `${id}-error` : undefined}
+            aria-invalid={state.kind === "error" ? true : undefined}
+            aria-label="GitHub login"
+            autoComplete="off"
+            name="login"
+            onChange={(event) => setLogin(event.target.value)}
+            placeholder="GitHub login, like hubot"
+            required
+            spellCheck={false}
+            value={login}
+          />
+          {state.kind === "error" ? (
+            <p className="px-0.5 text-destructive-foreground text-xs" id={`${id}-error`}>
+              {state.message}
+            </p>
+          ) : null}
+        </div>
+        <Button className={press} disabled={pending || !login.trim()} type="submit">
+          {pending ? <Spinner /> : null}
+          Invite
+        </Button>
+      </div>
       {state.kind === "invited" ? <InviteLink login={state.login} path={state.path} expiresAt={state.expiresAt} /> : null}
     </form>
   );
 }
 
-function NewLink({ login }: { login: string }) {
+export function NewLink({ login }: { login: string }) {
   const { requestId, state, action, pending } = useInvite();
   return (
     <form action={action} className="contents">
       <input type="hidden" name="login" value={login} />
       <input type="hidden" name="requestId" value={requestId} />
-      <Button type="submit" variant="outline" size="sm" disabled={pending}>
+      <Button type="submit" variant="outline" size="sm" className={cn(press, "min-w-[5.5rem]")} disabled={pending}>
         {pending ? <Spinner /> : null}
         New link
       </Button>
       {state.kind === "invited" ? <InviteLink login={state.login} path={state.path} expiresAt={state.expiresAt} /> : null}
-      {state.kind === "error" ? <p className="text-xs text-destructive-foreground">{state.message}</p> : null}
+      {state.kind === "error" ? <p className="basis-full text-destructive-foreground text-xs">{state.message}</p> : null}
     </form>
   );
 }
@@ -106,14 +130,13 @@ const REMOVE_COPY = {
   active: { button: "Remove", title: "Remove the member", body: "They are signed out now and cannot sign in again. Every job they drive is handed back to the agent." },
 } as const;
 
-function Remove({ login, state }: { login: string; state: keyof typeof REMOVE_COPY }) {
+function RemoveDialog({ login, state, open, onOpenChange }: { login: string; state: keyof typeof REMOVE_COPY; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [result, action, pending] = useActionState(remove, { kind: "idle" } as RemoveState);
+  const [result, action] = useActionState(remove, { kind: "idle" } as RemoveState);
   const copy = REMOVE_COPY[state];
   return (
     <>
-      <AlertDialog>
-        <AlertDialogTrigger render={<Button variant="outline" size="sm" disabled={pending} />}>{copy.button}</AlertDialogTrigger>
+      <AlertDialog onOpenChange={onOpenChange} open={open}>
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -121,11 +144,11 @@ function Remove({ login, state }: { login: string; state: keyof typeof REMOVE_CO
             </AlertDialogTitle>
             <AlertDialogDescription>{copy.body}</AlertDialogDescription>
           </AlertDialogHeader>
-          <form action={action}>
+          <form action={action} onSubmit={() => onOpenChange(false)}>
             <input type="hidden" name="login" value={login} />
             <input type="hidden" name="requestId" value={requestId} />
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="outline" />}>Keep</AlertDialogClose>
+              <AlertDialogClose render={<Button variant="ghost" />}>Keep</AlertDialogClose>
               <Button type="submit" variant="destructive">
                 {copy.button}
               </Button>
@@ -133,16 +156,66 @@ function Remove({ login, state }: { login: string; state: keyof typeof REMOVE_CO
           </form>
         </AlertDialogPopup>
       </AlertDialog>
-      {result.kind === "error" ? <p className="text-xs text-destructive-foreground">{result.message}</p> : null}
+      {result.kind === "error" ? <p className="basis-full text-destructive-foreground text-xs">{result.message}</p> : null}
     </>
   );
 }
 
-export function SeatActions({ login, state }: { login: string; state: SeatState }) {
+/** The ellipsis menu on a member's row. Its one item asks before it removes. */
+export function MemberMenu({ login }: { login: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <div className="flex flex-wrap items-center justify-end gap-2">
-      {state === "active" ? null : <NewLink login={login} />}
-      {state === "removed" ? null : <Remove login={login} state={state} />}
-    </div>
+    <>
+      <Menu>
+        <MenuTrigger render={<Button aria-label={`Actions for ${login}`} className={cn("col-start-2 row-start-1 justify-self-end sm:col-start-auto sm:row-start-auto", press)} size="icon-sm" variant="ghost" />}>
+          <EllipsisIcon />
+        </MenuTrigger>
+        <MenuPopup align="end" className="w-52">
+          <MenuItem onClick={() => setOpen(true)} variant="destructive">
+            <UserMinusIcon />
+            Remove
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
+      <RemoveDialog login={login} state="active" open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+export function RevokeButton({ login }: { login: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button className={press} onClick={() => setOpen(true)} size="sm" variant="ghost">
+        Revoke
+      </Button>
+      <RemoveDialog login={login} state="invited" open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+/** Fades rows in and out as seats move between lists after a server action. */
+export function SeatList({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <ul aria-label={label}>
+      <AnimatePresence initial={false}>{children}</AnimatePresence>
+    </ul>
+  );
+}
+
+export function SeatRow({ login, state, children }: { login: string; state: string; children: React.ReactNode }) {
+  const reduce = useReducedMotion();
+  return (
+    <motion.li
+      animate={{ opacity: 1, height: "auto" }}
+      className="overflow-hidden border-b last:border-b-0"
+      data-login={login}
+      data-state={state}
+      exit={{ opacity: 0, height: 0 }}
+      initial={reduce ? false : { opacity: 0, height: 0 }}
+      transition={reduce ? { duration: 0 } : { duration: 0.22, ease: easeOut }}
+    >
+      {children}
+    </motion.li>
   );
 }

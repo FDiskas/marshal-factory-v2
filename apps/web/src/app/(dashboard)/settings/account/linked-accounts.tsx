@@ -1,6 +1,7 @@
 import type { ConnectedSource } from "@factory/core";
 import { Button } from "@/components/ui/button";
-import { SettingsRows, SettingsSection } from "@/components/kit/settings";
+import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
+import { SettingsSection } from "@/components/kit/settings";
 import type { LinkOutcome } from "../../../../identity-links/link-flow";
 import type { LinkRow } from "../../../../identity-links/link-rows";
 import { disconnectIdentity, startLinking } from "./actions";
@@ -26,6 +27,12 @@ function statusOf({ provider, connection, link }: LinkRow): string {
   return connection === "linkable" ? "Not linked" : `Ask the owner to connect ${label}.`;
 }
 
+function toneOf({ connection, link }: LinkRow): ConnectionTone {
+  if (connection === "unavailable") return "failed";
+  if (link) return link.inConnectedWorkspace ? "on" : "partial";
+  return "off";
+}
+
 function ProviderForm({ action, provider, label, children }: { action: (form: FormData) => Promise<void>; provider: ConnectedSource; label: string; children: string }) {
   return (
     <form action={action}>
@@ -43,38 +50,32 @@ export function LinkedAccounts({ rows, notice }: { rows: LinkRow[]; notice: stri
     <div id="linked-accounts" className="scroll-mt-16">
       <SettingsSection title="Linked accounts" description="A linked account acts as you when you file, answer or act from that tool. It never signs you in to the factory.">
         {notice && (
-          <p role="status" className="rounded-lg border bg-muted/40 px-3 py-2 text-sm">
+          <p role="status" className="rounded-xl border bg-card px-4 py-3 text-sm">
             {notice}
           </p>
         )}
-        <SettingsRows>
-          <ul aria-label="Linked accounts" className="divide-y">
-            {rows.map((row) => {
-              const label = LABELS[row.provider];
-              const offerLink = row.connection === "linkable" && !row.link?.inConnectedWorkspace;
-              return (
-                <li key={row.provider} data-provider={row.provider} className="flex items-center justify-between gap-3 px-4 py-3">
-                  <div className="flex min-w-0 flex-col">
-                    <span className="font-medium text-sm">{label}</span>
-                    <span className="truncate text-muted-foreground text-xs">{statusOf(row)}</span>
-                  </div>
-                  <div className="flex gap-2">
-                    {offerLink && (
-                      <ProviderForm action={startLinking} provider={row.provider} label={`${row.link ? "Reconnect" : "Connect"} ${label}`}>
-                        {row.link ? "Reconnect" : `Connect ${label}`}
-                      </ProviderForm>
-                    )}
-                    {row.link && (
-                      <ProviderForm action={disconnectIdentity} provider={row.provider} label={`Disconnect ${label}`}>
-                        Disconnect
-                      </ProviderForm>
-                    )}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </SettingsRows>
+        <ul aria-label="Linked accounts" className="divide-y overflow-hidden rounded-2xl border bg-card shadow-xs/5">
+          {rows.map((row) => {
+            const label = LABELS[row.provider];
+            const offerLink = row.connection === "linkable" && !row.link?.inConnectedWorkspace;
+            return (
+              <li key={row.provider} data-provider={row.provider}>
+                <ConnectionHeader label={label} tone={toneOf(row)} status={statusOf(row)}>
+                  {offerLink && (
+                    <ProviderForm action={startLinking} provider={row.provider} label={`${row.link ? "Reconnect" : "Connect"} ${label}`}>
+                      {row.link ? "Reconnect" : `Connect ${label}`}
+                    </ProviderForm>
+                  )}
+                  {row.link && (
+                    <ProviderForm action={disconnectIdentity} provider={row.provider} label={`Disconnect ${label}`}>
+                      Disconnect
+                    </ProviderForm>
+                  )}
+                </ConnectionHeader>
+              </li>
+            );
+          })}
+        </ul>
       </SettingsSection>
     </div>
   );

@@ -3,6 +3,7 @@
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
@@ -35,8 +36,8 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
     startTransition(() => action(form));
   };
   return (
-    <form onSubmit={submit} aria-label={`Policy of ${repo}`} className="mt-2 flex flex-col gap-3 rounded-lg border p-3">
-      <h3 className="text-sm font-medium">Policy</h3>
+    <form onSubmit={submit} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
+      <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
       <input type="hidden" name="requestId" value={requestId} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -84,8 +85,15 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
           <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={policy.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
           <div className="flex flex-1 flex-col gap-0.5 leading-snug">
             <FieldLabel htmlFor={`${id}-bugbot`}>Require Bugbot review</FieldLabel>
-            <FieldDescription>
-              Holds the factory&apos;s own merge until Bugbot reviews the latest commit. Your Merge is never held and shows a warning instead. If Bugbot never reviews a pull request, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
+            {/* A div, not the default paragraph: the Learn more trigger is a button. */}
+            <FieldDescription render={<div />}>
+              Holds the factory&apos;s own merge until Bugbot reviews the latest commit.{" "}
+              <Collapsible render={<span />}>
+                <CollapsibleTrigger type="button" className="cursor-pointer rounded-sm underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-panel-open:hidden">Learn more</CollapsibleTrigger>
+                <CollapsiblePanel render={<span />} className="block">
+                  Your Merge is never held and shows a warning instead. If Bugbot never reviews a pull request, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
+                </CollapsiblePanel>
+              </Collapsible>
             </FieldDescription>
           </div>
         </Field>
@@ -97,7 +105,7 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
             {STATUS[state.kind]}
           </span>
         ) : null}
-        <Button type="submit" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
+        <Button type="submit" variant="outline" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
           {pending ? <Spinner /> : null}
           Save
         </Button>

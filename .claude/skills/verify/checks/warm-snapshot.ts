@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Locator, Page } from "playwright";
-import { openDashboard } from "../scripts/drive";
+import { openDashboard, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const db = join(import.meta.dir, "../scripts/db.sh");
@@ -35,7 +35,7 @@ const check = (ok: boolean, message: string) => {
 async function reloadUntil(page: Page, region: Locator, text: string, timeoutMs = 60_000) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
-    await page.goto("/repos");
+    await page.goto(reposPath(repo));
     if (await region.getByText(text).isVisible()) return;
     if (Date.now() > deadline) throw new Error(`${repo} never showed ${JSON.stringify(text)}; it reads ${JSON.stringify(await region.textContent())}`);
     await Bun.sleep(1_000);
@@ -54,7 +54,7 @@ const served = await serveFakeGitHub({ [repo]: { installation: 7, files: { "READ
 const dashboard = await openDashboard("warm-snapshot");
 const { page, note, capture } = dashboard;
 try {
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Add ${repo}` }).click();
   await page.getByRole("status").getByText(`${repo} added.`).waitFor();
   const row = page.getByRole("list", { name: "Registered repositories" }).getByRole("listitem", { name: repo });
@@ -120,7 +120,7 @@ try {
   const refused = `${after - before} new refusal(s) after ${before}`;
   check((await rows(`select count(*) from warm_snapshots where repo = '${repo}'`)) === "3", "the local build wrote a row; it should refuse before claiming");
   note({ step: "Rebuild started buildWarmSnapshot, which refuses locally before writing a row", log: refused.slice(0, 300) });
-  await page.goto("/repos");
+  await page.goto(reposPath(repo));
   await page.getByRole("button", { name: `Disable ${repo}` }).click();
   await row.getByText("Disabled").waitFor();
   note({ step: "disabled the repo so the New job form keeps one default for later checks" });

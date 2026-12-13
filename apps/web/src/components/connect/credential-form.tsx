@@ -1,39 +1,59 @@
 "use client";
 
 import type { ProviderId } from "@factory/core";
-import { useActionState } from "react";
-import { Button } from "@/components/ui/button";
+import { KeyRoundIcon, TicketIcon } from "lucide-react";
+import { useActionState, useId } from "react";
 import { FormError } from "@/components/form-error";
-import { SettingsRow, settingsHelpId } from "@/components/kit/settings";
-import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
 import { saveApiKey, saveSetupToken } from "../../app/(dashboard)/settings/harnesses/actions";
 
+const press = "transition-[scale,box-shadow,background-color] duration-150 ease-out active:scale-[0.97]";
+
 const FORMS = {
-  api_key: { action: saveApiKey, field: "apiKey", slug: "api-key", label: "API key", replacing: "Replace with an API key", placeholder: (label: string) => `${label} API key`, help: "Sealed when saved and never shown again." },
+  api_key: { action: saveApiKey, field: "apiKey", slug: "api-key", icon: KeyRoundIcon, label: "API key", replacing: "Replace with an API key", placeholder: (label: string) => `${label} API key`, note: "Sealed, never shown again", help: null },
   setup_token: {
     action: saveSetupToken,
     field: "token",
     slug: "setup-token",
+    icon: TicketIcon,
     label: "Subscription token",
     replacing: "Replace with a subscription token",
     placeholder: () => "sk-ant-oat01-…",
-    help: "Run claude setup-token on your own machine and paste the token it prints.",
+    note: "Sealed, never shown again",
+    help: (
+      <>
+        Run <span className="font-mono">claude setup-token</span> on your own machine and paste the token it prints.
+      </>
+    ),
   },
 } as const;
 
+/** One credential field in a connection card: label and a quiet note above, the sealed input and Save below. */
 export function CredentialForm({ kind, provider, label, replacing }: { kind: keyof typeof FORMS; provider: ProviderId; label: string; replacing: boolean }) {
   const form = FORMS[kind];
   const [state, action, pending] = useActionState(form.action, { error: null });
   const id = `${provider}-${form.slug}`;
+  const helpId = useId();
+  const Icon = form.icon;
   return (
-    <SettingsRow label={replacing ? form.replacing : form.label} htmlFor={id} help={form.help} wide>
-      <form action={action} data-credential-form={kind} className="flex w-full flex-col gap-1.5">
-        <input type="hidden" name="provider" value={provider} />
-        <div className="flex gap-2">
-          <Input
+    <form action={action} data-credential-form={kind} className="flex flex-col gap-2">
+      <input type="hidden" name="provider" value={provider} />
+      <div className="flex items-baseline justify-between gap-2">
+        <label className="font-medium text-sm" htmlFor={id}>
+          {replacing ? form.replacing : form.label}
+        </label>
+        <span className="text-muted-foreground text-xs">{form.note}</span>
+      </div>
+      <div className="flex gap-2">
+        <InputGroup>
+          <InputGroupAddon>
+            <Icon />
+          </InputGroupAddon>
+          <InputGroupInput
             id={id}
-            aria-describedby={settingsHelpId(id)}
+            aria-describedby={form.help ? helpId : undefined}
             name={form.field}
             type="password"
             required
@@ -41,15 +61,15 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
             spellCheck={false}
             aria-invalid={state.error ? true : undefined}
             placeholder={form.placeholder(label)}
-            className="font-mono placeholder:font-sans"
+            className="font-mono text-[13px] placeholder:font-sans"
           />
-          <Button type="submit" disabled={pending} className="shrink-0">
-            {pending ? <Spinner /> : null}
-            Save
-          </Button>
-        </div>
-        {state.error ? <FormError className="text-xs">{state.error}</FormError> : null}
-      </form>
-    </SettingsRow>
+        </InputGroup>
+        <Button type="submit" variant="outline" disabled={pending} className={`${press} shrink-0`}>
+          {pending ? <Spinner /> : null}
+          Save
+        </Button>
+      </div>
+      {state.error ? <FormError className="text-xs">{state.error}</FormError> : form.help ? <p id={helpId} className="text-muted-foreground text-xs">{form.help}</p> : null}
+    </form>
   );
 }
