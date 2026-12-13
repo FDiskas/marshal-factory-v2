@@ -61,14 +61,14 @@ try {
   assert(archivedAt !== "", `the stopped job is archived: ${JSON.stringify(archivedRun)}`);
 
   await page.goto("/jobs?stage=archived");
-  const archivedRow = page.getByRole("table", { name: "Jobs" }).locator(`tr[data-job="${job}"]`);
+  const archivedRow = page.getByRole("region", { name: "Jobs" }).locator(`section[data-group=archived] li[data-job="${job}"]`);
   await archivedRow.waitFor();
   const archivedText = (await archivedRow.innerText()).replace(/\s+/g, " ");
   await capture("02-jobs-archived", "main");
   note({ step: "archived group", archivedText });
-  assert(/failed/i.test(archivedText) && archivedText.includes("archived"), `the archived group shows the job as failed and archived: ${archivedText}`);
+  assert(/failed/i.test(archivedText), `the archived group shows the job as failed: ${archivedText}`);
   await page.goto("/jobs?stage=failed");
-  assert((await page.locator(`tr[data-job="${job}"]`).count()) === 0, "the Failed group leaves the archived job out");
+  assert((await page.locator(`li[data-job="${job}"]`).count()) === 0, "the Failed group leaves the archived job out");
 
   const prunedRun = await runRetention(new Date(Date.now() + 100 * DAY));
   note({ step: "prune run", prunedRun });
@@ -76,7 +76,7 @@ try {
   assert(left === "0", `the job's events and row are gone: ${left}`);
 
   await page.goto("/jobs");
-  assert((await page.locator(`tr[data-job="${job}"]`).count()) === 0, "the jobs list leaves the pruned job out");
+  assert((await page.locator(`li[data-job="${job}"]`).count()) === 0, "the jobs list leaves the pruned job out");
   await page.goto(jobPage);
   await page.getByText(/Its timeline was deleted on/).waitFor();
   const summary = (await page.locator("main").innerText()).replace(/\s+/g, " ");

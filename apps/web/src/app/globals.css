@@ -61,6 +61,12 @@
   --color-stage-merged: var(--stage-merged);
   --color-stage-failed: var(--stage-failed);
 
+  --color-syntax-keyword: var(--syntax-keyword);
+  --color-syntax-string: var(--syntax-string);
+  --color-syntax-number: var(--syntax-number);
+  --color-syntax-type: var(--syntax-type);
+  --color-syntax-call: var(--syntax-call);
+
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -163,6 +169,12 @@
   --stage-waiting: var(--primary);
   --stage-merged: var(--success);
   --stage-failed: var(--destructive);
+
+  --syntax-keyword: var(--color-violet-700);
+  --syntax-string: var(--color-emerald-700);
+  --syntax-number: var(--color-amber-800);
+  --syntax-type: var(--color-sky-800);
+  --syntax-call: var(--color-blue-700);
 }
 
 .dark {
@@ -214,6 +226,12 @@
   --stage-implementing: var(--color-teal-400);
   --stage-verifying: var(--color-amber-400);
   --stage-pr: var(--color-indigo-400);
+
+  --syntax-keyword: var(--color-violet-300);
+  --syntax-string: var(--color-emerald-300);
+  --syntax-number: var(--color-amber-300);
+  --syntax-type: var(--color-sky-300);
+  --syntax-call: var(--color-blue-300);
 }
 
 @layer base {

@@ -9,7 +9,7 @@ The owner sets the factory-wide defaults on `/settings`: the default harness, th
 - `settings-save` writes the `settings` row and appends one `settings.changed` on the `settings:workspace` stream, naming only the changed settings as `from` and `to`. Local.
 - `settings-unchanged` says `Nothing changed.` and appends nothing when the form matches the row. Local.
 - `settings-refused` refuses a cap below 1 or above 50, and a model the harness does not offer, with a message, and writes nothing. Local, after removing the input's `min` so the browser lets the value through.
-- `settings-compute-rate` stores a new rate in `settings.compute_usd_per_hour`, names it in `settings.changed`, and every compute estimate (job pages, board cards, `/jobs`, `/spend`) prices at it. A negative rate or one above $10 is refused. Local.
+- `settings-compute-rate` stores a new rate in `settings.compute_usd_per_hour`, names it in `settings.changed`, and every compute estimate (job pages and the `/jobs` panel, board cards, `/spend`) prices at it. A negative rate or one above $10 is refused. Local.
 - `settings-new-job-preset` makes the New job form start on the default harness and model. Local.
 - `settings-issue-default` files an issue's job on the default harness and model. Not verifiable locally: issues come from GitHub. `packages/sources/src/intake.test.ts` covers it.
 - `settings-cap` holds a job at queued when the row's cap is reached. Covered by `packages/sources/src/intake.test.ts`; locally every turn replays the same recording, so a check would only restate that test.

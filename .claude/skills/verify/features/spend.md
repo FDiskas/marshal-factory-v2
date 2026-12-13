@@ -1,6 +1,6 @@
 # Spend
 
-Every place that shows spend shows the model spend and an estimate of the sandbox compute: the board card, the job page header, each attempt in the Attempts list, the end row of each turn in the timeline, the jobs list, and the `/spend` page. A turn shows its price, its tokens when the harness reports no price, or `not metered`. The compute estimate reads `~$0.16 compute`, or `<$0.01 compute` under a cent, and its title starts with `Estimate:`. The `/spend` page totals a period and breaks it down by agent, model and repository.
+Every place that shows spend shows the model spend and an estimate of the sandbox compute: the board card, the job page header, each attempt in the Attempts list, the end row of each turn in the timeline, and the `/spend` page. The jobs list leaves it to the side panel, which shows the job page header. A turn shows its price, its tokens when the harness reports no price, or `not metered`. The compute estimate reads `~$0.16 compute`, or `<$0.01 compute` under a cent, and its title starts with `Estimate:`. The `/spend` page totals a period and breaks it down by agent, model and repository.
 
 ## Sub-features
 

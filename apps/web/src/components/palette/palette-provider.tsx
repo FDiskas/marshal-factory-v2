@@ -6,30 +6,9 @@ import { useTheme } from "next-themes";
 import { type ReactNode, useMemo, useTransition } from "react";
 import { signOut } from "@/app/actions";
 import { useBoard } from "../../live/board-provider";
+import { focusComposer } from "./composer";
 import { actionItems, goToItems, jobItems, type PaletteAction } from "./items";
 import { PaletteLayers } from "./palette";
-
-const COMPOSER = "textarea[name=task]";
-const COMPOSER_WAIT_MS = 5000;
-
-/** Home renders the composer after the navigation commits, so watch for it instead of focusing right away. */
-function focusWhenPresent(selector: string) {
-  const focus = () => {
-    const element = document.querySelector<HTMLElement>(selector);
-    element?.focus();
-    return element !== null;
-  };
-  if (focus()) return;
-  const observer = new MutationObserver(() => {
-    if (focus()) stop();
-  });
-  const timer = window.setTimeout(() => stop(), COMPOSER_WAIT_MS);
-  const stop = () => {
-    observer.disconnect();
-    window.clearTimeout(timer);
-  };
-  observer.observe(document.body, { childList: true, subtree: true });
-}
 
 interface PaletteProviderProps {
   role: Role;
@@ -56,7 +35,7 @@ export function PaletteProvider({ role, setupDone, collapsed, onToggleSidebar, c
     switch (action) {
       case "new-job":
         if (pathname !== "/") router.push("/");
-        requestAnimationFrame(() => focusWhenPresent(COMPOSER));
+        requestAnimationFrame(focusComposer);
         return;
       case "toggle-theme":
         setTheme(dark ? "light" : "dark");
