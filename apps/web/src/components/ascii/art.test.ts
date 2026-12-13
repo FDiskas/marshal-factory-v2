@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { blockText, NOT_FOUND_MARK, WORDMARK } from "./art";
-import { COMET_CELLS, COMET_STILL, cometFrame, sweepFrame } from "./frames";
+import { sweepFrame } from "./frames";
 
 const widths = (art: string) => new Set(art.split("\n").filter(Boolean).map((line) => [...line].length));
 
@@ -16,18 +16,6 @@ test("every line of a word has the same width, so the art stays on its grid", ()
 
 test("block text refuses a character it has no glyph for", () => {
   expect(() => blockText("marshal?")).toThrow('no glyph for "?"');
-});
-
-test("every comet frame is the same number of braille cells", () => {
-  for (let frame = 0; frame < 40; frame++) {
-    const cells = [...cometFrame(frame)];
-    expect(cells.length).toBe(COMET_CELLS);
-    expect(cells.every((cell) => cell >= "⠀" && cell <= "⣿")).toBe(true);
-  }
-});
-
-test("the still comet frame shows the comet, so reduced motion is not a blank track", () => {
-  expect([...cometFrame(COMET_STILL)].filter((cell) => cell !== "⠀").length).toBeGreaterThan(1);
 });
 
 test("the sweep keeps its width and its glow at every frame", () => {

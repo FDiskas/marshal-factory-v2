@@ -276,7 +276,7 @@ describe("the timeline window", () => {
     const before = view.items[0]!.key;
     const through = Number(view.cursor.split("-")[1]);
     const folded = foldFeed(EMPTY_VIEW, events.filter((e) => Number(e.cursor.split("-")[1]) <= through), { keepNewest: 3, onlyBefore: before });
-    return { before, through: view.cursor, items: folded.items, hasOlder: folded.hasOlder };
+    return { before, through: view.cursor, items: folded.items, hasOlder: folded.hasOlder, windowStage: folded.windowStage };
   };
 
   test("keeps the newest rows exactly as the whole fold has them, and a late update to an older row adds no row", () => {
