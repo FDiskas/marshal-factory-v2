@@ -84,12 +84,12 @@ function JobHeader({ job, view, status, readAt }: { job: string; view: JobView; 
             PR #{view.pr.number}
           </a>
         ) : null}
+        <span className="ms-auto before:content-none!">
+          <Connection status={status} />
+        </span>
       </p>
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="min-w-0 flex-1 overflow-hidden">
-          <StageStepper stage={view.stage} items={view.items} />
-        </div>
-        <Connection status={status} />
+      <div className="min-w-0 overflow-hidden">
+        <StageStepper stage={view.stage} items={view.items} />
       </div>
     </header>
   );

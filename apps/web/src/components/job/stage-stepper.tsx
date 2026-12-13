@@ -64,12 +64,12 @@ export function StageStepper({ stage, items }: { stage: Stage; items: readonly T
   const { steps, halt } = stagePath(stage, items);
   const lost = halt !== null && !steps.some((s) => s.state === "current");
   return (
-    <ol aria-label="Stages" className="flex min-w-0 items-center gap-1.5 text-xs">
+    <ol aria-label="Stages" className="flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap">
       {steps.map(({ stage: s, state }, i) => {
         const haltHere = state === "current" ? halt : null;
         return (
-          <li key={s} data-state={state} aria-current={state === "current" ? "step" : undefined} className={cn("flex min-w-0 items-center gap-1.5", state === "current" ? "shrink-0" : "shrink")}>
-            {i > 0 ? <span aria-hidden className={cn("h-px w-3 shrink-0 @lg:w-5", state === "upcoming" ? "bg-border" : "bg-success/50")} /> : null}
+          <li key={s} data-state={state} aria-current={state === "current" ? "step" : undefined} title={LABEL[s]} className={cn("flex items-center gap-1.5", i > 0 && "flex-1", i > 0 && "max-w-40 min-w-0")}>
+            {i > 0 ? <span aria-hidden className={cn("h-px min-w-2 flex-1", state === "upcoming" ? "bg-border" : "bg-success/50")} /> : null}
             {state === "done" ? (
               <span aria-hidden className="flex size-3.5 shrink-0 items-center justify-center rounded-full bg-success/15 text-success-foreground">
                 <CheckIcon className="size-2.5" strokeWidth={3} />
@@ -79,7 +79,7 @@ export function StageStepper({ stage, items }: { stage: Stage; items: readonly T
             )}
             <span
               className={cn(
-                "truncate",
+                "shrink-0",
                 state === "current" ? "font-medium text-foreground" : "hidden @2xl:inline",
                 state === "done" && "text-muted-foreground",
                 state === "upcoming" && "text-muted-foreground/60",

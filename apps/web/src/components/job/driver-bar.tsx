@@ -114,14 +114,14 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
   );
 }
 
-export function HandBackButton({ job, acts, holder, forced }: { job: string; acts: ActionState; holder: string; forced: boolean }) {
+export function HandBackButton({ job, acts, holder, forced, quiet = false }: { job: string; acts: ActionState; holder: string; forced: boolean; quiet?: boolean }) {
   const { requestId, state, formAction, waiting } = useDriverForm(handBack);
   const atQuestion = acts.stage === "waiting";
   const notice = commandsNotice(acts);
   return (
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
-        <AlertDialogTrigger render={<Button size="sm" disabled={waiting} className="press" />}>
+        <AlertDialogTrigger render={<Button size="sm" variant={quiet ? "outline" : "default"} disabled={waiting} className="press" />}>
           {waiting ? <Spinner /> : <UndoDotIcon />}
           Hand back
         </AlertDialogTrigger>
@@ -197,8 +197,8 @@ export function DriverBar({ job, view }: { job: string; view: JobView }) {
       data-driver={mine ? "me" : "other"}
       className={cn("flex flex-col gap-1.5 rounded-xl border px-3.5 py-2.5 text-[13px]", mine ? "bg-muted/50" : "border-warning/32 bg-warning/6")}
     >
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex min-w-0 items-start gap-2">
+      <div className="flex flex-col gap-2 @lg:flex-row @lg:items-center @lg:justify-between @lg:gap-4">
+        <div className="flex min-w-0 flex-1 items-start gap-2">
           <HandIcon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", mine ? "text-foreground" : "text-warning-foreground")} />
           <p className="min-w-0 text-pretty">
             <span className="font-medium">Taken over by {mine ? "you" : <Who actor={holder.by} />}. The factory starts nothing on its own.</span>{" "}
@@ -210,7 +210,7 @@ export function DriverBar({ job, view }: { job: string; view: JobView }) {
         </div>
         <div className="flex shrink-0 flex-wrap items-start justify-end gap-2">
           {can.takeOver === "force" ? <TakeOverButton job={job} offer={can.takeOver} holder={holder} /> : null}
-          {handing ? <HandBackButton job={job} acts={acts} holder={holder.by} forced={can.handBack === "force"} /> : null}
+          {handing ? <HandBackButton job={job} acts={acts} holder={holder.by} forced={can.handBack === "force"} quiet /> : null}
         </div>
       </div>
       {can.handBack !== true && can.handBack !== "force" && can.handBack.no === "command_open" ? <Reason no={can.handBack} className="sm:text-right" /> : null}
