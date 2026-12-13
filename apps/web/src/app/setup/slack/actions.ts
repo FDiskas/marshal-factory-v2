@@ -70,6 +70,6 @@ export async function changeSlackDestination(form: FormData): Promise<void> {
   const notify = destinationOf(form);
   if (!notify.success) redirect(`${SLACK_SETUP_PATH}?result=bad_channel`);
   if (!(await sourceConfig(db().db, "slack"))) redirect(`${SLACK_SETUP_PATH}?result=not_saved`);
-  await updateSourceConfig(db().db, "slack", { notify: notify.data, notifyProblem: null });
+  await updateSourceConfig(db().db, "slack", { notify: notify.data, notifyProblem: null, notifyFailures: 0 });
   redirect(`${SLACK_SETUP_PATH}?result=destination_saved`);
 }
