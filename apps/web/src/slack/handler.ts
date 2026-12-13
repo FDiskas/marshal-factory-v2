@@ -7,7 +7,7 @@ import {
   ephemeral,
   filed,
   fromMrkdwn,
-  type IntakeResult,
+  type IntakeRefusal,
   intake,
   linkPrompt,
   shortcutExternalId,
@@ -130,12 +130,10 @@ async function shortcutReply(deps: SlackDeps, request: Extract<Acting, { kind: "
 
 const jobUrl = (deps: SlackDeps, externalId: string) => new URL(jobPath(jobId("slack", externalId)), deps.baseUrl).href;
 
-function refusalText(refused: Extract<IntakeResult, { kind: "refused" }>, repo: RepoFullName): string {
-  switch (refused.reason) {
-    case "repo_unavailable":
-      return `${repo} is not an enabled repository any more. Pick another one.`;
-  }
-}
+const SLACK_REFUSALS: Readonly<Record<IntakeRefusal, (repo: RepoFullName) => string>> = {
+  repo_unavailable: (repo) => `${repo} is not an enabled repository any more. Pick another one.`,
+  job_pruned: () => "The factory already filed this job, and its history has since been deleted. Start a new one with /factory.",
+};
 
 async function fileJob(deps: SlackDeps, me: Principal, request: Extract<Acting, { kind: "file" }>): Promise<void> {
   const answer = (message: SlackReply) => respond(deps, request.responseUrl, message);
@@ -148,7 +146,7 @@ async function fileJob(deps: SlackDeps, me: Principal, request: Extract<Acting, 
     const existing = await jobTitle(deps.db, job);
     if (existing !== null) return answer(filed("already_filed", existing, jobUrl(deps, request.externalId)));
     const result = await intake({ db: deps.db, tasks: deps.tasks, settings: await loadSettings(deps.db), log: deps.log ?? log }, { source: "slack", externalId: request.externalId, task, repo: repo.data, by: me.actor });
-    if (result.kind === "refused") return answer(ephemeral(refusalText(result, repo.data)));
+    if (result.kind === "refused") return answer(ephemeral(SLACK_REFUSALS[result.reason](repo.data)));
     await answer(filed("filed", (await jobTitle(deps.db, job)) ?? task, jobUrl(deps, request.externalId)));
   } catch (error) {
     (deps.log ?? log)("filing from slack failed", { externalId: request.externalId, error: String(error) });

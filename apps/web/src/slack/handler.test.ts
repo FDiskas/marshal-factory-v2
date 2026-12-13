@@ -204,6 +204,15 @@ describeDb("the slack routes", () => {
     expect(await jobsOf("cmd/8.8.aa")).toEqual([]);
   });
 
+  test("File on a composer whose job retention pruned says so, and files nothing", async () => {
+    const id = jobId("slack", "cmd/3.3.ef");
+    const at = new Date();
+    await pg.db.insert(schema.prunedJobs).values({ id, source: "slack", repo: RepoFullName.parse(REPO), title: "Long gone", harness: "claude", stage: "failed", attempts: 1, claimedAt: at, finishedAt: at, archivedAt: at, awake: [] });
+    await send("interactions", slack.blockAction(OWNER_SLACK, { action_id: "factory:file", value: "cmd/3.3.ef" }, values("Long gone")));
+    expect(slack.responses.at(-1)?.body).toMatchObject({ response_type: "ephemeral", text: expect.stringContaining("its history has since been deleted") });
+    expect(await jobsOf("cmd/3.3.ef")).toEqual([]);
+  });
+
   test("a removed member's Slack link stops acting on the next request", async () => {
     await removeMember(pg.db, { login: "monalisa", by: actorOf("owner1"), requestId: randomUUID(), now: new Date() });
     await send("interactions", slack.blockAction(MONA_SLACK, { action_id: "factory:file", value: "cmd/4.4.dd" }, values("After removal")));
