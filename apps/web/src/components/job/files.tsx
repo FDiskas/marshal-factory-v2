@@ -11,9 +11,9 @@ import { isLoading, LensSkeleton, NOT_IN_BASE, ProblemNotice, ReadAt, RefreshBut
 const REV_TEXT: Record<Rev, string> = { work: "Work tree", base: "Base" };
 
 const CHANGE_CLASS: Record<NonNullable<TreeEntry["changed"]>, string> = {
-  added: "text-success",
-  modified: "text-warning",
-  deleted: "text-destructive",
+  added: "text-success-foreground",
+  modified: "text-warning-foreground",
+  deleted: "text-destructive-foreground",
 };
 
 function formatBytes(bytes: number | null): string {

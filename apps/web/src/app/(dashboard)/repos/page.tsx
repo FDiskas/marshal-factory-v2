@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { LocalTime } from "@/components/local-time";
@@ -75,7 +75,7 @@ function Registered({
         </CardTitle>
         <CardDescription>A disabled repository stays registered with its settings, and jobs already running in it carry on.</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardPanel>
         {repos.length === 0 ? (
           <p className="text-sm text-muted-foreground">No repository is registered yet. Add one from the list below.</p>
         ) : (
@@ -118,7 +118,7 @@ function Registered({
             ))}
           </ul>
         )}
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }
@@ -142,7 +142,7 @@ function Secrets({ repo, recipe, saved }: { repo: RepoFullName; recipe: Recipe |
         Values are encrypted and never shown again. The agent never gets them, and setup logs show values of {SECRET_MIN_LENGTH} or more characters as [redacted].
       </p>
       {missing.length > 0 ? (
-        <p className="text-xs text-destructive">
+        <p className="text-xs text-destructive-foreground">
           Missing required: {missing.join(", ")}. Jobs in this repository fail setup until each is saved.
         </p>
       ) : null}
@@ -247,7 +247,7 @@ function Onboarding({ repo, read, job }: { repo: RepoFullName; read: RepoRecipe 
       );
       break;
     case "invalid":
-      tone = "text-destructive";
+      tone = "text-destructive-foreground";
       line = (
         <>
           Recipe invalid: {state.error}{" "}
@@ -288,7 +288,7 @@ function Onboarding({ repo, read, job }: { repo: RepoFullName; read: RepoRecipe 
       line = <>Recipe PR merged; reading main. {jobLink(state.job)}.</>;
       break;
     case "failed":
-      tone = "text-destructive";
+      tone = "text-destructive-foreground";
       line = (
         <>
           {state.pruned ? (
@@ -361,7 +361,7 @@ function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecip
   return (
     <section aria-label={`Warm snapshot of ${repo}`} data-warm-snapshot={state} className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className={`min-w-0 flex-1 text-xs ${state === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
+        <p className={`min-w-0 flex-1 text-xs ${state === "failed" ? "text-destructive-foreground" : "text-muted-foreground"}`}>
           <span className="font-medium">Warm snapshot.</span> {line}
         </p>
         {hasRecipe ? (
@@ -397,7 +397,7 @@ function Available({ repos, reach }: { repos: RepoRow[]; reach: Reach }) {
   }
   if (reach.kind === "unreachable") {
     return (
-      <Alert variant="destructive">
+      <Alert variant="error">
         <AlertTitle>GitHub did not answer</AlertTitle>
         <AlertDescription>
           The repositories the App can reach could not be listed, so none can be added right now. Reload to try again. {reach.error}
@@ -416,7 +416,7 @@ function Available({ repos, reach }: { repos: RepoRow[]; reach: Reach }) {
           Repositories the GitHub App is installed on. To reach another, <Link href="/setup/github-app" className="underline underline-offset-4">install the App on it</Link>.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardPanel>
         {addable.length === 0 ? (
           <p className="text-sm text-muted-foreground">
             {reach.repos.length === 0 ? "The GitHub App is not installed on any repository yet." : "Every repository the GitHub App can reach is registered."}
@@ -428,7 +428,7 @@ function Available({ repos, reach }: { repos: RepoRow[]; reach: Reach }) {
             ))}
           </ul>
         )}
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }

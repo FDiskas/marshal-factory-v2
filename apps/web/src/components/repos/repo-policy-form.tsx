@@ -3,7 +3,7 @@
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldContent, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -79,25 +79,25 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
                 ))}
           </NativeSelect>
         </Field>
-        <Field orientation="horizontal" className="sm:col-span-2">
+        <Field className="flex-row gap-3 sm:col-span-2">
           <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={policy.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
-          <FieldContent>
+          <div className="flex flex-1 flex-col gap-0.5 leading-snug">
             <FieldLabel htmlFor={`${id}-bugbot`}>Require Bugbot review</FieldLabel>
             <FieldDescription>
               Holds the factory&apos;s own merge until Bugbot reviews the latest commit. Your Merge is never held and shows a warning instead. If Bugbot never reviews a pull request, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
             </FieldDescription>
-          </FieldContent>
+          </div>
         </Field>
       </div>
       <div className="flex items-center justify-end gap-3">
-        {state.kind === "error" ? <FieldError className="mr-auto">{state.message}</FieldError> : null}
+        {state.kind === "error" ? <FieldError match className="mr-auto">{state.message}</FieldError> : null}
         {STATUS[state.kind] ? (
           <span role="status" className="text-sm text-muted-foreground">
             {STATUS[state.kind]}
           </span>
         ) : null}
         <Button type="submit" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
-          {pending ? <Spinner data-icon="inline-start" /> : null}
+          {pending ? <Spinner /> : null}
           Save
         </Button>
       </div>

@@ -58,7 +58,7 @@ export function RetryFormView({ job, view, state, pending, offer, action, reques
     <section aria-label="Retry job" className="flex flex-col gap-3 rounded-lg border px-3 py-3 text-sm">
       {view.retryRefused ? (
         <p role="alert" className="flex gap-2 rounded-md border border-warning/40 bg-warning/5 px-2.5 py-2 text-pretty">
-          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning" />
+          <TriangleAlertIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-warning-foreground" />
           <span className="min-w-0 break-words">
             <span className="font-medium">The last retry was refused.</span> {retryRefusedText(view.retryRefused)}
           </span>
@@ -86,12 +86,12 @@ export function RetryFormView({ job, view, state, pending, offer, action, reques
           {offer !== true ? (
             <p className="text-xs text-muted-foreground">{NO_TEXT[offer.no]}</p>
           ) : state.kind === "error" ? (
-            <p className="text-xs text-destructive" aria-live="polite">
+            <p className="text-xs text-destructive-foreground" aria-live="polite">
               {state.message}
             </p>
           ) : null}
           <Button type="submit" size="sm" disabled={offer !== true || waiting} className="press ms-auto">
-            {waiting ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
+            {waiting ? <Spinner /> : <RotateCcwIcon />}
             Retry job
           </Button>
         </div>

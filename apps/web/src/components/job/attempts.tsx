@@ -24,7 +24,7 @@ function Sandbox({ until, now }: { until: string | null; now: number }) {
 function Ended({ row, repo }: { row: AttemptRow; repo: string | null }) {
   if (!row.cause) return null;
   const text = row.cause === "turn_failed" && row.outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(row.outcome, repo)}` : FAILURE_TEXT[row.cause];
-  return <span className="text-destructive">{text}</span>;
+  return <span className="text-destructive-foreground">{text}</span>;
 }
 
 export function Attempts({ view, readAt }: { view: JobView; readAt: number }) {

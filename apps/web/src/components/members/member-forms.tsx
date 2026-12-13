@@ -5,8 +5,8 @@ import { CheckIcon, CopyIcon, UserPlusIcon } from "lucide-react";
 import { useActionState, useEffect, useId, useState } from "react";
 import {
   AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
+  AlertDialogClose,
+  AlertDialogPopup,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -50,7 +50,7 @@ function InviteLink({ login, path, expiresAt }: { login: string; path: string; e
             void navigator.clipboard.writeText(link).then(() => setCopied(true));
           }}
         >
-          {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+          {copied ? <CheckIcon /> : <CopyIcon />}
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
@@ -70,11 +70,11 @@ export function InviteForm() {
         <div className="flex gap-2">
           <Input id={id} name="login" required autoComplete="off" spellCheck={false} placeholder="hubot" aria-invalid={state.kind === "error" ? true : undefined} />
           <Button type="submit" disabled={pending} className="shrink-0">
-            {pending ? <Spinner data-icon="inline-start" /> : <UserPlusIcon data-icon="inline-start" />}
+            {pending ? <Spinner /> : <UserPlusIcon />}
             Invite
           </Button>
         </div>
-        {state.kind === "error" ? <FieldError>{state.message}</FieldError> : <FieldDescription>Inviting a login that already has an open invite replaces its link.</FieldDescription>}
+        {state.kind === "error" ? <FieldError match>{state.message}</FieldError> : <FieldDescription>Inviting a login that already has an open invite replaces its link.</FieldDescription>}
       </Field>
       {state.kind === "invited" ? <InviteLink login={state.login} path={state.path} expiresAt={state.expiresAt} /> : null}
     </form>
@@ -88,11 +88,11 @@ function NewLink({ login }: { login: string }) {
       <input type="hidden" name="login" value={login} />
       <input type="hidden" name="requestId" value={requestId} />
       <Button type="submit" variant="outline" size="sm" disabled={pending}>
-        {pending ? <Spinner data-icon="inline-start" /> : null}
+        {pending ? <Spinner /> : null}
         New link
       </Button>
       {state.kind === "invited" ? <InviteLink login={state.login} path={state.path} expiresAt={state.expiresAt} /> : null}
-      {state.kind === "error" ? <p className="text-xs text-destructive">{state.message}</p> : null}
+      {state.kind === "error" ? <p className="text-xs text-destructive-foreground">{state.message}</p> : null}
     </form>
   );
 }
@@ -110,7 +110,7 @@ function Remove({ login, state }: { login: string; state: keyof typeof REMOVE_CO
     <>
       <AlertDialog>
         <AlertDialogTrigger render={<Button variant="outline" size="sm" disabled={pending} />}>{copy.button}</AlertDialogTrigger>
-        <AlertDialogContent>
+        <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>
               {copy.title} for {login}?
@@ -121,15 +121,15 @@ function Remove({ login, state }: { login: string; state: keyof typeof REMOVE_CO
             <input type="hidden" name="login" value={login} />
             <input type="hidden" name="requestId" value={requestId} />
             <AlertDialogFooter>
-              <AlertDialogCancel>Keep</AlertDialogCancel>
+              <AlertDialogClose render={<Button variant="outline" />}>Keep</AlertDialogClose>
               <Button type="submit" variant="destructive">
                 {copy.button}
               </Button>
             </AlertDialogFooter>
           </form>
-        </AlertDialogContent>
+        </AlertDialogPopup>
       </AlertDialog>
-      {result.kind === "error" ? <p className="text-xs text-destructive">{result.message}</p> : null}
+      {result.kind === "error" ? <p className="text-xs text-destructive-foreground">{result.message}</p> : null}
     </>
   );
 }

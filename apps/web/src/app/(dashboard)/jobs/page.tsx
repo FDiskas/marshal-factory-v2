@@ -154,7 +154,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         ) : null}
         {page.next !== null ? (
           <Link href={pageHref(cursorText(page.next))} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            <ChevronDownIcon data-icon="inline-start" />
+            <ChevronDownIcon />
             Older
           </Link>
         ) : null}

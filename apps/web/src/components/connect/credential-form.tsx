@@ -43,12 +43,12 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
             className="font-mono placeholder:font-sans"
           />
           <Button type="submit" disabled={pending} className="shrink-0">
-            {pending ? <Spinner data-icon="inline-start" /> : null}
+            {pending ? <Spinner /> : null}
             Save
           </Button>
         </div>
         {form.help ? <FieldDescription>{form.help}</FieldDescription> : null}
-        {state.error ? <FieldError>{state.error}</FieldError> : null}
+        {state.error ? <FieldError match>{state.error}</FieldError> : null}
       </Field>
     </form>
   );

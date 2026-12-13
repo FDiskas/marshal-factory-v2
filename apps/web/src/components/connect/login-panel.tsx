@@ -51,7 +51,7 @@ function CopyCode({ code }: { code: string }) {
           void navigator.clipboard.writeText(code).then(() => setCopied(true));
         }}
       >
-        {copied ? <CheckIcon data-icon="inline-start" /> : <CopyIcon data-icon="inline-start" />}
+        {copied ? <CheckIcon /> : <CopyIcon />}
         {copied ? "Copied" : "Copy"}
       </Button>
     </div>

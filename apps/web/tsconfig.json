@@ -1,6 +1,8 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
+    // The coss primitives in src/components/ui come from the shadcn CLI and do not compile under this flag.
+    "exactOptionalPropertyTypes": false,
     "lib": [
       "ES2023",
       "DOM",

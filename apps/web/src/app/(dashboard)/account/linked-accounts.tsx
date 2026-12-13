@@ -1,6 +1,6 @@
 import type { ConnectedSource } from "@factory/core";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import type { LinkOutcome } from "../../../identity-links/link-flow";
 import type { LinkRow } from "../../../identity-links/link-rows";
 import { disconnectIdentity, startLinking } from "./actions";
@@ -44,7 +44,7 @@ export function LinkedAccounts({ rows, notice }: { rows: LinkRow[]; notice: stri
         <CardTitle>Linked accounts</CardTitle>
         <CardDescription>A linked account acts as you when you file, answer or act from that tool. It never signs you in to the factory.</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardPanel className="flex flex-col gap-4">
         {notice && (
           <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm">
             {notice}
@@ -76,7 +76,7 @@ export function LinkedAccounts({ rows, notice }: { rows: LinkRow[]; notice: stri
             );
           })}
         </ul>
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }

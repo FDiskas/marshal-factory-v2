@@ -3,8 +3,8 @@
 import type { ProviderId } from "@factory/core";
 import {
   AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
+  AlertDialogClose,
+  AlertDialogPopup,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -18,7 +18,7 @@ export function DisconnectButton({ provider, label }: { provider: ProviderId; la
   return (
     <AlertDialog>
       <AlertDialogTrigger render={<Button variant="outline" size="sm" />}>Disconnect</AlertDialogTrigger>
-      <AlertDialogContent>
+      <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>Disconnect {label}?</AlertDialogTitle>
           <AlertDialogDescription>The stored credential is deleted. Jobs on {label} cannot start until you connect it again.</AlertDialogDescription>
@@ -26,13 +26,13 @@ export function DisconnectButton({ provider, label }: { provider: ProviderId; la
         <form action={disconnect}>
           <input type="hidden" name="provider" value={provider} />
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogClose render={<Button variant="outline" />}>Keep it</AlertDialogClose>
             <Button type="submit" variant="destructive">
               Disconnect
             </Button>
           </AlertDialogFooter>
         </form>
-      </AlertDialogContent>
+      </AlertDialogPopup>
     </AlertDialog>
   );
 }

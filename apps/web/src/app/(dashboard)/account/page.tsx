@@ -2,7 +2,7 @@ import { ConnectedSource } from "@factory/core";
 import { headers } from "next/headers";
 import { AddPasskeyForm } from "@/components/account/add-passkey-form";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { auth } from "../../../auth";
 import { LINK_OUTCOMES } from "../../../identity-links/link-flow";
 import { linkRows } from "../../../identity-links/link-rows";
@@ -38,7 +38,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
           <CardTitle>Passkeys</CardTitle>
           <CardDescription>A passkey signs you in without GitHub. It stops working if you lose access to this factory.</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-4">
+        <CardPanel className="flex flex-col gap-4">
           {passkeys.length === 0 ? (
             <p className="text-sm text-muted-foreground">No passkeys yet.</p>
           ) : (
@@ -62,7 +62,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
             </ul>
           )}
           <AddPasskeyForm />
-        </CardContent>
+        </CardPanel>
       </Card>
       {(rows.length > 0 || notice) && <LinkedAccounts rows={rows} notice={notice} />}
     </main>

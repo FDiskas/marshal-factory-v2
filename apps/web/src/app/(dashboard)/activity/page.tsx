@@ -47,7 +47,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       )}
       {page.next !== null ? (
         <Link href={`/activity?before=${page.next}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "self-center" })}>
-          <ChevronDownIcon data-icon="inline-start" />
+          <ChevronDownIcon />
           Older
         </Link>
       ) : null}

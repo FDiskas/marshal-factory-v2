@@ -40,11 +40,11 @@ export function AddPasskeyForm() {
         <div className="flex gap-2">
           <Input id="passkey-name" name="name" autoComplete="off" placeholder="Work laptop" aria-invalid={error ? true : undefined} />
           <Button type="submit" disabled={pending} className="shrink-0">
-            {pending ? <Spinner data-icon="inline-start" /> : null}
+            {pending ? <Spinner /> : null}
             Add passkey
           </Button>
         </div>
-        {error ? <FieldError>{error}</FieldError> : null}
+        {error ? <FieldError match>{error}</FieldError> : null}
       </Field>
     </form>
   );

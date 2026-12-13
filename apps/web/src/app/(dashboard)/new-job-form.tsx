@@ -2,8 +2,8 @@
 
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Card, CardPanel, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
@@ -50,9 +50,9 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
         <CardDescription>Describe the change. An agent works on it in its own sandbox and reports each stage here.</CardDescription>
       </CardHeader>
       <form ref={form} action={action} className="flex flex-col gap-6">
-        <CardContent>
+        <CardPanel>
           <input type="hidden" name="submissionId" value={submissionId} />
-          <FieldGroup>
+          <div className="flex w-full flex-col gap-5">
             <Field data-invalid={state.error ? true : undefined}>
               <FieldLabel htmlFor="task">Task</FieldLabel>
               <Textarea
@@ -67,7 +67,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
                   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) form.current?.requestSubmit();
                 }}
               />
-              {state.error ? <FieldError>{state.error}</FieldError> : null}
+              {state.error ? <FieldError match>{state.error}</FieldError> : null}
             </Field>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field>
@@ -117,14 +117,14 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
                 </NativeSelect>
               </Field>
             </div>
-          </FieldGroup>
-        </CardContent>
+          </div>
+        </CardPanel>
         <CardFooter className="justify-end gap-3">
           <span className="text-xs text-muted-foreground">
             <kbd className="font-mono">⌘</kbd> <kbd className="font-mono">Enter</kbd>
           </span>
           <Button type="submit" disabled={pending} className="press">
-            {pending ? <Spinner data-icon="inline-start" /> : null}
+            {pending ? <Spinner /> : null}
             {pending ? "Starting" : "Start job"}
           </Button>
         </CardFooter>

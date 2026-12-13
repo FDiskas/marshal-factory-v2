@@ -3,7 +3,7 @@ import type { BaseSnapshotOverview } from "@factory/db";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { buildBaseSnapshotAgain } from "../app/(dashboard)/base-snapshot-actions";
 import { LocalTime } from "./local-time";
 
@@ -54,21 +54,21 @@ const NOTICE = { started: "The build started.", not_started: "The build could no
 export function BaseSnapshotCard({ overview, notice }: { overview: BaseSnapshotOverview | null; notice: keyof typeof NOTICE | null }) {
   const shown = shownOf(overview);
   return (
-    <Card size="sm" data-base-snapshot={shown.state}>
+    <Card data-base-snapshot={shown.state}>
       <CardHeader>
         <CardTitle>Base sandbox snapshot</CardTitle>
         <CardDescription>{shown.description}</CardDescription>
         <CardAction>{shown.badge}</CardAction>
       </CardHeader>
       {shown.body || notice ? (
-        <CardContent className="flex flex-col gap-3">
+        <CardPanel className="flex flex-col gap-3">
           {shown.body}
           {notice ? (
             <p role="status" className="text-xs text-muted-foreground">
               {NOTICE[notice]}
             </p>
           ) : null}
-        </CardContent>
+        </CardPanel>
       ) : null}
     </Card>
   );

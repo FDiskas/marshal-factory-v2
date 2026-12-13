@@ -46,12 +46,12 @@ export default async function LinearSetup() {
         </p>
       ) : null}
       {info?.state === "connected" && info.detail ? (
-        <p role="alert" className="text-sm text-destructive" data-linear-warning>
+        <p role="alert" className="text-sm text-destructive-foreground" data-linear-warning>
           {sentence(info.detail)}
         </p>
       ) : null}
       {info?.state === "failed" ? (
-        <p role="alert" className="text-sm text-destructive" data-linear-failure>
+        <p role="alert" className="text-sm text-destructive-foreground" data-linear-failure>
           {sentence(info.detail ?? "The last check failed")} Paste a working key and save, or fix it in Linear and check again.
         </p>
       ) : null}

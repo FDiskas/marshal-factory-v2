@@ -1,7 +1,7 @@
 import { awakeSeconds } from "@factory/core";
 import type { PrunedJob } from "@factory/db";
 import { Spend } from "@/components/spend";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const day = (at: Date) => at.toISOString().slice(0, 10);
 
@@ -22,7 +22,7 @@ export function PrunedJobSummary({ job }: { job: PrunedJob }) {
           Archived on {day(job.archivedAt)}. Its timeline was deleted on {day(job.prunedAt)}, so only this summary is left.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardPanel>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
           {rows.map(([label, value]) => (
             <div key={label} className="contents">
@@ -31,7 +31,7 @@ export function PrunedJobSummary({ job }: { job: PrunedJob }) {
             </div>
           ))}
         </dl>
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }

@@ -2,7 +2,7 @@ import { can, type FailureStreak, HARNESSES, type HealthLevel, type HealthReadin
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { healthReadings } from "../../../health-readings";
 import { requirePrincipal } from "../../../principal";
 
@@ -52,11 +52,11 @@ function Section({ id, title, description, health, fix, children }: { id: Health
           <Badge variant={LEVEL[health.level].variant}>{LEVEL[health.level].label}</Badge>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardPanel className="flex flex-col gap-3">
         {health.reasons.length > 0 ? (
           <ul className="flex flex-col gap-1" data-reasons>
             {health.reasons.map((reason) => (
-              <li key={reason} className={health.level === "error" ? "text-destructive" : undefined}>
+              <li key={reason} className={health.level === "error" ? "text-destructive-foreground" : undefined}>
                 {reason}
               </li>
             ))}
@@ -64,7 +64,7 @@ function Section({ id, title, description, health, fix, children }: { id: Health
         ) : null}
         {children}
         {fix}
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }
