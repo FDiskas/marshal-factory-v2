@@ -32,7 +32,6 @@ export const SourceNote = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("failed"), stageEventId: z.string().min(1).max(500), text: z.string().max(NOTE_LIMITS.failure), last: z.boolean().optional() }),
   z.strictObject({ kind: z.literal("stopped"), stageEventId: z.string().min(1).max(500), last: z.boolean(), fromThread: z.literal(true).optional() }),
   z.strictObject({ kind: z.literal("pr"), number: z.number().int().positive(), url: z.url().max(300) }),
-  /** Writes no comment and only marks the thread: back to `started` when the pull request is sent back, and to `review` when it returns. */
   z.strictObject({ kind: z.literal("moved"), stageEventId: z.string().min(1).max(500), to: z.enum(["started", "review"]) }),
   z.strictObject({ kind: z.literal("merged"), number: z.number().int().positive(), url: z.url().max(300) }),
 ]);
