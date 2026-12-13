@@ -1,11 +1,29 @@
-import { type BoardCard, type InboxItem, ItemKey, JobId, QuestionId, RepoFullName } from "@factory/core";
+import { type ActionState, type BoardCard, type InboxItem, ItemKey, JobId, NO_JOB_SPEND, QuestionId, RepoFullName } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { blockProblem } from "@factory/testing";
 import { NO_LONGER_NEEDED, renderNotice, resolutionOf, slackNoticeOf, slackRowId } from "./notice";
 
 const KEY = ItemKey.parse("question:dashboard:a#1:q1");
-const card = (over: Partial<BoardCard> = {}): BoardCard =>
-  ({
+const ACTS: ActionState = {
+  stage: "waiting",
+  attempt: 1,
+  stopRequested: false,
+  prState: null,
+  decision: null,
+  merging: null,
+  watch: null,
+  retryOpen: false,
+  dismissible: null,
+  turns: 1,
+  live: false,
+  pushing: false,
+  question: true,
+  driver: null,
+  commandOpen: false,
+  commandsUnpushed: 0,
+  sandbox: "none",
+};
+const card = (over: Partial<BoardCard> = {}): BoardCard => ({
     id: JobId.parse("dashboard:a"),
     key: "d-abc",
     title: "Fix <the> login & signup",
@@ -16,7 +34,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard =>
     stageEventId: null,
     attempt: 1,
     harness: "claude",
-    costUsd: null,
+    spend: NO_JOB_SPEND,
     pr: null,
     dismissedItem: null,
     driver: null,
@@ -24,8 +42,9 @@ const card = (over: Partial<BoardCard> = {}): BoardCard =>
     attention: { kind: "question", id: QuestionId.parse("q:turn_x:1"), text: "Which <token> & key? ghp_abcdefghijklmnopqrstuvwxyz0123", options: ["Keep", "Rotate"] },
     ci: null,
     evidence: null,
+    acts: ACTS,
     ...over,
-  }) as BoardCard;
+  });
 const item = (c: BoardCard = card()): InboxItem => ({ key: KEY, kind: "question", since: c.stageAt, card: c });
 const facts = { baseUrl: "https://factory.example" };
 
