@@ -18,4 +18,5 @@ CREATE TABLE "slack_messages" (
 	CONSTRAINT "slack_messages_state" CHECK ("slack_messages"."state" in ('posting', 'open', 'resolved'))
 );
 --> statement-breakpoint
-CREATE INDEX "slack_messages_unresolved" ON "slack_messages" USING btree ("state") WHERE "slack_messages"."state" <> 'resolved';
+CREATE INDEX "slack_messages_unresolved" ON "slack_messages" USING btree ("state") WHERE "slack_messages"."state" <> 'resolved';--> statement-breakpoint
+CREATE INDEX "slack_messages_job" ON "slack_messages" USING btree ("job");

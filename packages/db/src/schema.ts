@@ -456,7 +456,7 @@ export const slackMessages = pgTable(
     lastError: text("last_error"),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },
-  (t) => [check("slack_messages_state", sql`${t.state} in ('posting', 'open', 'resolved')`), index("slack_messages_unresolved").on(t.state).where(sql`${t.state} <> 'resolved'`)],
+  (t) => [check("slack_messages_state", sql`${t.state} in ('posting', 'open', 'resolved')`), index("slack_messages_unresolved").on(t.state).where(sql`${t.state} <> 'resolved'`), index("slack_messages_job").on(t.job)],
 );
 
 export const connectionLogins = pgTable(
