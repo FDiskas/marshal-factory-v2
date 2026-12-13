@@ -1,11 +1,9 @@
-import { type BoardCard, JobId, NO_JOB_SPEND, NO_MODEL_SPEND, QuestionId, RepoFullName, type SpendLine, type Stage } from "@factory/core";
+import { type BoardCard, JobId, NO_JOB_SPEND, QuestionId, RepoFullName, type Stage } from "@factory/core";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { NewJobForm } from "@/app/(dashboard)/new-job-form";
-import { ComputeRateProvider } from "@/components/compute-rate";
 import { BoardProvider } from "../../live/board-provider";
-import { HomeLists } from "./home-lists";
-import { daySpendOf, HomeStats } from "./home-stats";
+import { NeedsYouLink } from "./needs-you-link";
 
 const READ_AT = new Date("2026-12-13T12:00:00Z").getTime();
 const QUESTION = "Which base branch should the PR target, main or the release branch?";
@@ -35,59 +33,55 @@ function card(n: number, stage: Stage, extra: Partial<BoardCard> = {}): BoardCar
   };
 }
 
-const PRICED: SpendLine = { turns: 3, model: { ...NO_MODEL_SPEND, usd: 1.5 }, computeSeconds: 0 };
-const TOKENS = { input: 1200, output: 300, cacheRead: 0, cacheWrite: 0 };
-
-const render = (cards: BoardCard[], spend: SpendLine = PRICED) =>
+const render = (cards: BoardCard[]) =>
   renderToString(
-    <ComputeRateProvider usdPerHour={0.158}>
-      <BoardProvider initial={cards} readAt={READ_AT}>
-        <HomeStats spend={spend} />
-        <NewJobForm submissionId="00000000-0000-4000-8000-000000000000" repos={[{ fullName: "acme/web", preset: { harness: "claude", model: null } }]} connected={{ claude: "api_key" }} preset={{ harness: "claude", model: null }} />
-        <HomeLists />
-      </BoardProvider>
-    </ComputeRateProvider>,
+    <BoardProvider initial={cards} readAt={READ_AT}>
+      <NeedsYouLink />
+      <NewJobForm submissionId="00000000-0000-4000-8000-000000000000" login="octocat" repos={[{ fullName: "acme/web", preset: { harness: "claude", model: null } }, { fullName: "acme/api", preset: { harness: "claude", model: null } }]} connected={{ claude: "api_key" }} preset={{ harness: "claude", model: null }} />
+    </BoardProvider>,
   );
 
 test("the composer keeps the names the verify checks drive", () => {
   const html = render([]);
-  for (const [id, name] of [["task", "Task"], ["repo", "Repository"], ["harness", "Harness"], ["model", "Model"]]) expect(html).toMatch(new RegExp(`<label for="${id}"[^>]*>${name}</label>`));
+  expect(html).toMatch(/<label for="task"[^>]*>Task<\/label>/);
+  expect(html).toMatch(/role="radiogroup"[^>]*aria-label="Harness"/);
+  expect(html, "the repository group is named by its visible label").toMatch(/<span id="repo-label"[^>]*>Repository<\/span>/);
+  expect(html).toMatch(/aria-labelledby="repo-label"/);
+  expect(html).toContain('aria-label="Model"');
   expect(html).toContain('aria-label="Start job"');
-  expect(html, "a select keeps its id, so `select#repo` still finds it").toContain('id="repo"');
 });
 
-test("a waiting job shows under Needs you as a short chip and its age, never the question's sentence", () => {
-  const asking = card(1, "waiting", { title: "Add a health route", attention: { kind: "question", id: QuestionId.parse("q:turn1:1"), text: QUESTION, options: [] } });
-  const working = card(2, "implementing", { title: "Bump deps", live: { kind: "start", state: "running", since: new Date(READ_AT) } });
-  const html = render([asking, working]);
-  expect(html).toContain("Add a health route");
-  expect(html).toContain(">Question<");
-  expect(html).toContain(">5m<");
-  expect(html).not.toContain(QUESTION);
-  expect(html, "Needs you is accented while something waits").toContain('data-tone="accent"');
-  expect(html, "the running job sits under Running with its stage").toContain("Implementing");
-  expect(html, "the recent tasks offer both dashboard titles").toContain('aria-label="Recent tasks"');
-});
-
-test("an empty board says nothing needs the owner and nothing runs", () => {
+test("only a connected harness can be picked, and two repositories leave the choice to the owner", () => {
   const html = render([]);
-  expect(html).toContain("Nothing needs you.");
-  expect(html).toContain("Nothing running.");
-  expect(html).not.toContain('data-tone="accent"');
-  expect(html).not.toContain("Recent tasks");
+  const radio = (name: string) => html.match(new RegExp(`<span[^>]*role="radio"[^>]*>${name}</span>`))?.[0] ?? "";
+  expect(radio("Claude Code")).toContain('aria-checked="true"');
+  expect(radio("Codex")).toContain('aria-disabled="true"');
+  expect(html.match(/role="radio"[^>]*aria-checked="true"/g)?.length, "no repository is preselected").toBe(1);
 });
 
-test("a day's spend marks a price that leaves turns out with a + and names what it left out", () => {
-  expect(daySpendOf(PRICED)).toEqual({ value: "$1.50", caveats: [] });
-  expect(daySpendOf({ ...PRICED, model: { ...PRICED.model, tokens: TOKENS, unpricedTokens: TOKENS, unmeteredTurns: 2 } })).toEqual({ value: "$1.50+", caveats: ["1.5k tokens with no price", "2 turns not metered"] });
-  expect(daySpendOf({ turns: 0, model: NO_MODEL_SPEND, computeSeconds: 0 }).value, "no turn ended").toBe("$0.00");
-  expect(daySpendOf({ turns: 2, model: { ...NO_MODEL_SPEND, tokens: TOKENS, unpricedTokens: TOKENS }, computeSeconds: 0 }).value).toBe("No price");
-  expect(daySpendOf({ turns: 1, model: { ...NO_MODEL_SPEND, unmeteredTurns: 1 }, computeSeconds: 0 }).value).toBe("Not metered");
+test("the greeting names the owner and says Hello until the browser knows its clock", () => {
+  expect(render([])).toMatch(/Hello(<!-- -->)?, (<!-- -->)?octocat/);
 });
 
-test("the Spend stat shows the partial price and its caveat on the page", () => {
-  const html = render([], { ...PRICED, model: { ...PRICED.model, unmeteredTurns: 1 } });
-  expect(html).toContain('aria-label="Factory at a glance"');
-  expect(html).toContain(">$1.50+<");
-  expect(html).toContain("+ 1 turn not metered");
+test("Recent tasks offers up to four dashboard titles as pills, and is absent on an empty board", () => {
+  const cards = [1, 2, 3, 4, 5].map((n) => card(n, "merged", { title: `Task ${n}`, stageAt: new Date(READ_AT - n * 60_000) }));
+  const html = render(cards);
+  expect(html).toContain('aria-label="Recent tasks"');
+  for (const n of [1, 2, 3, 4]) expect(html).toContain(`>Task ${n}<`);
+  expect(html, "the fifth newest stays out").not.toContain(">Task 5<");
+  expect(render([])).not.toContain("Recent tasks");
+});
+
+test("Home points at the Inbox in blue only while something needs a person", () => {
+  const asking = card(1, "waiting", { attention: { kind: "question", id: QuestionId.parse("q:turn1:1"), text: QUESTION, options: [] } });
+  const link = (html: string) => html.match(/<a data-needs-you[^>]*>.*?<\/a>/)?.[0] ?? "";
+  const waiting = render([asking]);
+  expect(link(waiting)).toContain('data-needs-you="1"');
+  expect(link(waiting)).toContain("1 needs you");
+  expect(link(waiting)).toContain("bg-primary/8");
+  expect(waiting, "the question's sentence stays in the Inbox").not.toContain(QUESTION);
+  const clear = render([card(2, "implementing")]);
+  expect(link(clear)).toContain('data-needs-you="0"');
+  expect(link(clear)).toContain("Inbox clear");
+  expect(link(clear)).not.toContain("bg-primary/8");
 });

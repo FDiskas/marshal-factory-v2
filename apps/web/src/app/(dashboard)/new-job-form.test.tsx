@@ -16,6 +16,8 @@ class SilentEventSource {
   close() {}
 }
 (globalThis as { EventSource?: unknown }).EventSource = SilentEventSource;
+// happy-dom's Animation rejects `finished` when motion cancels it, and motion leaves that unhandled. Without WAAPI motion animates in JS.
+delete (Element.prototype as { animate?: unknown }).animate;
 // happy-dom's requestSubmit throws on a form whose submit button React rendered, so dispatch what a browser would.
 HTMLFormElement.prototype.requestSubmit = function (this: HTMLFormElement) {
   this.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
@@ -42,7 +44,11 @@ const { BoardProvider } = await import("../../live/board-provider");
 beforeEach(() => {
   held = null;
 });
-afterEach(cleanup);
+// React entangles every pending async action, so a submit a test leaves held would stall the next test's action state.
+afterEach(async () => {
+  await act(async () => held?.release());
+  cleanup();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 function Composer() {
@@ -57,7 +63,7 @@ function Composer() {
       <div role="dialog">
         <button type="button">Close</button>
       </div>
-      <NewJobForm submissionId={crypto.randomUUID()} repos={[{ fullName: "acme/web", preset: { harness: "claude", model: null } }]} connected={{ claude: "api_key" }} preset={{ harness: "claude", model: null }} />
+      <NewJobForm submissionId={crypto.randomUUID()} login="octocat" repos={[{ fullName: "acme/web", preset: { harness: "claude", model: null } }]} connected={{ claude: "api_key", codex: "api_key" }} preset={{ harness: "claude", model: null }} />
     </BoardProvider>
   );
 }
@@ -160,21 +166,23 @@ test("the Enter that confirms a composition inserts no newline", async () => {
   expect(confirm.defaultPrevented).toBe(true);
 });
 
-test("a refused submit keeps the chosen model", async () => {
+test("a refused submit shows the reason and keeps the chosen harness and task", async () => {
   held = { calls: 0, release: () => {}, result: { error: "Pick a repository." } };
   render(<Composer />);
-  const model = document.querySelector<HTMLSelectElement>("#model")!;
-  const option = [...model.options].find((o) => o.value !== "")!.value;
+  const radio = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === name)!;
+  const postedHarness = () => document.querySelector<HTMLInputElement>('input[name="harness"]:checked')!.value;
   await act(async () => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     setValue.call(task(), "Add a health route");
     task().dispatchEvent(new Event("input", { bubbles: true }));
-    model.value = option;
-    model.dispatchEvent(new Event("change", { bubbles: true }));
   });
+  await act(async () => radio("Codex").click());
+  expect(postedHarness()).toBe("codex");
   await press("Enter", task());
+  expect(held.calls, "Enter submits").toBe(1);
   await act(async () => held?.release());
   await act(async () => {});
-  expect(document.querySelector<HTMLSelectElement>("#model")!.value).toBe(option);
+  expect(document.querySelector('[role="alert"]')?.textContent).toBe("Pick a repository.");
+  expect(postedHarness()).toBe("codex");
   expect(task().value).toBe("Add a health route");
 });

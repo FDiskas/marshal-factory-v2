@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { LiveStatus } from "./live-status";
 import { NavButton } from "./nav-button";
 
-const WIDTH = { "3xl": "max-w-3xl", "5xl": "max-w-5xl", "6xl": "max-w-6xl", full: "" } as const;
+const WIDTH = { "2xl": "max-w-2xl", "3xl": "max-w-3xl", "5xl": "max-w-5xl", "6xl": "max-w-6xl", full: "" } as const;
 
 /** `title` becomes the page's h1. `crumb` names a page whose content renders its own h1, such as a job's title. */
 type Heading = { title: string; crumb?: never } | { crumb: string; title?: never };
@@ -16,10 +16,11 @@ type PageProps = Heading & {
   actions?: ReactNode;
   summary?: ReactNode;
   width?: keyof typeof WIDTH;
+  center?: boolean;
   children: ReactNode;
 };
 
-export function Page({ title, crumb, parent, actions, summary, width = "3xl", children }: PageProps) {
+export function Page({ title, crumb, parent, actions, summary, width = "3xl", center = false, children }: PageProps) {
   return (
     <>
       <div className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
@@ -37,8 +38,8 @@ export function Page({ title, crumb, parent, actions, summary, width = "3xl", ch
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
-      <div className="min-w-0 flex-1 overflow-x-auto">
-        <main className={cn("mx-auto flex w-full flex-col gap-6 px-4 py-8", WIDTH[width])}>{children}</main>
+      <div className={cn("min-w-0 flex-1 overflow-x-auto", center && "flex flex-col")}>
+        <main className={cn("mx-auto flex w-full flex-col gap-6 px-4 py-8", center && "flex-1 justify-center pb-16 sm:px-8", WIDTH[width])}>{children}</main>
       </div>
       <footer className="sticky bottom-0 z-10 flex h-10 shrink-0 items-center gap-3 border-t bg-background px-4 text-xs text-muted-foreground">
         {summary ? <span className="min-w-0 truncate tabular-nums">{summary}</span> : null}
