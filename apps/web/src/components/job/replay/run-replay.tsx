@@ -15,15 +15,14 @@ import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { cn } from "@/lib/utils";
 import { CREDENTIAL_TEXT, modelSpendText, outcomeText, STATE_TEXT } from "../../../live/format";
-import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, stopOf, type TimelineItem } from "../../../live/timeline";
+import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, MAIN_PATH, stopOf, type TimelineItem } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
 import { useNow } from "../../../live/use-now";
 import { DriverBar } from "../driver-bar";
 import type { JobTab } from "../job-tab";
 import { NextAction } from "../next-action";
-import { MAIN_PATH } from "../stage-stepper";
 import { ActivityRow } from "./activity";
-import { type Entry, entriesOf, type MarkTone, type PlanStep, planOf, shortElapsed, type StepStatus, type Trace, traceOf } from "./model";
+import { type Entry, entriesOf, type MarkTone, type PlanStep, planOf, shortElapsed, type StepStatus, type Trace, traceOf, turnClock } from "./model";
 import { WorkingOutLoud } from "./working-out-loud";
 
 const easeOut = [0.23, 1, 0.32, 1] as const;
@@ -260,10 +259,6 @@ function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
   return { label: STAGE_META[view.stage].label, tone: "muted", live: false };
 }
 
-const mmss = (ms: number) => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
-};
 
 /** When the turn under way was requested, for the header's clock and the working header's. */
 function liveSinceOf(view: JobView): number | null {
@@ -334,7 +329,7 @@ function Header({ job, view, status, now, liveSince }: { job: string; view: JobV
             </motion.span>
           </AnimatePresence>
         </span>
-        {liveSince !== null ? <time className="w-10 text-center text-xs text-muted-foreground tabular-nums">{mmss(now - liveSince)}</time> : null}
+        {liveSince !== null ? <time className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{turnClock(now - liveSince)}</time> : null}
         {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
         {can.stop === true ? <StopButton job={job} /> : null}
       </div>
@@ -477,7 +472,7 @@ export interface RunReplayProps {
  */
 export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab, readAt, details }: RunReplayProps) {
   const now = Math.max(useNow() ?? readAt, ...view.items.slice(-1).map((item) => Date.parse(item.at)));
-  const entries = useMemo(() => entriesOf(view.items, now, !view.hasOlder), [view.items, now, view.hasOlder]);
+  const entries = useMemo(() => entriesOf(view.items, now, view.windowStage), [view.items, now, view.windowStage]);
   const steps = useMemo(() => planOf(view.stage, view.items, entries, now), [view.stage, view.items, entries, now]);
   const trace = useMemo(() => traceOf(entries, now), [entries, now]);
   const working = workingText(view, status);

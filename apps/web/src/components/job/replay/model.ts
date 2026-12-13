@@ -1,10 +1,8 @@
 import type { Stage, TurnOutcome } from "@factory/core";
-import type { TimelineItem } from "../../../live/timeline";
-import { MAIN_PATH, stagePath } from "../stage-stepper";
+import { type PathStage, pathStageAfter, type TimelineItem } from "../../../live/timeline";
+import { stagePath } from "../stage-stepper";
 
-export type PathStage = (typeof MAIN_PATH)[number];
-
-const onPath = (stage: Stage): stage is PathStage => (MAIN_PATH as readonly Stage[]).includes(stage);
+export type { PathStage };
 
 const time = (iso: string) => Date.parse(iso);
 
@@ -21,31 +19,16 @@ export interface Entry {
   ms: number | null;
 }
 
-/** The stage a row ran at: a stage move or an agent report onto the main path starts the next group, and an attempt starts over at queued. */
-function stageAfter(stage: PathStage, item: TimelineItem): PathStage {
-  if (item.kind === "attempt") return "queued";
-  if (item.kind === "stage" && onPath(item.to)) return item.to;
-  if (item.kind === "report" && onPath(item.report.stage)) return item.report.stage;
-  return stage;
-}
-
-/** Where a window that starts mid-job stood: the first loaded stage move says where it came from. A window from the job's start begins at queued. */
-function firstStage(items: readonly TimelineItem[], fromStart: boolean): PathStage {
-  if (fromStart) return "queued";
-  const move = items.find((item) => item.kind === "stage" || item.kind === "attempt" || item.kind === "report");
-  return move?.kind === "stage" && onPath(move.from) ? move.from : "queued";
-}
-
 const endOf = (item: TimelineItem, now: number): number => (item.kind === "tool" ? (item.endedAt ? time(item.endedAt) : now) : time(item.at));
 
-/** `fromStart` says the items begin at the job's first event, with nothing older left to load. */
-export function entriesOf(items: readonly TimelineItem[], now: number, fromStart: boolean): Entry[] {
+/** `windowStage` is the main-path stage the first row started from, which the fold walks through every row its window dropped. */
+export function entriesOf(items: readonly TimelineItem[], now: number, windowStage: PathStage): Entry[] {
   const entries: Entry[] = [];
-  let stage = firstStage(items, fromStart);
+  let stage = windowStage;
   let start = 0;
   let head = 0;
   items.forEach((item, i) => {
-    const next = stageAfter(stage, item);
+    const next = pathStageAfter(stage, item);
     const heads = i === 0 || next !== stage || item.kind === "attempt";
     stage = next;
     if (heads) {
@@ -254,4 +237,12 @@ export function shortElapsed(ms: number): string {
   if (m < 60) return `${m}m ${s % 60}s`;
   const h = Math.floor(m / 60);
   return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
+}
+
+/** The header's running-turn clock: "04:07" under an hour, then "1:04:07", so a long turn widens the clock instead of overflowing it. */
+export function turnClock(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const h = Math.floor(s / 3600);
+  return h > 0 ? `${h}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
 }

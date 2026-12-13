@@ -2,12 +2,8 @@ import type { Stage } from "@factory/core";
 import { CheckIcon } from "lucide-react";
 import { Fragment } from "react";
 import { cn } from "@/lib/utils";
-import type { TimelineItem } from "../../live/timeline";
+import { MAIN_PATH, onPath, type PathStage, type TimelineItem } from "../../live/timeline";
 
-export const MAIN_PATH = ["queued", "triage", "investigating", "implementing", "verifying", "pr", "merged"] as const satisfies readonly Stage[];
-type PathStage = (typeof MAIN_PATH)[number];
-
-const onPath = (stage: Stage): stage is PathStage => (MAIN_PATH as readonly Stage[]).includes(stage);
 
 export type StepState = "done" | "current" | "upcoming";
 /** `waiting` and `failed` are not steps: they are what happened at the step the job stood on. */

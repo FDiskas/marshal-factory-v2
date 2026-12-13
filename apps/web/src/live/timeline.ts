@@ -64,6 +64,20 @@ export type TurnMark = { phase: "requested"; prompt: string } | { phase: "starte
 
 export type Diff = { path: string; added: number; removed: number };
 
+/** The stages a job walks from filing to merge. `waiting` and `failed` are not on it: they halt the job at one of these. */
+export const MAIN_PATH = ["queued", "triage", "investigating", "implementing", "verifying", "pr", "merged"] as const satisfies readonly Stage[];
+export type PathStage = (typeof MAIN_PATH)[number];
+
+export const onPath = (stage: Stage): stage is PathStage => (MAIN_PATH as readonly Stage[]).includes(stage);
+
+/** The main-path stage after a row: a stage move or an agent report onto the path moves it, and an attempt starts over at queued. */
+export function pathStageAfter(stage: PathStage, item: TimelineItem): PathStage {
+  if (item.kind === "attempt") return "queued";
+  if (item.kind === "stage" && onPath(item.to)) return item.to;
+  if (item.kind === "report" && onPath(item.report.stage)) return item.report.stage;
+  return stage;
+}
+
 export type TimelineItem = { key: string; at: string } & (
   | { kind: "queued"; title: string; repo: string }
   | { kind: "stage"; from: Stage; to: Stage; cause: StoredCause }
@@ -222,6 +236,8 @@ export interface JobView {
   activity: Activity[];
   items: TimelineItem[];
   hasOlder: boolean;
+  /** The main-path stage the first loaded row started from, walked through every row the window dropped. */
+  windowStage: PathStage;
   cursor: string;
   events: number;
   rowKeyBySlot: Record<string, string>;
@@ -240,7 +256,7 @@ const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watc
 
 const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -287,6 +303,7 @@ export interface OlderRows {
   through: string;
   items: TimelineItem[];
   hasOlder: boolean;
+  windowStage: PathStage;
 }
 
 const cursorOf = (wire: string): JobCursor => parseCursor(wire) ?? JOB_START;
@@ -377,7 +394,9 @@ export function foldFeed(view: JobView, events: readonly FeedEvent[], window: Fo
     if (apply(next, event, before) === "outside" && !serverFold) next.unloadedUpdates.push(event);
   }
   if (window.keepNewest !== undefined && next.items.length > window.keepNewest) {
-    next.items = next.items.slice(-window.keepNewest);
+    const dropped = next.items.length - window.keepNewest;
+    next.windowStage = next.items.slice(0, dropped).reduce(pathStageAfter, next.windowStage);
+    next.items = next.items.slice(dropped);
     next.hasOlder = true;
   }
   next.activity = [...view.activity, ...activityOf(fresh.flatMap(({ cursor, at, source, event }) => (event.type === "feed.unreadable" ? [] : [{ key: cursor, at, source, event }])))];
@@ -391,7 +410,7 @@ export function withOlder(view: JobView, page: OlderRows): JobView {
   const through = cursorOf(page.through);
   const rows: JobView = { ...EMPTY_VIEW, items: [...page.items], rowKeyBySlot: view.rowKeyBySlot };
   const unloadedUpdates = view.unloadedUpdates.filter((event) => isAfter(cursorOf(event.cursor), through) && apply(rows, event, undefined) === "outside");
-  return { ...view, items: [...rows.items, ...view.items], hasOlder: page.hasOlder, unloadedUpdates };
+  return { ...view, items: [...rows.items, ...view.items], hasOlder: page.hasOlder, windowStage: page.windowStage, unloadedUpdates };
 }
 
 type Applied = "applied" | "outside";
