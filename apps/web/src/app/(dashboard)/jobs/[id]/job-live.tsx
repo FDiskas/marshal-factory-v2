@@ -23,8 +23,12 @@ function useFollowBottom(newest: string, following: boolean) {
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     // Rows are not the only growth: the working loader and expanding rows add height without a new newest key.
+    let height = document.documentElement.scrollHeight;
     const grew = new ResizeObserver(() => {
-      if (follow.current && atBottom.current) window.scrollTo({ top: document.documentElement.scrollHeight });
+      const next = document.documentElement.scrollHeight;
+      const taller = next > height;
+      height = next;
+      if (taller && follow.current && atBottom.current) window.scrollTo({ top: next });
     });
     grew.observe(document.body);
     return () => {
