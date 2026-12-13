@@ -4,7 +4,7 @@ import { ownerPrincipal } from "./actors";
 import { identitiesOf } from "./identity-links";
 import type { Queryable } from "./pool";
 import { slackMessages } from "./schema";
-import type { SourceConfig } from "./source-connections";
+import { type SourceConfig, sourceConfig } from "./source-connections";
 
 const t = slackMessages;
 const ROW = {
@@ -125,6 +125,12 @@ export async function slackDeliveryHealth(db: Queryable): Promise<SlackDeliveryH
       .limit(1),
   ]);
   return { stuck: stuck?.n ?? 0, lastError: last?.error ? { error: last.error, at: last.at } : null };
+}
+
+/** Whether slackSync can still bring a message up to date: Slack is connected and its destination is not blocked. */
+export async function slackNotifies(db: Queryable): Promise<boolean> {
+  const connection = await sourceConfig(db, "slack");
+  return connection?.state === "connected" && (await slackDestination(db, connection.config)).kind !== "blocked";
 }
 
 export type SlackDestination = { kind: "channel"; channel: string } | { kind: "owner_dm"; user: string } | { kind: "blocked"; why: string };

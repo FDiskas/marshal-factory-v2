@@ -83,4 +83,5 @@ export {
   slackDestination,
   slackMessageById,
   slackMessageRows,
+  slackNotifies,
 } from "./slack-messages";

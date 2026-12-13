@@ -1,4 +1,4 @@
-import { actorOf, awakeSeconds, factoryEventId, ItemKey, type JobId, type Period, RepoFullName, type RetentionPolicy, SandboxId, SnapshotId } from "@factory/core";
+import { actorOf, awakeSeconds, factoryEventId, ItemKey, type JobId, type Period, RepoFullName, type RetentionPolicy, SandboxId, SLACK_SYNC, SnapshotId } from "@factory/core";
 import { type ParsedLine, prOpened } from "@factory/events";
 import { parseDelivery } from "@factory/github";
 import { describeDb, freshDatabase, NO_LIMIT, signWebhook, started, type TestDatabase } from "@factory/testing";
@@ -16,7 +16,9 @@ import { createDatabase, type Database, type Db } from "./pool";
 import { checkRebuild } from "./projections";
 import { readStream } from "./read";
 import { seedRepo } from "./repos";
+import { sealingKeysFrom } from "./sealed";
 import { resolveSlackMessage } from "./slack-messages";
+import { saveSourceConnection } from "./source-connections";
 import { isPruned, JobPruned, loadPrunedJob, pruneDeliveries, retainJob, retentionCandidates } from "./retention";
 import { retryFailedJob } from "./retry-fixture";
 import { jobs, jobWakes, llmCalls, llmClosedTurns, prunedJobs, prunedTurns, slackMessages } from "./schema";
@@ -142,7 +144,41 @@ describeDb("retention on Postgres", () => {
     await expectReplayMatches();
   });
 
+  const connectSlack = (state: "connected" | "failed", notifyProblem: string | null = null) =>
+    saveSourceConnection(
+      pg.db,
+      sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "r".repeat(32) }),
+      "slack",
+      {
+        config: { teamId: "T0", teamName: "T", botUserId: "U0BOT", oauthClientId: null, notify: { kind: "channel", id: "C0NOTIFY" }, notifyProblem },
+        inbound: { signingSecret: "s".repeat(32), oauthClientSecret: null },
+        outbound: { botToken: "xoxb-retention" },
+        state,
+      },
+      actorOf("owner"),
+    );
+  const slackRow = (job: JobId, over: Partial<typeof slackMessages.$inferInsert> = {}) => {
+    const at = new Date();
+    return pg.db.insert(slackMessages).values({ id: randomUUID().slice(0, 16), itemKey: ItemKey.parse(`failed:${job}#1:x`), job, kind: "failed", channel: "C0NOTIFY", ts: "1700000000.000100", state: "open", fingerprint: "f", firstClaimedAt: at, claimedAt: at, claimedBy: "run-1", updatedAt: at, ...over });
+  };
+
+  test("a Slack message that cannot progress keeps no job: Slack disconnected, its destination blocked, or the message stuck", async () => {
+    for (const [why, setup, over] of [
+      ["failed connection", () => connectSlack("failed"), {}],
+      ["blocked destination", () => connectSlack("connected", "Invite the app"), {}],
+      ["stuck message", () => connectSlack("connected"), { failures: SLACK_SYNC.maxFailures }],
+    ] as const) {
+      await setup();
+      const c = await failedJob();
+      await slackRow(c.job, over);
+      expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
+      expect(await retainJob(pg.db, c.job, later(99), policy), why).toBe("pruned");
+      expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job)), why).toEqual([]);
+    }
+  });
+
   test("a job whose Slack message is still open is not pruned until slackSync resolves it", async () => {
+    await connectSlack("connected");
     const c = await failedJob();
     const notifiedAt = new Date();
     const id = c.turn.slice(-16);

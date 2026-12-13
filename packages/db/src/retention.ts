@@ -1,9 +1,10 @@
-import { boardCard, type ControlReason, type HarnessId, inboxItemOf, type JobId, type JobSpend, modelSpendOf, type RepoFullName, type RetentionPolicy, retentionStep, type SettledWindow, settledAwake, type Stage } from "@factory/core";
+import { boardCard, type ControlReason, type HarnessId, inboxItemOf, type JobId, type JobSpend, modelSpendOf, type RepoFullName, type RetentionPolicy, retentionStep, type SettledWindow, settledAwake, SLACK_SYNC, type Stage } from "@factory/core";
 import { controlRequested, deliveryRecorded, jobArchived, prOpened } from "@factory/events";
-import { and, eq, ne, type SQL, sql } from "drizzle-orm";
+import { and, eq, lt, ne, type SQL, sql } from "drizzle-orm";
 import { loadBoardRow } from "./board";
 import type { Db, Queryable, Tx } from "./pool";
 import { attempts, jobs, jobWakes, merges, prunedJobs, prunedTurns, retentionCursor, slackMessages, turns } from "./schema";
+import { slackNotifies } from "./slack-messages";
 import { jobSpends, meteringOfRow, prunedAwakeOf, prunedTurnMetering, turnSpendUsd } from "./spend";
 import { insertEvents } from "./store";
 import { jobStream } from "./streams";
@@ -82,13 +83,14 @@ export function retainJob(db: Db, job: JobId, now: Date, policy: RetentionPolicy
 export const stopReasonOf = (job: SQL, attempt: SQL) =>
   sql<ControlReason | null>`(select e.payload->>'reason' from events e where e.job = ${job} and e.type = ${controlRequested.type} and e.payload->>'kind' = 'stop' and coalesce((e.payload->>'attempt')::int, 1) = ${attempt} order by e.seq desc limit 1)`;
 
+/** A message slackSync can still resolve keeps its job; one it cannot, because Slack is off or blocked or the message is stuck, is dropped with the job. */
 async function slackStillShows(tx: Tx, job: JobId): Promise<boolean> {
   const [row] = await tx
     .select({ id: slackMessages.id })
     .from(slackMessages)
-    .where(and(eq(slackMessages.job, job), ne(slackMessages.state, "resolved")))
+    .where(and(eq(slackMessages.job, job), ne(slackMessages.state, "resolved"), lt(slackMessages.failures, SLACK_SYNC.maxFailures)))
     .limit(1);
-  return row !== undefined;
+  return row !== undefined && (await slackNotifies(tx));
 }
 
 async function pruneJob(tx: Tx, job: JobId, awake: readonly SettledWindow[]): Promise<void> {
