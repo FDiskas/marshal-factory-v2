@@ -200,17 +200,17 @@ describeDb("ingest a GitHub issue", () => {
   ];
 
   /** A job filed from issue `number`, its first turn running. */
-  async function running(number: number) {
+  async function running(number: number, jobRepo: RepoFullName = repo) {
     github.seedIssue(repo, number);
-    const claimed = await claimJob(pg.db, { source: "github", externalId: `${repo}#${number}`, task: "Fix it", repo, claimedBy: githubActor(alice.id, alice.login), harness: "claude", model: null }, 1_000);
+    const claimed = await claimJob(pg.db, { source: "github", externalId: `${repo}#${number}`, task: "Fix it", repo: jobRepo, claimedBy: githubActor(alice.id, alice.login), harness: "claude", model: null }, 1_000);
     const turn = claimed.turn!;
     for (const fact of started) expect(await recordTurnFact(pg.db, await loadTurnProgress(pg.db, turn), fact)).toBe("recorded");
     return { job: claimed.job, turn, ref: { source: "github", repo, number } as const };
   }
 
   /** A job waiting on the agent's question "Which name?" with options max_items and limit. */
-  async function waiting(number: number) {
-    const r = await running(number);
+  async function waiting(number: number, jobRepo: RepoFullName = repo) {
+    const r = await running(number, jobRepo);
     const report = { kind: "event", seq: 1, event: { type: "stage.reported", payload: { stage: "waiting", summary: "two fit", question: { text: "Which name?", options: ["max_items", "limit"] } } } } satisfies ParsedLine;
     const askedAt = await pg.db.transaction(async (tx) => {
       const [row] = await appendTurnLines(tx, { job: r.job, turn: r.turn }, [report]);
@@ -288,6 +288,17 @@ describeDb("ingest a GitHub issue", () => {
     github.setRole(repo, triager.login, "triage");
     expect(await ingest(deps(), reply(w.ref, "1", new Date(w.askedAt.getTime() + 60_000), triager))).toEqual({ kind: "dropped", why: "not_permitted" });
     expect(await answers(w.job)).toEqual([]);
+  });
+
+  test("a reply on a job a repo: label routed elsewhere needs write on that repo too", async () => {
+    const w = await waiting(215, api);
+    const bob = { id: 404, login: "bob" };
+    github.setRole(repo, bob.login, "write");
+    github.setRole(api, bob.login, "read");
+    const event = reply(w.ref, "1", new Date(w.askedAt.getTime() + 60_000), bob);
+    expect(await ingest(deps(), event)).toEqual({ kind: "dropped", why: "not_permitted" });
+    github.setRole(api, bob.login, "write");
+    expect(await ingest(deps(), event)).toMatchObject({ kind: "intent", job: w.job, state: { ok: true } });
   });
 
   test("a reply written before the question was asked is dropped", async () => {

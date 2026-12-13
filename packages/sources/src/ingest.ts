@@ -151,11 +151,11 @@ async function stop(deps: IngestDeps, link: SourceLink, event: Of<"stop">): Prom
 /** The reply answers the job's one open question. The first answer wins, from the dashboard or the thread. */
 async function answer(deps: IngestDeps, link: SourceLink, event: Of<"answer">): Promise<IngestOutcome> {
   const job = jobIdOf(event.ref);
-  const [row] = await deps.db.select({ stage: schema.jobs.stage, question: schema.jobs.question }).from(schema.jobs).where(eq(schema.jobs.id, job));
+  const [row] = await deps.db.select({ stage: schema.jobs.stage, question: schema.jobs.question, repo: schema.jobs.repo }).from(schema.jobs).where(eq(schema.jobs.id, job));
   const question = row?.stage === "waiting" ? questionOf(row.question) : null;
-  if (!question) return dropped("no_open_question");
+  if (!row || !question) return dropped("no_open_question");
   if (Date.parse(event.at) <= question.askedAt.getTime()) return dropped("stale_reply");
-  const actor = await link.verify(event.by, event.ref, "answer");
+  const actor = await link.verify(event.by, event.ref, "answer", RepoFullName.parse(row.repo));
   if (!actor) return dropped("not_permitted");
   const { option, text } = parseAnswer(question, event.body);
   if (option === null && text === "") return dropped("empty_reply");
