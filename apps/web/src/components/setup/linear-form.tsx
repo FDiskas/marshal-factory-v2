@@ -14,9 +14,11 @@ const STATUS: Partial<Record<LinearFormState["kind"], string>> = { checking: "Sa
 export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved: boolean; repos: readonly string[]; defaultRepo: string | null; oauthClientId: string | null }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState(async (previous: LinearFormState, form: FormData) => {
-    const next = await saveLinear(previous, form);
-    setRequestId(crypto.randomUUID());
-    return next;
+    try {
+      return await saveLinear(previous, form);
+    } finally {
+      setRequestId(crypto.randomUUID());
+    }
   }, { kind: "idle" });
   return (
     <Card>

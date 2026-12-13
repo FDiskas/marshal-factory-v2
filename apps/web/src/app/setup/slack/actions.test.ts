@@ -1,5 +1,5 @@
 import { actorOf } from "@factory/core";
-import { createDatabase, type Database, listActivity, saveSourceConnection, schema, sealingKeysFrom, sourceConfig, sourceOutbound, updateSourceConfig } from "@factory/db";
+import { createDatabase, type Database, listActivity, saveSourceConnection, schema, sealingKeysFrom, setSourceState, sourceConfig, sourceOutbound, updateSourceConfig } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import * as services from "../../../services";
 
 let database: Database | undefined;
+const started: string[] = [];
 const KEYS = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "n".repeat(32) });
 
 mock.module("../../../principal", () => ({
@@ -19,7 +20,7 @@ mock.module("../../../services", () => ({
     return database;
   },
   sealingKey: () => KEYS,
-  tasks: async () => ({ start: async () => ({ runId: "trn-1" }) }),
+  tasks: async () => ({ start: async (_task: string, _input: unknown, key: string) => (started.push(key), { runId: "trn-1" }) }),
 }));
 
 const { changeSlackDestination, saveSlack } = await import("./actions");
@@ -72,7 +73,11 @@ describeDb("the Slack setup page's destination action", () => {
     const newer = formOf({ requestId: crypto.randomUUID(), botToken: "xoxb-fake-bot-token-0003" });
     expect(await redirectOf(saveSlack(older))).toContain("result=connecting");
     expect(await redirectOf(saveSlack(newer))).toContain("result=connecting");
-    expect(await redirectOf(saveSlack(older)), "the older form again").toContain("result=repeated");
+    const newerKey = started.at(-1);
+    expect(await redirectOf(saveSlack(older)), "the older form again, while the newer save is still checking").toContain("result=connecting");
+    expect(started.at(-1), "it starts the newer save's check again under the same key, which Render dedupes").toBe(newerKey);
+    await setSourceState(database!.db, "slack", "connected");
+    expect(await redirectOf(saveSlack(older)), "the older form again, once connected").toContain("result=repeated");
     expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken, "the newer token stays").toBe("xoxb-fake-bot-token-0003");
     const saved = await facts();
     expect(saved.map((f) => f.payload)).toEqual([older, newer].map((form) => ({ by: actorOf("owner1"), request_id: form.get("requestId") })));
