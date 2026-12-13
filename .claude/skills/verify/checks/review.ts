@@ -97,7 +97,7 @@ try {
   await capture("05-sent", "main");
 
   const stored = await until(async () => (await rows(`select payload->>'text' from events where job = '${job}' and type = 'control.requested'`)) || null, "control.requested");
-  check(stored.replaceAll("\r\n", "\n") === text, `control.requested holds the composed text (a form posts line breaks as CRLF):\n${stored}`);
+  check(stored === text, `control.requested holds the composed text, with the CRLF a form posts turned back into LF:\n${stored}`);
   const delivered = await until(async () => (await rows(`select count(*) from events where job = '${job}' and type in ('control.delivered', 'control.received')`)) === "2" || null, "control.delivered and control.received", 120_000);
   note({ step: "request changes is one steer", ok: delivered, text });
   check((await page.getByRole("region", { name: "hello.txt" }).getByText("Say hello, not hi.").count()) === 0, "sending clears the drafts");

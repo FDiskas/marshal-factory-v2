@@ -15,6 +15,9 @@ import { Reason } from "../reason";
 import { anchorLabel, composeReview, type Draft } from "./message";
 import type { ReviewOffer } from "./offer";
 
+/** Names the drafts a submitted form carries. The wrapper strips it before the form reaches the action. */
+const SENT_FIELD = "sentDraft";
+
 const ROUTE_HINT: Record<MessageRoute, string> = {
   steer: "The agent gets this in its current turn.",
   continue: "Starts a new turn with this message.",
@@ -24,24 +27,29 @@ const ROUTE_HINT: Record<MessageRoute, string> = {
 interface ReviewFormProps {
   job: string;
   drafts: Draft[];
+  /** Drafts whose line is no longer in the diff: listed, flagged and left out of the message. */
+  gone: ReadonlySet<string>;
   offer: ReviewOffer;
   onJump: (draft: Draft) => void;
   onDelete: (id: string) => void;
-  onSent: () => void;
+  /** Called with the ids of the drafts the message carried, so drafts added while it was sending stay. */
+  onSent: (ids: string[]) => void;
   close?: ReactNode;
 }
 
 /** The summary, the drafts and the two verdicts this job offers: Request changes, sent as one steer, and Merge. */
-export function ReviewForm({ job, drafts, offer, onJump, onDelete, onSent, close }: ReviewFormProps) {
+export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent, close }: ReviewFormProps) {
   const [summary, setSummary] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const composed = composeReview(summary, drafts);
+  const composed = composeReview(summary, drafts.filter((d) => !gone.has(d.id)));
   const [state, action, pending] = useActionState(async (previous: ControlFormState, form: FormData) => {
+    const sent = form.getAll(SENT_FIELD).map(String);
+    form.delete(SENT_FIELD);
     const next = await controlJob(previous, form);
     if (next.kind === "recorded") {
       setSummary("");
       setRequestId(crypto.randomUUID());
-      onSent();
+      onSent(sent);
     }
     return next;
   }, { kind: "idle" });
@@ -58,6 +66,9 @@ export function ReviewForm({ job, drafts, offer, onJump, onDelete, onSent, close
         <input type="hidden" name="action" value="message" />
         <input type="hidden" name="requestId" value={requestId} />
         <input type="hidden" name="text" value={composed.text} />
+        {composed.sent.map((id) => (
+          <input key={id} type="hidden" name={SENT_FIELD} value={id} />
+        ))}
         <Textarea
           aria-label="Review summary"
           rows={3}
@@ -74,6 +85,7 @@ export function ReviewForm({ job, drafts, offer, onJump, onDelete, onSent, close
               <li key={draft.id} className="flex items-start gap-2 px-2.5 py-1.5">
                 <button type="button" className="min-w-0 flex-1 cursor-pointer text-left outline-none focus-visible:underline" onClick={() => onJump(draft)}>
                   <span className="block truncate font-mono text-muted-foreground">{anchorLabel(draft.anchor)}</span>
+                  {gone.has(draft.id) ? <span className="block text-warning-foreground">Line no longer in the diff, so it is not sent</span> : null}
                   <span className="line-clamp-2 break-words">{draft.body}</span>
                 </button>
                 <Button type="button" size="icon-xs" variant="ghost" aria-label={`Delete comment on ${anchorLabel(draft.anchor)}`} onClick={() => onDelete(draft.id)}>

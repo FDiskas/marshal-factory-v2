@@ -1,7 +1,6 @@
 import { createLens, type Lens, type LensOptions, type LensSlot } from "@factory/driver/lens";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { text } from "node:stream/consumers";
 
@@ -9,14 +8,12 @@ const SANDBOX_ID = /^sbx-[0-9a-f]+$/;
 
 const notFound = (sandboxId: string) => Object.assign(new Error(`sandbox ${sandboxId} not found`), { statusCode: 404 });
 
-/** Matches the local workflow server's default in apps/workflows/src/dev/local.ts, so both read the same directories. */
-export const localSandboxRoot = (env: Record<string, string | undefined>): string => env.FACTORY_LOCAL_SANDBOX_ROOT || join(tmpdir(), "factory-local-sandboxes");
-
 /**
  * The Lens's one sandbox call against the sandboxes the local workflow server keeps on disk, one `<root>/sandboxes/<id>.json`
- * each, as LocalSandboxApi writes them. A missing entry answers 404, which the Lens reads as an expired sandbox.
+ * each, as LocalSandboxApi writes them. A missing entry answers 404, which the Lens reads as an expired sandbox. The command sees
+ * NODE_ENV, PATH, HOME and the entry's env, never the dashboard's own secrets.
  */
-export function localLensSandbox(root: string) {
+function localLensSandbox(root: string) {
   return {
     async exec(sandboxId: string, command: string, _owner?: undefined, signal?: AbortSignal): Promise<AsyncIterable<unknown>> {
       let env: Record<string, string>;
@@ -26,7 +23,8 @@ export function localLensSandbox(root: string) {
       } catch {
         throw notFound(sandboxId);
       }
-      const child = spawn("bash", ["-c", command], { cwd: root, env: { ...process.env, ...env }, stdio: ["ignore", "pipe", "pipe"], signal });
+      const minimal: NodeJS.ProcessEnv = { NODE_ENV: process.env.NODE_ENV, PATH: process.env.PATH ?? "/usr/bin:/bin", HOME: process.env.HOME ?? root, ...env };
+      const child = spawn("bash", ["-c", command], { cwd: root, env: minimal, stdio: ["ignore", "pipe", "pipe"], signal });
       const exited = new Promise<number>((resolve, reject) => {
         child.once("error", reject);
         child.once("close", (code) => resolve(code ?? 137));

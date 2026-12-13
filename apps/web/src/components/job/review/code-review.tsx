@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils";
 import { Untrusted } from "../lens-view";
 import { type Composer, FileReview, type NumberedHunk } from "./diff-file";
 import { FileTree } from "./file-tree";
-import { buildTree, numberLines, partners } from "./lines";
+import { type Anchor, anchorKey, buildTree, lineCodes, numberLines, partners } from "./lines";
 import type { Draft } from "./message";
 import type { ReviewOffer } from "./offer";
 import { ReviewPanel } from "./review-panel";
@@ -29,6 +29,8 @@ const toggled = (set: ReadonlySet<string>, path: string, on: boolean) => {
 };
 
 const SPLIT_MIN_PX = 640;
+/** How long a jump's smooth scroll may run before scrolling picks the active file again, for browsers without scrollend. */
+const JUMP_SETTLE_MS = 800;
 
 /** Split needs room for two columns of code, so a narrow container shows unified whatever the choice. */
 function useWide(min: number) {
@@ -44,16 +46,21 @@ function useWide(min: number) {
   return [ref, wide] as const;
 }
 
+const UNTYPED_INPUTS = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "color", "range", "image"]);
+
+/** The Viewed box is an input, but a key pressed on it is meant for the page. */
+const typingInto = (target: EventTarget | null) => (target instanceof HTMLInputElement ? !UNTYPED_INPUTS.has(target.type) : isTyping(target));
+
 /** A keypress meant for the page: not typed into a field, not inside a dialog or popover, and with no modifier. */
 function pageKey(event: KeyboardEvent): boolean {
-  if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target)) return false;
+  if (event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typingInto(event.target)) return false;
   return !(event.target instanceof Element && event.target.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[data-slot="popover-popup"]'));
 }
 
-function anchorAt(element: Element | null): Composer | null {
+function anchorAt(element: Element | null): Anchor | null {
   if (!(element instanceof HTMLElement) || element.dataset.anchorPath === undefined) return null;
-  const { anchorPath: path, anchorSide: side, anchorLine: line, anchorCode: code = "" } = element.dataset;
-  return side === "old" || side === "new" ? { anchor: { path, side, line: Number(line) }, code, editing: null } : null;
+  const { anchorPath: path, anchorSide: side, anchorLine: line } = element.dataset;
+  return side === "old" || side === "new" ? { path, side, line: Number(line) } : null;
 }
 
 interface CodeReviewProps {
@@ -83,7 +90,9 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
     [files],
   );
   const tree = useMemo(() => buildTree(files), [files]);
-  const [drafts, setDrafts] = useDrafts(job, diff.base);
+  const lineCode = useMemo(() => lineCodes(hunks), [hunks]);
+  const { drafts, setDrafts, saved } = useDrafts(job, diff.base);
+  const gone = useMemo(() => new Set(drafts.filter((d) => !lineCode.has(anchorKey(d.anchor))).map((d) => d.id)), [drafts, lineCode]);
   const [layout, setLayout] = useLayout();
   const [viewed, setViewed] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -100,8 +109,11 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
     return counts;
   }, [drafts]);
 
+  const jumping = useRef<ReturnType<typeof setTimeout> | null>(null);
   const goTo = (path: string) => {
     setActive(path);
+    if (jumping.current !== null) clearTimeout(jumping.current);
+    jumping.current = setTimeout(() => (jumping.current = null), JUMP_SETTLE_MS);
     sections.current.get(path)?.scrollIntoView?.({ block: "start", behavior: "smooth" });
   };
 
@@ -122,9 +134,9 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
     setComposer(null);
   };
 
-  const latest = useRef({ active, paths, toggleViewed, goTo, openComposer, layout, setLayout });
+  const latest = useRef({ active, paths, toggleViewed, goTo, openComposer, layout, setLayout, wide, lineCode });
   useEffect(() => {
-    latest.current = { active, paths, toggleViewed, goTo, openComposer, layout, setLayout };
+    latest.current = { active, paths, toggleViewed, goTo, openComposer, layout, setLayout, wide, lineCode };
   });
 
   useEffect(() => {
@@ -149,14 +161,16 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
           now.toggleViewed(now.active);
           return;
         case "s":
+          if (!now.wide) return;
           event.preventDefault();
           now.setLayout(now.layout === "split" ? "unified" : "split");
           return;
         case "c": {
-          const target = anchorAt(document.activeElement);
-          if (!target) return;
+          const anchor = anchorAt(document.activeElement);
+          const code = anchor ? now.lineCode.get(anchorKey(anchor)) : undefined;
+          if (!anchor || code === undefined) return;
           event.preventDefault();
-          now.openComposer(target);
+          now.openComposer({ anchor, code, editing: null });
           return;
         }
         case "r":
@@ -171,7 +185,12 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
 
   useEffect(() => {
     let frame = 0;
+    const onScrollEnd = () => {
+      if (jumping.current !== null) clearTimeout(jumping.current);
+      jumping.current = null;
+    };
     const onScroll = () => {
+      if (jumping.current !== null) return;
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         let current: string | null = null;
@@ -183,9 +202,12 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
       });
     };
     window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scrollend", onScrollEnd);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scrollend", onScrollEnd);
+      if (jumping.current !== null) clearTimeout(jumping.current);
     };
   }, []);
 
@@ -226,6 +248,11 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
               Sent to the agent
             </span>
           ) : null}
+          {saved ? null : (
+            <span className="text-warning-foreground" role="status">
+              This browser will not store drafts. They last until you leave the page.
+            </span>
+          )}
           <span className="ms-auto flex items-center gap-2">
             {tools}
             {wide ? (
@@ -240,13 +267,14 @@ export function CodeReview({ job, diff, offer, tools, className }: CodeReviewPro
             <ReviewPanel
               job={job}
               drafts={drafts}
+              gone={gone}
               offer={offer}
               open={reviewOpen}
               onOpen={setReviewOpen}
               onJump={jump}
               onDelete={(id) => setDrafts((all) => all.filter((d) => d.id !== id))}
-              onSent={() => {
-                setDrafts(() => []);
+              onSent={(ids) => {
+                setDrafts((all) => all.filter((d) => !ids.includes(d.id)));
                 setReviewOpen(false);
                 setSent(true);
               }}

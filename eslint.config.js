@@ -37,8 +37,11 @@ const WEB_RAW_API = "apps/web/src/services.ts is the one place that holds the ra
 const WEB_SOURCE_LINK =
   "apps/web may not import @factory/sources/link or @factory/sources/slack-api: a source link and the Slack Web API client write to the source with its credentials, which belongs to Workflow tasks. The web app parses deliveries with @factory/sources.";
 const WEB_BY_NAME ="apps/web imports a package by its @factory name, so the boundary rules above apply to it.";
+const WEB_CHILD_PROCESS =
+  "apps/web starts no processes: apps/web/src/lens/local-lens.ts is the one place that may, to read the local workflow server's sandboxes on disk.";
+const NO_CHILD_PROCESS = ["node:child_process", "child_process"].map((name) => ({ name, message: WEB_CHILD_PROCESS }));
 
-const webImports = (sandbox) => [
+const webImports = (sandbox, processes = NO_CHILD_PROCESS) => [
   "error",
   {
     paths: [
@@ -50,6 +53,7 @@ const webImports = (sandbox) => [
         message: WEB_SLACK_MESSAGES,
       },
       sandbox,
+      ...processes,
     ],
     patterns: [
       { regex: "^@factory/driver(?!/lens$)", message: WEB_SANDBOX },
@@ -142,6 +146,10 @@ export default defineConfig([
   {
     files: ["apps/web/src/services.ts"],
     rules: { "no-restricted-imports": webImports({ name: "@factory/sandbox", importNames: ["SandboxClient"], message: WEB_SANDBOX }) },
+  },
+  {
+    files: ["apps/web/src/lens/local-lens.ts"],
+    rules: { "no-restricted-imports": webImports({ name: "@factory/sandbox", message: `${WEB_SANDBOX} ${WEB_RAW_API}` }, []) },
   },
   {
     files: ["apps/web/src/**/*.{ts,tsx}"],

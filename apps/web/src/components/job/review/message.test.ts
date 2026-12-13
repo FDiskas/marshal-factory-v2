@@ -47,6 +47,19 @@ describe("composeReview", () => {
 
   test("a message exactly at the limit is sent whole", () => {
     const summary = "y".repeat(MESSAGE_TEXT_MAX);
-    expect(composeReview(summary, [])).toEqual({ text: summary, left: 0, summaryCut: false });
+    expect(composeReview(summary, [])).toEqual({ text: summary, sent: [], left: 0, summaryCut: false });
+  });
+
+  test("a cut never splits an emoji, so the message holds no lone surrogate", () => {
+    const summary = `${"s".repeat(MESSAGE_TEXT_MAX - 2)}😀😀`;
+    const { text } = composeReview(summary, []);
+    expect(text).toBe(`${"s".repeat(MESSAGE_TEXT_MAX - 2)}…`);
+  });
+
+  test("sent names the comments the message carries: not blank ones, not ones left out", () => {
+    expect(composeReview("", [draft(1, "Fix"), draft(2, "  "), draft(3, "And this")]).sent).toEqual(["d1", "d3"]);
+    const drafts = Array.from({ length: 40 }, (_, i) => draft(i + 1, "x".repeat(150)));
+    const { sent, left } = composeReview("Summary", drafts);
+    expect(sent).toEqual(drafts.slice(0, drafts.length - left).map((d) => d.id));
   });
 });

@@ -1,12 +1,12 @@
 import { localWorkflowsRequested, type TaskStarter } from "@factory/core";
 import { createDatabase, type Database, type SealingKeys, sealingKeysFrom } from "@factory/db";
 import { createLens, LENS_LIMITS, type Lens, type LensOptions, loadLensScript } from "@factory/driver/lens";
-import { renderSandboxApi, renderTasks, resolveWorkspaceId, workflowSlug } from "@factory/sandbox";
+import { localSandboxRoot, renderSandboxApi, renderTasks, resolveWorkspaceId, workflowSlug } from "@factory/sandbox";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type pg from "pg";
-import { localLens, localSandboxRoot } from "./lens/local-lens";
+import { localLens } from "./lens/local-lens";
 import { lensReads, type LensReads } from "./lens/reads";
 import { createHub, type JobHub } from "./live/hub";
 import { LLM_LIMITS, type LlmProxyDeps, noOpenCalls } from "./llm/proxy";

@@ -1,6 +1,6 @@
 import type { DiffFile } from "@factory/driver/lens";
 import { describe, expect, test } from "bun:test";
-import { buildTree, changedRange, type Line, numberLines, partners, splitRows } from "./lines";
+import { anchorKey, buildTree, changedRange, type Line, lineCodes, numberLines, partners, splitRows } from "./lines";
 
 const hunk = (header: string, lines: [Line["kind"], string][]) => ({ header, lines: lines.map(([kind, text]) => ({ kind, text })) });
 
@@ -86,5 +86,16 @@ describe("buildTree", () => {
       ["lib", false],
       ["lib", true],
     ]);
+  });
+});
+
+describe("lineCodes", () => {
+  test("keys every commentable line by its anchor: new lines and context by new number, removed lines by old", () => {
+    const codes = lineCodes(new Map([["a.ts", [{ lines: numberLines(hunk("@@ -1,2 +1,2 @@", [["ctx", "keep"], ["del", "was"], ["add", "is"]])) }]]]));
+    expect(codes.get(anchorKey({ path: "a.ts", side: "new", line: 1 }))).toBe("keep");
+    expect(codes.get(anchorKey({ path: "a.ts", side: "old", line: 2 }))).toBe("was");
+    expect(codes.get(anchorKey({ path: "a.ts", side: "new", line: 2 }))).toBe("is");
+    expect(codes.has(anchorKey({ path: "a.ts", side: "new", line: 3 })), "a line past the hunk is not in the diff").toBe(false);
+    expect(codes.has(anchorKey({ path: "b.ts", side: "new", line: 1 })), "nor is a file the diff lost").toBe(false);
   });
 });

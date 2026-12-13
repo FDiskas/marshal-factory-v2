@@ -32,7 +32,7 @@ export function DiffTab({ job, view }: { job: string; view: JobView }) {
     </>
   );
   if (answer?.ok && (answer.value.files.length > 0 || answer.value.omitted > 0)) {
-    return <CodeReview key={answer.value.base} job={job} diff={answer.value} offer={offer} tools={tools} className={cn(loading && "opacity-60 transition-opacity")} />;
+    return <CodeReview key={`${job}@${answer.value.base}`} job={job} diff={answer.value} offer={offer} tools={tools} className={cn(loading && "opacity-60 transition-opacity")} />;
   }
   return (
     <div className="flex flex-col gap-4">

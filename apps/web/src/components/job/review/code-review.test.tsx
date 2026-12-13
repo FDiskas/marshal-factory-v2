@@ -6,7 +6,7 @@ import { MeProvider } from "@/components/me";
 import { actsOf, EMPTY_VIEW, type JobView } from "../../../live/timeline";
 import { DiffTab } from "../diff";
 import { lensDom } from "../test-dom";
-import { composeReview } from "./message";
+import { composeReview, type Draft } from "./message";
 import { reviewOfferOf } from "./offer";
 import { ReviewForm } from "./review-panel";
 import { draftsKey } from "./stored";
@@ -99,6 +99,57 @@ describe("the review", () => {
     expect(screen().getByText("1 of 2 viewed"), "a V typed into the comment is text, not a shortcut").toBeTruthy();
   });
 
+  test("the scroll a jump starts does not move the active file off the one J or K chose", async () => {
+    window.localStorage.clear();
+    await open();
+    await press("j");
+    await press("k");
+    expect(section("src/retry.ts").dataset.active).toBe("true");
+    fireEvent.scroll(window);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(section("src/retry.ts").dataset.active, "every section top reads 0 here, so a scroll-driven pick would land on the last file").toBe("true");
+    fireEvent(window, new Event("scrollend"));
+    fireEvent.scroll(window);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(section("hello.txt").dataset.active, "after the jump settles, scrolling picks the active file again").toBe("true");
+  });
+
+  test("keys still work after a click on a Viewed box, which keeps focus on the checkbox", async () => {
+    window.localStorage.clear();
+    await open();
+    const box = within(section("src/retry.ts")).getByRole("checkbox");
+    fireEvent.click(box);
+    await settle();
+    fireEvent.keyDown(box, { key: "j" });
+    await settle();
+    expect(section("hello.txt").dataset.active).toBe("true");
+    fireEvent.keyDown(box, { key: "v" });
+    await settle();
+    expect(screen().getByText("2 of 2 viewed")).toBeTruthy();
+  });
+
+  test("a browser that refuses to store drafts says so instead of losing them quietly", async () => {
+    window.localStorage.clear();
+    const real = Object.getOwnPropertyDescriptor(window, "localStorage")!;
+    const full = { getItem: () => null, removeItem: () => {}, setItem: () => {
+      throw new DOMException("full", "QuotaExceededError");
+    } };
+    Object.defineProperty(window, "localStorage", { configurable: true, value: full });
+    try {
+      await open();
+      expect(screen().queryByText(/This browser will not store drafts/)).toBeNull();
+      fireEvent.click(within(section("src/retry.ts")).getByRole("button", { name: "Comment on line 2" }));
+      await settle();
+      fireEvent.change(screen().getByRole("textbox", { name: "Comment" }), { target: { value: "Keep three attempts." } });
+      fireEvent.click(screen().getByRole("button", { name: "Add comment" }));
+      await settle();
+      expect(screen().getByText("This browser will not store drafts. They last until you leave the page.")).toBeTruthy();
+      expect(within(section("src/retry.ts")).getByText("Keep three attempts."), "the draft stays in memory").toBeTruthy();
+    } finally {
+      Object.defineProperty(window, "localStorage", real);
+    }
+  });
+
   test("a paired change marks the changed word on both lines, and line numbers follow the header", async () => {
     window.localStorage.clear();
     await open();
@@ -133,10 +184,10 @@ describe("the review", () => {
 const ME = { actor: ActorId.parse("user:me"), role: "owner" as const };
 const DRAFTS = [{ id: "d1", anchor: { path: "src/retry.ts", side: "new" as const, line: 2 }, code: "  attempts: 5,", body: "Keep three attempts." }];
 
-function form(view: JobView) {
+function form(view: JobView, drafts: Draft[] = DRAFTS, gone: ReadonlySet<string> = new Set()) {
   render(
     <MeProvider me={ME}>
-      <ReviewForm job={JOB} drafts={DRAFTS} offer={reviewOfferOf(view, jobActions(actsOf(view), ME))} onJump={() => {}} onDelete={() => {}} onSent={() => {}} />
+      <ReviewForm job={JOB} drafts={drafts} gone={gone} offer={reviewOfferOf(view, jobActions(actsOf(view), ME))} onJump={() => {}} onDelete={() => {}} onSent={() => {}} />
     </MeProvider>,
   );
   return screen().getByRole("form", { name: "Finish your review" }) as HTMLFormElement;
@@ -154,6 +205,16 @@ describe("the review form", () => {
     expect(within(element).getByText(`${text.length} / 4,000 characters`)).toBeTruthy();
     expect((within(element).getByRole("button", { name: "Request changes" }) as HTMLButtonElement).disabled).toBe(false);
     expect(within(element).getByText("The agent gets this in its current turn.")).toBeTruthy();
+  });
+
+  test("a draft whose line left the diff is flagged and left out of the message, and a send names only the drafts it carried", () => {
+    const old: Draft = { id: "old", anchor: { path: "src/retry.ts", side: "new", line: 40 }, code: "  backoff: 2,", body: "Cap the backoff." };
+    const element = form(EMPTY_VIEW, [old, ...DRAFTS], new Set(["old"]));
+    const items = within(within(element).getByRole("list", { name: "Comments" })).getAllByRole("listitem");
+    expect(items.map((item) => item.textContent?.includes("Line no longer in the diff"))).toEqual([true, false]);
+    const text = (element.elements.namedItem("text") as HTMLInputElement).value;
+    expect(text).toBe(composeReview("", DRAFTS).text);
+    expect([...element.querySelectorAll<HTMLInputElement>('input[name="sentDraft"]')].map((input) => input.value)).toEqual(["d1"]);
   });
 
   test("on a job waiting on its question, Request changes is off and says why, and no Merge is offered", () => {

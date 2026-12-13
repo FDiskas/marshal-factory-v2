@@ -1,52 +1,51 @@
 import { SandboxId } from "@factory/core";
-import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { localLens, localLensSandbox, localSandboxRoot } from "./local-lens";
+import { localLens } from "./local-lens";
 
-const root = mkdtempSync(join(tmpdir(), "lens-local-"));
+const root = realpathSync(mkdtempSync(join(tmpdir(), "lens-local-")));
 mkdirSync(join(root, "sandboxes"));
 writeFileSync(join(root, "sandboxes", "sbx-0a1b.json"), JSON.stringify({ env: { GREETING: "from the entry" }, name: null }));
 
-const collect = async (events: AsyncIterable<unknown>) => {
-  const out: unknown[] = [];
-  for await (const event of events) out.push(event);
-  return out;
-};
+/** A Lens whose inspector is `code`: it answers `not_found` with whatever detail the code computes, so the detail shows what the command saw. */
+const lensRunning = (code: string, wallMs?: number) => localLens(root, { clock: () => new Date(0), script: () => ({ code, sha12: "000000000000" }), ...(wallMs ? { limits: { wallMs } } : {}) });
+const answer = (detail: string) => `const req = JSON.parse(process.argv.at(-1)); console.log(JSON.stringify({ ok: false, refusal: "not_found", detail: ${detail} }));`;
+const slot = (sandboxId = "sbx-0a1b") => ({ sandboxId: SandboxId.parse(sandboxId), workspace: "/workspace/d-abc", base: "a".repeat(40) });
 
-describe("the local Lens sandbox", () => {
-  test("runs the command in the root with the entry's env and ends with its exit code", async () => {
-    const events = await collect(await localLensSandbox(root).exec("sbx-0a1b", 'echo "$GREETING in $(basename "$PWD")"; echo oops >&2; exit 3'));
-    expect(events).toEqual([
-      { type: "output", stream: "stdout", data: `from the entry in ${root.split("/").at(-1)}\n` },
-      { type: "output", stream: "stderr", data: "oops\n" },
-      { type: "exit", exit_code: 3 },
-    ]);
+describe("the local Lens", () => {
+  const SECRET = "LOCAL_LENS_TEST_SECRET";
+  beforeAll(() => {
+    process.env[SECRET] = "dashboard only";
+  });
+  afterAll(() => {
+    delete process.env[SECRET];
   });
 
-  test("a sandbox with no entry, or an id that is not a sandbox id, answers 404 without running anything", async () => {
-    const api = localLensSandbox(root);
-    await expect(api.exec("sbx-ffff", "touch ran")).rejects.toMatchObject({ statusCode: 404 });
-    await expect(api.exec("../sandboxes/sbx-0a1b", "touch ran")).rejects.toMatchObject({ statusCode: 404 });
+  test("runs the inspector in the root with PATH, HOME and the entry's env, and none of the dashboard's other env", async () => {
+    const lens = lensRunning(answer(`[process.env.GREETING, process.cwd(), process.env.${SECRET} ?? "unset", Boolean(process.env.PATH), process.env.HOME === ${JSON.stringify(process.env.HOME)}].join("|")`));
+    expect(await lens.diff(slot())).toEqual({ ok: false, refusal: "not_found", detail: `from the entry|${root}|unset|true|true` });
   });
 
-  test("an aborted read stops the command and rejects", async () => {
-    const abort = new AbortController();
-    const running = localLensSandbox(root).exec("sbx-0a1b", "sleep 5", undefined, abort.signal);
-    abort.abort();
-    await expect(running).rejects.toMatchObject({ name: "AbortError" });
+  test("a non-zero exit reaches the Lens with its code and stderr", async () => {
+    const lens = lensRunning('console.error("oops"); process.exit(3);');
+    expect(await lens.diff(slot())).toEqual({ ok: false, refusal: "unreachable", detail: "the inspector exited 3: oops" });
+  });
+
+  test("a sandbox with no entry, or an id that is not a sandbox id, reads as expired without running anything", async () => {
+    const lens = lensRunning('(await import("node:fs")).writeFileSync("ran", "");');
+    expect(await lens.diff(slot("sbx-ffff"))).toMatchObject({ ok: false, refusal: "expired" });
+    expect(await lens.diff({ ...slot(), sandboxId: "../sandboxes/sbx-0a1b" as SandboxId })).toMatchObject({ ok: false, refusal: "expired" });
+    expect(existsSync(join(root, "ran"))).toBe(false);
+  });
+
+  test("a read past the wall time stops the command and answers timeout", async () => {
+    const lens = lensRunning("setTimeout(() => {}, 5_000);", 200);
+    expect(await lens.diff(slot())).toMatchObject({ ok: false, refusal: "timeout" });
   });
 
   test("the Lens reads /workspace/<key> under the root's workspace, as the driver does", async () => {
-    const code = 'const req = JSON.parse(process.argv.at(-1)); console.log(JSON.stringify({ ok: false, refusal: "not_found", detail: req.workspace }));';
-    const lens = localLens(root, { clock: () => new Date(0), script: () => ({ code, sha12: "000000000000" }) });
-    const read = await lens.diff({ sandboxId: SandboxId.parse("sbx-0a1b"), workspace: "/workspace/d-abc", base: "a".repeat(40) });
-    expect(read).toEqual({ ok: false, refusal: "not_found", detail: join(root, "workspace", "d-abc") });
-  });
-
-  test("the root defaults to the local workflow server's own default", () => {
-    expect(localSandboxRoot({ FACTORY_LOCAL_SANDBOX_ROOT: "/x" })).toBe("/x");
-    expect(localSandboxRoot({ FACTORY_LOCAL_SANDBOX_ROOT: "" })).toBe(join(tmpdir(), "factory-local-sandboxes"));
+    expect(await lensRunning(answer("req.workspace")).diff(slot())).toEqual({ ok: false, refusal: "not_found", detail: join(root, "workspace", "d-abc") });
   });
 });

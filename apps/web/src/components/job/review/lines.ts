@@ -99,6 +99,20 @@ export function anchorOf(path: string, line: Line): Anchor | null {
 
 export const sameAnchor = (a: Anchor, b: Anchor) => a.path === b.path && a.side === b.side && a.line === b.line;
 
+export const anchorKey = ({ path, side, line }: Anchor) => `${side}:${line}:${path}`;
+
+/** Each line a comment can sit on, by anchorKey, with its text: a draft whose key is missing is on a line no longer in the diff. */
+export function lineCodes(hunks: ReadonlyMap<string, readonly { lines: readonly Line[] }[]>): Map<string, string> {
+  const code = new Map<string, string>();
+  for (const [path, numbered] of hunks)
+    for (const hunk of numbered)
+      for (const line of hunk.lines) {
+        const anchor = anchorOf(path, line);
+        if (anchor) code.set(anchorKey(anchor), line.text);
+      }
+  return code;
+}
+
 export interface TreeNode {
   name: string;
   path: string;

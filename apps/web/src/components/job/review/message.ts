@@ -11,6 +11,8 @@ export interface Draft {
 
 export interface ComposedReview {
   text: string;
+  /** The ids of the comments `text` carries, so a send clears only those. */
+  sent: string[];
   /** Comments that did not fit and are not in `text`. */
   left: number;
   summaryCut: boolean;
@@ -19,7 +21,13 @@ export interface ComposedReview {
 const HEADING = "Comments on the diff:";
 const CODE_MAX = 240;
 
-const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
+const isHighSurrogate = (code: number) => code >= 0xd800 && code <= 0xdbff;
+
+function clip(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const end = isHighSurrogate(text.charCodeAt(max - 2)) ? max - 2 : max - 1;
+  return `${text.slice(0, end).trimEnd()}…`;
+}
 
 export const anchorLabel = ({ path, side, line }: Anchor) => `${path}:${line}${side === "old" ? " (removed line)" : ""}`;
 
@@ -39,9 +47,10 @@ function join(summary: string, blocks: readonly string[]): string {
  */
 export function composeReview(summary: string, drafts: readonly Draft[], max: number = MESSAGE_TEXT_MAX): ComposedReview {
   const said = summary.trim();
-  const blocks = drafts.filter((d) => d.body.trim() !== "").map(commentBlock);
+  const written = drafts.filter((d) => d.body.trim() !== "");
+  const blocks = written.map(commentBlock);
   const whole = join(said, blocks);
-  if (whole.length <= max) return { text: whole, left: 0, summaryCut: false };
+  if (whole.length <= max) return { text: whole, sent: written.map((d) => d.id), left: 0, summaryCut: false };
   const room = max - (blocks.length > 0 ? leftOutNotice(blocks.length, max).length + 2 : 0);
   const kept = clip(said, room);
   let fit = 0;
@@ -49,5 +58,5 @@ export function composeReview(summary: string, drafts: readonly Draft[], max: nu
   const left = blocks.length - fit;
   const text = join(kept, blocks.slice(0, fit));
   const notice = left > 0 ? leftOutNotice(left, max) : "";
-  return { text: [text, notice].filter((part) => part !== "").join("\n\n"), left, summaryCut: kept !== said };
+  return { text: [text, notice].filter((part) => part !== "").join("\n\n"), sent: written.slice(0, fit).map((d) => d.id), left, summaryCut: kept !== said };
 }

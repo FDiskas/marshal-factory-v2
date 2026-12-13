@@ -75,7 +75,6 @@ function Gutter({ path, line, numbers, onComment }: { path: string; line: Line; 
       data-anchor-path={anchor.path}
       data-anchor-side={anchor.side}
       data-anchor-line={anchor.line}
-      data-anchor-code={line.text}
       onClick={() => onComment({ anchor, code: line.text, editing: null })}
       className={cn(
         "flex shrink-0 cursor-pointer select-none outline-none hover:bg-primary/10 hover:text-primary focus-visible:bg-primary/10 focus-visible:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
