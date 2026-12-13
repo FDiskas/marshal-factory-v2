@@ -11,6 +11,8 @@ import {
   type WarmKeyParts,
   warmKeyText,
   WarmSnapshotBuildId,
+  type WarmSnapshotState,
+  warmSnapshotState,
 } from "@factory/core";
 import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type { PgUpdateSetSource } from "drizzle-orm/pg-core";
@@ -188,6 +190,8 @@ export interface WarmSnapshotOverview {
   ready: ReadyWarmSnapshot | null;
   /** With none ready on the current base, the newest ready one built on another base, which jobs never start from. */
   stale: ReadyWarmSnapshot | null;
+  /** What /repos and /health both show for the repo. */
+  state: WarmSnapshotState;
 }
 
 export async function warmSnapshotOverviews(db: Queryable, base: CurrentBase | null): Promise<WarmSnapshotOverview[]> {
@@ -201,7 +205,9 @@ export async function warmSnapshotOverviews(db: Queryable, base: CurrentBase | n
     .orderBy(warmSnapshots.repo, ...onBaseFirst, desc(warmSnapshots.finishedAt));
   return newest.map((row) => {
     const shown = ready.find((r) => r.repo === row.repo);
-    return { repo: row.repo, newest: toBuild(row), ready: shown && onBase(shown) ? asReady(shown) : null, stale: shown && !onBase(shown) ? asReady(shown) : null };
+    const onCurrent = shown && onBase(shown) ? asReady(shown) : null;
+    const stale = shown && !onBase(shown) ? asReady(shown) : null;
+    return { repo: row.repo, newest: toBuild(row), ready: onCurrent, stale, state: warmSnapshotState({ newest: row.status, ready: onCurrent !== null, stale: stale !== null }) };
   });
 }
 

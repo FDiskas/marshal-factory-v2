@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ProvisionHash, RepoFullName, SandboxGroupId } from "./ids";
 import { type Recipe, RecipeHash } from "./recipe";
-import { snapshotBuildState, truncatedWarmFiles, WarmKey, warmBuildKey, warmFileLines, warmKeyText, warmRebuildKey } from "./snapshot-build";
+import { snapshotBuildState, truncatedWarmFiles, WarmKey, warmBuildKey, warmFileLines, warmKeyText, warmRebuildKey, warmSnapshotState } from "./snapshot-build";
 
 const recipe: Recipe = { setup: ["bun install"], checks: {} };
 const tree = [
@@ -50,5 +50,15 @@ describe("warm key", () => {
     expect(snapshotBuildState(["failed", "failed"])).toEqual({ kind: "missing", failures: 2 });
     expect(snapshotBuildState(["failed", "failed", "failed"])).toEqual({ kind: "exhausted", failures: 3 });
     expect(snapshotBuildState(["failed", "ready"])).toEqual({ kind: "ready" });
+  });
+});
+describe("warmSnapshotState", () => {
+  test("a build in flight or a failure shows first, then ready, then stale, and none only with nothing usable", () => {
+    expect(warmSnapshotState({ newest: "building", ready: true, stale: false })).toBe("building");
+    expect(warmSnapshotState({ newest: "failed", ready: false, stale: true })).toBe("failed");
+    expect(warmSnapshotState({ newest: "gone", ready: true, stale: false })).toBe("ready");
+    expect(warmSnapshotState({ newest: "gone", ready: false, stale: true })).toBe("stale");
+    expect(warmSnapshotState({ newest: "gone", ready: false, stale: false })).toBe("none");
+    expect(warmSnapshotState({ newest: null, ready: false, stale: false })).toBe("none");
   });
 });

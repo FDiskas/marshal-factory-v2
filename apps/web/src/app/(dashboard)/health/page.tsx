@@ -1,22 +1,21 @@
-import { can, type FailureStreak, HARNESSES, type HealthLevel, type HealthReadings, type HealthSection, healthOf, type HookReading, type SectionHealth, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
-import { newestBaseSnapshotOverview } from "@factory/db";
+import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type HookReading, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
+import { type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
+import { ArrowUpRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BaseSnapshotCard } from "@/components/base-snapshot-card";
-import { Stat, StatsStrip } from "@/components/kit/stats";
+import { type BarBuild, type BarImage, BuildBars, type ImageState } from "@/components/health/build-bars";
+import { BUILD_SLOTS } from "@/components/health/build-slots";
+import { type ConsoleCheck, HealthConsole } from "@/components/health/health-console";
+import { Page } from "@/components/shell/page";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { healthReadings } from "../../../health-readings";
+import { tickSummary, warmLabel, warmLine } from "../../../health-view";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
-import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
-
-const LEVEL: Record<HealthLevel, { label: string; dot: string; text: string }> = {
-  ok: { label: "OK", dot: "bg-success", text: "text-success-foreground" },
-  warn: { label: "Warning", dot: "bg-warning", text: "text-warning-foreground" },
-  error: { label: "Problem", dot: "bg-destructive", text: "text-destructive-foreground" },
-};
 
 const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard", github: "GitHub", linear: "Linear", slack: "Slack", onboarding: "Onboarding" };
 
@@ -46,61 +45,41 @@ function When({ at, now }: { at: Date; now: Date }) {
   );
 }
 
-function Section({ id, title, description, health, fix, children }: { id: HealthSection; title: string; description: string; health: SectionHealth; fix: ReactNode; children: ReactNode }) {
-  const level = LEVEL[health.level];
-  return (
-    <section aria-label={title} data-section={id} data-level={health.level} className="grid gap-x-6 gap-y-2 px-4 py-3 sm:grid-cols-[11rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-0.5">
-        <div className="flex items-center gap-2">
-          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", level.dot)} />
-          <h2 className="font-medium text-sm">{title}</h2>
-        </div>
-        <span className={cn("ps-4 text-xs", level.text)}>{level.label}</span>
-        <p className="hidden ps-4 text-muted-foreground/72 text-xs sm:block">{description}</p>
-      </div>
-      <div className="flex min-w-0 flex-col gap-2 text-[13px]">
-        {health.reasons.length > 0 ? (
-          <ul className="flex flex-col gap-0.5" data-reasons>
-            {health.reasons.map((reason) => (
-              <li key={reason} className={level.text}>
-                {reason}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {children}
-        {fix}
-      </div>
-    </section>
-  );
-}
+const whenOr = (at: Date | null | undefined, now: Date, none = "never") => (at ? <When at={at} now={now} /> : none);
 
-const Rows = ({ children }: { children: ReactNode }) => <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-muted-foreground tabular-nums [&_dd]:min-w-0 [&_dd]:text-foreground">{children}</dl>;
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+const Rows = ({ children }: { children: ReactNode }) => <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-muted-foreground tabular-nums [&_dd]:min-w-0 [&_dd]:text-foreground">{children}</dl>;
 
 const FixLink = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Link href={href} className="w-fit text-muted-foreground text-xs underline underline-offset-4 transition-colors hover:text-foreground" data-fix={href}>
+  <Button className="press w-full justify-between" data-fix={href} render={<Link href={href} />} size="sm" variant="ghost">
     {children}
-  </Link>
+    <ArrowUpRightIcon className="text-muted-foreground" />
+  </Button>
 );
 
 function Sources({ r, now }: { r: HealthReadings; now: Date }) {
   return (
     <>
-      <ul className="flex flex-col gap-0.5">
+      <ul className="flex flex-col gap-1.5">
         {r.sources.map((source) => (
-          <li key={source.source} data-source={source.source} className="flex flex-wrap gap-x-2">
-            <span className="w-20 shrink-0 font-medium">{SOURCE_LABEL[source.source]}</span>
+          <li key={source.source} data-source={source.source} className="grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 tabular-nums">
+            <span className="text-muted-foreground">{SOURCE_LABEL[source.source]}</span>
             {source.last ? (
-              <span className="text-muted-foreground">
-                Last delivery <When at={source.last.at} now={now} />: {source.last.event}, {source.last.verdict}. {source.lastDay} in the last 24 hours.
+              <span className="text-pretty">
+                Last delivery <When at={source.last.at} now={now} />: <span className="font-mono text-xs">{source.last.event}</span>, {source.last.verdict}. {source.lastDay} in the last 24 hours.
               </span>
             ) : (
-              <span className="text-muted-foreground">No delivery recorded yet.</span>
+              <span>No delivery recorded yet.</span>
             )}
           </li>
         ))}
       </ul>
-      {r.hook === "not_asked" ? null : <p data-hook={r.hook}>{HOOK[r.hook]}</p>}
+      {r.hook === "not_asked" ? null : (
+        <p className="text-muted-foreground" data-hook={r.hook}>
+          {HOOK[r.hook]}
+        </p>
+      )}
     </>
   );
 }
@@ -130,6 +109,11 @@ function groupLine(group: SweepGroup): string {
   if (group.limit === "none") return `${group.inGroup} live. Render reported no limit for the group.`;
   if (group.limit === "unreadable") return `${group.inGroup} live. Render's limit for the group could not be read.`;
   return `${group.inGroup} of ${group.limit} live`;
+}
+
+function groupShort(group: SweepGroup): string {
+  if (group.state !== "counted") return "Group count unknown";
+  return typeof group.limit === "number" ? `${group.inGroup} of ${group.limit} live` : `${group.inGroup} live`;
 }
 
 function Sandboxes({ r, now }: { r: HealthReadings; now: Date }) {
@@ -167,8 +151,8 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
       <dd data-tick={r.tick?.at.toISOString() ?? "never"}>{r.tick ? <When at={r.tick.at} now={now} /> : "never"}</dd>
       {r.tick?.steps.map((step) => (
         <div key={step.name} className="contents" data-step={step.name} data-state={step.state}>
-          <dt className="pl-3">{step.name}</dt>
-          <dd>{stepLine(step, owner)}</dd>
+          <dt>{step.name} step</dt>
+          <dd className={cn("break-words", step.state === "failed" && "text-destructive-foreground!")}>{stepLine(step, owner)}</dd>
         </div>
       ))}
       <dt>Last sweep</dt>
@@ -203,7 +187,7 @@ function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
           {r.warm.map((w) => (
             <div key={w.repo} className="contents" data-warm={w.repo}>
               <dt>{w.repo}</dt>
-              <dd>{w.ready ? (w.newest === "ready" ? "Ready" : `Ready, newest build ${w.newest}`) : `No ready snapshot, newest build ${w.newest}`}</dd>
+              <dd data-warm-state={w.state}>{warmLine(w)}</dd>
             </div>
           ))}
         </Rows>
@@ -212,51 +196,114 @@ function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
   );
 }
 
+const BASE_IMAGE: Record<HealthReadings["base"], ImageState> = { ready: "ready", building: "building", not_started: "waiting", failed: "failed", exhausted: "failed" };
+
+const barsOf = (builds: readonly BuildMark[], owner: boolean): BarBuild[] =>
+  builds.map((b) => ({ id: b.id, status: b.status, startedAt: b.startedAt, finishedAt: b.finishedAt, error: owner && b.error ? (b.error.split("\n", 1)[0] ?? null) : null }));
+
+function imagesOf(r: HealthReadings, history: Awaited<ReturnType<typeof snapshotHistory>>, owner: boolean): BarImage[] {
+  const warm = r.warm.map((w): BarImage => {
+    return { id: w.repo, name: w.repo, detail: "warm snapshot", state: warmLabel(w.state), builds: barsOf(history.warm.find((h) => h.repo === w.repo)?.builds ?? [], owner) };
+  });
+  if (history.base.length === 0 && warm.length === 0) return [];
+  return [{ id: "base", name: "Base image", detail: "every sandbox starts here", state: BASE_IMAGE[r.base], builds: barsOf(history.base, owner) }, ...warm];
+}
+
 const baseNotice = (base: string | string[] | undefined) => (base === "started" || base === "not_started" ? base : null);
 
 export default async function HealthPage({ searchParams }: { searchParams: Promise<{ base?: string | string[] }> }) {
   const me = await requirePrincipal();
   const owner = can(me.role, "change_settings");
   const now = new Date();
-  const [r, overview, { base }] = await Promise.all([healthReadings(now, { askGitHub: owner }), owner ? newestBaseSnapshotOverview(db().db) : null, searchParams]);
+  const [r, overview, history, { base }] = await Promise.all([healthReadings(now, { askGitHub: owner }), owner ? newestBaseSnapshotOverview(db().db) : null, snapshotHistory(db().db, BUILD_SLOTS), searchParams]);
   const health = healthOf(r, now);
-  const overall = worstLevel(Object.values(health).map((section) => section.level));
+  const levels = Object.values(health).map((section) => section.level);
+  const overall = worstLevel(levels);
+  const attention = levels.filter((level) => level !== "ok").length;
   const fix = (href: string, label: string) => (owner ? <FixLink href={href}>{label}</FixLink> : null);
   const lastDelivery = r.sources.reduce<Date | null>((newest, source) => (source.last && (!newest || source.last.at > newest) ? source.last.at : newest), null);
-  const group = r.sweep?.reading.group;
+  const lastSaved = r.connections.reduce<Date | null>((newest, c) => (!newest || c.updatedAt > newest ? c.updatedAt : newest), null);
+  const newestBase = history.base.at(-1);
+  const warmReady = r.warm.filter((w) => w.ready).length;
+
+  const checks: ConsoleCheck[] = [
+    {
+      id: "sources",
+      title: "Sources",
+      description: "Where jobs come from, and the last delivery each one sent.",
+      ...health.sources,
+      reading: `${r.sources.map((source) => SOURCE_LABEL[source.source]).join(", ")} · ${plural(r.sources.reduce((n, source) => n + source.lastDay, 0), "delivery", "deliveries")} in 24 h`,
+      updated: whenOr(lastDelivery, now),
+      detail: <Sources r={r} now={now} />,
+      fix: fix("/setup/github-app", "Open the GitHub App setup"),
+    },
+    {
+      id: "connections",
+      title: "Provider connections",
+      description: "The harnesses a job can run on.",
+      ...health.connections,
+      reading: `Server key ${r.serverKey ? "set" : "not set"} · ${plural(r.connections.length, "harness", "harnesses")} connected`,
+      updated: whenOr(lastSaved, now, "-"),
+      detail: <Connections r={r} now={now} />,
+      fix: fix("/settings/harnesses", "Open Harnesses"),
+    },
+    {
+      id: "sandboxes",
+      title: "Sandboxes",
+      description: "Live Render sandboxes, from the last sweep.",
+      ...health.sandboxes,
+      reading: r.sweep ? `${groupShort(r.sweep.reading.group)} · ${r.sweep.reading.listed} in the workspace` : "No sweep yet",
+      updated: whenOr(r.sweep?.at, now),
+      detail: <Sandboxes r={r} now={now} />,
+      fix: null,
+    },
+    {
+      id: "reconcile",
+      title: "Reconcile",
+      description: "The once-a-minute task that kicks due jobs, builds snapshots and sweeps sandboxes.",
+      ...health.reconcile,
+      reading: tickSummary(r.tick?.steps ?? null),
+      updated: whenOr(r.tick?.at, now),
+      detail: <Reconcile r={r} now={now} owner={owner} />,
+      fix: null,
+    },
+    {
+      id: "snapshots",
+      title: "Snapshots",
+      description: "The base image every sandbox starts from, and each repo's warm snapshot.",
+      ...health.snapshots,
+      reading: `Base ${BASE[r.base].toLowerCase()}${r.warm.length > 0 ? ` · ${warmReady} of ${plural(r.warm.length, "repo")} warm` : ""}`,
+      updated: whenOr(newestBase?.finishedAt ?? newestBase?.startedAt, now),
+      detail: <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} /> : null} />,
+      fix: fix("/repos", "Open Repositories"),
+    },
+  ];
+
   return (
-    <Page title="Health" width="5xl">
-      <header className="flex flex-col gap-1">
-        <p className="flex items-center gap-2 text-sm" data-overall={overall}>
-          <span aria-hidden className={cn("size-2 rounded-full", LEVEL[overall].dot)} />
-          {overall === "ok" ? "Everything the factory needs is working." : "Some parts need attention. Each section says why."}
-        </p>
-      </header>
-      <div className="overflow-hidden rounded-xl border [&>div]:border-y-0">
-        <StatsStrip label="Readings">
-          <Stat label="Sandboxes live" value={group?.state === "counted" ? (typeof group.limit === "number" ? `${group.inGroup} of ${group.limit}` : group.inGroup) : "-"} hint={r.sweep ? <>counted <When at={r.sweep.at} now={now} /></> : "no sweep yet"} />
-          <Stat label="Last tick" value={r.tick ? <When at={r.tick.at} now={now} /> : "never"} />
-          <Stat label="Last delivery" value={lastDelivery ? <When at={lastDelivery} now={now} /> : "none"} />
-          <Stat label="Deliveries, 24 h" value={r.sources.reduce((n, source) => n + source.lastDay, 0)} />
-        </StatsStrip>
-      </div>
-      <div className="flex flex-col divide-y rounded-xl border">
-        <Section id="sources" title="Sources" description="Where jobs come from, and the last delivery each one sent." health={health.sources} fix={fix("/setup/github-app", "Open the GitHub App setup")}>
-          <Sources r={r} now={now} />
-        </Section>
-        <Section id="connections" title="Provider connections" description="The harnesses a job can run on." health={health.connections} fix={fix("/settings/harnesses", "Open Harnesses")}>
-          <Connections r={r} now={now} />
-        </Section>
-        <Section id="sandboxes" title="Sandboxes" description="Live Render sandboxes, from the last sweep." health={health.sandboxes} fix={null}>
-          <Sandboxes r={r} now={now} />
-        </Section>
-        <Section id="reconcile" title="Reconcile" description="The once-a-minute task that kicks due jobs, builds snapshots and sweeps sandboxes." health={health.reconcile} fix={null}>
-          <Reconcile r={r} now={now} owner={owner} />
-        </Section>
-        <Section id="snapshots" title="Snapshots" description="The base image every sandbox starts from, and each repo's warm snapshot." health={health.snapshots} fix={fix("/repos", "Open Repositories")}>
-          <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} /> : null} />
-        </Section>
-      </div>
+    <Page
+      title="Health"
+      width="6xl"
+      actions={
+        <span
+          className={cn(
+            "flex h-7 items-center gap-1.5 rounded-full border px-2.5 font-medium text-xs",
+            overall === "ok" ? "border-success/30 bg-success/8 text-success-foreground" : overall === "warn" ? "border-warning/40 bg-warning/10 text-warning-foreground" : "border-destructive/30 bg-destructive/8 text-destructive-foreground",
+          )}
+          data-overall={overall}
+        >
+          {overall === "ok" ? <CheckIcon className="size-3.5" /> : <CircleAlertIcon className="size-3.5" />}
+          {overall === "ok" ? (
+            <>
+              <span className="sm:hidden">All clear</span>
+              <span className="hidden sm:inline">Everything is working</span>
+            </>
+          ) : (
+            `${attention} need${attention === 1 ? "s" : ""} attention`
+          )}
+        </span>
+      }
+    >
+      <HealthConsole checks={checks} opening={baseNotice(base) ? "snapshots" : null} history={<BuildBars images={imagesOf(r, history, owner)} />} />
     </Page>
   );
 }
