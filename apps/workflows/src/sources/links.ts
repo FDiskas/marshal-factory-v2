@@ -20,7 +20,6 @@ const once = <T>(build: () => Promise<T>): (() => Promise<T>) => {
   return () => (built ??= build());
 };
 
-/** Each link is built on first use and kept, so a source whose credentials fail holds up no other. */
 export function sourceLinks(db: Queryable, from: LinkSources): SourceLinks {
   return {
     github: once(async () => {

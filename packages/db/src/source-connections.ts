@@ -139,7 +139,6 @@ export interface SourcePatch<S extends ConnectedSource> {
   state?: SourceConnectionState;
   detail?: string | null;
   config?: SourceConfigPatch<S>;
-  /** Makes the checked candidate secret the working one. */
   promoteCandidate?: true;
 }
 
