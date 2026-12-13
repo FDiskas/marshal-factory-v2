@@ -82,6 +82,12 @@ export interface ListKeysOptions<Id extends string> {
   activeAttribute?: "aria-current" | "aria-selected";
   /** False while something else owns the keyboard, such as an open dialog. */
   enabled?: boolean;
+  /** Called after J/K or an arrow moved the active item. A change to `ids` never calls it. */
+  onMove?: (id: Id) => void;
+  /** True for a key press the list should leave alone, such as one inside a side panel. */
+  ignore?: (event: KeyboardEvent) => boolean;
+  /** False to move once per press: a held J/K or arrow then stays put and still keeps the page from scrolling. */
+  moveOnRepeat?: boolean;
 }
 
 export interface ListItemProps {
@@ -97,7 +103,7 @@ export interface ListItemProps {
  * Keys typed into a field or inside a dialog, menu or listbox are left alone. Give items `scroll-mt-12 scroll-mb-12`
  * so the shell's sticky bands do not cover the active one.
  */
-export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true }: ListKeysOptions<Id>) {
+export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true, onMove, ignore, moveOnRepeat = true }: ListKeysOptions<Id>) {
   const [state, setState] = useState<ListKeysState<Id>>(() => listKeysReducer({ ids, activeId: null }, { type: "activate", id: initialActiveId }));
   // An initial id that is not listed yet (data still loading) applies when it first appears.
   const pendingInitial = useRef(state.activeId === null ? initialActiveId : null);
@@ -113,9 +119,9 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
   }
   const { activeId } = current;
 
-  const latest = useRef({ activeId, onOpen, onEscape });
+  const latest = useRef({ activeId, onOpen, onEscape, onMove, ignore });
   useEffect(() => {
-    latest.current = { activeId, onOpen, onEscape };
+    latest.current = { activeId, onOpen, onEscape, onMove, ignore };
   });
 
   const movedByKey = useRef(false);
@@ -126,12 +132,17 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || isTyping(event.target) || insideLayer(event.target)) return;
       const command = listCommandOf(event);
-      if (command === null) return;
+      if (command === null || latest.current.ignore?.(event)) return;
       if (command === "next" || command === "previous") {
         if (!hasItems) return;
         event.preventDefault();
-        movedByKey.current = true;
-        setState((s) => listKeysReducer(s, { type: "move", by: command === "next" ? 1 : -1 }));
+        if (event.repeat && !moveOnRepeat) return;
+        setState((s) => {
+          const next = listKeysReducer(s, { type: "move", by: command === "next" ? 1 : -1 });
+          // A move against either end changes nothing, and must not leave a later list change looking like a key move.
+          if (next.activeId !== s.activeId) movedByKey.current = true;
+          return next;
+        });
         return;
       }
       if (event.repeat) return;
@@ -147,7 +158,7 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, hasItems]);
+  }, [enabled, hasItems, moveOnRepeat]);
 
   const elements = useRef(new Map<Id, HTMLElement>());
   // Only a keyboard move takes focus and scrolls, so hover, clicks and the first render leave the page where it is.
@@ -157,6 +168,7 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     const element = elements.current.get(activeId);
     element?.focus({ preventScroll: true });
     element?.scrollIntoView?.({ block: "nearest" });
+    latest.current.onMove?.(activeId);
   }, [activeId]);
 
   const setActiveId = useCallback((id: Id | null) => setState((s) => listKeysReducer(s, { type: "activate", id })), []);

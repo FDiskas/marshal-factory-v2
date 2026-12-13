@@ -1,27 +1,34 @@
 "use client";
 
-import { BOARD_COLUMNS } from "@factory/core";
+import type { Stage } from "@factory/core";
 import { LayoutGroup, MotionConfig } from "motion/react";
+import { useState } from "react";
+import { type BoardFilter, boardColumnsOf } from "@/components/jobs/jobs-model";
+import type { JobsNav } from "@/components/jobs/jobs-nav";
 import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { Column } from "./column";
 
-export function Board() {
+const EVERY_JOB: BoardFilter = { repo: null, harness: null };
+
+/** The Merged and Failed columns a person asked to see in full. The jobs page owns it so its keyboard walks the same cards. */
+export interface BoardExpansion {
+  expanded: ReadonlySet<Stage>;
+  onExpand: (stage: Stage) => void;
+}
+
+export function Board({ filter = EVERY_JOB, nav, expansion }: { filter?: BoardFilter; nav?: JobsNav; expansion?: BoardExpansion }) {
   const { cards, movedAt, readAt } = useBoard();
   const now = useNow() ?? readAt;
-  const columns = BOARD_COLUMNS.filter((stage) => stage !== "failed" || cards.some((card) => card.stage === "failed"));
+  const [ownExpanded, setOwnExpanded] = useState<ReadonlySet<Stage>>(new Set());
+  const { expanded, onExpand } = expansion ?? { expanded: ownExpanded, onExpand: (stage: Stage) => setOwnExpanded((s) => new Set(s).add(stage)) };
   return (
-    <section aria-labelledby="board" className="flex min-w-0 flex-col gap-3">
-      <h2 id="board" className="text-sm font-medium text-muted-foreground">
-        Board
-      </h2>
+    <section aria-label="Board" className="flex min-h-0 min-w-0 flex-1 snap-x snap-mandatory divide-x overflow-x-auto sm:snap-none">
       <MotionConfig reducedMotion="user">
         <LayoutGroup>
-          <div className="-mx-4 flex snap-x snap-mandatory scroll-px-4 gap-3 overflow-x-auto px-4 pb-2 sm:snap-none">
-            {columns.map((stage) => (
-              <Column key={stage} stage={stage} cards={cards.filter((card) => card.stage === stage)} now={now} movedAt={movedAt} />
-            ))}
-          </div>
+          {boardColumnsOf(cards, filter).map((column) => (
+            <Column key={column.stage} column={column} expanded={expanded} onExpand={onExpand} now={now} movedAt={movedAt} nav={nav} />
+          ))}
         </LayoutGroup>
       </MotionConfig>
     </section>

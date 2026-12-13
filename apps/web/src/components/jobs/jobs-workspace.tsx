@@ -1,0 +1,243 @@
+"use client";
+
+import { type BoardCard, JobId, jobPath, type Stage, type StageGroup } from "@factory/core";
+import { useRouter } from "next/navigation";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { Board } from "@/components/board/board";
+import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { useBoard } from "../../live/board-provider";
+import { useNow } from "../../live/use-now";
+import { insidePanelBody, JobPanel, PanelMessage } from "./job-panel";
+import { JobsList, MovedOutState } from "./jobs-list";
+import { type BoardFilter, boardColumnsOf, type ListedJob, listGroupsOf, rememberCards, shownCards } from "./jobs-model";
+import type { JobsNav } from "./jobs-nav";
+import { jobsHref, type JobsLayout } from "./jobs-url";
+
+interface WorkspaceProps {
+  layout: JobsLayout;
+  jobs: readonly ListedJob[];
+  boardFilter: BoardFilter;
+  /** The stage group the page's read filtered on, applied again to rows whose live card moved. */
+  stageGroup: StageGroup | null;
+  /** The job the request's URL opened, and the server's render of its panel. */
+  selected: JobId | null;
+  panel: ReactNode;
+  /** False when the server's panel only explains why there is no job to show. */
+  panelOk: boolean;
+  /** A server action that renders the panel for a job the request did not open. */
+  loadPanel: LoadPanel;
+  filterBar: ReactNode;
+  /** Shown under the list: the pager, or the empty state when no job matches. */
+  listFooter: ReactNode;
+}
+
+type LoadPanel = (job: JobId) => Promise<{ ok: boolean; body: ReactNode }>;
+
+/** Walking the list loads a panel only once the walk pauses. */
+const PANEL_LOAD_DELAY_MS = 150;
+
+const toggled = <T,>(set: ReadonlySet<T>, item: T) => {
+  const next = new Set(set);
+  if (next.has(item)) next.delete(item);
+  else next.add(item);
+  return next;
+};
+
+function usePanelKeys(job: JobId | null, fullScreen: (job: JobId) => void) {
+  useEffect(() => {
+    if (job === null) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.repeat || isTyping(event.target) || insideLayer(event.target)) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+      event.preventDefault();
+      fullScreen(job);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [job, fullScreen]);
+}
+
+const jobIn = (search: string) => {
+  const parsed = JobId.safeParse(new URLSearchParams(search).get("job"));
+  return parsed.success ? parsed.data : null;
+};
+
+/**
+ * The open job is the workspace's own state, written to `?job=` through the History API, which skips a server render.
+ * A server render (a filter, a new page, a reload) sets it from its request, and Back or Forward from the URL it lands on.
+ * Next syncs useSearchParams with these URL changes a beat later, too late to steer quick key presses, so this state leads.
+ * `landed` is a job the URL opened rather than the list, which the keyboard then starts from.
+ */
+function useOpenJob(selected: JobId | null) {
+  const [job, setJob] = useState(selected);
+  // A fresh object on each landing, so landing twice on one job still counts.
+  const [landed, setLanded] = useState({ job: selected });
+  const [rendered, setRendered] = useState(selected);
+  if (rendered !== selected) {
+    setRendered(selected);
+    setJob(selected);
+    setLanded({ job: selected });
+  }
+  useEffect(() => {
+    const onPopState = () => {
+      const next = jobIn(window.location.search);
+      setJob(next);
+      setLanded({ job: next });
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
+  const go = useCallback((next: JobId | null, history: "push" | "replace") => {
+    setJob(next);
+    const url = jobsHref(new URLSearchParams(window.location.search), { job: next });
+    if (history === "push") window.history.pushState(null, "", url);
+    else window.history.replaceState(null, "", url);
+  }, []);
+  return { shown: job, landed, go };
+}
+
+type PanelLoad = { job: JobId; visit: number; ok: boolean; content: ReactNode | null };
+
+/**
+ * The panel's body for `shown`: the server's render when the request opened it, otherwise loaded once the walk pauses.
+ * A failed load shows its error until the next visit to that job or "Try again", which both load it again.
+ */
+function usePanelContent(shown: JobId | null, selected: JobId | null, panel: ReactNode, panelOk: boolean, loadPanel: LoadPanel) {
+  const [visit, setVisit] = useState({ job: shown, n: 0 });
+  if (visit.job !== shown) setVisit({ job: shown, n: visit.n + 1 });
+  const retry = useCallback(() => setVisit((v) => ({ ...v, n: v.n + 1 })), []);
+  const [loaded, setLoaded] = useState<PanelLoad | null>(null);
+  // The newest job body that loaded, from the server or a load, carried over while the next job loads.
+  const [lastGood, setLastGood] = useState<ReactNode>(null);
+  if (shown !== null && shown === selected && panelOk && lastGood !== panel) setLastGood(panel);
+  const settled = loaded !== null && loaded.job === shown && (loaded.ok || loaded.visit === visit.n);
+  useEffect(() => {
+    if (shown === null || shown === selected || settled) return;
+    let current = true;
+    const timer = setTimeout(() => {
+      loadPanel(shown).then(
+        (result) => {
+          if (!current) return;
+          setLoaded({ job: shown, visit: visit.n, ok: result.ok, content: result.body });
+          if (result.ok) setLastGood(result.body);
+        },
+        () => current && setLoaded({ job: shown, visit: visit.n, ok: false, content: null }),
+      );
+    }, PANEL_LOAD_DELAY_MS);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [shown, selected, settled, visit.n, loadPanel]);
+  const loadedContent =
+    loaded === null ? null : loaded.ok ? (
+      loaded.content
+    ) : (
+      <div className="flex flex-col items-start gap-2">
+        {loaded.content ?? <PanelMessage>This job could not be loaded.</PanelMessage>}
+        <Button variant="outline" size="sm" onClick={retry}>
+          Try again
+        </Button>
+      </div>
+    );
+  const own = shown === null ? null : shown === selected ? panel : settled ? loadedContent : null;
+  return { content: own ?? lastGood ?? null, pending: shown !== null && own == null };
+}
+
+/** Every card seen since the page was read; a new read of the page starts over. */
+function useSeenCards(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
+  const [memory, setMemory] = useState(() => ({ jobs, cards, seen: rememberCards(new Map(), cards) }));
+  if (memory.jobs === jobs && memory.cards === cards) return memory.seen;
+  const seen = rememberCards(memory.jobs === jobs ? memory.seen : new Map(), cards);
+  setMemory({ jobs, cards, seen });
+  return seen;
+}
+
+export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected, panel, panelOk, loadPanel, filterBar, listFooter }: WorkspaceProps) {
+  const router = useRouter();
+  const { cards, readAt } = useBoard();
+  const now = useNow() ?? readAt;
+  const { shown, landed, go } = useOpenJob(selected);
+  const { content, pending } = usePanelContent(shown, selected, panel, panelOk, loadPanel);
+  const fullScreen = useCallback((job: JobId) => router.push(jobPath(job)), [router]);
+  usePanelKeys(shown, fullScreen);
+
+  const [collapsed, setCollapsed] = useState<ReadonlySet<StageGroup>>(new Set());
+  const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
+  const seen = useSeenCards(jobs, cards);
+  const { groups, movedOut } = listGroupsOf(jobs, seen, stageGroup);
+  const ids =
+    layout === "list"
+      ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id))
+      : boardColumnsOf(cards, boardFilter).flatMap((column) => shownCards(column, expanded).cards.map((card) => card.id));
+
+  // Opening pushes, so Back closes the panel; walking and closing replace, so Back never replays the walk.
+  const [focusKey, setFocusKey] = useState(0);
+  const open = useCallback((job: JobId) => go(job, shown === null ? "push" : "replace"), [go, shown]);
+  const close = useCallback(() => {
+    setFocusKey(0);
+    go(null, "replace");
+  }, [go]);
+  const openByKey = useCallback(
+    (job: JobId) => {
+      setFocusKey((key) => key + 1);
+      open(job);
+    },
+    [open],
+  );
+  const { setActiveId, getItemProps } = useListKeys({
+    ids,
+    onOpen: openByKey,
+    onEscape: shown === null ? undefined : close,
+    initialActiveId: shown,
+    // Only J/K changes the open job. The list changing under it, from a collapsed group, a new page or the live feed, leaves the panel alone.
+    onMove: (job) => {
+      if (shown !== null) go(job, "replace");
+    },
+    // A held key moves once; its repeats are swallowed so the page does not scroll under the list.
+    moveOnRepeat: false,
+    ignore: (event) => insidePanelBody(event.target) && listCommandOf(event) !== "escape",
+  });
+
+  useEffect(() => {
+    if (landed.job !== null) setActiveId(landed.job);
+  }, [landed, setActiveId]);
+
+  const nav: JobsNav = {
+    selected: shown,
+    open: (job) => {
+      setActiveId(job);
+      open(job);
+    },
+    // With a panel open, the open job is the current item, whichever row the keyboard last landed on.
+    itemProps: (job) => {
+      const props = getItemProps(job);
+      return shown === null ? props : { ...props, "aria-current": job === shown || undefined };
+    },
+  };
+
+  const jobKey = shown === null ? null : (seen.get(shown)?.key ?? jobs.find((job) => job.id === shown)?.key ?? null);
+
+  // Page pads its main; this page runs edge to edge and fills the window between the h-11 header and h-10 footer bands.
+  return (
+    <div className={cn("-mx-4 -my-8 grid h-[calc(100dvh-5.25rem)] min-h-0", shown !== null && "md:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
+      <div className="flex min-h-0 min-w-0 flex-col">
+        {filterBar}
+        {layout === "list" ? (
+          <div className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+            {groups.length > 0 ? <JobsList groups={groups} collapsed={collapsed} onToggle={(group) => setCollapsed((s) => toggled(s, group))} now={now} nav={nav} /> : null}
+            {movedOut ? <MovedOutState /> : null}
+            {listFooter}
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1">
+            <Board filter={boardFilter} nav={nav} expansion={{ expanded, onExpand: (stage) => setExpanded((s) => new Set(s).add(stage)) }} />
+          </div>
+        )}
+      </div>
+      {shown !== null ? <JobPanel job={shown} jobKey={jobKey} content={content} pending={pending} onClose={close} focusKey={focusKey} /> : null}
+    </div>
+  );
+}
