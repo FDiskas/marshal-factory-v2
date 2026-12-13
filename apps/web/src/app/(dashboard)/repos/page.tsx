@@ -11,7 +11,6 @@ import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
-import { OPEN_PARAM } from "@/components/repos/open-param";
 import { RepoDisclosure, RepoDisclosureTrigger } from "@/components/repos/repo-disclosure";
 import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
@@ -27,9 +26,9 @@ export const dynamic = "force-dynamic";
 
 const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
-export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[]; [OPEN_PARAM]?: string | string[] }> }) {
+export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[] }> }) {
   await requireCan("change_settings");
-  const { result, repo, name, [OPEN_PARAM]: open } = await searchParams;
+  const { result, repo, name } = await searchParams;
   const notice = noticeOf(result, repo, name);
   const warmOnCurrentBase = async () => warmSnapshotOverviews(db().db, (await newestBaseSnapshotOverview(db().db))?.newest ?? null);
   const [registered, recipes, secrets, warm, reach, onboarding] = await Promise.all([
@@ -51,7 +50,7 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
           {notice}
         </p>
       ) : null}
-      <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} open={open === undefined ? null : listOf(open).filter(Boolean)} acted={listOf(repo)} />
+      <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} acted={listOf(repo)} />
       <Available repos={registered} reach={reach} />
     </Page>
   );
@@ -64,10 +63,8 @@ function Registered({
   warm,
   reach,
   onboarding,
-  open,
   acted,
 }: {
-  open: string[] | null;
   acted: string[];
   repos: RepoRow[];
   recipes: RepoRecipe[];
@@ -83,10 +80,9 @@ function Registered({
       return [repo.fullName, summaryOf(repo, read, onboarding.get(repo.fullName) ?? null, warm.find((w) => w.repo === repo.fullName) ?? null, secrets.filter((s) => s.repo === repo.fullName))] as const;
     }),
   );
-  // With no explicit `open`, the repository an action just touched and the first one that needs attention start open.
+  // Open while the URL names no `open` list: the repository an action just touched and the first one that needs attention.
   const firstAttention = repos.find((repo) => summaries.get(repo.fullName)?.attention)?.fullName;
-  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
-  const startsOpen = (name: string) => (open !== null ? open.some((o) => same(o, name)) : acted.some((a) => same(a, name)) || name === firstAttention);
+  const fallbackOpen = firstAttention ? [...acted, firstAttention] : acted;
   return (
     <SettingsSection title="Registered" action={<span className="text-muted-foreground text-xs tabular-nums">{repos.filter((repo) => repo.enabled).length} of {repos.length} enabled</span>}>
       {repos.length === 0 ? (
@@ -101,7 +97,7 @@ function Registered({
               <li key={repo.fullName} aria-label={repo.fullName}>
                 <RepoDisclosure
                   repo={repo.fullName}
-                  defaultOpen={startsOpen(repo.fullName)}
+                  fallbackOpen={fallbackOpen}
                   header={
                     <ConnectionHeader
                       label={<span className="font-mono text-[13px]">{repo.fullName}</span>}
@@ -181,6 +177,8 @@ function summaryOf(repo: RepoRow, read: RepoRecipe | null, job: OnboardingJobVie
     { text: AUTONOMY_LABEL[repo.policy.autonomy] },
     missing.length > 0 ? ({ text: `${missing.length} ${missing.length === 1 ? "secret" : "secrets"} missing`, warn: true } as const) : saved.length > 0 ? { text: `${saved.length} ${saved.length === 1 ? "secret" : "secrets"}` } : null,
   ].filter((part): part is SummaryPart => part !== null);
+  // Warnings lead, so a clamped line never hides what needs the owner.
+  parts.sort((a, b) => Number(Boolean(b.warn)) - Number(Boolean(a.warn)));
   const attention = parts.some((part) => part.warn);
   return { parts, attention, tone: attention ? "partial" : repo.enabled ? "on" : "off" };
 }

@@ -25,9 +25,9 @@ export function ConnectionMark({ label, tone, className }: { label: string; tone
 /** `mark` names the initial when `label` is not plain text. */
 export function ConnectionHeader({ id, label, mark, tone, status, children, className }: { id?: string; label: ReactNode; mark?: string; tone: ConnectionTone; status: ReactNode; children?: ReactNode; className?: string }) {
   return (
-    <div className={cn("flex items-center gap-3 p-4", className)}>
+    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 p-4", className)}>
       <ConnectionMark label={mark ?? (typeof label === "string" ? label : "?")} tone={tone} />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-0 flex-1 basis-40">
         <h3 className="truncate font-medium text-sm" id={id}>
           {label}
         </h3>
@@ -36,7 +36,7 @@ export function ConnectionHeader({ id, label, mark, tone, status, children, clas
           <span className="line-clamp-2 text-pretty">{status}</span>
         </p>
       </div>
-      {children ? <div className="flex shrink-0 items-center gap-2">{children}</div> : null}
+      {children ? <div className="ms-auto flex max-w-full flex-wrap items-center justify-end gap-2">{children}</div> : null}
     </div>
   );
 }

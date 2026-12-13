@@ -22,11 +22,12 @@ import { invite, type InviteState, remove, type RemoveState } from "../../app/(d
 const easeOut = [0.23, 1, 0.32, 1] as const;
 const press = "transition-[color,background-color,box-shadow,scale] duration-150 ease-out active:scale-[0.97]";
 
-function useInvite() {
+function useInvite(onInvited?: () => void) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [state, action, pending] = useActionState(async (previous: InviteState, form: FormData) => {
     const next = await invite(previous, form);
     setRequestId(crypto.randomUUID());
+    if (next.kind === "invited") onInvited?.();
     return next;
   }, { kind: "idle" });
   return { requestId, state, action, pending };
@@ -73,7 +74,8 @@ function InviteLink({ login, path, expiresAt }: { login: string; path: string; e
 export function InviteForm() {
   const id = useId();
   const [login, setLogin] = useState("");
-  const { requestId, state, action, pending } = useInvite();
+  // Cleared on success, so a second click cannot re-invite the login and void the link shown only now.
+  const { requestId, state, action, pending } = useInvite(() => setLogin(""));
   return (
     <form action={action} className="flex flex-col gap-3" aria-label="Invite a member">
       <input type="hidden" name="requestId" value={requestId} />

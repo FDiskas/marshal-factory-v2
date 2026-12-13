@@ -85,10 +85,11 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
           <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={policy.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
           <div className="flex flex-1 flex-col gap-0.5 leading-snug">
             <FieldLabel htmlFor={`${id}-bugbot`}>Require Bugbot review</FieldLabel>
-            <FieldDescription>
+            {/* A div, not the default paragraph: the Learn more trigger is a button. */}
+            <FieldDescription render={<div />}>
               Holds the factory&apos;s own merge until Bugbot reviews the latest commit.{" "}
               <Collapsible render={<span />}>
-                <CollapsibleTrigger className="cursor-pointer rounded-sm underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-panel-open:hidden">Learn more</CollapsibleTrigger>
+                <CollapsibleTrigger type="button" className="cursor-pointer rounded-sm underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-panel-open:hidden">Learn more</CollapsibleTrigger>
                 <CollapsiblePanel render={<span />} className="block">
                   Your Merge is never held and shows a warning instead. If Bugbot never reviews a pull request, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
                 </CollapsiblePanel>
