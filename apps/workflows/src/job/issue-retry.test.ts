@@ -10,6 +10,7 @@ import { eq } from "drizzle-orm";
 import { advanceJob } from "./advance-job";
 import { noJobCrash } from "./crash";
 import type { JobDeps } from "./deps";
+import { sourceLinks } from "../sources/links";
 
 const repo = RepoFullName.parse("acme/web");
 const alice = { id: 101, login: "alice" };
@@ -47,6 +48,7 @@ describeDb("retrying a failed job from its GitHub issue", () => {
     followTurn: async () => {},
     publicUrl: async () => "https://factory.test",
     prReader: async () => reader(),
+    links: sourceLinks(pg.db, { github: async () => reader(), linear: async () => null }),
     crash: noJobCrash,
     clock: () => new Date(),
     sleep: async () => {},
