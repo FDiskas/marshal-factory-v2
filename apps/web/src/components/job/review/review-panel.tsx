@@ -4,7 +4,6 @@ import { MESSAGE_TEXT_MAX } from "@factory/core";
 import { ChevronDownIcon, SendIcon, XIcon } from "lucide-react";
 import { type ReactNode, useActionState, useState } from "react";
 import { MergeButton } from "@/app/(dashboard)/jobs/[id]/controls";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
@@ -138,9 +137,7 @@ export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "cl
       <PopoverTrigger render={<Button type="button" size="sm" className="press" />}>
         Review
         {form.drafts.length > 0 ? (
-          <Badge variant="secondary" className="tabular-nums">
-            {form.drafts.length}
-          </Badge>
+          <span className="rounded-full bg-primary-foreground/20 px-1.5 text-[11px] leading-4 tabular-nums">{form.drafts.length}</span>
         ) : null}
         <ChevronDownIcon className={cn("transition-transform duration-200", open && "rotate-180")} />
       </PopoverTrigger>

@@ -1,8 +1,9 @@
+import { SandboxId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { localLensSandbox, localSandboxRoot } from "./local-sandbox";
+import { localLens, localLensSandbox, localSandboxRoot } from "./local-lens";
 
 const root = mkdtempSync(join(tmpdir(), "lens-local-"));
 mkdirSync(join(root, "sandboxes"));
@@ -35,6 +36,13 @@ describe("the local Lens sandbox", () => {
     const running = localLensSandbox(root).exec("sbx-0a1b", "sleep 5", undefined, abort.signal);
     abort.abort();
     await expect(running).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  test("the Lens reads /workspace/<key> under the root's workspace, as the driver does", async () => {
+    const code = 'const req = JSON.parse(process.argv.at(-1)); console.log(JSON.stringify({ ok: false, refusal: "not_found", detail: req.workspace }));';
+    const lens = localLens(root, { clock: () => new Date(0), script: () => ({ code, sha12: "000000000000" }) });
+    const read = await lens.diff({ sandboxId: SandboxId.parse("sbx-0a1b"), workspace: "/workspace/d-abc", base: "a".repeat(40) });
+    expect(read).toEqual({ ok: false, refusal: "not_found", detail: join(root, "workspace", "d-abc") });
   });
 
   test("the root defaults to the local workflow server's own default", () => {

@@ -1,3 +1,4 @@
+import { createLens, type Lens, type LensOptions, type LensSlot } from "@factory/driver/lens";
 import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,4 +39,11 @@ export function localLensSandbox(root: string) {
       })();
     },
   };
+}
+
+/** The workflow stores the in-sandbox path `/workspace/<key>`; the driver finds it under the local root's `workspace`, and so does this Lens. */
+export function localLens(root: string, opts: LensOptions): Lens {
+  const lens = createLens(localLensSandbox(root), opts);
+  const at = (slot: LensSlot): LensSlot => ({ ...slot, workspace: slot.workspace.replace(/^\/workspace(?=\/|$)/, join(root, "workspace")) });
+  return { diff: (slot) => lens.diff(at(slot)), tree: (slot, rev) => lens.tree(at(slot), rev), file: (slot, path, rev) => lens.file(at(slot), path, rev) };
 }

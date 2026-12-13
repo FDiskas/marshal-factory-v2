@@ -217,7 +217,8 @@ export function FileReview(props: FileReviewProps) {
           </Badge>
         ))}
         <span className="hidden shrink-0 font-mono text-xs tabular-nums @md:inline">
-          <span className="text-success-foreground">+{file.additions}</span> <span className="text-destructive-foreground">−{file.deletions}</span>
+          <span className="text-success-foreground">+{file.additions}</span>
+          {file.deletions > 0 ? <span className="ms-1 text-destructive-foreground">−{file.deletions}</span> : null}
         </span>
         <label className="flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border px-2 text-xs text-muted-foreground transition-colors focus-within:ring-2 focus-within:ring-ring hover:text-foreground has-checked:border-success/32 has-checked:bg-success/8 has-checked:text-success-foreground">
           <input type="checkbox" className="peer sr-only" checked={viewed} onChange={onViewed} />

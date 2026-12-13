@@ -1,12 +1,12 @@
 import { localWorkflowsRequested, type TaskStarter } from "@factory/core";
 import { createDatabase, type Database, type SealingKeys, sealingKeysFrom } from "@factory/db";
-import { createLens, LENS_LIMITS, type Lens, type LensSandbox, loadLensScript } from "@factory/driver/lens";
+import { createLens, LENS_LIMITS, type Lens, type LensOptions, loadLensScript } from "@factory/driver/lens";
 import { renderSandboxApi, renderTasks, resolveWorkspaceId, workflowSlug } from "@factory/sandbox";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type pg from "pg";
-import { localLensSandbox, localSandboxRoot } from "./lens/local-sandbox";
+import { localLens, localSandboxRoot } from "./lens/local-lens";
 import { lensReads, type LensReads } from "./lens/reads";
 import { createHub, type JobHub } from "./live/hub";
 import { LLM_LIMITS, type LlmProxyDeps, noOpenCalls } from "./llm/proxy";
@@ -56,15 +56,15 @@ export function lensDist(cwd = process.cwd()): string {
   return found;
 }
 
-/** Locally the sandboxes are the local workflow server's directories, so the Lens execs there instead of on Render. */
-async function lensSandbox(): Promise<LensSandbox> {
-  if (localWorkflowsRequested(process.env)) return localLensSandbox(localSandboxRoot(process.env));
+async function renderLens(opts: LensOptions): Promise<Lens> {
   const apiKey = env("RENDER_API_KEY");
-  return renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, process.env.RENDER_WORKSPACE_ID));
+  return createLens(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, process.env.RENDER_WORKSPACE_ID)), opts);
 }
 
+/** Locally the sandboxes are the local workflow server's directories, so the Lens reads them there instead of on Render. */
 export function lens(): Promise<Lens> {
-  sandboxLens ??= lensSandbox().then((api) => createLens(api, { clock: () => new Date(), script: () => loadLensScript(lensDist()) }));
+  const opts: LensOptions = { clock: () => new Date(), script: () => loadLensScript(lensDist()) };
+  sandboxLens ??= localWorkflowsRequested(process.env) ? Promise.resolve(localLens(localSandboxRoot(process.env), opts)) : renderLens(opts);
   sandboxLens.catch(() => {
     sandboxLens = undefined;
   });
