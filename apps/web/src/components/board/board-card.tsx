@@ -1,6 +1,6 @@
 "use client";
 
-import { awakeSeconds, type BoardCard as Card, HARNESSES, jobPath } from "@factory/core";
+import { awakeSeconds, type BoardCard as Card, harnessLine, jobPath } from "@factory/core";
 import { GitPullRequestIcon, HandIcon, ListChecksIcon } from "lucide-react";
 import { motion } from "motion/react";
 import Link from "next/link";
@@ -124,10 +124,10 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
         {card.attempt > 1 ? <span className="ms-auto shrink-0 tabular-nums">Attempt {card.attempt}</span> : null}
       </p>
       <StatusLine card={card} />
-      <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-        <Badge variant="outline" className="font-normal text-muted-foreground">
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+        <Badge variant="outline" className="max-w-full font-normal text-muted-foreground">
           {card.live?.state === "running" ? <Spinner className="size-2.5" aria-label="Working" /> : null}
-          {HARNESSES[card.harness].label}
+          <span className="truncate">{harnessLine({ harness: card.harness, model: card.model ?? null })}</span>
         </Badge>
         <span className="shrink-0 tabular-nums" title="Time in this stage">
           {formatElapsed(now - card.stageAt.getTime())}

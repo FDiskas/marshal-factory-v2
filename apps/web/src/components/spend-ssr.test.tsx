@@ -20,6 +20,7 @@ const card: BoardCard = {
   key: "d-job1",
   title: "Running job",
   harness: "claude",
+  model: null,
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: new Date(READ_AT - 20 * MIN),

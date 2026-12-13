@@ -8,6 +8,7 @@ export function boardCard({ n, title, stage, minutesAgo, repo = "acme/web" }: { 
     key: `d-job${n}`,
     title,
     harness: "claude",
+    model: null,
     repo: RepoFullName.parse(repo),
     stage,
     stageAt: new Date(AT - minutesAgo * 60_000),
