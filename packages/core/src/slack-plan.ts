@@ -26,7 +26,6 @@ export interface SlackMessageRow {
   firstClaimedAt: Date;
   claimedAt: Date;
   failures: number;
-  /** When someone last pressed a control; the message shows who pressed instead of its controls until the item changes or the wait ends. */
   pendingAt: Date | null;
 }
 
