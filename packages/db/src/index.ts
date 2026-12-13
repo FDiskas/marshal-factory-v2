@@ -6,7 +6,7 @@ export * from "./base-snapshots";
 export * from "./warm-snapshots";
 export { dispatchFirstPr, dispatchTurn, isLatestTurn, type PrRetryBlock, prRetryBlock, type PrRevival, revivePr, reviveTurn } from "./dispatch";
 export { controlIntent, type ControlIntent, type Intent, type IntentRefusal, type IntentResult, type IntentState, recordIntent, submitIntent } from "./intents";
-export { effectLanded, failEffect, finishEffect, startEffect } from "./effects";
+export { effectHasResult, failEffect, finishEffect, startEffect } from "./effects";
 export { type JobFact, loadJobProgress, recordJobFact } from "./job-progress";
 export { deliveriesBySource, type DeliveryRecord, type DeliverySource, recordDelivery, recordSourceDelivery, type RecentDelivery, recentDeliveries, type SourceDeliveries } from "./deliveries";
 export { type Beat, type Heartbeats, readHeartbeats, recordHeartbeat } from "./heartbeats";

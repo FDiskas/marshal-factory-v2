@@ -2,14 +2,14 @@ import { AttemptNumber, type Effect, type JobId, noteEffectId, RepoFullName } fr
 import { describeDb, freshDatabase, NO_LIMIT, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { effectLanded, failEffect, finishEffect, startEffect } from "./effects";
+import { effectHasResult, failEffect, finishEffect, startEffect } from "./effects";
 import { loadJobProgress } from "./job-progress";
 import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
 import { seedRepo } from "./repos";
 
-describeDb("effectLanded", () => {
+describeDb("effectHasResult", () => {
   let database: TestDatabase;
   let pg: Database;
 
@@ -30,30 +30,30 @@ describeDb("effectLanded", () => {
   };
   const progress = (job: JobId) => loadJobProgress(pg.db, job, NO_LIMIT);
 
-  test("an effect has landed once it finishes, and not while it runs or waits to retry", async () => {
+  test("an effect has finished once it records a result, and not while it runs or waits to retry", async () => {
     const job = await claim();
     const effect = noteOf(job);
-    expect(await effectLanded(pg.db, job, effect.id), "never started").toBe(false);
+    expect(await effectHasResult(pg.db, job, effect.id), "never started").toBe(false);
     expect(await startEffect(pg.db, await progress(job), effect, 1, "trn-1", new Date())).toBe("recorded");
-    expect(await effectLanded(pg.db, job, effect.id), "in flight").toBe(false);
+    expect(await effectHasResult(pg.db, job, effect.id), "in flight").toBe(false);
     await failEffect(pg.db, await progress(job), effect, 1, "GitHub answered 502", new Date(Date.now() + 60_000));
-    expect(await effectLanded(pg.db, job, effect.id), "a retry is due").toBe(false);
+    expect(await effectHasResult(pg.db, job, effect.id), "a retry is due").toBe(false);
     await finishEffect(pg.db, await progress(job), effect, 2, { kind: "commented", commentId: 7, action: "created" });
-    expect(await effectLanded(pg.db, job, effect.id)).toBe(true);
+    expect(await effectHasResult(pg.db, job, effect.id)).toBe(true);
   });
 
-  test("an effect that gave up or was refused has not landed, and another job's effect never counts", async () => {
+  test("an effect that gave up has not finished, one that was refused has, and another job's effect never counts", async () => {
     const job = await claim();
     const other = await claim();
     const effect = noteOf(job);
     await startEffect(pg.db, await progress(job), effect, 1, "trn-1", new Date());
     await failEffect(pg.db, await progress(job), effect, 1, "GitHub answered 502", null);
-    expect(await effectLanded(pg.db, job, effect.id), "gave up").toBe(false);
+    expect(await effectHasResult(pg.db, job, effect.id), "gave up").toBe(false);
     const refused = await claim();
     const refusedNote = noteOf(refused);
     await startEffect(pg.db, await progress(refused), refusedNote, 1, "trn-1", new Date());
     await finishEffect(pg.db, await progress(refused), refusedNote, 1, { kind: "refused", reasons: ["GitHub answered 403"] });
-    expect(await effectLanded(pg.db, refused, refusedNote.id), "refused").toBe(false);
-    expect(await effectLanded(pg.db, other, noteOf(other).id)).toBe(false);
+    expect(await effectHasResult(pg.db, refused, refusedNote.id), "refused").toBe(true);
+    expect(await effectHasResult(pg.db, other, noteOf(other).id)).toBe(false);
   });
 });

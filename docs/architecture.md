@@ -108,7 +108,7 @@ Retrying from the issue:
 - The note is the labeler's newest comment since the attempt began to end: its stop request, or else its failure (`retryNote`). Only their own comment counts, so other people's comments on a public issue never become the agent's instructions. With no such comment the note is empty.
 - At 5 attempts the retry is refused with a comment that names the limit and points to the dashboard. A retry already asked for, or a job that moved past the attempt the label saw, drops the event.
 - A label on the issue of a job that is not failed changes nothing.
-- A retry from the dashboard runs before the factory adds `factory` back (the `retried` note marks the thread `working`). Until that note's effect has landed (`effectLanded` in `packages/db/src/effects.ts`), `ingestSource` drops a stop with no person on attempt 2 or later (`marking`). Only the poll infers such a stop, from the missing label. A note that gave up or was refused never put the label back, so the poll never stops that attempt. A stop a person made is never held.
+- A retry from the dashboard runs before the factory adds `factory` back (the `retried` note marks the thread `working`). Until that note's effect has a result (`effectHasResult` in `packages/db/src/effects.ts`), `ingestSource` drops a stop with no person on attempt 2 or later (`marking`). Only the poll infers such a stop, from the missing label. A refused note, such as one on a deleted issue, will never put the label back, so the stop then goes ahead. A note that gave up never put the label back, so the poll never stops that attempt. A stop a person made is never held.
 
 Answering from the issue:
 

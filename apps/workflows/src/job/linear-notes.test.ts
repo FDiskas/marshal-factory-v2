@@ -220,6 +220,29 @@ describeDb("notes on a job's Linear issue", () => {
     expect(await attemptOf(f.job)).toMatchObject({ attempt: 2 });
   });
 
+  const stops = async (job: JobId) => (await readStream(pg.db, `job:${job}`)).filter((e) => e.type === "control.requested");
+  const dashboardRetry = async (job: JobId) => expect(await recordIntent(pg.db, OWNER, job, { kind: "retry_job", from: AttemptNumber.parse(1), note: null, requestId: randomUUID(), reason: "owner" })).toMatchObject({ ok: true });
+
+  test("a dashboard retry of an issue whose label a person removed puts the label back, so the poll does not stop it", async () => {
+    const f = await failed();
+    linear.unlabel(f.issue, "factory", alice);
+    await dashboardRetry(f.job);
+    await run(f.job);
+    expect(linear.labelNamesOf(f.issue)).toEqual(["factory"]);
+    await pollSources({ ...ingestDeps(), log: () => {} }, { at: new Date().toISOString() });
+    expect(await stops(f.job)).toEqual([]);
+  });
+
+  test("the poll stops a dashboard retry whose issue was deleted, once the retry note was refused", async () => {
+    const f = await failed();
+    await dashboardRetry(f.job);
+    linear.issue(f.issue).deleted = true;
+    await run(f.job);
+    expect(await finished(f.job)).toContainEqual({ kind: "refused", reasons: ["Entity not found: Issue"] });
+    await pollSources({ ...ingestDeps(), log: () => {} }, { at: new Date().toISOString() });
+    expect(await stops(f.job)).toEqual([expect.objectContaining({ payload: expect.objectContaining({ kind: "stop", reason: "source", by: "factory" }) })]);
+  });
+
   test("a crash between the comment and effect.finished edits the comment on the replay instead of posting another", async () => {
     const f = await filed();
     const crash = (point: string) => (point === "after-source-note" ? Promise.reject(new Crashed(point)) : undefined);

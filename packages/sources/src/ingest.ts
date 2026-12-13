@@ -1,5 +1,5 @@
 import { AS_FACTORY, AttemptNumber, can, type ExternalSource, externalIdOf, type JobId, jobIdOf, noteEffectId, parseAnswer, type SourceRef } from "@factory/core";
-import { effectLanded, type IntentState, isEnabledRepo, questionOf, schema, submitIntent } from "@factory/db";
+import { effectHasResult, type IntentState, isEnabledRepo, questionOf, schema, submitIntent } from "@factory/db";
 import { eq } from "drizzle-orm";
 import { type SourceEvent, taskOf } from "./events";
 import { uuidOf } from "./ids";
@@ -20,8 +20,8 @@ export const refusalMarker = (reason: IngestRefusal, ref: SourceRef): string => 
  * withdrawn: a file event's thread is not fileable by the time it is read. not_a_retry: the event files only new jobs and
  * the job failed. stale_filing: the thread's last filing on a failed job is the factory's own or predates the attempt's
  * end, so a late delivery of it retries nothing. retry_open: a retry of the failed job is already asked for. stale_attempt: the job left the attempt the
- * relabel read. still_filed: a stop event's thread is open and filed again. marking: the factory has not yet put back the
- * label a retry needs. stale_reply: the reply was written before the question was asked.
+ * relabel read. still_filed: a stop event's thread is open and filed again. marking: the retry note that puts back the label
+ * a retry needs has no result yet. stale_reply: the reply was written before the question was asked.
  */
 export type DropReason =
   | "withdrawn"
@@ -106,9 +106,10 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
 
 /**
  * Read again before stopping, so a label removed and added back, delivered late, does not stop the job. A retry from the
- * dashboard runs before the factory puts the label back, so until its note has landed, a missing label the poll inferred
- * is the factory's own lag, not a person's stop. A note that gave up never put the label back, so the poll never stops that
- * attempt; a person still can, from the issue or the dashboard.
+ * dashboard runs before the factory puts the label back, so until its note has a result, a missing label the poll inferred
+ * is the factory's own lag, not a person's stop. A refused note, such as one on a deleted issue, will never put the label
+ * back, so the stop goes ahead. A note that gave up never put the label back, so the poll never stops that attempt; a
+ * person still can, from the issue or the dashboard.
  */
 async function stop(deps: IngestDeps, link: SourceLink, event: Of<"stop">): Promise<IngestOutcome> {
   const job = jobIdOf(event.ref);
@@ -118,7 +119,7 @@ async function stop(deps: IngestDeps, link: SourceLink, event: Of<"stop">): Prom
   if (thread.open && thread.filed) return dropped("still_filed");
   if (event.by === null && row.attempt > 1) {
     const retried = noteEffectId(job, { kind: "retried", attempt: AttemptNumber.parse(row.attempt) });
-    if (!(await effectLanded(deps.db, job, retried))) return dropped("marking");
+    if (!(await effectHasResult(deps.db, job, retried))) return dropped("marking");
   }
   const actor = event.by ? await link.verify(event.by, event.ref, "stop") : AS_FACTORY;
   if (!actor) return dropped("not_permitted");

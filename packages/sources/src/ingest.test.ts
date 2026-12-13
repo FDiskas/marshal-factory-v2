@@ -395,6 +395,16 @@ describeDb("ingest a GitHub issue", () => {
     expect(await controls(r.job)).toEqual([expect.objectContaining({ kind: "stop", reason: "source", by: "factory", request_id: uuidOf("stop", r.job, 2) })]);
   });
 
+  test("a stop the poll inferred applies once the retried note was refused, since that note will never put the label back", async () => {
+    const r = await retriedUnmarked(232);
+    const inferred = { kind: "stop", ref: r.ref, why: "closed", by: null } as const;
+    const progress = () => loadJobProgress(pg.db, r.job, 1_000);
+    expect(await startEffect(pg.db, await progress(), r.effect, 1, "trn-note", new Date())).toBe("recorded");
+    await finishEffect(pg.db, await progress(), r.effect, 1, { kind: "refused", reasons: ["GitHub answered 410: the issue was deleted"] });
+    expect(await ingest(deps(), inferred)).toMatchObject({ kind: "intent", state: { ok: true } });
+    expect(await controls(r.job)).toEqual([expect.objectContaining({ kind: "stop", reason: "source", by: "factory" })]);
+  });
+
   test("a stop a person made is never held for the retried note", async () => {
     const r = await retriedUnmarked(231);
     expect(await ingest(deps(), stopEvent(r.ref, "unlabeled"))).toMatchObject({ kind: "intent", state: { ok: true } });
