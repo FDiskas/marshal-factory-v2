@@ -11,11 +11,11 @@ The owner sets the factory-wide defaults on `/settings`: the default harness, th
 - `settings-issue-default` files an issue's job on the default harness and model. Not verifiable locally: issues come from GitHub. `packages/sources/src/intake.test.ts` covers it.
 - `settings-cap` holds a job at queued when the row's cap is reached. Covered by `packages/sources/src/intake.test.ts`; locally every turn replays the same recording, so a check would only restate that test.
 - `settings-activity` lists `octocat changed the settings` with the changes as its detail. Local.
-- `settings-owner-only` gives a member 404 on `/settings` and no header link. Local, with hubot signed in through an invite.
+- `settings-owner-only` gives a member 404 on `/settings` and no sidebar link. Local, with hubot signed in through an invite.
 
 ## How to get to it (user POV)
 
-- As the owner, choose `Settings` in the header. Pick a default harness and model, type the max running jobs, and choose `Save`.
+- As the owner, choose `Settings` in the sidebar. Pick a default harness and model, type the max running jobs, and choose `Save`.
 - Open `Activity` to see the change.
 
 ## Driving it with Playwright

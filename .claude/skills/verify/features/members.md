@@ -1,6 +1,6 @@
 # Members and invites
 
-The owner invites a teammate by GitHub login on `/members` and copies a link that is shown once. The teammate opens the link, signs in with GitHub as that login, and becomes a member: they file, answer, steer, take over and merge, but `/connect`, `/setup/github-app`, `/members`, `/repos` and `/settings` answer 404 and the header shows none of those links. The owner can revoke an open invite, remove a member, or make a new link for an invited or removed login. Removing a member signs them out at once and hands back every job they drive. Every invite, join, revoke and removal is a row in the activity log.
+The owner invites a teammate by GitHub login on `/members` and copies a link that is shown once. The teammate opens the link, signs in with GitHub as that login, and becomes a member: they file, answer, steer, take over and merge, but `/connect`, `/setup/github-app`, `/members`, `/repos` and `/settings` answer 404 and the sidebar shows none of those links. The owner can revoke an open invite, remove a member, or make a new link for an invited or removed login. Removing a member signs them out at once and hands back every job they drive. Every invite, join, revoke and removal is a row in the activity log.
 
 ## Sub-features
 
@@ -14,7 +14,7 @@ The owner invites a teammate by GitHub login on `/members` and copies a link tha
 
 ## How to get to it (user POV)
 
-- As the owner, choose `Members` in the header, type a GitHub login and choose `Invite`. Copy the link and send it.
+- As the owner, choose `Members` in the sidebar, type a GitHub login and choose `Invite`. Copy the link and send it.
 - As the invitee, open the link and choose `Sign in with GitHub`.
 - As the owner, choose `Revoke`, `Remove` or `New link` on a row.
 

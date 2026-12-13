@@ -13,6 +13,7 @@ This directory is the maintained source for verifying the dashboard's user-facin
 
 - Navigate with paths relative to `VERIFY_BASE_URL`. Encode job ids with `encodeURIComponent`, because they contain a colon.
 - Use roles and accessible names, as each feature file lists them. Run `bun .claude/skills/verify/scripts/drive.ts <path>` to read the live ARIA tree when a name has changed.
+- The sidebar is the page's `banner` landmark, so scope a nav link with `getByRole("banner").getByRole("link", { name })`. Below the `md` breakpoint it moves into a sheet that `Open navigation` opens. `Sign out` and `Account` sit in the menu that the `Account menu for <login>` button opens.
 - Wait on visible text or a role, not on a fixed delay. A turn on the default fixture takes about 30 s at 400 ms per frame.
 - Pair each UI proof with a read through `scripts/db.sh`.
 
@@ -45,4 +46,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Jobs list](./jobs-list.md) covers the `/jobs` table, its filters in the URL, its pages and `jobs.claimed_at`.
 - [Base snapshot](./base-snapshot.md) covers the dashboard card for the base sandbox snapshot and its `Build again` button.
 - [Health](./health.md) covers the `/health` page: sources and their last delivery, provider connections, live sandboxes against the group's limit, the last reconcile tick and sweep, snapshots, and what an owner sees that a member does not.
-- [Setup checklist](./setup.md) covers the `/setup` page, its step states, the header link and the home page line.
+- [Setup checklist](./setup.md) covers the `/setup` page, its step states, the sidebar link, the setup card and the home page line.

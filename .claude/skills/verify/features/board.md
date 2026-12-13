@@ -14,7 +14,7 @@ The board on `/` shows every job as a card in its stage column and moves cards l
 
 ## How to get to it (user POV)
 
-- Open `/`, or choose the `Marshal Factory` link in the header.
+- Open `/`, or choose `Home` or the `Marshal Factory` link in the sidebar.
 - Choose the `Jobs` link on a job page.
 
 ## Driving it with Playwright
@@ -30,6 +30,6 @@ Preconditions:
 
 ## Gotchas
 
-- The live status text at the bottom of the board reads `Connecting` for a moment after a navigation. Wait for `Live` before you count on a live move.
+- The live status in the footer band of every dashboard page reads `Connecting` for a moment after a navigation. Wait for `Live` before you count on a live move.
 - `PR · CI` and `Merged` stay empty locally, because no PR ever opens.
 - The `Failed` region exists only while a failed job is on the board. On an empty database there are eight regions, not nine.

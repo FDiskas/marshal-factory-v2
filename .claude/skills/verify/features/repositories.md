@@ -20,7 +20,7 @@ The owner-only Repositories page (`requireCan("change_settings")`; a member gets
 
 ## How to get to it (user POV)
 
-- Choose `Repositories` in the header.
+- Choose `Repositories` in the sidebar.
 
 ## Driving it with Playwright
 
