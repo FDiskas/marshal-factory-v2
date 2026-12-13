@@ -68,7 +68,7 @@ export async function handleSlack(request: Request, route: SlackRoute, deps: Sla
   if (!can(me.role, "file")) return reply(deps, parsed, ephemeral("Your factory role cannot file jobs."));
   const recorded = await recordSourceDelivery(deps.db, "slack", parsed.triggerId, { event: `slack.${parsed.kind}`, verdict: verdictOf(parsed) });
   say("request recorded", { kind: parsed.kind, duplicate: recorded.duplicate });
-  if (recorded.duplicate) return ack();
+  if (recorded.duplicate && parsed.kind !== "command") return ack();
   switch (parsed.kind) {
     case "command":
       return Response.json(await commandReply(deps, parsed));

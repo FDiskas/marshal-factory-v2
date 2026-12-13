@@ -135,6 +135,16 @@ describeDb("the slack routes", () => {
     expect(slack.responses).toHaveLength(1);
   });
 
+  test("a retried /factory with the same trigger id gets the same composer again, recorded once", async () => {
+    const trigger = "77.88.ee";
+    const before = await deliveries();
+    const first = await send("commands", slack.command(OWNER_SLACK, "Retry me", { trigger }));
+    const again = await send("commands", slack.command(OWNER_SLACK, "Retry me", { trigger }));
+    expect(again.json, "Slack shows the retry's answer when the first one was lost").toEqual(first.json);
+    expect(JSON.stringify(again.json)).toContain('"value":"cmd/77.88.ee"');
+    expect(await deliveries()).toBe(before + 1);
+  });
+
   test("File files the job as the linked member, and a second press says it is already filed", async () => {
     const press = () => send("interactions", slack.blockAction(MONA_SLACK, { action_id: "factory:file", value: "cmd/5.6.cd" }, values("Add a dark mode\n\nAll pages.")));
     const first = await press();
