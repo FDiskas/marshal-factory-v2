@@ -129,3 +129,19 @@ test("the Enter that ends a composition does not submit, and a plain Enter after
   await press("Enter", task(), { keyCode: 229 });
   expect(held.calls, "a later Enter submits even when the soft keyboard reports keyCode 229").toBe(1);
 });
+
+test("leaving the box mid-composition does not block Enter afterwards", async () => {
+  held = { calls: 0, release: () => {} };
+  render(<Composer />);
+  await act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setValue.call(task(), "Add a health route");
+    task().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(() => {
+    task().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    task().dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+  });
+  await press("Enter", task());
+  expect(held.calls).toBe(1);
+});

@@ -103,6 +103,9 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
               composing.current = false;
             }, 0);
           }}
+          onBlur={() => {
+            composing.current = false;
+          }}
           aria-invalid={state.error ? true : undefined}
           aria-describedby={state.error ? "task-error" : undefined}
           placeholder="Add a /health route that returns the build's commit sha"
