@@ -1,11 +1,11 @@
-import { type BoardCard, JobId, NO_JOB_SPEND, QuestionId, RepoFullName, type Stage } from "@factory/core";
+import { type BoardCard, JobId, NO_JOB_SPEND, NO_MODEL_SPEND, QuestionId, RepoFullName, type SpendLine, type Stage } from "@factory/core";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { NewJobForm } from "@/app/(dashboard)/new-job-form";
 import { ComputeRateProvider } from "@/components/compute-rate";
 import { BoardProvider } from "../../live/board-provider";
 import { HomeLists } from "./home-lists";
-import { HomeStats } from "./home-stats";
+import { daySpendOf, HomeStats } from "./home-stats";
 
 const READ_AT = new Date("2026-12-13T12:00:00Z").getTime();
 const QUESTION = "Which base branch should the PR target, main or the release branch?";
@@ -35,11 +35,14 @@ function card(n: number, stage: Stage, extra: Partial<BoardCard> = {}): BoardCar
   };
 }
 
-const render = (cards: BoardCard[]) =>
+const PRICED: SpendLine = { turns: 3, model: { ...NO_MODEL_SPEND, usd: 1.5 }, computeSeconds: 0 };
+const TOKENS = { input: 1200, output: 300, cacheRead: 0, cacheWrite: 0 };
+
+const render = (cards: BoardCard[], spend: SpendLine = PRICED) =>
   renderToString(
     <ComputeRateProvider usdPerHour={0.158}>
       <BoardProvider initial={cards} readAt={READ_AT}>
-        <HomeStats spend={{ turns: 3, modelUsd: 1.5, computeSeconds: 0 }} />
+        <HomeStats spend={spend} />
         <NewJobForm submissionId="00000000-0000-4000-8000-000000000000" repos={[{ fullName: "acme/web", preset: { harness: "claude", model: null } }]} connected={{ claude: "api_key" }} preset={{ harness: "claude", model: null }} />
         <HomeLists />
       </BoardProvider>
@@ -72,4 +75,19 @@ test("an empty board says nothing needs the owner and nothing runs", () => {
   expect(html).toContain("Nothing running.");
   expect(html).not.toContain('data-tone="accent"');
   expect(html).not.toContain("Recent tasks");
+});
+
+test("a day's spend marks a price that leaves turns out with a + and names what it left out", () => {
+  expect(daySpendOf(PRICED)).toEqual({ value: "$1.50", caveats: [] });
+  expect(daySpendOf({ ...PRICED, model: { ...PRICED.model, tokens: TOKENS, unpricedTokens: TOKENS, unmeteredTurns: 2 } })).toEqual({ value: "$1.50+", caveats: ["1.5k tokens with no price", "2 turns not metered"] });
+  expect(daySpendOf({ turns: 0, model: NO_MODEL_SPEND, computeSeconds: 0 }).value, "no turn ended").toBe("$0.00");
+  expect(daySpendOf({ turns: 2, model: { ...NO_MODEL_SPEND, tokens: TOKENS, unpricedTokens: TOKENS }, computeSeconds: 0 }).value).toBe("No price");
+  expect(daySpendOf({ turns: 1, model: { ...NO_MODEL_SPEND, unmeteredTurns: 1 }, computeSeconds: 0 }).value).toBe("Not metered");
+});
+
+test("the Spend stat shows the partial price and its caveat on the page", () => {
+  const html = render([], { ...PRICED, model: { ...PRICED.model, unmeteredTurns: 1 } });
+  expect(html).toContain('aria-label="Factory at a glance"');
+  expect(html).toContain(">$1.50+<");
+  expect(html).toContain("+ 1 turn not metered");
 });

@@ -1,6 +1,6 @@
 # Base snapshot
 
-The dashboard home shows a one-line `Base sandbox snapshot` status row above the composer, for the owner. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready.
+The dashboard home shows a one-line `Base sandbox snapshot` status row above the composer, for the owner. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
 
 ## Sub-features
 

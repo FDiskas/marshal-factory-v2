@@ -4,7 +4,7 @@ import { type BoardCard, type InboxItem, jobPath } from "@factory/core";
 import { ArrowRightIcon, CheckIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { STAGE_META } from "@/components/board/stage-meta";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -67,9 +67,10 @@ function Section({ id, title, count, more, empty, children }: { id: string; titl
   );
 }
 
-function Row({ href, title, children }: { href: string; title: string; children: ReactNode }) {
+// AnimatePresence in popLayout mode measures an exiting row through the ref it passes to each child.
+function Row({ ref, href, title, children }: { ref?: Ref<HTMLLIElement>; href: string; title: string; children: ReactNode }) {
   return (
-    <motion.li layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring}>
+    <motion.li ref={ref} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring}>
       <Link href={href} title={title} className="flex h-10 items-center gap-3 px-3 text-[13px] outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
         {children}
       </Link>
@@ -86,10 +87,10 @@ function Title({ card }: { card: BoardCard }) {
   );
 }
 
-function NeedsRow({ item, now }: { item: InboxItem; now: number }) {
+function NeedsRow({ ref, item, now }: { ref?: Ref<HTMLLIElement>; item: InboxItem; now: number }) {
   const { label, tone } = NEEDS_LABEL[item.kind];
   return (
-    <Row href={jobPath(item.card.id)} title={item.card.title}>
+    <Row ref={ref} href={jobPath(item.card.id)} title={item.card.title}>
       <span className="flex w-24 shrink-0">
         <Badge variant={tone}>{label}</Badge>
       </span>
@@ -99,10 +100,10 @@ function NeedsRow({ item, now }: { item: InboxItem; now: number }) {
   );
 }
 
-function RunningRow({ card, now }: { card: BoardCard; now: number }) {
+function RunningRow({ ref, card, now }: { ref?: Ref<HTMLLIElement>; card: BoardCard; now: number }) {
   const meta = STAGE_META[card.stage];
   return (
-    <Row href={jobPath(card.id)} title={card.title}>
+    <Row ref={ref} href={jobPath(card.id)} title={card.title}>
       <span className="flex w-28 shrink-0 items-center gap-2 text-muted-foreground text-xs">
         <span aria-hidden className={cn("size-2 shrink-0 rounded-full", meta.dot, card.live && "animate-pulse")} />
         <span className="truncate">{meta.label}</span>

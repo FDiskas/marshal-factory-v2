@@ -7,6 +7,7 @@ import { type KeyboardEvent, useActionState, useEffect, useRef, useState } from 
 import { FormError } from "@/components/form-error";
 import { recentTasks } from "@/components/home/home-model";
 import { KbdHint } from "@/components/kit/kbd-hint";
+import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { PillOption, PillSelect } from "@/components/home/pill-select";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -19,8 +20,6 @@ const spent = new Set<string>();
 type Connected = Partial<Record<ProviderId, ConnectionMethod>>;
 
 const usable = (harness: HarnessId, connected: Connected) => turnCredentialSource(harness, connected[harness] ?? null, null) !== null;
-
-const typingIn = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 const FOCUS_KEYS = new Set(["/", "c"]);
 
@@ -56,7 +55,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
 
   useEffect(() => {
     const focusComposer = (event: globalThis.KeyboardEvent) => {
-      if (!FOCUS_KEYS.has(event.key) || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || typingIn(event.target)) return;
+      if (!FOCUS_KEYS.has(event.key) || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented || event.isComposing || event.repeat || isTyping(event.target) || insideLayer(event.target)) return;
       event.preventDefault();
       textarea.current?.focus();
     };
@@ -65,8 +64,9 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
   }, []);
 
   const submitOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+    if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     event.preventDefault();
+    if (pending) return;
     form.current?.requestSubmit();
   };
 

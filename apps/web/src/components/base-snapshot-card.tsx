@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { buildBaseSnapshotAgain } from "../app/(dashboard)/base-snapshot-actions";
 import { LocalTime } from "./local-time";
 
-const NEEDED = "Jobs and subscription sign-ins need the base sandbox snapshot.";
+const NEEDED = "Jobs and subscription sign-ins need it.";
 
 type Shown = { state: BaseSnapshotPhase; badge: ReactNode; description: ReactNode; error?: string; again?: true };
 
@@ -42,11 +42,12 @@ const NOTICE = { started: "The build started.", not_started: "The build could no
 export function BaseSnapshotCard({ overview, notice }: { overview: BaseSnapshotOverview | null; notice: keyof typeof NOTICE | null }) {
   const shown = shownOf(overview);
   return (
-    <section aria-label="Base sandbox snapshot" data-base-snapshot={shown.state} title={shown.state === "ready" ? undefined : NEEDED} className="flex flex-col gap-2 text-xs">
+    <section aria-label="Base sandbox snapshot" data-base-snapshot={shown.state} className="flex flex-col gap-2 text-xs">
       <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
         <span className="text-muted-foreground">Base sandbox snapshot</span>
         {shown.badge}
         {shown.description ? <span className="min-w-0 text-muted-foreground/72">{shown.description}</span> : null}
+        {shown.state === "ready" ? null : <span className="min-w-0 text-muted-foreground/72">{NEEDED}</span>}
         {notice ? (
           <span role="status" className="text-muted-foreground">
             {NOTICE[notice]}

@@ -37,7 +37,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ b
   const enabled = repos.filter((repo) => repo.enabled).map((repo) => ({ fullName: repo.fullName, preset: resolveHarness([{ from: "repo", value: repoHarness(repo.policy) }, { from: "workspace", value: workspaceHarness(settings) }]) }));
   return (
     <Page title="Home">
-      <HomeStats spend={{ turns: spend.total.turns, modelUsd: spend.total.model.usd, computeSeconds: spend.total.computeSeconds }} />
+      <HomeStats spend={spend.total} />
       {mayChangeSettings ? (
         <div className="flex flex-col gap-1 border-b pb-3">
           {remaining > 0 ? (
