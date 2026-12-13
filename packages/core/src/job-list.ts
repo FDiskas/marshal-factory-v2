@@ -16,6 +16,7 @@ export const StageGroup = z.enum(Object.keys(STAGE_GROUPS) as [StageGroup, ...St
 export const PERIOD_PRESETS = {
   "7d": { label: "Last 7 days" },
   "30d": { label: "Last 30 days" },
+  "90d": { label: "Last 90 days" },
   month: { label: "This month" },
 } as const;
 
@@ -35,6 +36,8 @@ export function presetPeriod(preset: PeriodPreset, now: Date): Period {
       return { from: new Date(now.getTime() - 7 * DAY_MS), to: now };
     case "30d":
       return { from: new Date(now.getTime() - 30 * DAY_MS), to: now };
+    case "90d":
+      return { from: new Date(now.getTime() - 90 * DAY_MS), to: now };
     case "month":
       return { from: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)), to: now };
   }
