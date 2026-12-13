@@ -4,6 +4,7 @@ The Inbox lists the jobs that need a person, most urgent first: questions, PRs t
 
 ## Sub-features
 
+- `away-digest` is the `While you were away` button in the sidebar footer (a history icon with a blue dot; on the collapsed rail it sits above `Expand sidebar`). It shows only when, since the last visit, a job merged or failed, a PR opened, or the `Needs you` count changed; spend alone never shows it. Its popover (region `Since you were away`) lists only the rows that moved: `Needs you` (to `/inbox`), `Merged` and `Failed` (to `/jobs?stage=merged` and `?stage=failed`), `Open PRs` (to `/jobs`) and `Model spend` (to `/spend`, only when a priced turn added some), each with the devl since-you-left trend line and change chip. `Mark seen` makes now the baseline. The baseline lives in localStorage under `factory:visits`: a tab out of sight for 30 minutes or more starts a new visit, so a reload keeps the digest. The pure parts are `away.ts` in `apps/web/src/components/shell/`. Local: seed `factory:visits` with an old baseline, as `left` and `baseline`, before the page loads.
 - `inbox-empty` shows `Inbox zero` and `Nothing needs you` under a small box-drawing tray when no job needs a person. Local.
 - `inbox-keys` moves a cursor with J and K (or the arrows), expands the active row with Enter, opens its job with a second Enter, and collapses with Esc. The footer shows the hints. Local.
 - `inbox-question` lists the factory's question with `Your answer` and `Send answer`. Local: every local job asks one after turn 1, because its PR cannot open.

@@ -1,12 +1,13 @@
 # Setup checklist
 
-`/setup` lists the eight deploy steps in order and marks each one `Done` or `To do` from the factory's own state. Each step links to the page that does it. While a required step is left, the sidebar has a `Setup` link and a `Finish setup` card that reads `N of M set up`, and the dashboard home shows `N setup steps are left. Open the setup checklist` until no step is left to do. `setupChecklist` in `packages/core/src/setup.ts` maps the facts that `loadSetupFacts` in `packages/db/src/setup.ts` reads to the steps.
+`/setup` lists the eight deploy steps in order and marks each one `Done` or `To do` from the factory's own state. Each step links to the page that does it. While a required step is left, the sidebar has a `Setup` link and, above the account menu, a one-line `Setup N/M` row with a thin progress line, and the dashboard home shows `N setup steps are left. Open the setup checklist` until no step is left to do. `setupChecklist` in `packages/core/src/setup.ts` maps the facts that `loadSetupFacts` in `packages/db/src/setup.ts` reads to the steps.
 
 ## Sub-features
 
 - `setup-steps` shows each step as an `li` with `data-step` (`sign_in`, `passkey`, `github_app`, `install_app`, `provider`, `base_snapshot`, `repo`, `first_job`) and `data-state` (`done`, `todo`). Required steps come first, then the optional ones under their own heading. The paragraph above them carries `data-setup-remaining`. Local, with seeded rows for the GitHub App, the webhook and failed base snapshots.
 - `setup-home-line` is the home page line with the `Open the setup checklist` link. It disappears when `data-setup-remaining` reaches 0. Local.
 - `setup-passkey` is the `Add a passkey` step. It links to `/settings/account` and turns done once the owner adds a passkey there. Local, with a Chrome virtual authenticator.
+- `setup-row` is that sidebar row, a link named `N of M steps set up, open the checklist` (`[data-setup-card]`). `Hide setup progress`, shown on hover or focus and always on touch, hides it until the progress changes: it stores `N/M` under `factory:setup-hidden` in localStorage. The collapsed rail leaves it out. Local.
 - `setup-nav` is the sidebar `Setup` link. It leaves the sidebar once no required step is left; Settings, Integrations then links the checklist. Local.
 
 How each step decides done:

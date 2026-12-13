@@ -1,7 +1,7 @@
 "use client";
 
 import type { Role } from "@factory/core";
-import { ChevronsUpDownIcon, LogOutIcon, MoonIcon, PanelLeftIcon, SearchIcon, SunIcon, UserIcon } from "lucide-react";
+import { ChevronsUpDownIcon, LogOutIcon, MoonIcon, PanelLeftIcon, SearchIcon, SunIcon, UserIcon, XIcon } from "lucide-react";
 import { LayoutGroup, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -22,6 +22,7 @@ import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { badgeOf } from "../../live/use-board-feed";
 import { useNow } from "../../live/use-now";
+import { AwayButton } from "./away-digest";
 import { activeHref, type NavBadge, navFor, SIDEBAR_COOKIE } from "./nav";
 
 export type SetupProgress = { done: number; total: number };
@@ -58,7 +59,7 @@ export function NavItemBadge({ source, collapsed }: { source: NavBadge; collapse
   return collapsed ? (
     <span aria-hidden className="absolute top-1.5 left-6 size-1.5 rounded-full bg-primary ring-2 ring-background" />
   ) : (
-    <span data-inbox-badge={count} className="min-w-5 rounded-full bg-primary px-1.5 text-center text-[11px] leading-5 font-semibold text-primary-foreground tabular-nums">
+    <span data-inbox-badge={count} className="text-xs font-medium text-primary tabular-nums">
       {count}
     </span>
   );
@@ -100,26 +101,51 @@ function AccountMenu({ login, collapsed }: { login: string; collapsed: boolean }
   );
 }
 
-function SetupCard({ setup, onNavigate }: { setup: SetupProgress; onNavigate?: (() => void) | undefined }) {
+const SETUP_HIDDEN_KEY = "factory:setup-hidden";
+
+/** Hidden until the progress changes, so finishing or losing a step brings the row back. */
+function useSetupHidden(progress: string): [boolean, () => void] {
+  const [hiddenAt, setHiddenAt] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      setHiddenAt(window.localStorage.getItem(SETUP_HIDDEN_KEY));
+    } catch {}
+  }, []);
+  const hide = () => {
+    setHiddenAt(progress);
+    try {
+      window.localStorage.setItem(SETUP_HIDDEN_KEY, progress);
+    } catch {}
+  };
+  return [hiddenAt === progress, hide];
+}
+
+function SetupRow({ setup, onNavigate }: { setup: SetupProgress; onNavigate?: (() => void) | undefined }) {
+  const [hidden, hide] = useSetupHidden(`${setup.done}/${setup.total}`);
+  if (hidden) return null;
   const percent = Math.round((setup.done / setup.total) * 100);
   return (
-    <Link
-      href="/setup"
-      onClick={onNavigate}
-      aria-label={`${setup.done} of ${setup.total} steps set up, open the checklist`}
-      data-setup-card
-      className="mx-1.5 mb-2 flex flex-col gap-2 rounded-lg border px-3 py-2.5 text-xs outline-none hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <span className="flex items-center justify-between gap-2">
-        <span className="font-medium text-foreground">Finish setup</span>
-        <span className="text-muted-foreground tabular-nums">
-          {setup.done} of {setup.total} set up
+    <div data-setup-card className="group/setup relative mx-1.5 mb-1.5 flex items-center rounded-md hover:bg-accent/60">
+      <Link
+        href="/setup"
+        onClick={onNavigate}
+        aria-label={`${setup.done} of ${setup.total} steps set up, open the checklist`}
+        className="flex h-9 min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-md ps-2.5 pe-8 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <span className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-muted-foreground group-hover/setup:text-foreground">Setup</span>
+          <span className="text-muted-foreground tabular-nums">
+            {setup.done}/{setup.total}
+          </span>
         </span>
-      </span>
-      <span aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
-        <span className="block h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
-      </span>
-    </Link>
+        <span aria-hidden className="h-0.5 overflow-hidden rounded-full bg-muted">
+          <span className="block h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+        </span>
+      </Link>
+      <Button aria-label="Hide setup progress" onClick={hide} size="icon-xs" variant="ghost" className="absolute end-1 text-muted-foreground opacity-0 group-hover/setup:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
+        <XIcon />
+      </Button>
+    </div>
   );
 }
 
@@ -213,7 +239,12 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
           </div>
         ))}
       </nav>
-      {setup && !collapsed ? <SetupCard setup={setup} onNavigate={onNavigate} /> : null}
+      {setup && !collapsed ? <SetupRow setup={setup} onNavigate={onNavigate} /> : null}
+      {collapsed ? (
+        <div className="flex shrink-0 justify-center empty:hidden">
+          <AwayButton side="right" />
+        </div>
+      ) : null}
       {onToggle && collapsed ? (
         <div className="flex h-10 shrink-0 items-center justify-center border-t">
           <RailTip collapsed label={<ToggleTip collapsed />}>
@@ -225,6 +256,7 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
       ) : null}
       <div className="flex h-10 shrink-0 items-center gap-1 border-t px-1.5">
         <AccountMenu login={login} collapsed={collapsed} />
+        {collapsed ? null : <AwayButton side={onToggle ? "right" : "top"} onNavigate={onNavigate} />}
         {onToggle && !collapsed ? (
           <RailTip collapsed label={<ToggleTip collapsed={false} />}>
             <Button aria-label="Collapse sidebar" aria-expanded onClick={onToggle} size="icon-sm" variant="ghost">
