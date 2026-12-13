@@ -262,7 +262,7 @@ This item is a timed, manual run by the owner, because it starts from a Render a
 11. On GitHub, set the OAuth app's Homepage URL to the dashboard URL and its callback URL to `<URL>/api/auth/callback/github`.
 12. Open the dashboard URL and sign in with GitHub as the owner. Record T2.
 13. Open **Setup** in the header and follow it. On **GitHub App**, create the App, install it on the test repo, and click **Configure webhook**. The page shows the webhook secret as stored. If it does not, read the `factory-workflows` logs.
-14. On the dashboard home, check that the **Base sandbox snapshot** card leaves **Not started** within about 2 minutes of the first deploy and reaches **Ready**. Record T3.
+14. On **Health**, check that the **Base sandbox snapshot** row leaves **Not started** within about 2 minutes of the first deploy and reaches **Ready**. Record T3.
 15. Open **Repositories** and click **Add** next to the test repo. The factory reads the repo. If it has no recipe, the factory files an onboarding job that writes one.
 16. File a job for the test repo with the form on the dashboard home. When its timeline shows the first live agent event, record T4.
 

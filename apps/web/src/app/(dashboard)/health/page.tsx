@@ -1,10 +1,13 @@
 import { can, type FailureStreak, HARNESSES, type HealthLevel, type HealthReadings, type HealthSection, healthOf, type HookReading, type SectionHealth, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
+import { newestBaseSnapshotOverview } from "@factory/db";
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { BaseSnapshotCard } from "@/components/base-snapshot-card";
 import { Stat, StatsStrip } from "@/components/kit/stats";
 import { cn } from "@/lib/utils";
 import { healthReadings } from "../../../health-readings";
 import { requirePrincipal } from "../../../principal";
+import { db } from "../../../services";
 import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
@@ -184,26 +187,38 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
 
 const BASE = { ready: "Ready", building: "Building", not_started: "Not built yet", failed: "Last build failed", exhausted: "Three builds failed in a row" } as const;
 
-function Snapshots({ r }: { r: HealthReadings }) {
+/** `base` replaces the plain Base row for an owner, who can see a failed build's error and start it again. */
+function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
   return (
-    <Rows>
-      <dt>Base</dt>
-      <dd data-base={r.base}>{BASE[r.base]}</dd>
-      {r.warm.map((w) => (
-        <div key={w.repo} className="contents" data-warm={w.repo}>
-          <dt>{w.repo}</dt>
-          <dd>{w.ready ? (w.newest === "ready" ? "Ready" : `Ready, newest build ${w.newest}`) : `No ready snapshot, newest build ${w.newest}`}</dd>
-        </div>
-      ))}
-    </Rows>
+    <>
+      {base}
+      {base && r.warm.length === 0 ? null : (
+        <Rows>
+          {base ? null : (
+            <>
+              <dt>Base</dt>
+              <dd data-base={r.base}>{BASE[r.base]}</dd>
+            </>
+          )}
+          {r.warm.map((w) => (
+            <div key={w.repo} className="contents" data-warm={w.repo}>
+              <dt>{w.repo}</dt>
+              <dd>{w.ready ? (w.newest === "ready" ? "Ready" : `Ready, newest build ${w.newest}`) : `No ready snapshot, newest build ${w.newest}`}</dd>
+            </div>
+          ))}
+        </Rows>
+      )}
+    </>
   );
 }
 
-export default async function HealthPage() {
+const baseNotice = (base: string | string[] | undefined) => (base === "started" || base === "not_started" ? base : null);
+
+export default async function HealthPage({ searchParams }: { searchParams: Promise<{ base?: string | string[] }> }) {
   const me = await requirePrincipal();
   const owner = can(me.role, "change_settings");
   const now = new Date();
-  const r = await healthReadings(now, { askGitHub: owner });
+  const [r, overview, { base }] = await Promise.all([healthReadings(now, { askGitHub: owner }), owner ? newestBaseSnapshotOverview(db().db) : null, searchParams]);
   const health = healthOf(r, now);
   const overall = worstLevel(Object.values(health).map((section) => section.level));
   const fix = (href: string, label: string) => (owner ? <FixLink href={href}>{label}</FixLink> : null);
@@ -239,7 +254,7 @@ export default async function HealthPage() {
           <Reconcile r={r} now={now} owner={owner} />
         </Section>
         <Section id="snapshots" title="Snapshots" description="The base image every sandbox starts from, and each repo's warm snapshot." health={health.snapshots} fix={fix("/repos", "Open Repositories")}>
-          <Snapshots r={r} />
+          <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} /> : null} />
         </Section>
       </div>
     </Page>

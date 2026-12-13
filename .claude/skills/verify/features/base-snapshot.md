@@ -1,6 +1,6 @@
 # Base snapshot
 
-The dashboard home shows a one-line `Base sandbox snapshot` status row above the composer, for the owner. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
+The Snapshots row on `/health` shows the owner a one-line `Base sandbox snapshot` status in place of the plain `Base` reading a member sees. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ The dashboard home shows a one-line `Base sandbox snapshot` status row above the
 
 ## How to get to it (user POV)
 
-- Open the dashboard home, `/`.
+- Open `/health` as the owner. The row sits at the top of the Snapshots section.
 
 ## Driving it with Playwright
 
@@ -19,9 +19,9 @@ Preconditions:
 - Baseline from the README.
 - The local factory seeds a `ready` row the first time any task runs, so drive the card before you start a job, or delete the rows first.
 
-- **Not started.** With an empty `base_snapshots` table, open `/`. The card reads `Not started`.
-- **Other states.** Insert rows with `createDatabase(DATABASE_URL)` and `schema.baseSnapshots` from a script under `.verify/current/`, because `db.sh` is read-only. A `building` row needs `lease_owner` and `heartbeat_at`, a `failed` row needs `error` and `finished_at`, and a `ready` row needs `snapshot_id` and `finished_at`. Reload `/` after each insert and read `[data-base-snapshot]`.
-- **Build again.** With 3 `failed` rows for one hash and group, click the `Build again` button. The URL gains `?base=not_started` locally, and `logs/workflows.log` shows `Task Not found: local/buildBaseSnapshot`.
+- **Not started.** With an empty `base_snapshots` table, open `/health`. The card reads `Not started`.
+- **Other states.** Insert rows with `createDatabase(DATABASE_URL)` and `schema.baseSnapshots` from a script under `.verify/current/`, because `db.sh` is read-only. A `building` row needs `lease_owner` and `heartbeat_at`, a `failed` row needs `error` and `finished_at`, and a `ready` row needs `snapshot_id` and `finished_at`. Reload `/health` after each insert and read `[data-base-snapshot]`.
+- **Build again.** With 3 `failed` rows for one hash and group, click the `Build again` button. The URL becomes `/health?base=not_started` locally, and `logs/workflows.log` shows `Task Not found: local/buildBaseSnapshot`.
 
 ## Gotchas
 

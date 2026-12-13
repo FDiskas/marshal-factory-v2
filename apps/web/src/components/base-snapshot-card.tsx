@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AsciiSweep } from "./ascii/ascii-sweep";
-import { buildBaseSnapshotAgain } from "../app/(dashboard)/base-snapshot-actions";
+import { buildBaseSnapshotAgain } from "../app/(dashboard)/health/base-snapshot-actions";
 import { LocalTime } from "./local-time";
 
 const NEEDED = "Jobs and subscription sign-ins need it.";
