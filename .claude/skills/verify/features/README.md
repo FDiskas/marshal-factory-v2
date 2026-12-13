@@ -48,3 +48,4 @@ Each feature file starts with an H1 title and one paragraph describing the user-
 - [Base snapshot](./base-snapshot.md) covers the home status row for the base sandbox snapshot and its `Build again` button.
 - [Health](./health.md) covers the `/health` page: sources and their last delivery, provider connections, live sandboxes against the group's limit, the last reconcile tick and sweep, snapshots, and what an owner sees that a member does not.
 - [Setup checklist](./setup.md) covers the `/setup` page, its step states, the sidebar link, the setup card and the home page line.
+- [Command palette and shortcut sheet](./palette.md) covers the ⌘K palette (jobs, pages, actions), the sidebar Search button, and the `?` shortcut sheet.
