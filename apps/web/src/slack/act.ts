@@ -48,7 +48,7 @@ export async function actOnNotice(deps: SlackDeps, me: Principal, request: Act, 
     say("slack press", { action: request.press.action, job: row.job, ok: result.ok });
     if (!result.ok) return answer(ephemeral(refusalText(request.press, result)));
     const pending = pendingText(request.press, me.login);
-    if (await pressSlackMessage(deps.db, row.id, pending, now)) await answer({ replace_original: true, ...renderNotice(item, { baseUrl: deps.baseUrl }, { kind: "pending", text: pending }) });
+    if (await pressSlackMessage(deps.db, row.id, now)) await answer({ replace_original: true, ...renderNotice(item, { baseUrl: deps.baseUrl }, { kind: "pending", text: pending }) });
     await kick(deps, request.triggerId);
   } catch (error) {
     say("a slack press failed", { action: request.press.action, error: String(error) });

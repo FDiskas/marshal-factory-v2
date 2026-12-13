@@ -195,10 +195,10 @@ describeDb("acting on slack notifications", () => {
     expect([...(await recorded(approve.requestId)), ...(await recorded(again.requestId))]).toEqual(["merge.approved by user:owner1", "merge.approved by user:owner1"]);
   });
 
-  test("a press records the pending line on the row, and a press on a message that resolved meanwhile leaves the message alone", async () => {
+  test("a press records when it was pressed on the row, and a press on a message that resolved meanwhile leaves the message alone", async () => {
     const { rowId } = await question();
     await press(OWNER, rowId, "answer", { option: 0 });
-    expect(await slackMessageById(pg.db, rowId)).toMatchObject({ pending: "✅ Answered by @octocat" });
+    expect(await slackMessageById(pg.db, rowId)).toMatchObject({ pendingAt: expect.any(Date) });
 
     const other = await question();
     await pg.db.update(schema.slackMessages).set({ state: "resolved" }).where(eq(schema.slackMessages.id, other.rowId));

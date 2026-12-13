@@ -19,6 +19,7 @@ const ROW = {
   firstClaimedAt: t.firstClaimedAt,
   claimedAt: t.claimedAt,
   failures: t.failures,
+  pendingAt: t.pendingAt,
 };
 
 export async function slackMessageRows(db: Queryable, keys: readonly ItemKey[]): Promise<SlackMessageRow[]> {
@@ -28,9 +29,9 @@ export async function slackMessageRows(db: Queryable, keys: readonly ItemKey[]):
     .where(keys.length > 0 ? or(ne(t.state, "resolved"), inArray(t.itemKey, [...keys])) : ne(t.state, "resolved"));
 }
 
-export async function slackMessageById(db: Queryable, id: string): Promise<(SlackMessageRow & { resolution: string | null; pending: string | null }) | null> {
+export async function slackMessageById(db: Queryable, id: string): Promise<(SlackMessageRow & { resolution: string | null }) | null> {
   const [row] = await db
-    .select({ ...ROW, resolution: t.resolution, pending: t.pending })
+    .select({ ...ROW, resolution: t.resolution })
     .from(t)
     .where(eq(t.id, id));
   return row ?? null;
@@ -65,7 +66,7 @@ export async function claimSlackMessage(db: Queryable, request: SlackClaimReques
 export async function reopenSlackMessage(db: Queryable, id: string, by: string, now: Date): Promise<boolean> {
   const reopened = await db
     .update(t)
-    .set({ state: "posting", resolution: null, pending: null, claimedAt: now, claimedBy: by, updatedAt: now })
+    .set({ state: "posting", resolution: null, pendingAt: null, claimedAt: now, claimedBy: by, updatedAt: now })
     .where(and(eq(t.id, id), eq(t.state, "resolved")))
     .returning({ id: t.id });
   return reopened.length > 0;
@@ -88,7 +89,7 @@ export interface SlackShown {
 export async function editSlackMessage(db: Queryable, id: string, expected: SlackShown, shown: SlackShown, now: Date): Promise<boolean> {
   const edited = await db
     .update(t)
-    .set({ ...shown, failures: 0, lastError: null, updatedAt: now })
+    .set({ ...shown, pendingAt: null, failures: 0, lastError: null, updatedAt: now })
     .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.ts, expected.ts), eq(t.fingerprint, expected.fingerprint)))
     .returning({ id: t.id });
   return edited.length > 0;
@@ -106,16 +107,16 @@ export async function forgetSlackFingerprint(db: Queryable, id: string, fingerpr
 export async function resolveSlackMessage(db: Queryable, expected: Pick<SlackMessageRow, "id" | "state" | "ts" | "fingerprint">, resolution: string, now: Date, ts: string | null = null): Promise<boolean> {
   const resolved = await db
     .update(t)
-    .set({ state: "resolved", resolution, pending: null, failures: 0, lastError: null, updatedAt: now, ...(ts ? { ts } : {}) })
+    .set({ state: "resolved", resolution, pendingAt: null, failures: 0, lastError: null, updatedAt: now, ...(ts ? { ts } : {}) })
     .where(and(eq(t.id, expected.id), ne(t.state, "resolved"), eq(t.state, expected.state), eq(t.fingerprint, expected.fingerprint), expected.ts === null ? isNull(t.ts) : eq(t.ts, expected.ts)))
     .returning({ id: t.id });
   return resolved.length > 0;
 }
 
-export async function pressSlackMessage(db: Queryable, id: string, pending: string, now: Date): Promise<boolean> {
+export async function pressSlackMessage(db: Queryable, id: string, now: Date): Promise<boolean> {
   const pressed = await db
     .update(t)
-    .set({ pending, updatedAt: now })
+    .set({ pendingAt: now, updatedAt: now })
     .where(and(eq(t.id, id), eq(t.state, "open")))
     .returning({ id: t.id });
   return pressed.length > 0;

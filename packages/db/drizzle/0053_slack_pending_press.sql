@@ -1,1 +1,1 @@
-ALTER TABLE "slack_messages" ADD COLUMN "pending" text;
+ALTER TABLE "slack_messages" ADD COLUMN "pending_at" timestamp with time zone;
