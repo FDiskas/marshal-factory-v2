@@ -60,8 +60,9 @@ function ChecksSummary({ checks }: { checks: ChecksView }) {
 /** The latest checks of the attempt's PR head. They do not gate the merge. */
 export function ChecksPanel({ checks }: { checks: ChecksView | null }) {
   if (!checks) return null;
+  const needsLook = Boolean(checks.error) || checks.checks.some((c) => !c.passed);
   return (
-    <DetailRow label="Recipe checks" summary={<ChecksSummary checks={checks} />}>
+    <DetailRow label="Recipe checks" summary={<ChecksSummary checks={checks} />} defaultOpen={!checks.running && needsLook}>
       <div className="flex flex-col gap-2">
         {checks.running ? null : checks.error ? <p className="text-pretty text-warning-foreground">{checks.error}</p> : <CheckList checks={checks.checks} />}
         <p className="text-xs text-muted-foreground">The factory runs these in a sandbox of their own. They do not block or allow a merge.</p>

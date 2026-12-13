@@ -168,9 +168,9 @@ function FreeDriver({ job, offer }: { job: string; offer: JobActions["takeOver"]
   const name = useActorName(refusal?.by ?? "");
   const hint = refusal ? noText(refusal, refusal.by ? name : null) : TAKE_OVER_HINT;
   return (
-    <section aria-label="Driver" className="flex items-center" title={hint}>
+    <section aria-label="Driver" className="flex items-center gap-2" title={hint}>
+      {refusal ? <span className="max-w-56 text-pretty text-right text-xs text-muted-foreground">{hint}</span> : <span className="sr-only">{hint}</span>}
       <TakeOverButton job={job} offer={offer} holder={null} />
-      <span className="sr-only">{hint}</span>
     </section>
   );
 }

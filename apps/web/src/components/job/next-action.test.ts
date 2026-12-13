@@ -17,8 +17,11 @@ describe("the job page's focus", () => {
     expect(focus({ ...EMPTY_VIEW, stage: "pr", merge: { prState: "open", decision, merging: null, watch: null } })).toBe("merge");
   });
 
-  test("a failed job leads with the retry", () => {
+  test("a failed job leads with the retry, even when its last turn's PR failed", () => {
     expect(focus({ ...EMPTY_VIEW, stage: "failed" })).toBe("retry");
+    const prFailed = { pr: { result: { kind: "failed" } } } as unknown as JobView["turns"][number];
+    expect(focus({ ...EMPTY_VIEW, stage: "failed", turns: [prFailed] })).toBe("retry");
+    expect(focus({ ...EMPTY_VIEW, stage: "implementing", turns: [prFailed] })).toBe("pr_failed");
   });
 
   test("a job that takes a message leads with the controls, and a merged job with no watch has nothing to lead with", () => {

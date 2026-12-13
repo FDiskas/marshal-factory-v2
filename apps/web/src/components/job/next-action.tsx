@@ -20,7 +20,7 @@ export function focusOf(view: JobView, can: JobActions): Focus | null {
   if (isStopping(view)) return "controls";
   if (openQuestion(view)) return "question";
   if ((view.stage === "merged" && view.merge.watch) || (view.stage === "pr" && view.merge.prState === "open" && view.merge.decision)) return "merge";
-  if (latestTurn(view)?.pr?.result?.kind === "failed") return "pr_failed";
+  if (view.stage !== "failed" && latestTurn(view)?.pr?.result?.kind === "failed") return "pr_failed";
   if (view.stage === "failed") return "retry";
   if (controlsApply(view, can)) return "controls";
   return null;
