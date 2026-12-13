@@ -106,6 +106,7 @@ try {
   expect((await post(slack.command("U0OCTO", "", { secret: "f".repeat(32) }))).status === 401, "a bad signature is refused");
   expect((await fetch(new URL("/api/slack/commands", env.VERIFY_BASE_URL), { method: "POST", body: "command=%2Ffactory" })).status === 401, "an unsigned request is refused");
   await page.goto("/health");
+  await page.getByRole("listbox", { name: "Checks" }).getByRole("option", { name: /^Sources,/ }).click();
   const slackSource = await page.locator('li[data-source="slack"]').innerText();
   expect(slackSource.includes("Last delivery") && slackSource.includes("slack.command"), "/health lists the Slack requests as Slack deliveries", { slackSource });
   await capture("08-health-slack-deliveries", "main");

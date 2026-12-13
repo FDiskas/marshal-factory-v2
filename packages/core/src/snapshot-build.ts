@@ -21,6 +21,20 @@ export function snapshotBuildState(newestFirst: readonly SnapshotBuildStatus[]):
   return failures >= SNAPSHOT_BUILD_MAX_FAILURES ? { kind: "exhausted", failures } : { kind: "missing", failures };
 }
 
+/** What a repo's warm snapshot reads as, on /repos and on /health alike. */
+export type WarmSnapshotState = "none" | "building" | "ready" | "stale" | "failed";
+
+/**
+ * `ready` is a ready snapshot on the current base, which jobs start from. `stale` is a ready one, never retired, on an older base,
+ * which jobs never start from. A build in flight or the newest failure shows first, whatever still serves meanwhile.
+ * `none` means no usable snapshot at all, such as every build retired.
+ */
+export function warmSnapshotState({ newest, ready, stale }: { newest: SnapshotBuildStatus | null; ready: boolean; stale: boolean }): WarmSnapshotState {
+  if (newest === "building" || newest === "failed") return newest;
+  if (ready) return "ready";
+  return stale ? "stale" : "none";
+}
+
 /** The hour lets a run that died before it wrote its row be retried once Render's dedupe no longer returns it. */
 export const baseBuildKey = (hash: ProvisionHash, group: SandboxGroupId, priorBuilds: number, at: Date): string =>
   `buildBaseSnapshot:${hash.slice(0, 12)}:${group}:${priorBuilds}:${Math.floor(at.getTime() / 3_600_000)}`;

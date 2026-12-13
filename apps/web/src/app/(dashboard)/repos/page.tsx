@@ -1,4 +1,4 @@
-import { AUTONOMY_LABEL, jobPath, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
+import { AUTONOMY_LABEL, jobPath, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
 import { newestOnboardingJobs, listRepoRecipes, listRepos, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
 import type { ReachableRepo } from "@factory/github";
 import { PlugIcon } from "lucide-react";
@@ -163,7 +163,7 @@ const RECIPE_SUMMARY: Record<ReturnType<typeof onboardingStateOf>["kind"], Summa
   failed: { text: "Onboarding failed", warn: true },
 };
 
-const WARM_SUMMARY: Record<WarmStateKind, SummaryPart | null> = {
+const WARM_SUMMARY: Record<WarmSnapshotState, SummaryPart | null> = {
   none: null,
   building: { text: "snapshot building" },
   ready: { text: "warm snapshot ready" },
@@ -177,7 +177,7 @@ function summaryOf(repo: RepoRow, read: RepoRecipe | null, job: OnboardingJobVie
   const missing = missingEnv(read?.recipe?.recipe ?? undefined, saved.map((s) => s.name));
   const parts = [
     RECIPE_SUMMARY[recipe.kind],
-    WARM_SUMMARY[warmStateOf(overview)],
+    WARM_SUMMARY[overview?.state ?? "none"],
     { text: AUTONOMY_LABEL[repo.policy.autonomy] },
     missing.length > 0 ? ({ text: `${missing.length} ${missing.length === 1 ? "secret" : "secrets"} missing`, warn: true } as const) : saved.length > 0 ? { text: `${saved.length} ${saved.length === 1 ? "secret" : "secrets"}` } : null,
   ].filter((part): part is SummaryPart => part !== null);
@@ -411,15 +411,6 @@ const ON_BASE = "Jobs start from the base snapshot.";
  * built on an older base is shown as stale, since jobs never start from it. Jobs run setup either way, so a warm snapshot
  * only makes setup faster.
  */
-type WarmStateKind = "none" | "building" | "ready" | "stale" | "failed";
-
-function warmStateOf(overview: WarmSnapshotOverview | null): WarmStateKind {
-  if (overview?.newest?.status === "building") return "building";
-  if (overview?.newest?.status === "failed") return "failed";
-  if (overview?.ready) return "ready";
-  return overview?.stale ? "stale" : "none";
-}
-
 function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecipe: boolean; overview: WarmSnapshotOverview | null }) {
   const newest = overview?.newest ?? null;
   const ready = overview?.ready ?? null;
@@ -435,7 +426,7 @@ function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecip
     </>
   ) : null;
   const inUse = readyLine ?? staleLine ?? ON_BASE;
-  const state = warmStateOf(overview);
+  const state = overview?.state ?? "none";
   let line: ReactNode = hasRecipe ? `No warm snapshot yet. ${ON_BASE}` : `No recipe, so no warm snapshot. ${ON_BASE}`;
   if (newest?.status === "building") {
     line = (
@@ -449,9 +440,9 @@ function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecip
         Last build failed <LocalTime iso={newest.finishedAt.toISOString()} />. {inUse}
       </>
     );
-  } else if (ready) {
+  } else if (state === "ready") {
     line = readyLine;
-  } else if (stale) {
+  } else if (state === "stale") {
     line = staleLine;
   }
   return (

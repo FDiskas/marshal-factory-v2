@@ -1,6 +1,6 @@
 # Base snapshot
 
-The Snapshots row on `/health` shows the owner a one-line `Base sandbox snapshot` status in place of the plain `Base` reading a member sees. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
+The Snapshots detail on `/health` shows the owner a one-line `Base sandbox snapshot` status in place of the plain `Base` reading a member sees. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ The Snapshots row on `/health` shows the owner a one-line `Base sandbox snapshot
 
 ## How to get to it (user POV)
 
-- Open `/health` as the owner. The row sits at the top of the Snapshots section.
+- Open `/health` as the owner and select the `Snapshots` row (or press `5`). The row sits at the top of its detail card. The `Snapshot builds` bars under the checks list show every build's result.
 
 ## Driving it with Playwright
 
@@ -21,7 +21,7 @@ Preconditions:
 
 - **Not started.** With an empty `base_snapshots` table, open `/health`. The card reads `Not started`.
 - **Other states.** Insert rows with `createDatabase(DATABASE_URL)` and `schema.baseSnapshots` from a script under `.verify/current/`, because `db.sh` is read-only. A `building` row needs `lease_owner` and `heartbeat_at`, a `failed` row needs `error` and `finished_at`, and a `ready` row needs `snapshot_id` and `finished_at`. Reload `/health` after each insert and read `[data-base-snapshot]`.
-- **Build again.** With 3 `failed` rows for one hash and group, click the `Build again` button. The URL becomes `/health?base=not_started` locally, and `logs/workflows.log` shows `Task Not found: local/buildBaseSnapshot`.
+- **Build again.** With 3 `failed` rows for one hash and group, click the `Build again` button. The URL becomes `/health?base=not_started` locally, the page opens on Snapshots with `The build could not start. Try again.` on screen, and `logs/workflows.log` shows `Task Not found: local/buildBaseSnapshot`.
 
 ## Gotchas
 

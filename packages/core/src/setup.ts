@@ -41,7 +41,7 @@ const BASE_SNAPSHOT: Record<BaseSnapshotPhase, Progress> = {
   not_started: { state: "todo", detail: "Reconcile starts the first build within a minute of the deploy." },
   building: { state: "todo", detail: "Building. Jobs start once it is ready." },
   failed: { state: "todo", detail: `The last build failed. Reconcile retries within a minute, up to ${SNAPSHOT_BUILD_MAX_FAILURES} times in a row.` },
-  exhausted: { state: "todo", detail: `${SNAPSHOT_BUILD_MAX_FAILURES} builds failed in a row. Read the error on the dashboard home and click Build again.` },
+  exhausted: { state: "todo", detail: `${SNAPSHOT_BUILD_MAX_FAILURES} builds failed in a row. Read the error under Snapshots on the Health page and click Build again.` },
   ready: { state: "done" },
 };
 
@@ -69,7 +69,7 @@ const STEPS: readonly { id: SetupStepId; title: string; href?: string; optional?
     href: "/settings/harnesses",
     progress: (facts) => doneWhen(facts.providerConnected || facts.serverKey, "Connect a provider with an API key or a subscription login, or set ANTHROPIC_API_KEY on factory-web."),
   },
-  { id: "base_snapshot", title: "Wait for the base sandbox snapshot", href: "/", progress: (facts) => BASE_SNAPSHOT[facts.baseSnapshot] },
+  { id: "base_snapshot", title: "Wait for the base sandbox snapshot", href: "/health", progress: (facts) => BASE_SNAPSHOT[facts.baseSnapshot] },
   { id: "repo", title: "Add a repository", href: "/repos", progress: (facts) => doneWhen(facts.enabledRepo, "Click Add next to a repository the GitHub App is installed on.") },
   { id: "first_job", title: "File the first job", href: "/", progress: (facts) => doneWhen(facts.anyJob, "File a job with the form on the dashboard home.") },
   { id: "linear", title: "Connect Linear", href: "/setup/linear", optional: true, progress: (facts) => doneWhen(facts.linearConnected, "Optional. Connect Linear so the factory label on an unstarted issue files a job.") },
