@@ -1,4 +1,4 @@
-import { AttemptNumber, type BoardCard, INBOX_ACTIONS, type InboxAction, type InboxItem, type ItemKey } from "@factory/core";
+import { AttemptNumber, type BoardCard, cleanText, INBOX_ACTIONS, type InboxAction, type InboxItem, type ItemKey } from "@factory/core";
 import type { Intent } from "@factory/db";
 import { clip } from "@factory/events";
 import { uuidOf } from "../ids";
@@ -44,7 +44,7 @@ export function inboxControls(item: InboxItem, rowId: string): { inputs: SlackBl
     switch (action) {
       case "answer":
         if (attention?.kind !== "question") break;
-        attention.options.slice(0, OPTION_BUTTONS_MAX).forEach((option, i) => buttons.push({ type: "button", text: plain(clip(`${i + 1}. ${option}`, OPTION_TEXT_MAX)), action_id: inboxActionId("answer", i), value: String(i) }));
+        attention.options.slice(0, OPTION_BUTTONS_MAX).forEach((option, i) => buttons.push({ type: "button", text: plain(clip(`${i + 1}. ${cleanText(option).replace(/\s+/g, " ").trim()}`, OPTION_TEXT_MAX)), action_id: inboxActionId("answer", i), value: String(i) }));
         inputs.push(textInput(rowId, "answer", attention.options.length > 0 ? "Or write an answer" : "Answer", "Type and press Enter"));
         break;
       case "approve_merge":

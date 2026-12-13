@@ -69,6 +69,15 @@ describe("renderNotice", () => {
     expect(JSON.stringify(renderNotice(item(), facts, { kind: "pending", text: "Answered" }))).not.toContain("inbox:");
   });
 
+  test("an option button's label is cleaned like the notice body: tokens, controls and bidi marks", () => {
+    const dirty = card({ attention: { kind: "question", id: QuestionId.parse("q:turn_x:1"), text: "Which?", options: ["Use xoxb-1234-5678-abcdefghijkl", "Red\u001b[31m \u202Eflip"] } });
+    const buttons = JSON.stringify(renderNotice(item(dirty), facts).blocks.at(-1));
+    expect(buttons).not.toContain("xoxb-");
+    expect(buttons).not.toContain("\\u001b");
+    expect(buttons).not.toContain("\u202E");
+    expect(buttons).toContain("[redacted]");
+  });
+
   test.each([
     ["review", { stage: "pr", attention: { kind: "would_merge", headSha: "a".repeat(40) } }, ["inbox:approve_merge", "inbox:request_changes", "inbox:dismiss"]],
     ["failed", { stage: "failed", attention: null }, ["inbox:retry_job", "inbox:dismiss"]],
