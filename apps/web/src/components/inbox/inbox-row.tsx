@@ -260,6 +260,11 @@ export function InboxRow({ item, now, at, expanded, keepPanel = false, onToggle,
   const age = now === null ? "" : shortAge(now - item.since.getTime());
   const reason = reasonOf(item);
   const onButtonKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    // A held Enter repeats, and each repeat would click the button again or open the job it just expanded.
+    if (event.key === "Enter" && event.repeat) {
+      event.preventDefault();
+      return;
+    }
     if (event.key !== "Enter" || !expanded || !onOpen || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     onOpen();

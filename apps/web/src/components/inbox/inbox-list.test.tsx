@@ -167,6 +167,8 @@ describe("the inbox list", () => {
     expect(opened).toBe(0);
     await act(() => fireEvent.click(details));
     expect(details.getAttribute("aria-expanded")).toBe("true");
+    expect(fireEvent.keyDown(details, { key: "Enter", repeat: true }), "a held Enter's repeats are swallowed").toBe(false);
+    expect(opened, "the repeat of the Enter that expanded the row opens nothing").toBe(0);
     expect(fireEvent.keyDown(details, { key: "Enter" }), "expanded: Enter is taken over").toBe(false);
     await waitFor(() => expect(opened).toBe(1));
   });
