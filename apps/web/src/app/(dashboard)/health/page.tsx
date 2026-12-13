@@ -14,7 +14,7 @@ const LEVEL: Record<HealthLevel, { label: string; variant: "secondary" | "outlin
   error: { label: "Problem", variant: "destructive" },
 };
 
-const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard", github: "GitHub", linear: "Linear", slack: "Slack" };
+const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard", github: "GitHub", linear: "Linear", slack: "Slack", onboarding: "Onboarding" };
 
 const HOOK: Record<Exclude<HookReading, "not_asked">, string> = {
   no_app: "No GitHub App is set up.",
