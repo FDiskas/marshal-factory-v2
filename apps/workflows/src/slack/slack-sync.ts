@@ -13,13 +13,13 @@ import {
   reopenSlackMessage,
   resolveSlackMessage,
   type SealingKeys,
-  setSourceState,
+  settleSourceSave,
   type SlackDestination,
   slackDestination,
   slackMessageById,
   slackMessageRows,
   sourceConfig,
-  sourceOutbound,
+  sourceSave,
   updateSourceConfig,
 } from "@factory/db";
 import { NOTICE_EVENT, type NoticeFacts, renderNotice, renderResolved, resolutionOf, type SlackMessage, slackNoticeOf, slackRowId } from "@factory/sources";
@@ -97,18 +97,18 @@ async function openDm(db: Db, api: SlackApi, user: string): Promise<string> {
 }
 
 export async function slackSync(deps: SlackSyncDeps, _input: SlackSyncInput): Promise<SlackSyncResult> {
-  const outbound = await sourceOutbound(deps.db, deps.keys, "slack");
+  const saved = await sourceSave(deps.db, deps.keys, "slack");
   const { ops, destination } = await slackPlan(deps.db, deps.clock());
-  if (!outbound || !destination) return { kind: "not_connected" };
+  if (!saved || !destination) return { kind: "not_connected" };
   if (destination.kind === "blocked") return { kind: "blocked", why: destination.why };
-  const api = slackApi({ token: outbound.botToken, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
+  const api = slackApi({ token: saved.outbound.botToken, ...(deps.fetch ? { fetch: deps.fetch } : {}) });
   const result = { kind: "synced" as const, done: 0, skipped: 0, failed: 0, stopped: null as SlackStop | null };
   const work = ops.slice(0, SLACK_SYNC.opsPerRun);
   let postTo: string | null;
   try {
     postTo = destination.kind === "channel" ? destination.channel : work.some((op) => op.op === "post") ? await openDm(deps.db, api, destination.user) : null;
   } catch (error) {
-    result.stopped = await stopFor(deps, error);
+    result.stopped = await stopFor(deps, saved.version, error);
     if (result.stopped) return result;
     result.failed++;
     deps.log("slack did not open the owner's DM", { error: error instanceof Error ? error.message : String(error) });
@@ -122,7 +122,7 @@ export async function slackSync(deps: SlackSyncDeps, _input: SlackSyncInput): Pr
       if (await sync.run(op)) result.done++;
       else result.skipped++;
     } catch (error) {
-      result.stopped = await stopFor(deps, error);
+      result.stopped = await stopFor(deps, saved.version, error);
       if (result.stopped) break;
       result.failed++;
       const message = error instanceof Error ? error.message : String(error);
@@ -133,7 +133,7 @@ export async function slackSync(deps: SlackSyncDeps, _input: SlackSyncInput): Pr
   return result;
 }
 
-async function stopFor(deps: SlackSyncDeps, error: unknown): Promise<SlackStop | null> {
+async function stopFor(deps: SlackSyncDeps, saveVersion: string, error: unknown): Promise<SlackStop | null> {
   if (error instanceof SlackRateLimited) {
     deps.log("slack is rate limiting; the next run continues", { until: new Date(error.until).toISOString() });
     return "rate_limited";
@@ -141,7 +141,7 @@ async function stopFor(deps: SlackSyncDeps, error: unknown): Promise<SlackStop |
   const dead = error instanceof SlackApiError ? tokenProblem(error.code) : null;
   if (dead) {
     deps.log("slack refused the bot token; the connection is failed until the owner saves a new one", {});
-    await setSourceState(deps.db, "slack", "failed", dead);
+    await settleSourceSave(deps.db, "slack", saveVersion, { state: "failed", detail: dead });
     return "token";
   }
   if (error instanceof DestinationProblem) {

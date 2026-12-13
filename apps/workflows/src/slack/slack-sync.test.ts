@@ -313,6 +313,18 @@ describeDb("slackSync", () => {
     expect((await slackPlan(pg.db, clock)).ops).toEqual([]);
   });
 
+  test("a token refused after the owner saved a new one leaves the new connection alone", async () => {
+    await ask("the replaced token");
+    slack.fail("conversations.open", "token_revoked");
+    const savingMidRun: SlackSyncDeps["fetch"] = async (url, init) => {
+      const { config } = (await sourceConfig(pg.db, "slack"))!;
+      await saveSourceConnection(pg.db, keys, "slack", { config, inbound: { signingSecret: slack.signingSecret, oauthClientSecret: null }, outbound: { botToken: "xoxb-fake-bot-token-0002" }, state: "connected" }, actorOf("owner1"));
+      return slack.fetch(url, init);
+    };
+    expect(await sync({ fetch: savingMidRun })).toMatchObject({ stopped: "token" });
+    expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "connected" });
+  });
+
   test("a message someone deleted is posted again when it changes", async () => {
     const { job, turn } = await ask("the deleted message");
     await sync();
