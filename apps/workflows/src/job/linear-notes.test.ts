@@ -1,4 +1,4 @@
-import { actorOf, JOB_LIMITS, type JobId, linearActor, RepoFullName, reportMoveId, SandboxId, SnapshotId, type TurnId } from "@factory/core";
+import { actorOf, AttemptNumber, DEFAULT_SETTINGS, JOB_LIMITS, type JobId, linearActor, RepoFullName, reportMoveId, SandboxId, SnapshotId, type TurnId } from "@factory/core";
 import {
   appendTurnLines,
   claimJob,
@@ -7,8 +7,10 @@ import {
   loadTurnProgress,
   moveStage,
   readStream,
+  recordIntent,
   recordTurnFact,
   saveSourceConnection,
+  schema,
   sealingKeysFrom,
   seedRepo,
   sourceConfig,
@@ -17,11 +19,14 @@ import {
 import { migrate } from "@factory/db/migrate";
 import type { ParsedLine } from "@factory/events";
 import { prReader } from "@factory/github";
-import { linearCommentId } from "@factory/sources";
+import { admits, linearCommentId, linearIssues, verifyLinearDelivery } from "@factory/sources";
+import { ingest, type IngestDeps, linearClient, linearLink } from "@factory/sources/link";
 import { describeDb, FakeGitHub, FakeLinear, freshDatabase, NO_LIMIT, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { eq } from "drizzle-orm";
+import { randomBytes, randomUUID } from "node:crypto";
 import { linearConnection, NO_LINKS, sourceLinks } from "../sources/links";
+import { pollSources } from "../sources/poll-sources";
 import { advanceJob } from "./advance-job";
 import { noJobCrash } from "./crash";
 import type { JobDeps } from "./deps";
@@ -29,6 +34,8 @@ import type { JobDeps } from "./deps";
 const repo = RepoFullName.parse("acme/web");
 const keys = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: randomBytes(32).toString("base64") });
 const sandboxId = SandboxId.parse("sbx-lnotes");
+const OWNER = { actor: actorOf("owner"), role: "owner" } as const;
+const SECRET = "linear-notes-secret";
 
 class Crashed extends Error {}
 
@@ -50,6 +57,7 @@ describeDb("notes on a job's Linear issue", () => {
   github.seedRepo(repo, { "README.md": "hi\n" });
   const linear = new FakeLinear();
   const alice = linear.addUser("Alice Member");
+  linear.labelNamed("factory-failed");
 
   async function connected(state: "connecting" | "connected" | "failed", apiKey = linear.apiKey) {
     await saveSourceConnection(
@@ -140,12 +148,76 @@ describeDb("notes on a job's Linear issue", () => {
     expect(question).toContain("@​alice");
   });
 
-  test("a failed job gets one failure note that says how to retry by relabeling", async () => {
+  test("a failed job gets one failure note that says how to retry by relabeling, and its issue goes back to Todo marked factory-failed with its label kept", async () => {
     const f = await filed();
     await record(f.turn, [{ kind: "turn_ended", outcome: "failed_agent", lastSeq: 0, costUsd: null }]);
     await run(f.job);
     await run(f.job);
     expect(notesOn(f.issue)).toEqual([expect.stringContaining("is working on this issue"), expect.stringContaining("could not finish this issue because a turn failed: the agent failed.\n\nRemove the `factory` label and add it again to retry it, or retry it from https://")]);
+    expect(linear.stateOf(f.issue).name).toBe("Todo");
+    expect(linear.labelNamesOf(f.issue).sort()).toEqual(["factory", "factory-failed"]);
+  });
+
+  const ingestDeps = (): IngestDeps => ({
+    db: pg.db,
+    tasks: async () => deps().tasks,
+    settings: { ...DEFAULT_SETTINGS, maxRunning: NO_LIMIT },
+    links: { linear: linearLink(linearClient(linear.apiKey, { fetch: linear.fetch }), pg.db, { defaultRepo: repo, organizationId: linear.organization.id }) },
+  });
+  const delivered = (payload: Record<string, unknown>) => {
+    const { headers, body } = linear.sign(payload, randomUUID(), SECRET);
+    const verdict = verifyLinearDelivery(headers, body, SECRET, new Date());
+    if (verdict.kind !== "ok") throw new Error(verdict.why);
+    return linearIssues.parse(verdict.delivery);
+  };
+  const retryRequests = async (job: JobId) => (await readStream(pg.db, `job:${job}`)).filter((e) => e.type === "attempt.retry_requested");
+  const attemptOf = async (job: JobId) => (await pg.db.select({ attempt: schema.jobs.attempt, stage: schema.jobs.stage }).from(schema.jobs).where(eq(schema.jobs.id, job)))[0];
+
+  async function failed() {
+    const f = await filed();
+    await run(f.job);
+    await record(f.turn, [{ kind: "turn_ended", outcome: "failed_agent", lastSeq: 0, costUsd: null }]);
+    await run(f.job);
+    expect(linear.stateOf(f.issue).name).toBe("Todo");
+    return f;
+  }
+
+  test("the failure write-back's own move into Todo, delivered by the webhook with the label kept, never retries the job it failed", async () => {
+    const f = await failed();
+    const moved = delivered(linear.issueDelivery(f.issue, "update", linear.viewer, { stateId: linear.stateNamed("In Progress").id }));
+    expect(moved).toMatchObject({ kind: "file", newOnly: true });
+    expect(await admits(pg.db, moved), "the webhook starts no task").toBe(false);
+    expect(await ingest(ingestDeps(), moved)).toEqual({ kind: "dropped", why: "not_a_retry" });
+    const summary = await pollSources({ ...ingestDeps(), log: () => {} }, { at: new Date().toISOString() });
+    expect(summary.outcomes, "nor does the poll").not.toHaveProperty("intent");
+    expect(await retryRequests(f.job)).toEqual([]);
+    expect(await attemptOf(f.job)).toEqual({ attempt: 1, stage: "failed" });
+  });
+
+  test("the factory label removed and added again after the write-back retries the job once, and the retry moves the issue back to In Progress", async () => {
+    const f = await failed();
+    linear.unlabel(f.issue, "factory", alice, new Date(Date.now() + 1_000));
+    const relabeled = delivered(linear.issueDelivery(f.issue, "update", alice, linear.label(f.issue, "factory", alice, new Date(Date.now() + 2_000)).updatedFrom));
+    expect(await admits(pg.db, relabeled)).toBe(true);
+    expect(await ingest(ingestDeps(), relabeled)).toMatchObject({ kind: "intent", state: { ok: true } });
+    expect(await ingest(ingestDeps(), relabeled), "a redelivery converges").toMatchObject({ kind: "intent", state: { ok: true } });
+    expect(await retryRequests(f.job)).toHaveLength(1);
+    await run(f.job);
+    expect(await attemptOf(f.job)).toMatchObject({ attempt: 2 });
+    expect(notesOn(f.issue).at(-1)).toContain("is trying this issue again: attempt 2");
+    expect(linear.stateOf(f.issue).name).toBe("In Progress");
+    expect(linear.labelNamesOf(f.issue)).toEqual(["factory"]);
+  });
+
+  test("a dashboard retry after a failure is neither stopped nor filed again by the poll", async () => {
+    const f = await failed();
+    expect(await recordIntent(pg.db, OWNER, f.job, { kind: "retry_job", from: AttemptNumber.parse(1), note: null, requestId: randomUUID(), reason: "owner" })).toMatchObject({ ok: true });
+    await run(f.job);
+    const summary = await pollSources({ ...ingestDeps(), log: () => {} }, { at: new Date().toISOString() });
+    expect(summary.outcomes).not.toHaveProperty("intent");
+    expect(summary.outcomes).not.toHaveProperty("claimed");
+    expect((await readStream(pg.db, `job:${f.job}`)).filter((e) => e.type === "control.requested")).toEqual([]);
+    expect(await attemptOf(f.job)).toMatchObject({ attempt: 2 });
   });
 
   test("a crash between the comment and effect.finished edits the comment on the replay instead of posting another", async () => {

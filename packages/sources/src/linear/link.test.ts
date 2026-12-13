@@ -207,7 +207,6 @@ describeDb("ingest a Linear issue", () => {
   const retries = async (job: JobId) =>
     (await readStream(pg.db, `job:${job}`)).filter((e) => e.type === "attempt.retry_requested").map((e) => e.payload as { from: number; note: string | null; by: string; request_id: string });
 
-  /** A job filed from a fresh issue whose first attempt failed, its issue moved on to In Progress as it ran. */
   async function failedJob() {
     const { issue, event } = labeledBy(alice);
     const claimed = await ingest(deps(), event);
@@ -217,7 +216,6 @@ describeDb("ingest a Linear issue", () => {
     return { issue, job: claimed.job, failedAt: await stageAtOf(claimed.job) };
   }
 
-  /** `by` removes the factory label and adds it again `ms` after the failure, and the webhook delivers the label added. */
   function relabeled(f: { issue: { id: string }; failedAt: Date }, ms: number, by = alice): SourceEvent {
     linear.unlabel(f.issue.id, "factory", by, new Date(f.failedAt.getTime() + ms - 1));
     return delivered(linear.issueDelivery(f.issue.id, "update", by, linear.label(f.issue.id, "factory", by, new Date(f.failedAt.getTime() + ms)).updatedFrom));
@@ -260,5 +258,50 @@ describeDb("ingest a Linear issue", () => {
     await ingest(deps(), event);
     expect(commentsOn(f.issue.id)).toEqual([expect.stringContaining(`${MAX_ATTEMPTS} attempts`)]);
     expect(await retries(f.job)).toEqual([]);
+  });
+
+  test("mark moves the issue through the team's states, keeps the factory label through a failure, and a repeat writes nothing", async () => {
+    const link = deps().links.linear!;
+    linear.labelNamed("factory-failed");
+    const issue = linear.seedIssue({ labels: ["factory"] });
+    const ref = { source: "linear", issue: issue.id } as const;
+    const at = async (state: Parameters<typeof link.mark>[1]) => {
+      await link.mark(ref, state);
+      return { state: linear.stateOf(issue.id).name, labels: linear.labelNamesOf(issue.id).sort() };
+    };
+    expect(await at("failed")).toEqual({ state: "Todo", labels: ["factory", "factory-failed"] });
+    const writes = linear.writesTo(issue.id).length;
+    expect(await at("failed"), "a repeat").toEqual({ state: "Todo", labels: ["factory", "factory-failed"] });
+    expect(linear.writesTo(issue.id), "writes nothing").toHaveLength(writes);
+    linear.unlabel(issue.id, "factory", alice);
+    expect(await at("working"), "a dashboard retry puts the label back and drops factory-failed").toEqual({ state: "In Progress", labels: ["factory"] });
+    expect(await at("stopped")).toEqual({ state: "Todo", labels: ["factory"] });
+    expect(await at("done")).toEqual({ state: "Done", labels: ["factory"] });
+  });
+
+  test("a canceled issue stays canceled through a failure or a stop, and moves only for a merge or a retry", async () => {
+    const link = deps().links.linear!;
+    const issue = linear.seedIssue({ labels: ["factory"], state: "Canceled" });
+    const ref = { source: "linear", issue: issue.id } as const;
+    await link.mark(ref, "failed");
+    await link.mark(ref, "stopped");
+    expect(linear.stateOf(issue.id).name).toBe("Canceled");
+    await link.mark(ref, "done");
+    expect(linear.stateOf(issue.id).name).toBe("Done");
+    const archived = linear.seedIssue({ labels: ["factory"] });
+    linear.issue(archived.id).archivedAt = new Date().toISOString();
+    await link.mark({ source: "linear", issue: archived.id }, "working");
+    expect(linear.writesTo(archived.id), "an archived issue is left alone").toEqual([]);
+  });
+
+  test("a team that renamed its states gets the first state of each type", async () => {
+    const link = deps().links.linear!;
+    const team = linear.addTeam("OPS", [["Ready", "unstarted"], ["Doing", "started"], ["Shipped", "completed"]]);
+    const issue = linear.seedIssue({ labels: ["factory"], state: "Ready", teamId: team.id });
+    const ref = { source: "linear", issue: issue.id } as const;
+    await link.mark(ref, "working");
+    expect(linear.stateOf(issue.id).name).toBe("Doing");
+    await link.mark(ref, "done");
+    expect(linear.stateOf(issue.id).name).toBe("Shipped");
   });
 });

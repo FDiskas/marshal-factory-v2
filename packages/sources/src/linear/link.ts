@@ -1,14 +1,15 @@
-import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type SourceNote } from "@factory/core";
+import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type SourceNote, type ThreadState } from "@factory/core";
 import { listRepos, principalOfExternal, type Queryable } from "@factory/db";
 import { neutralize } from "@factory/github";
 import { type SourceEvent, taskOf, type UserOf } from "../events";
 import { INGEST_REFUSALS, type IngestRefusal, refusalMarker } from "../ingest";
 import { defineLink, type PollTargets, type Posted, type ScanOptions, type SourceLink, type SourceThread } from "../link";
 import { byKey, POLL, type PollBudget, type PollMeter, pollMeter, rotated } from "../poll";
-import { CLOSED_STATE_TYPES, factoryLabelOf, hasFactoryLabel, LINEAR_FACTORY_LABEL, LINEAR_FAILED_LABEL, linearUser } from "./adapter";
-import type { Labeling, LinearClient, LinearComment, LinearIssue } from "./client";
+import { CLOSED_STATE_TYPES, factoryLabelOf, failedLabelOf, hasFactoryLabel, LINEAR_FACTORY_LABEL, LINEAR_FAILED_LABEL, linearUser } from "./adapter";
+import type { IssueUpdate, Labeling, LinearClient, LinearComment, LinearIssue } from "./client";
 import { LinearError } from "./client";
 import { isFactoryCommentId, linearCommentId } from "./comment-id";
+import { pickState, type WantedState } from "./states";
 
 export const REPOSITORY_GROUP = "Repository";
 
@@ -57,6 +58,17 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
   }
 }
 
+/**
+ * The `factory` label stays on through a failure, so only a label added again retries. `working` puts back a label a
+ * person removed, so the poll does not stop a dashboard retry.
+ */
+const MOVES: Readonly<Record<ThreadState, { state: WantedState; evenIfClosed: boolean; restoreFactoryLabel: boolean; failed: "add" | "remove" | null }>> = {
+  working: { state: "in_progress", evenIfClosed: true, restoreFactoryLabel: true, failed: "remove" },
+  failed: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: "add" },
+  stopped: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
+  done: { state: "done", evenIfClosed: true, restoreFactoryLabel: false, failed: null },
+};
+
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 const CLOSED_THREAD: SourceThread = { open: false, filed: false, fileable: false, title: "", body: "", repo: null };
@@ -85,7 +97,6 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
     return issue;
   }
 
-  /** Null when the issue has no factory label, or its history shows no person adding it. */
   async function lastLabeled(ref: LinearRef): Promise<{ at: Date; by: UserOf<"linear"> } | null> {
     const label = factoryLabelOf((await client.issue(ref.issue))?.labels ?? []);
     const labeled = label ? (await client.labeling(ref.issue, label.id, [])).labeled : null;
@@ -106,6 +117,27 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
     }
   }
 
+  async function workspaceLabel(name: string): Promise<string | undefined> {
+    return (await client.labelsNamed(name)).find((l) => !l.archived && !l.isGroup)?.id;
+  }
+
+  async function mark(ref: LinearRef, thread: ThreadState): Promise<void> {
+    const move = MOVES[thread];
+    const issue = await client.issue(ref.issue);
+    if (!issue || issue.archived) return;
+    const movable = move.evenIfClosed || !CLOSED_STATE_TYPES.has(issue.stateType);
+    const target = movable ? pickState(await client.teamStates(issue.teamId), move.state) : null;
+    const stateId = target && target.id !== issue.stateId ? target.id : undefined;
+    const failed = failedLabelOf(issue.labels);
+    const add = [
+      move.restoreFactoryLabel && !factoryLabelOf(issue.labels) ? await workspaceLabel(LINEAR_FACTORY_LABEL) : undefined,
+      move.failed === "add" && !failed ? await workspaceLabel(LINEAR_FAILED_LABEL) : undefined,
+    ].filter((id) => id !== undefined);
+    const remove = move.failed === "remove" && failed ? [failed.id] : [];
+    const update: IssueUpdate = { ...(stateId && { stateId }), ...(add.length > 0 && { addedLabelIds: add }), ...(remove.length > 0 && { removedLabelIds: remove }) };
+    if (Object.keys(update).length > 0) await client.updateIssue(ref.issue, update);
+  }
+
   return defineLink("linear", {
     async verify(user, ref, act): Promise<Actor | null> {
       const person = act === "file" ? ((await lastLabeled(ref))?.by ?? user) : user;
@@ -124,7 +156,7 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
     },
     post: (ref, marker, body) => post(ref, marker, body),
     note: (ref, marker, note, { jobUrl }) => post(ref, marker, noteBody(note, jobUrl)),
-    mark: async () => {},
+    mark,
     refusal: (reason) => REFUSALS[reason],
     async lastFiled(ref) {
       const labeled = await lastLabeled(ref);
