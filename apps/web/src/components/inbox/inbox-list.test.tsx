@@ -1,6 +1,6 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
-import { ActorId, type BoardCard, JobId, NO_JOB_SPEND, RepoFullName } from "@factory/core";
+import { ActorId, type BoardCard, JobId, NO_JOB_SPEND, QuestionId, RepoFullName } from "@factory/core";
 
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -48,7 +48,7 @@ const base = (n: number, over: Partial<BoardCard>): BoardCard => ({
   ...over,
 });
 const failed = base(1, { title: "Failed job", stage: "failed", stageCause: "stop", stageEventId: "stop:job1#1", acts: { ...acts, stage: "failed", question: false } });
-const asking = base(2, { title: "Asking job", attention: { kind: "question", id: "q1", text: "Which branch?", options: [] } });
+const asking = base(2, { title: "Asking job", attention: { kind: "question", id: QuestionId.parse("q:t-1:1"), text: "Which branch?", options: [] } });
 
 const mount = (cards: BoardCard[]) =>
   render(
