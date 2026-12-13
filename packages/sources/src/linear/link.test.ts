@@ -228,7 +228,7 @@ describeDb("ingest a Linear issue", () => {
     const moved = delivered(linear.issueDelivery(f.issue.id, "update", owner, linear.move(f.issue.id, "Todo", owner).updatedFrom));
     expect(moved).toMatchObject({ kind: "file", newOnly: true });
     expect(await admits(pg.db, moved), "the webhook starts no task").toBe(false);
-    expect(await ingest(deps(), moved), "and the poll's path drops it too").toEqual({ kind: "dropped", why: "stale_filing" });
+    expect(await ingest(deps(), moved), "and the poll's path drops it too").toEqual({ kind: "dropped", why: "not_a_retry" });
     expect(await retries(f.job)).toEqual([]);
   });
 

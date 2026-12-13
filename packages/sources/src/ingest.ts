@@ -17,14 +17,15 @@ export type IngestRefusal = (typeof INGEST_REFUSALS)[number];
 export const refusalMarker = (reason: IngestRefusal, ref: SourceRef): string => `refused:${reason}:${externalIdOf(ref)}`;
 
 /**
- * withdrawn: a file event's thread is not fileable by the time it is read. stale_filing: the event files only new jobs, or
- * the thread's last filing on a failed job is the factory's own or predates the attempt's end, so a late delivery of it
- * retries nothing. retry_open: a retry of the failed job is already asked for. stale_attempt: the job left the attempt the
+ * withdrawn: a file event's thread is not fileable by the time it is read. not_a_retry: the event files only new jobs and
+ * the job failed. stale_filing: the thread's last filing on a failed job is the factory's own or predates the attempt's
+ * end, so a late delivery of it retries nothing. retry_open: a retry of the failed job is already asked for. stale_attempt: the job left the attempt the
  * relabel read. still_filed: a stop event's thread is open and filed again. marking: the factory has not yet put back the
  * label a retry needs. stale_reply: the reply was written before the question was asked.
  */
 export type DropReason =
   | "withdrawn"
+  | "not_a_retry"
   | "retry_open"
   | "stale_attempt"
   | "stale_filing"
@@ -72,7 +73,7 @@ async function file(deps: IngestDeps, link: SourceLink, event: Of<"file">): Prom
   };
   const [row] = await deps.db.select({ stage: schema.jobs.stage, stageAt: schema.jobs.stageAt, stopRequestedAt: schema.jobs.stopRequestedAt, attempt: schema.jobs.attempt }).from(schema.jobs).where(eq(schema.jobs.id, job));
   const failed = row?.stage === "failed" ? row : null;
-  if (failed && event.newOnly) return dropped("stale_filing");
+  if (failed && event.newOnly) return dropped("not_a_retry");
   const thread = await link.current(ref);
   if (!thread.fileable) return dropped("withdrawn");
   const repo = thread.repo ?? event.repo;
