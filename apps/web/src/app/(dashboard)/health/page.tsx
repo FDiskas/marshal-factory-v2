@@ -11,6 +11,7 @@ import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { healthReadings } from "../../../health-readings";
+import { tickSummary, type WarmState, warmState } from "../../../health-view";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 
@@ -150,7 +151,7 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
       <dd data-tick={r.tick?.at.toISOString() ?? "never"}>{r.tick ? <When at={r.tick.at} now={now} /> : "never"}</dd>
       {r.tick?.steps.map((step) => (
         <div key={step.name} className="contents" data-step={step.name} data-state={step.state}>
-          <dt className="pl-3 font-mono text-xs leading-5">{step.name}</dt>
+          <dt>{step.name} step</dt>
           <dd className={cn("break-words", step.state === "failed" && "text-destructive-foreground!")}>{stepLine(step, owner)}</dd>
         </div>
       ))}
@@ -168,14 +169,19 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
   );
 }
 
-function tickShort(r: HealthReadings): string {
-  if (!r.tick) return "Never ticked";
-  const count = (state: TickStep["state"]) => r.tick?.steps.filter((step) => step.state === state).length ?? 0;
-  const parts = [[count("ran"), "ran"], [count("failed"), "failed"], [count("skipped"), "waiting"]] as const;
-  return parts.flatMap(([n, label]) => (n > 0 ? [`${n} ${label}`] : [])).join(" · ") || "No steps";
-}
-
 const BASE = { ready: "Ready", building: "Building", not_started: "Not built yet", failed: "Last build failed", exhausted: "Three builds failed in a row" } as const;
+
+const WARM_LINE: Record<WarmState, string> = {
+  ready: "Ready",
+  building: "Building, jobs start from the base until it is ready",
+  failed: "Last build failed, jobs start from the base",
+  stale: "Stale, built on an older base, so jobs start from the base until a rebuild finishes",
+};
+
+function warmLine(w: HealthReadings["warm"][number]): string {
+  const state = warmState(w);
+  return state === "ready" && w.newest !== "ready" ? `Ready, newest build ${w.newest}` : WARM_LINE[state];
+}
 
 /** `base` replaces the plain Base row for an owner, who can see a failed build's error and start it again. */
 function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
@@ -192,8 +198,8 @@ function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
           )}
           {r.warm.map((w) => (
             <div key={w.repo} className="contents" data-warm={w.repo}>
-              <dt className="font-mono text-xs leading-5">{w.repo}</dt>
-              <dd>{w.ready ? (w.newest === "ready" ? "Ready" : `Ready, newest build ${w.newest}`) : `No ready snapshot, newest build ${w.newest}`}</dd>
+              <dt>{w.repo}</dt>
+              <dd data-warm-state={warmState(w)}>{warmLine(w)}</dd>
             </div>
           ))}
         </Rows>
@@ -209,8 +215,7 @@ const barsOf = (builds: readonly BuildMark[], owner: boolean): BarBuild[] =>
 
 function imagesOf(r: HealthReadings, history: Awaited<ReturnType<typeof snapshotHistory>>, owner: boolean): BarImage[] {
   const warm = r.warm.map((w): BarImage => {
-    const state: ImageState = w.ready ? "ready" : w.newest === "building" ? "building" : w.newest === "failed" ? "failed" : "waiting";
-    return { id: w.repo, name: w.repo, detail: "warm snapshot", state, builds: barsOf(history.warm.find((h) => h.repo === w.repo)?.builds ?? [], owner) };
+    return { id: w.repo, name: w.repo, detail: "warm snapshot", state: warmState(w), builds: barsOf(history.warm.find((h) => h.repo === w.repo)?.builds ?? [], owner) };
   });
   if (history.base.length === 0 && warm.length === 0) return [];
   return [{ id: "base", name: "Base image", detail: "every sandbox starts here", state: BASE_IMAGE[r.base], builds: barsOf(history.base, owner) }, ...warm];
@@ -269,7 +274,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       title: "Reconcile",
       description: "The once-a-minute task that kicks due jobs, builds snapshots and sweeps sandboxes.",
       ...health.reconcile,
-      reading: tickShort(r),
+      reading: tickSummary(r.tick?.steps ?? null),
       updated: whenOr(r.tick?.at, now),
       detail: <Reconcile r={r} now={now} owner={owner} />,
       fix: null,
@@ -310,7 +315,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
         </span>
       }
     >
-      <HealthConsole checks={checks} history={<BuildBars images={imagesOf(r, history, owner)} />} />
+      <HealthConsole checks={checks} opening={baseNotice(base) ? "snapshots" : null} history={<BuildBars images={imagesOf(r, history, owner)} />} />
     </Page>
   );
 }

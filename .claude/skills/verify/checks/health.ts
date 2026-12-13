@@ -135,6 +135,12 @@ try {
     { reasons: await reasons(member, "Reconcile") },
   );
 
+  await owner.page.goto("/health?base=not_started");
+  const opened = await owner.page.getByRole("listbox", { name: "Checks" }).getByRole("option", { selected: true }).getAttribute("aria-label");
+  const notice = owner.page.getByRole("region", { name: "Snapshots" }).getByRole("status");
+  expect(opened?.startsWith("Snapshots,") === true && (await notice.isVisible()) && (await notice.innerText()).includes("could not start"), "a base build notice opens the page on Snapshots, with the notice on screen", { opened });
+  await owner.capture("06-owner-base-notice", "main");
+
   const browserLog = [owner.evidence, member.evidence].map((dir) => join(dir, "browser.log")).map((file) => (existsSync(file) ? readFileSync(file, "utf8") : "")).join("");
   expect(!/pageerror|http 5\d\d/.test(browserLog), "no page error and no 5xx in either browser log", { browserLog: browserLog.slice(0, 2_000) });
   if (failures.length > 0) throw new Error(`failed: ${failures.join("; ")}`);

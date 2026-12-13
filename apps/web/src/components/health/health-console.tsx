@@ -6,6 +6,7 @@ import { MotionConfig, motion } from "motion/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
+import { openingCheck } from "../../health-view";
 
 export const LEVEL: Record<HealthLevel, { label: string; dot: string; text: string; pill: string }> = {
   ok: { label: "OK", dot: "bg-success", text: "text-success-foreground", pill: "bg-success/10 text-success-foreground" },
@@ -28,17 +29,12 @@ export interface ConsoleCheck {
   fix: ReactNode;
 }
 
-const RANK: Record<HealthLevel, number> = { ok: 0, warn: 1, error: 2 };
-
-function firstWorst(checks: readonly ConsoleCheck[]): number {
-  return checks.reduce((worst, check, i) => (RANK[check.level] > RANK[checks[worst]?.level ?? "ok"] ? i : worst), 0);
-}
-
 const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
 
 /** The checks list and the selected check's detail, after devl's status console. */
-export function HealthConsole({ checks, history }: { checks: ConsoleCheck[]; history: ReactNode }) {
-  const [selected, setSelected] = useState(() => firstWorst(checks));
+/** `opening` names a check to open on in place of the worst one, such as Snapshots when a base build notice shows there. */
+export function HealthConsole({ checks, history, opening = null }: { checks: ConsoleCheck[]; history: ReactNode; opening?: HealthSection | null }) {
+  const [selected, setSelected] = useState(() => openingCheck(checks, opening));
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const pick = (i: number, focus = true) => {

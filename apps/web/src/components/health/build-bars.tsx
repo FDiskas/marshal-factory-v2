@@ -16,7 +16,7 @@ export interface BarBuild {
   error: string | null;
 }
 
-export type ImageState = "ready" | "building" | "waiting" | "failed";
+export type ImageState = "ready" | "building" | "waiting" | "stale" | "failed";
 
 export interface BarImage {
   id: string;
@@ -40,6 +40,7 @@ const STATE: Record<ImageState, { label: string; text: string }> = {
   ready: { label: "Ready", text: "text-success-foreground" },
   building: { label: "Building", text: "text-info-foreground" },
   waiting: { label: "Not built", text: "text-warning-foreground" },
+  stale: { label: "Stale", text: "text-warning-foreground" },
   failed: { label: "Failed", text: "text-destructive-foreground" },
 };
 
