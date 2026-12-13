@@ -96,7 +96,7 @@ const queuedOldestFirst = (stage: Stage, newestFirst: BoardCard[]) => (stage ===
 
 /** One column per stage. Failed shows only while it holds a job. */
 export function boardColumnsOf(cards: readonly BoardCard[], filter: BoardFilter): BoardColumn[] {
-  const shown = cards.filter((card) => (filter.repo === null || card.repo === filter.repo) && (filter.harness === null || card.harness === filter.harness) && modelMatches(card.model, filter.model));
+  const shown = cards.filter((card) => (filter.repo === null || card.repo === filter.repo) && (filter.harness === null || card.harness === filter.harness) && modelMatches(card.model ?? null, filter.model));
   return BOARD_COLUMNS.map((stage) => ({ stage, cards: queuedOldestFirst(stage, shown.filter((card) => card.stage === stage)) })).filter((column) => column.stage !== "failed" || column.cards.length > 0);
 }
 

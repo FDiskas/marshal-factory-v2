@@ -24,4 +24,9 @@ describe("the board card", () => {
     expect(render({ ...card, harness: "codex", model: "gpt-6.2-sol" })).toContain("Codex · GPT-6.2 Sol");
     expect(render(card)).toContain("Claude Code · Default");
   });
+
+  test("a card from an older server without a model field reads as the default", () => {
+    const { model: _model, ...older } = boardCard({ n: 2, title: "Old snapshot", stage: "queued", minutesAgo: 1 });
+    expect(render(older as ReturnType<typeof boardCard>)).toContain("Claude Code · Default");
+  });
 });
