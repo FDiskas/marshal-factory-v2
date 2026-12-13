@@ -102,6 +102,7 @@ export function JobsWorkspace({ layout, query, jobs, boardFilter, selected, pane
     itemProps: getItemProps,
   };
 
+  // Page pads its main; this page runs edge to edge and fills the window between the h-11 header and h-10 footer bands.
   return (
     <div className={cn("-mx-4 -my-8 grid h-[calc(100dvh-5.25rem)] min-h-0", shown !== null && "md:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
       <div className="flex min-h-0 min-w-0 flex-col">

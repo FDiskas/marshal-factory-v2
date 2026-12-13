@@ -24,7 +24,7 @@ Preconditions:
 
 - Baseline from the README.
 
-- **Check.** `bun .claude/skills/verify/checks/spend.ts` files a job, waits for `Turn 1 ended`, reads the end row and `main header`, reads the turn row's token columns through `db.sh`, then reads the board card through `getByRole("link", { name: "Open <task>" })` and its parent. It saves `01-job-header.png` and `02-board-card.png`.
+- **Check.** `bun .claude/skills/verify/checks/spend.ts` files a job, waits for `Turn 1 ended`, reads the end row and `main header`, reads the turn row's token columns through `db.sh`, then reads the board card on `/jobs?view=board` through `getByRole("link", { name: "Open <task>" })` and its parent. It saves `01-job-header.png` and `02-board-card.png`.
 - **Server HTML.** The check fetches the job page with the signed-in session and asserts the compute estimate is in the HTML, before any script runs.
 - **Agreement.** The board builds the awake windows in `jobSpends` and the page in `foldFeed`, from the same events. The check reads the awake time from each title. The board is read a few seconds after the page, so the check accepts a board time up to 30 seconds longer.
 - **Proof.** `db.sh rebuild-check` exits 0, and `db.sh rows "select input_tokens from turns where job = '<id>'"` is not empty.
