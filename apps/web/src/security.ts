@@ -16,3 +16,10 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
     "form-action 'self' https://github.com https://slack.com https://linear.app",
   ].join("; ");
 }
+
+export const SCREENSHOT_POLICY = "default-src 'none'; sandbox";
+
+const SCREENSHOT_PATH = /^\/api\/jobs\/[^/]+\/screenshots\/[^/]+$/;
+
+/** The proxy's header replaces the route's, so the proxy picks the screenshot route's stricter policy too. */
+export const responsePolicy = (pathname: string, pagePolicy: string) => (SCREENSHOT_PATH.test(pathname) ? SCREENSHOT_POLICY : pagePolicy);

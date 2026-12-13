@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server";
 import { auth, deniedPath, type NotAdmitted } from "./auth";
 import { returnPath, signInPath } from "./lib/return-path";
-import { contentSecurityPolicy, NONCE_HEADER } from "./security";
+import { contentSecurityPolicy, NONCE_HEADER, responsePolicy } from "./security";
 
 const PUBLIC_PATHS = [/^\/sign-in(\/|$)/, /^\/api\/auth\//, /^\/api\/health$/, /^\/api\/github\/webhook$/, /^\/api\/linear\/webhook$/, /^\/api\/slack\/(commands|interactions)$/];
 
@@ -23,7 +23,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next({ request: { headers } });
   };
   const response = isPublicPath(request.nextUrl.pathname) ? pass() : await gate(request, pass);
-  response.headers.set("content-security-policy", policy);
+  response.headers.set("content-security-policy", responsePolicy(request.nextUrl.pathname, policy));
   return response;
 }
 

@@ -1,4 +1,4 @@
-import { computeUsd, type CredentialSource, type FailureCause, formatRate, type ModelSpend, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
+import { computeUsd, type CredentialSource, type FailureCause, formatRate, type ModelSpend, SCREENSHOT_LIMITS, type ScreenshotRejection, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
 
 export const formatUsd = (usd: number) => (usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`);
 
@@ -95,4 +95,19 @@ export const FAILURE_TEXT: Readonly<Record<FailureCause, string>> = {
   report: "The agent could not do the task",
   watchdog: "Given up by an older factory",
   reclaim: "Given up by an older factory",
+};
+
+const mib = (bytes: number) => `${bytes / 2 ** 20} MiB`;
+
+export const SCREENSHOT_REJECTION_TEXT: Readonly<Record<ScreenshotRejection, string>> = {
+  missing: "the file was not in the screenshot directory",
+  not_regular: "it was not a regular file, such as a link or a folder",
+  too_large: `the file was over ${mib(SCREENSHOT_LIMITS.fileBytes)}`,
+  over_total: `the screenshots together were over ${mib(SCREENSHOT_LIMITS.totalBytes)}`,
+  unreadable: "the file could not be read",
+  not_png: "it was not a PNG",
+  corrupt_png: "the PNG was damaged",
+  oversized_image: `the image was over ${SCREENSHOT_LIMITS.maxEdge} pixels on a side, ${SCREENSHOT_LIMITS.maxPixels / 1_000_000} megapixels, or ${SCREENSHOT_LIMITS.rawBytes / (1024 * 1024)} MiB once decoded`,
+  secret: "it looked like it held a secret",
+  store_refused: "GitHub refused to store it",
 };

@@ -12,13 +12,16 @@ CHECKS=${SEED_CHECKS:-"repositories new-job jobs-list takeover spend-page"}
 CHECKS_DIR="$REPO_ROOT/.claude/skills/verify/checks"
 mkdir -p "$RUN_DIR/logs"
 
+for check in $CHECKS; do
+  [ -f "$CHECKS_DIR/$check.ts" ] || die "no check named $check under $CHECKS_DIR"
+done
+
 passed=""
 failed=""
 for check in $CHECKS; do
-  [ -f "$CHECKS_DIR/$check.ts" ] || die "no check named $check under $CHECKS_DIR"
   log="$RUN_DIR/logs/seed-$check.log"
   printf 'seed: %s ... ' "$check"
-  if (cd "$REPO_ROOT" && bun "$CHECKS_DIR/$check.ts") >"$log" 2>&1; then
+  if (cd "$REPO_ROOT" && env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" USER="${USER:-}" VERIFY_RUN_DIR="$RUN_DIR" bun "$CHECKS_DIR/$check.ts") >"$log" 2>&1; then
     echo ok
     passed="$passed $check"
   else

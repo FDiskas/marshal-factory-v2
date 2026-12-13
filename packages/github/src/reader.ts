@@ -4,7 +4,7 @@ import { type AppCredentials, type Grant, gitHubApp, GrantMissing } from "./app"
 import { type CloseAnswer, type CloseHooks, closePull } from "./close";
 import { upsertComment } from "./comments";
 import { addLabels, createLabel, type FiledIssue, filedIssues, type IssueComment, issueCommentsSince, type IssueRead, type LabelSpec, type LabelTimeline, labelTimeline, type Paged, readIssue, removeLabel, type RepoRole, repoRole, setIssueState } from "./issues";
-import { type Fetch, GITHUB_API, GitHubError, gitHubCall, gitHubGraphQL, RATE_LIMIT_RETRY, type RetryPolicy, repoPath } from "./http";
+import { type Fetch, GITHUB_API, GitHubError, GitSha, gitHubCall, gitHubGraphQL, RATE_LIMIT_RETRY, type RetryPolicy, repoPath, UnexpectedBody } from "./http";
 import { type GrantCall, type MergeAnswer, type MergePin, mergePull } from "./merge";
 import { type FindRevert, findRevert, type GraphQLCall, type RevertPull, type RevertTarget, revertPullRequest, revertTarget } from "./revert";
 
@@ -48,6 +48,8 @@ export interface PrReader {
   branchHead(repo: RepoFullName, branch: string): Promise<string>;
   /** The file's text at `ref`, or null when no file is at that path. */
   readFile(repo: RepoFullName, path: string, ref: string): Promise<string | null>;
+  /** The blob's raw bytes, or null when the repo has no such blob. Throws for a blob larger than `maxBytes`. */
+  blob(repo: RepoFullName, sha: string, maxBytes: number): Promise<Uint8Array | null>;
   /** Every file of the commit's tree with its blob sha, in one recursive read; `truncated` when GitHub cut the listing short. */
   treeFiles(repo: RepoFullName, sha: string): Promise<{ files: { path: string; sha: string }[]; truncated: boolean }>;
   revertTarget(repo: RepoFullName, number: number): Promise<RevertTarget>;
@@ -120,6 +122,7 @@ export interface CommitRead {
 const Ref = z.object({ object: z.object({ sha: z.string() }) });
 /** GitHub answers a directory with an array and a file over 1 MB with encoding "none"; neither is a file this reads. */
 const FileContents = z.object({ type: z.literal("file"), encoding: z.literal("base64"), content: z.string() });
+const Blob = z.object({ size: z.number().int().nonnegative(), encoding: z.literal("base64"), content: z.string() });
 const Tree = z.object({ truncated: z.boolean(), tree: z.array(z.object({ path: z.string(), type: z.string(), sha: z.string() })) });
 /** GitHub lists at most 3,000 files of a PR. */
 const FILE_PAGES_MAX = 30;
@@ -312,6 +315,21 @@ export function prReader(credentials: AppCredentials, fetchFn: Fetch = fetch, re
         if (error instanceof GitHubError && error.status === 404) return null;
         throw error;
       }
+    },
+    async blob(repo, sha, maxBytes) {
+      GitSha.parse(sha);
+      await token(repo, "prRead");
+      let found: z.output<typeof Blob>;
+      try {
+        found = await get(repo, "prRead", `/git/blobs/${sha}`, Blob);
+      } catch (error) {
+        if (error instanceof GitHubError && error.status === 404) return null;
+        throw error;
+      }
+      if (found.size > maxBytes) throw new Error(`blob ${sha} in ${repo} is ${found.size} bytes, over the ${maxBytes} allowed`);
+      const bytes = Buffer.from(found.content, "base64");
+      if (bytes.length !== found.size) throw new UnexpectedBody(`GitHub answered ${bytes.length} bytes for blob ${sha} of ${found.size}`);
+      return new Uint8Array(bytes);
     },
     async treeFiles(repo, sha) {
       const listed = await get(repo, "prRead", `/git/trees/${encodeURIComponent(sha)}?recursive=1`, Tree);

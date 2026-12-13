@@ -1,9 +1,10 @@
-import { RepoFullName } from "@factory/core";
-import { FakeGitHub, HUMAN, type Throttle, WEB_FLOW } from "@factory/testing";
+import { RepoFullName, ScreenshotName, TurnId } from "@factory/core";
+import { FakeGitHub, pngWithIdat, HUMAN, type Throttle, WEB_FLOW } from "@factory/testing";
 import { beforeEach, describe, expect, test } from "bun:test";
 import { gitHubApp } from "./app";
 import { type ChangeSet, changeSetDigest } from "./changes";
 import type { RetryPolicy } from "./http";
+import { reencodePng } from "./png";
 import { type PrTarget, pullRequests } from "./pulls";
 import { type BranchHeads, MAX_BLOB_UPLOADS, pushChanges } from "./push";
 
@@ -559,4 +560,92 @@ test("a PR opened by a concurrent run between the lookup and the create is found
 
   expect(await racing.openOrUpdate(target, firstChange(), heads())).toMatchObject({ kind: "pr", number: 7, pr: "existing" });
   expect(github.pulls).toHaveLength(1);
+});
+
+describe("screenshots", () => {
+  const turn = TurnId.parse("dashboard_0f0f.1.1");
+  const shots = () => ({
+    turn,
+    requestedAt: new Date("2026-12-13T10:00:00Z"),
+    claims: [
+      { file: ScreenshotName.parse("home.png"), caption: "Home page, @octocat" },
+      { file: ScreenshotName.parse("gone.png"), caption: "Never saved" },
+    ],
+    readout: { accepted: [{ file: "home.png", base64: pngWithIdat().toString("base64") }], rejected: [] },
+  });
+  const evidenceRefs = () => [...github.refs.entries()].filter(([key]) => key.startsWith(`${repo}#refs/factory/`));
+  const reencodedBytes = () => {
+    const result = reencodePng(pngWithIdat());
+    return result.ok ? result.png.length : 0;
+  };
+
+  test("a newly opened PR shows the stored screenshots ahead of the agent's text, and the outcome carries the evidence", async () => {
+    const outcome = await prs.openOrUpdate(target, firstChange(), heads(), shots());
+
+    if (outcome.kind !== "pr") throw new Error("expected a PR");
+    const [[key, commit] = ["", ""]] = evidenceRefs();
+    expect(key).toBe(`${repo}#refs/factory/evidence/${turn}/${commit}`);
+    expect<unknown>(outcome.evidence).toEqual({
+      ref: `refs/factory/evidence/${turn}/${commit}`,
+      commit_sha: commit,
+      shots: [expect.objectContaining({ file: "home.png", caption: "Home page, @octocat", width: 1, height: 1, bytes: reencodedBytes() })],
+      rejected: [{ file: "gone.png", reason: "missing" }],
+    });
+    const body = github.pulls[0]?.body ?? "";
+    expect(body).toStartWith(`### Screenshots\n\n![Home page, @\u200boctocat](https://github.com/${repo}/blob/${commit}/1.png?raw=true)\n_1. Home page, @\u200boctocat_\n\n> [!NOTE]`);
+    expect(body).toEndWith("Turn 1\n\n---\n_End of the agent's text._");
+    expect(github.filesAt(outcome.headSha), "the PR branch holds no screenshot").not.toHaveProperty("1.png");
+  });
+
+  test("an existing PR's body is left as it was, and the evidence is still returned", async () => {
+    await prs.openOrUpdate(target, firstChange(), heads());
+    const before = github.pulls[0]?.body;
+
+    const outcome = await prs.openOrUpdate({ ...target, body: "Turn 2" }, changes([{ path: "README.md", mode: "100644", contentBase64: b64("HELLO!\n") }]), heads([...recorded]), shots());
+
+    expect(outcome).toMatchObject({ kind: "pr", pr: "existing", evidence: { shots: [expect.objectContaining({ file: "home.png" })] } });
+    expect(github.pulls[0]?.body).toBe(before);
+    expect(writesOf().filter((call) => call.startsWith("PATCH /pulls")), "no PR edit").toEqual([]);
+  });
+
+  test("when a ruleset refuses the ref, every inspected shot is store_refused and the PR opens without a section", async () => {
+    github.forbiddenRefPrefixes.push("refs/factory/");
+
+    const outcome = await prs.openOrUpdate(target, firstChange(), heads(), shots());
+
+    expect(outcome).toMatchObject({
+      kind: "pr",
+      pr: "opened",
+      evidence: { ref: null, commit_sha: null, shots: [], rejected: [{ file: "home.png", reason: "store_refused" }, { file: "gone.png", reason: "missing" }] },
+    });
+    expect(github.pulls[0]?.body).not.toContain("### Screenshots");
+  });
+
+  test("a server error while storing throws before any PR opens, and the retry converges on one ref and a body with the section", async () => {
+    github.nonBranchRefWriteFailures.push(500);
+
+    await expect(prs.openOrUpdate(target, firstChange(), heads(), shots())).rejects.toThrow("returned 500");
+    expect(github.pulls).toHaveLength(0);
+
+    const outcome = await prs.openOrUpdate(target, firstChange(), heads([...recorded]), shots());
+
+    expect(outcome).toMatchObject({ kind: "pr", pr: "opened", commit: "unchanged" });
+    expect(evidenceRefs()).toHaveLength(1);
+    expect(github.pulls).toHaveLength(1);
+    expect(github.pulls[0]?.body).toStartWith("### Screenshots");
+  });
+
+  test("a call without screenshots returns no evidence and stores nothing", async () => {
+    const outcome = await prs.openOrUpdate(target, firstChange(), heads());
+
+    expect(outcome).toMatchObject({ kind: "pr", evidence: null });
+    expect(evidenceRefs()).toEqual([]);
+  });
+
+  test("a refused change set stores no screenshots", async () => {
+    const outcome = await prs.openOrUpdate(target, changes([]), heads(), shots());
+
+    expect(outcome).toMatchObject({ kind: "refused", reason: "empty" });
+    expect(github.calls).toEqual([]);
+  });
 });

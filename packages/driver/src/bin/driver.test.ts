@@ -1,11 +1,11 @@
 import { parseLine } from "@factory/events";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { RECIPE_PATH } from "@factory/core";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { RECIPE_PATH, type TurnId } from "@factory/core";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { AgentPid, CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, StartResult, TurnInput, type TurnPaths } from "../protocol";
+import { AgentPid, CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, SCREENSHOTS_ENV, StartResult, TurnInput, type TurnPaths } from "../protocol";
 import { alive, CLAIMER, type DriverRoot, driverRoot, ENV_AGENT, FIXTURE_LLM_TOKEN, HOSTILE_AGENT, LEAKY_AGENT, runDriverCommand, STUBBORN_AGENT } from "./fixtures/root";
 import { TURN_LIMITS } from "./limits";
 import { LogWriter } from "./log";
@@ -50,6 +50,14 @@ const logLines = (paths: TurnPaths) =>
     .split("\n")
     .filter(Boolean)
     .map((l) => parseLine(l));
+
+const PNG_START = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+function screenshotsDir(name: string): string {
+  const dir = `${root.workspace}/.screenshots/${name}`;
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 describe("the claim", () => {
   test("20 concurrent claimants: exactly one claims the turn", async () => {
@@ -299,14 +307,17 @@ describe("the report socket and report-mcp", () => {
   }
 
   test("report-mcp lists both tools with flat object schemas and turns a call into 'Recorded as event N.'", async () => {
-    const assessment = { recommendation: "merge", interpretation: "Add hello.txt.", assumptions: [], confidence: { confident: true }, screenshots: [{ file: "a.png", caption: "the page" }] };
+    const assessment = { recommendation: "merge", interpretation: "Add hello.txt.", assumptions: [], confidence: { confident: true }, screenshots: [{ file: "old.png", caption: "in the assessment" }] };
+    const screenshots = [{ file: "a.png", caption: "the page" }];
+    const shots = screenshotsDir("listed");
+    writeFileSync(`${shots}/a.png`, PNG_START);
     const [init, list, call, invalid] = await mcp(turnPaths.socket, [
       { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } } },
       { method: "notifications/initialized" },
       { id: 2, method: "tools/list", params: {} },
-      { id: 3, method: "tools/call", params: { name: "request_pr", arguments: { title: "Add hello", body: "b", assessment } } },
+      { id: 3, method: "tools/call", params: { name: "request_pr", arguments: { title: "Add hello", body: "b", assessment, screenshots } } },
       { id: 4, method: "tools/call", params: { name: "report_stage", arguments: { stage: "nonsense", summary: "x" } } },
-    ]);
+    ], { [SCREENSHOTS_ENV]: shots });
     expect(init).toMatchObject({ id: 1, result: { protocolVersion: "2025-06-18", capabilities: { tools: {} } } });
     const tools = (list?.result as { tools: { name: string; inputSchema: { type: string } }[] }).tools;
     expect(tools.map((t) => [t.name, t.inputSchema.type])).toEqual([
@@ -316,10 +327,16 @@ describe("the report socket and report-mcp", () => {
     const text = (r: Record<string, unknown> | undefined) => (r?.result as { content: { text: string }[] }).content[0]?.text;
     const seq = logLines(turnPaths).at(-1)?.seq;
     expect(text(call)).toBe(`Recorded as event ${seq}.`);
-    expect(logLines(turnPaths).at(-1), "the assessment is recorded normalized, without screenshots").toMatchObject({
-      event: { type: "pr.requested", payload: { title: "Add hello", body: "b", assessment: { recommendation: "merge", interpretation: "Add hello.txt.", assumptions: [], confidence: { confident: true } } } },
+    const recorded = logLines(turnPaths).at(-1);
+    expect<unknown>(recorded?.kind === "event" && recorded.event, "the claim is recorded, and the assessment normalized without screenshots").toEqual({
+      type: "pr.requested",
+      payload: { title: "Add hello", body: "b", assessment: { recommendation: "merge", interpretation: "Add hello.txt.", assumptions: [], confidence: { confident: true } }, screenshots },
     });
     expect(tools.find((t) => t.name === "request_pr")?.inputSchema).toMatchObject({ required: ["title", "body", "assessment"] });
+    const requestPr = tools.find((t) => t.name === "request_pr") as unknown as { inputSchema: { properties: { screenshots: { description: string } } } };
+    const described = requestPr.inputSchema.properties.screenshots.description;
+    expect(described, "the agent learns where to save and that the files stay out of the PR").toContain(shots);
+    expect(described).toContain("never committed");
     expect(invalid?.result).toMatchObject({ isError: true });
     expect(text(invalid)).toMatch(/^Invalid arguments/);
   });
@@ -355,6 +372,26 @@ describe("the report socket and report-mcp", () => {
     expect((await requestPr()).content[0]?.text).toBe(`Recorded as event ${before + 1}.`);
   });
 
+  test("report-mcp refuses request_pr naming a screenshot that is not a PNG in the turn's directory, and records nothing", async () => {
+    const shots = screenshotsDir("advisory");
+    writeFileSync(`${shots}/text.png`, "not a png");
+    symlinkSync(`${shots}/text.png`, `${shots}/link.png`);
+    const assessment = { recommendation: "merge", interpretation: "Show it.", assumptions: [], confidence: { confident: true } };
+    const requestPr = async (file: string) => {
+      const [, call] = await mcp(turnPaths.socket, [
+        { id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } },
+        { id: 2, method: "tools/call", params: { name: "request_pr", arguments: { title: "Show it", body: "b", assessment, screenshots: [{ file, caption: "the page" }] } } },
+      ], { [SCREENSHOTS_ENV]: shots });
+      return call?.result as { content: { type: string; text: string }[]; isError?: boolean };
+    };
+    const before = logLines(turnPaths).length;
+    expect(await requestPr("gone.png")).toEqual({ content: [{ type: "text", text: `request_pr refused: gone.png is not in ${shots}. Save it there, then call request_pr again.` }], isError: true });
+    expect((await requestPr("link.png")).content[0]?.text).toContain("link.png in");
+    expect((await requestPr("link.png")).content[0]?.text).toContain("is not a regular file");
+    expect(await requestPr("text.png")).toMatchObject({ content: [{ text: "request_pr refused: text.png does not start with the PNG signature. Save it as a PNG." }], isError: true });
+    expect(logLines(turnPaths), "a refused call records no pr.requested").toHaveLength(before);
+  });
+
   test("report-mcp with no driver listening tells the agent to end its turn", async () => {
     const gone = `${root.root}/nobody.sock`;
     rmSync(gone, { force: true });
@@ -363,6 +400,32 @@ describe("the report socket and report-mcp", () => {
       { id: 2, method: "tools/call", params: { name: "report_stage", arguments: { stage: "implementing", summary: "x" } } },
     ]);
     expect(call?.result).toEqual({ content: [{ type: "text", text: "The factory is not listening. End your turn." }], isError: true });
+  });
+});
+
+describe("the report tool's screenshot directory", () => {
+  async function mcpEnvOf(turn: TurnId, paths: TurnPaths) {
+    const envFile = `${paths.dir}/agent.env`;
+    const env = { FACTORY_AGENT_COMMAND: JSON.stringify(["bun", ENV_AGENT, envFile]), FACTORY_AGENT_USER: "", FACTORY_WORKSPACE_ROOT: root.workspace };
+    expect(StartResult.parse(JSON.parse((await runDriverCommand(root, ["start", turn], env)).stdout)).kind).toBe("started");
+    await waitFor(() => existsSync(`${envFile}.mcp`) && Bun.file(`${envFile}.mcp`).size > 0);
+    const [server] = JSON.parse(readFileSync(`${envFile}.mcp`, "utf8")) as { env: { name: string; value: string }[] }[];
+    return Object.fromEntries((server?.env ?? []).map((pair) => [pair.name, pair.value]));
+  }
+
+  test("a prepared directory reaches report-mcp; one that could not be prepared is left out and logged, so the tool says screenshots are unavailable", async () => {
+    const prepared = root.turn(true);
+    expect((await mcpEnvOf(prepared.turn, prepared.paths))[SCREENSHOTS_ENV]).toBe(`${root.workspace}/.screenshots/${prepared.turn}`);
+
+    rmSync(`${root.workspace}/.screenshots`, { recursive: true, force: true });
+    writeFileSync(`${root.workspace}/.screenshots`, "a file where the directory goes");
+    try {
+      const unprepared = root.turn(true);
+      expect(await mcpEnvOf(unprepared.turn, unprepared.paths)).not.toHaveProperty(SCREENSHOTS_ENV);
+      expect(readFileSync(unprepared.paths.err, "utf8")).toContain(`preparing ${root.workspace}/.screenshots/${unprepared.turn} failed`);
+    } finally {
+      rmSync(`${root.workspace}/.screenshots`, { force: true });
+    }
   });
 });
 

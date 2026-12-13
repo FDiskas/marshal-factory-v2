@@ -3,7 +3,7 @@ import { createHash, createHmac, createVerify, generateKeyPairSync, type KeyObje
 type Level = "read" | "write";
 type Permissions = Record<string, Level | "admin">;
 type Entry = { mode: string; sha: string };
-type Person = { name: string; email: string };
+type Person = { name: string; email: string; date?: string };
 /** "own-key": a pusher who signs with their own key, which GitHub verifies against their own committer address. */
 type Signer = "web-flow" | "own-key" | null;
 type Commit = { tree: string; parents: string[]; message: string; author: Person; committer: Person; signer: Signer };
@@ -153,6 +153,8 @@ export class FakeGitHub {
   readonly repoLabels = new Map<string, FakeLabel[]>();
   /** `<repo>#<login>` to the repository role GitHub answers for that user. Anyone else reads as a non-collaborator. */
   readonly collaborators = new Map<string, FakeRepoRole>();
+  readonly forbiddenRefPrefixes: string[] = [];
+  readonly nonBranchRefWriteFailures: number[] = [];
   /** Like GitHub on a repo past 100,000 entries, a recursive tree listing stops after this many and says `truncated`. */
   treeListingLimit = Number.POSITIVE_INFINITY;
   private readonly tokens = new Map<string, Token>();
@@ -291,8 +293,13 @@ export class FakeGitHub {
     return sha;
   }
 
+  private hashInput(commit: Commit): object {
+    const dated = commit.author.date !== undefined && commit.committer.date !== undefined;
+    return dated ? commit : { ...commit, serial: this.serial++ };
+  }
+
   private storeCommit(commit: Commit): string {
-    const sha = sha1(JSON.stringify({ ...commit, serial: this.serial++ }));
+    const sha = sha1(JSON.stringify(this.hashInput(commit)));
     this.commits.set(sha, commit);
     return sha;
   }
@@ -684,7 +691,7 @@ export class FakeGitHub {
       return [201, { sha }];
     }
     if (method === "POST" && rest === "trees") {
-      const base = this.trees.get(String(body.base_tree));
+      const base = body.base_tree === undefined ? new Map<string, Entry>() : this.trees.get(String(body.base_tree));
       if (!base) throw new Refusal(422, "base_tree is not a tree");
       const tree = new Map(base);
       for (const entry of body.tree as ({ path: string; mode: string } & ({ sha: string | null } | { content: string }))[]) {
@@ -721,7 +728,8 @@ export class FakeGitHub {
       const sha = rest.slice("blobs/".length);
       const bytes = this.blobs.get(sha);
       if (!bytes) throw new Refusal(404, "Not Found");
-      return [200, { sha, size: bytes.length, content: bytes.toString("base64"), encoding: "base64" }];
+      // GitHub wraps the base64 at 60 characters.
+      return [200, { sha, size: bytes.length, content: (bytes.toString("base64").match(/.{1,60}/g) ?? []).join("\n"), encoding: "base64" }];
     }
     if (method === "GET" && rest.startsWith("commits/")) {
       const sha = rest.slice("commits/".length);
@@ -733,8 +741,8 @@ export class FakeGitHub {
           sha,
           tree: { sha: commit.tree },
           message: commit.message,
-          author: { ...commit.author, date: "2026-11-24T00:00:00Z" },
-          committer: { ...commit.committer, date: "2026-11-24T00:00:00Z" },
+          author: { date: "2026-11-24T00:00:00Z", ...commit.author },
+          committer: { date: "2026-11-24T00:00:00Z", ...commit.committer },
           parents: commit.parents.map((parent) => ({ sha: parent })),
           verification: commit.signer
             ? { verified: true, reason: "valid", signature: "-----BEGIN PGP SIGNATURE-----\n…\n-----END PGP SIGNATURE-----", payload: commit.message, verified_at: "2026-11-24T00:00:00Z" }
@@ -748,6 +756,9 @@ export class FakeGitHub {
       if (!sha) throw new Refusal(404, "Not Found");
       return [200, { ref: `refs/heads/${branch}`, object: { sha, type: "commit" } }];
     }
+    const other = rest.match(/^refs?\/((?!heads\/).+)$/);
+    if (other) return this.nonBranchRef(method, repo, `refs/${other[1]}`, body);
+    if (method === "POST" && rest === "refs" && !String(body.ref).startsWith("refs/heads/")) return this.nonBranchRef(method, repo, String(body.ref), body);
     if (method === "POST" && rest === "refs") {
       const branch = String(body.ref).replace(/^refs\/heads\//, "");
       if (this.refs.has(`${repo}#${branch}`)) throw new Refusal(422, "Reference already exists");
@@ -766,6 +777,27 @@ export class FakeGitHub {
       return [200, { ref: `refs/heads/${branch}`, object: { sha: body.sha, type: "commit" } }];
     }
     throw new Refusal(404, `no git route for ${method} ${rest}`);
+  }
+
+  private nonBranchRef(method: string, repo: string, ref: string, body: Record<string, unknown>): [number, unknown] {
+    const key = `${repo}#${ref}`;
+    const current = this.refs.get(key);
+    const answer = (sha: string) => ({ ref, object: { sha, type: "commit" } });
+    if (method === "GET") {
+      if (!current) throw new Refusal(404, "Not Found");
+      return [200, answer(current)];
+    }
+    const failure = this.nonBranchRefWriteFailures.shift();
+    if (failure) throw new Refusal(failure, "Server Error");
+    const sha = String(body.sha);
+    if (this.forbiddenRefPrefixes.some((prefix) => ref.startsWith(prefix))) throw new Refusal(422, "Repository rule violations found");
+    if (!this.commits.has(sha)) throw new Refusal(422, "Object does not exist");
+    if (method === "POST") {
+      if (current) throw new Refusal(422, "Reference already exists");
+      this.refs.set(key, sha);
+      return [201, answer(sha)];
+    }
+    throw new Refusal(404, `no git route for ${method} ${ref}`);
   }
 
   private descends(sha: string, ancestor: string): boolean {

@@ -231,7 +231,8 @@ export const StageReport = z.discriminatedUnion("stage", [
                    question: z.strictObject({ text: z.string().max(SUMMARY_MAX), options: z.array(z.string().max(TITLE_MAX)).min(2).max(3) }) }),
   ...REPORTED_STAGES.filter((s) => s !== "waiting").map((stage) => z.strictObject({ stage: z.literal(stage), summary: z.string().max(SUMMARY_MAX) })),
 ]);
-export const PrRequest = z.strictObject({ title: z.string().min(1).max(200), body: z.string().max(TEXT_MAX) });
+export const PrRequest = z.strictObject({ title: z.string().min(1).max(200), body: z.string().max(TEXT_MAX), assessment: PrAssessment.optional(),
+                                         screenshots: ScreenshotClaims.optional() }); // claims only: { file: bare PNG name, caption }, at most 6; the bytes never ride the line
 
 export const sessionReady   = defineEvent("turn", "session.ready", 1, z.strictObject({ harness: z.enum(HARNESS_IDS), harness_version: id, session_id: id, resumed: z.boolean(), mode: id }));
 export const promptSent     = defineEvent("turn", "prompt.sent", 1, z.strictObject({ input_id: id, source: z.enum(["turn", "steer"]), text: z.string().max(TEXT_MAX) }));
@@ -274,7 +275,8 @@ export const workspacePrepared = defineEvent("attempt", "workspace.prepared", 1,
 export const turnStarted     = defineEvent("attempt", "turn.started", 1, z.strictObject({ turn_id: TurnId, run_id: id, sandbox_id: SandboxId, deadline: z.iso.datetime({ offset: true }) }));
 export const turnEnded       = defineEvent("attempt", "turn.ended", 1, z.strictObject({ turn_id: TurnId, outcome: TurnOutcome, last_seq: count, cost_usd: z.number().nonnegative().nullable() }));
 export const prDispatched    = defineEvent("attempt", "pr.dispatched", 1, z.strictObject({ turn_id: TurnId, request_seq: z.number().int().positive().nullable(), run_id: id }));
-export const prOpened        = defineEvent("attempt", "pr.opened", 1, z.strictObject({ turn_id: TurnId, number: z.number().int().positive(), url: z.url(), head_sha: z.string().regex(/^[0-9a-f]{40}$/) })); // step 7
+export const prOpened        = defineEvent("attempt", "pr.opened", 1, z.strictObject({ turn_id: TurnId, number: z.number().int().positive(), url: z.url(), head_sha: z.string().regex(/^[0-9a-f]{40}$/),
+                                evidence: PrEvidence.optional() })); // step 7; evidence: the turn's screenshots, re-encoded, under the create-only refs/factory/evidence/<turn>/<commit> and the claimed ones left out, with a SCREENSHOT_REJECTIONS reason
 ```
 
 ```ts
@@ -370,7 +372,9 @@ So the idempotency key gives "no duplicates" and the version fence gives "no gap
   report.sock     UDS, root:runner 0660
   control/        <controlId>.json files uploaded by the host
   driver.err      the driver's stderr and the agent's, 0600 root; `start_failed` returns its tail with the turn's secrets scrubbed
-  out/            step 7 change sets
+  changes.json    the change set, 0600 root
+  screenshots.json  the claimed screenshots as a ScreenshotReadout, 0600 root
+/workspace/.screenshots/<turnId>/                        runner 0700, created and emptied as runner at turn start; beside the checkout, so never committed
 ```
 
 **Commands** (built only by `protocol.ts`, run only through `DriverHost`):
@@ -382,6 +386,7 @@ So the idempotency key gives "no duplicates" and the version fence gives "no gap
 | `node driver.js follow <turn> --after <seq> --max-ms <ms>` | **A pure viewer: it never starts anything.** It skips `after` complete lines (it counts newlines and checks that the next line's `seq` is `after + 1`). Every 200 ms it prints new complete lines and holds any trailing partial. Exit `finished` right after printing `driver.finished`. If no new bytes arrive and the owner is dead: read once more to EOF, print the complete lines, drop a torn tail, and exit `lost` (or `finished` if the last line was terminal). Owner absent → `not_started`. `--max-ms` elapsed → `paused` | stdout = lines; exit code `FOLLOW_EXIT` |
 | `node driver.js reap <turn>` | SIGTERM, then SIGKILL after 5 s, to the agent's process group from `agent.pid` and the driver's own process group if it is still alive. Safe on any state | JSON |
 | `node driver.js changes --base <sha> --max-files N --max-bytes M` | Step 7. Writes `out/changes-<nonce>.json` and prints its path and size. The host downloads it with `readFile`, because buffered exec keeps only 256 KiB. Git runs as `runner` over a root-owned `GIT_DIR` (the work tree and object store are the agent's; config, hooks and `info/` are not), with no system or global config, a minimal env and a 120 s timeout per call, so no filter, hook or diff driver the agent configured runs. A submodule entry refuses the change set instead of being dropped: the command prints `{ refused }`, and the host throws `ChangeSetRefused`, which openPr settles as `pr.failed` on the first attempt rather than retrying | JSON |
+| `node driver.mjs screenshots <turn> <name...>` | Names parse as `ScreenshotName` (unique, at most `SCREENSHOT_LIMITS.count`), or the command fails. The directory's realpath must equal its path, or every name is `not_regular`. Per name: `lstat` gives `missing`, `not_regular` (a link, FIFO, device or directory), `too_large` or `over_total`; `head -c <fileBytes+1>` as `runner` reads it, and a failed read, a byte count other than the lstat size, or a second lstat with another inode, device or size is `unreadable`. Writes `screenshots.json` and prints nothing. `host.screenshots(turn, claims)` returns the file's JSON unparsed, or `null` when the command, the read or the JSON parse fails; the store's `inspectScreenshots` is the trusted check | nothing; the readout is `screenshots.json` |
 
 ```ts
 export const FOLLOW_EXIT = { finished: 0, paused: 64, lost: 65, notStarted: 66, protocolMismatch: 67 } as const;   // off 1/2/126/127/137
@@ -488,7 +493,7 @@ export const initialDriverState: DriverState;
 ACP lifecycle, as `driverStep` encodes it:
 
 1. `boot` → `initialize` (protocol v1, `fs: false`, `terminal: false`).
-2. If `resume` is set and the agent advertises `loadSession` → `session/load` (phase `loading`). Otherwise → `session/new` (phase `creating`). `mcpServers` always holds `{ name: "factory", command: "node", args: [bundle/report-mcp.js], env: [{ name: "FACTORY_REPORT_SOCKET", value: paths.socket }] }`.
+2. If `resume` is set and the agent advertises `loadSession` → `session/load` (phase `loading`). Otherwise → `session/new` (phase `creating`). `mcpServers` always holds `{ name: "factory", command: "node", args: [bundle/report-mcp.js], env: [{ name: "FACTORY_REPORT_SOCKET", value: paths.socket }, { name: "FACTORY_CHECKOUT", value: cwd }, { name: "FACTORY_SCREENSHOTS_DIR", value: screenshotDir(cwd, turn) }] }`. `FACTORY_SCREENSHOTS_DIR` is left out when the driver could not prepare that directory or finds it reached through a link; the driver logs the failure to stderr and the tool then says screenshots are unavailable this turn.
 3. A failed load falls back to `session/new` and emits `driver.notice warn`. A load that succeeds sets `resumed: true`.
 4. When `session/new` resolves → `session/set_mode` with the profile's `modeAfterNew` (Claude's `bypassPermissions`; the others set none). Then, for a profile whose model goes through the session (all but Claude) and a turn with a model, `session/set_config_option { configId: "model", value }` when the new or loaded session lists a `model` config option, else a `model_unsupported` warning. **A failure of either is fatal for the turn:** the driver emits `driver.notice error`, then `driver.finished { stop: "error" }`. This catches a broken snapshot instead of running unattended in `auto`.
 5. Emit `session.ready`, then `prompt.sent`, then send `session/prompt`.
@@ -557,6 +562,7 @@ export type ReportReply = { ok: true; seq: number } | { ok: false; error: string
 - Tool descriptions are written for `ToolSearch`:
   - `report_stage`: "Report the job's current stage. Call it at every stage change."
   - `request_pr`: "Ask the factory to open a pull request for the work in this checkout. Call it once, when the work is done and checks pass. Then end your turn."
+  - `request_pr.screenshots` names `FACTORY_SCREENSHOTS_DIR`, read at `tools/list`, and says the files are never committed. Before recording, the tool checks each claimed file there (regular, under the caps, PNG signature) and refuses with a fix-it message; it runs as the agent and is not trusted.
 
 **Steer and interrupt (seam only).** Both arrive the same way as Phase 1's `stop`: a `ControlMessage` uploaded to `control/<controlId>.json`. The driver parses each new file. A file that doesn't parse yet is retried for up to 5 s and then ignored with a notice. The driver records `control.received` and processes ids in name order. Because the log records each applied id, a rescan never applies a control twice. In Phase 1, `cancel` and `steer` are `driver.notice warn "not supported"` branches of an exhaustive switch. In Phase 3, steer is `cancelling` with a follow-up prompt in the same session.
 
@@ -913,7 +919,8 @@ export interface PullRequests {
 1. If `pr.opened` for the turn exists, return.
 2. Otherwise run `loadPrHandoff`, then `host.changes(base.sha, limits)` (written to a file and downloaded).
 3. If the change set is empty, record `pr.failed { reason: "no_changes" }`, `moveStage(waiting)` with the `pr_result` cause (`pr_result:waiting:<turn>`) and return. Otherwise run `openOrUpdate`. It finds the PR by the deterministic head branch, so a repeat after a deploy (where the startTask dedupe doesn't apply) updates the PR instead of opening a second one. A change set that writes a `.factory/setup.json` that does not parse or is a symlink, or an onboarding change set that does more than add that file as a regular file to a base without one, records `pr.failed { reason: "invalid_recipe" }` the same way before any push. A truncated work change set keeps the `truncated` refusal, and a truncated onboarding one is `invalid_recipe` ([architecture](architecture.md) §5.7).
-4. Append `pr.opened` (key `pr-opened:<turn>`) and `moveStage(pr)` with the existing `inferred` cause (`inferred:pr:<turn>`).
+4. When the request claimed screenshots, `host.screenshots(turn, claims)` reads them before `openOrUpdate`, which inspects and stores them ([architecture](architecture.md) §5.9). A store error that is not a permanent refusal throws, so the task retries.
+5. Append `pr.opened` (key `pr-opened:<turn>`, with `evidence` when screenshots were claimed) and `moveStage(pr)` with the existing `inferred` cause (`inferred:pr:<turn>`).
 
 The GitHub App token exists on the Workflow side only. The sandbox never holds a write credential, and the driver can't ask for one.
 
@@ -1443,7 +1450,7 @@ Acceptance source for every row: the step 7 owner, checked by the unit's tests (
 | Step 3: an empty set moves the job to `waiting`; step 4 uses the `inferred` cause | Also every refusal: `scratch_workspace`, `no_github_app`, `not_installed` (a 404 on `/installation`), `truncated`, `workflow_files`, `head_unknown` and, from P2-4, an empty set (`no_changes`) record `pr.failed { reason, detail }` and move the job to `waiting` (`pr_result:waiting:<turn>`). A PR records `pr.opened` and moves it to `pr` (`pr_result:pr:<turn>`). `pr_result` replaces `inferred`, which had no other caller, and `STAGE_TRANSITIONS` allows it to `pr` and `waiting` from every stage but `merged` and `failed`. The move is skipped when the job is already at that stage | Each is an operator decision. `inferred` was allowed only from the working stages, so a turn that reported `waiting` and opened a PR stayed `waiting`, and a job at `pr` whose turn left nothing to push stayed at `pr`, each with a `job.stage_refused` row. The PR result is the newer fact about the turn, so it sets the stage; a stop or a merge still wins |
 | `openPr` is dispatched after every `done` turn | A `done` turn whose last `stage.reported` is `waiting` gets no `dispatch_pr`: `TurnProgress.turn.lastReport` folds that stage and `nextTurnStep` dispatches only when `turnOpensPr(turn)`. `revivePr` refuses such a turn (`"waiting"`), so neither Retry PR nor the ops task opens its PR | Phase 2 contract §2, grounding finding 10: a turn that edited files and then asked the owner a question opened a PR before the owner answered |
 | `pr.opened` only | Adds the attempt fact `pr.failed` (`PrFailure` enum, detail ≤ 500), keyed `pr-failed:<turn>:<run>:<reason>` by the openPr run that settled (`pr-failed:<turn>:<reason>` when `runTurn` could not start one). A Render retry of the same run adds nothing; every Retry PR run adds its own row, so a retry that fails the same way shows that reason again | The timeline shows why a done turn has no PR, including the latest run's reason |
-| Kill matrix (§7) | `openPr` has its own crash points, `PR_CRASH_POINTS` in `apps/workflows/src/pr/open-pr.ts`: `after-changes` (the set collected, nothing on GitHub) and `after-push` (commit and PR exist, no `pr.opened`). Each converges to one commit, one PR and one `pr.opened` | `crash.ts` lists `runTurn`'s points; `openPr` is another task with other state |
+| Kill matrix (§7) | `openPr` has its own crash points, `PR_CRASH_POINTS` in `apps/workflows/src/pr/open-pr.ts`: `after-changes` (the set collected, nothing on GitHub), `after-screenshots` (the claimed screenshots read, nothing on GitHub) and `after-push` (commit, evidence ref and PR exist, no `pr.opened`). Each converges to one commit, one evidence commit, one PR and one `pr.opened` | `crash.ts` lists `runTurn`'s points; `openPr` is another task with other state |
 | Timeline | `pr.opened` adds a `pr_opened` row with a link and sets `JobView.pr`, which the header shows as "PR #n". `pr.failed` is an error row; `github_files` reads "No PR: the change edits files under .github (workflows and the repo's GitHub config), which the factory never pushes. Files under .github: <paths>", and `secret_in_changes` names the secret and where it appeared. The ended mark carries `text`, from `outcomeText(outcome, repo)` | The not-installed text names the repo, which only the view knows |
 | A setup link from `app/page.tsx` | "GitHub App" in the sidebar, on every dashboard page | Step 6 made `/` the job list; the sidebar is where the owner looks |
 | — | `controlTurn` (ops task): SIGKILL the turn's driver or send it a stop, then list `ps -u runner` the moment `driver.finished` and `turn.ended` are stored | The step 5 live check of a turn that ends in the sandbox |

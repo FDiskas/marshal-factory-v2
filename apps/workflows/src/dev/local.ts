@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { SandboxGroupId, TurnId } from "@factory/core";
+import { RETRY, SandboxGroupId, TurnId } from "@factory/core";
 import { baseSnapshotStore, beginTaskAttempt, createDatabase, llmTurnToken, loadSettings, revivePr, reviveTurn, sealingKeysFrom, unsealRepoSecrets } from "@factory/db";
 import { loadDriverBundle } from "@factory/driver/host";
 import { baseProvision, renderTasks, type SandboxApi, SandboxClient } from "@factory/sandbox";
@@ -7,19 +7,24 @@ import { FAKE_ACP_AGENT, LocalSandboxApi } from "@factory/testing";
 import { linearEndpoint } from "@factory/sources/link";
 import { task } from "@renderinc/sdk/workflows";
 import { mkdirSync } from "node:fs";
+import { z } from "zod";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { noCommandCrash } from "../command/crash";
 import { RunChecksInput, runChecks } from "../checks/run-checks";
 import { RunCommandInput, runCommand } from "../command/run-command";
 import { AdvanceInput, advanceJob } from "../job/advance-job";
+import { AnswerInput, ControlOpsInput, JobStateInput, jobState, smokeAnswer, smokeControl } from "../ops/question";
+import { SmokeInput, smokeTurn } from "../ops/smoke";
+import { SmokeCommandInput, smokeCommand } from "../ops/smoke-command";
+import { SmokeTakeoverInput, smokeTakeover } from "../ops/smoke-takeover";
 import { noJobCrash } from "../job/crash";
 import { OpenPrInput, openPr } from "../pr/open-pr";
 import { SyncRepoInput, syncRepo } from "../repo/sync-repo";
 import { ConnectLinearInput, connectLinear } from "../sources/connect-linear";
 import { commandDepsOf, connectionStore, jobDepsOf, type JobWiring, readerOf } from "../services";
 import { BuildWarmSnapshotInput, buildWarmSnapshot } from "../warm/build-warm-snapshot";
-import { noCrash } from "../turn/crash";
+import { noCrash, parseSelfKill, selfKillAt } from "../turn/crash";
 import { TURN_TIMINGS, type TurnDeps } from "../turn/deps";
 import { runTurn } from "../turn/run-turn";
 import { seedReadyBaseSnapshot } from "./seed-base-snapshot";
@@ -78,7 +83,13 @@ async function withLocalDeps<T>(run: (deps: TurnDeps, wiring: JobWiring) => Prom
   }
 }
 
-task({ name: "runTurn", plan: "starter" }, (ctx, turnId: string) => withLocalDeps(async (deps) => runTurn(deps, TurnId.parse(turnId), await beginTaskAttempt(deps.db, "runTurn", ctx.metadata.taskRunId))));
+const LocalRunOps = z.strictObject({ crashAt: z.string(), workspace: z.literal("scratch") }).partial().optional();
+
+task({ name: "runTurn", plan: "starter", retry: RETRY.runTurn }, (ctx, turnId: string, ops?: unknown) => {
+  const crashAt = LocalRunOps.parse(ops)?.crashAt;
+  const crash = crashAt ? selfKillAt(parseSelfKill(crashAt)) : noCrash;
+  return withLocalDeps(async (deps) => runTurn({ ...deps, crash }, TurnId.parse(turnId), await beginTaskAttempt(deps.db, "runTurn", ctx.metadata.taskRunId)));
+});
 
 task({ name: "reviveTurn", plan: "starter" }, (_ctx, turnId: string) => withLocalDeps((deps) => reviveTurn(deps.db, deps.tasks, TurnId.parse(turnId))));
 
@@ -121,3 +132,15 @@ task({ name: "connectLinear", plan: "starter" }, (_ctx, input: unknown) =>
 task({ name: "buildWarmSnapshot", plan: "starter" }, (ctx, input: unknown) =>
   withLocalDeps((deps) => buildWarmSnapshot({ ...deps, owner: ctx.metadata.taskRunId ?? `local:${randomUUID()}` }, BuildWarmSnapshotInput.parse(input))),
 );
+
+task({ name: "smokeTurn", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeTurn(deps.db, deps.tasks, SmokeInput.parse(input), deps.maxRunning)));
+
+task({ name: "jobState", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => jobState(deps.db, JobStateInput.parse(input), deps.maxRunning)));
+
+task({ name: "smokeAnswer", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeAnswer(deps.db, deps.tasks, AnswerInput.parse(input))));
+
+task({ name: "smokeControl", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeControl(deps.db, deps.tasks, ControlOpsInput.parse(input))));
+
+task({ name: "smokeTakeover", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeTakeover(deps.db, deps.tasks, SmokeTakeoverInput.parse(input))));
+
+task({ name: "smokeCommand", plan: "starter" }, (_ctx, input: unknown) => withLocalDeps((deps) => smokeCommand(deps.db, deps.tasks, SmokeCommandInput.parse(input))));

@@ -1,4 +1,4 @@
-import { type CommandId, COMMAND_LIMITS, type SandboxId, type TurnId } from "@factory/core";
+import { type CommandId, COMMAND_LIMITS, type SandboxId, type ScreenshotClaim, type TurnId } from "@factory/core";
 import { ChangeSet } from "@factory/github";
 import { hasEnded, type SandboxClient } from "@factory/sandbox";
 import { createHash, randomBytes } from "node:crypto";
@@ -90,6 +90,8 @@ export interface DriverHost {
   /** The whole log, through the file API: buffered exec keeps only 256 KiB. */
   readLog(turn: TurnId): Promise<string>;
   changes(turn: TurnId, baseSha: string, limits?: ChangeLimits): Promise<{ set: ChangeSet; containsBase: boolean }>;
+  /** Unparsed, for the store's gate to check. Null when nothing readable came back. */
+  screenshots(turn: TurnId, claims: readonly ScreenshotClaim[]): Promise<unknown>;
   /** Runs a command once as the agent uid and resolves with its exit code. A failed exec throws, and the command may live on until stopCommand. */
   execCommand(id: CommandId, workspace: string, text: string, onData: (stream: "stdout" | "stderr", data: string) => void): Promise<number>;
   /** Resolves once no process carrying the command's marker runs and its id can never start in this sandbox; throws otherwise. A process that dropped the marker or is non-dumpable escapes (#57). */
@@ -233,6 +235,17 @@ export function driverHost(sandboxes: SandboxClient, sandboxId: SandboxId, opts:
       const set = ChangeSet.parse(JSON.parse(new TextDecoder().decode(await sandboxes.readFile(sandboxId, turnPaths(root, turn).changes))));
       if (set.baseSha !== baseSha || set.files.length !== summary.files) throw new Error(`changes.json for ${turn} does not match the command's summary`);
       return { set, containsBase: summary.contains_base };
+    },
+
+    async screenshots(turn, claims) {
+      if (claims.length === 0) return { accepted: [], rejected: [] };
+      const command = await invoke("screenshots", turn, ...claims.map((claim) => claim.file));
+      try {
+        await sh(command);
+        return JSON.parse(new TextDecoder().decode(await sandboxes.readFile(sandboxId, turnPaths(root, turn).screenshots))) as unknown;
+      } catch {
+        return null;
+      }
     },
 
     async execCommand(id, workspace, text, onData) {

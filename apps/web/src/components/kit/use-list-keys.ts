@@ -1,3 +1,5 @@
+"use client";
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface ListKeysState<Id extends string> {
@@ -56,9 +58,14 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
-function isTyping(target: EventTarget | null): boolean {
+export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
+}
+
+// A dialog, menu or listbox owns its own keys.
+function insideLayer(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"]') !== null;
 }
 
 // The browser already activates a focused link or button on Enter.
@@ -79,17 +86,29 @@ export interface ListKeysOptions<Id extends string> {
 
 export interface ListItemProps {
   ref: (element: HTMLElement | null) => void;
+  tabIndex: -1;
   "data-active": true | undefined;
   "aria-current"?: true | undefined;
   "aria-selected"?: boolean;
 }
 
-/** J/K and the arrows move through `ids`, Enter opens the active item, Escape calls `onEscape`. Keys typed into a field are left alone. */
+/**
+ * J/K and the arrows move through `ids` and focus the active item, Enter opens it, Escape calls `onEscape`.
+ * Keys typed into a field or inside a dialog, menu or listbox are left alone. Give items `scroll-mt-12 scroll-mb-12`
+ * so the shell's sticky bands do not cover the active one.
+ */
 export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true }: ListKeysOptions<Id>) {
   const [state, setState] = useState<ListKeysState<Id>>(() => listKeysReducer({ ids, activeId: null }, { type: "activate", id: initialActiveId }));
+  // An initial id that is not listed yet (data still loading) applies when it first appears.
+  const pendingInitial = useRef(state.activeId === null ? initialActiveId : null);
   let current = state;
   if (!sameIds(state.ids, ids)) {
     current = listKeysReducer(state, { type: "items", ids });
+    const pending = pendingInitial.current;
+    if (current.activeId === null && pending !== null && ids.includes(pending)) {
+      current = { ids, activeId: pending };
+      pendingInitial.current = null;
+    }
     setState(current);
   }
   const { activeId } = current;
@@ -99,17 +118,23 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     latest.current = { activeId, onOpen, onEscape };
   });
 
+  const movedByKey = useRef(false);
+  const hasItems = ids.length > 0;
+
   useEffect(() => {
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTyping(event.target)) return;
+      if (event.defaultPrevented || event.isComposing || isTyping(event.target) || insideLayer(event.target)) return;
       const command = listCommandOf(event);
       if (command === null) return;
       if (command === "next" || command === "previous") {
+        if (!hasItems) return;
         event.preventDefault();
+        movedByKey.current = true;
         setState((s) => listKeysReducer(s, { type: "move", by: command === "next" ? 1 : -1 }));
         return;
       }
+      if (event.repeat) return;
       const { activeId: id, onOpen: open, onEscape: escape } = latest.current;
       if (command === "open" && id !== null && !activatesOnEnter(event.target)) {
         event.preventDefault();
@@ -122,12 +147,16 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled]);
+  }, [enabled, hasItems]);
 
   const elements = useRef(new Map<Id, HTMLElement>());
+  // Only a keyboard move takes focus and scrolls, so hover, clicks and the first render leave the page where it is.
   useEffect(() => {
-    if (activeId === null) return;
-    elements.current.get(activeId)?.scrollIntoView?.({ block: "nearest" });
+    if (activeId === null || !movedByKey.current) return;
+    movedByKey.current = false;
+    const element = elements.current.get(activeId);
+    element?.focus({ preventScroll: true });
+    element?.scrollIntoView?.({ block: "nearest" });
   }, [activeId]);
 
   const setActiveId = useCallback((id: Id | null) => setState((s) => listKeysReducer(s, { type: "activate", id })), []);
@@ -140,8 +169,8 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
         else elements.current.delete(id);
       };
       return activeAttribute === "aria-selected"
-        ? { ref, "data-active": active || undefined, "aria-selected": active }
-        : { ref, "data-active": active || undefined, "aria-current": active || undefined };
+        ? { ref, tabIndex: -1, "data-active": active || undefined, "aria-selected": active }
+        : { ref, tabIndex: -1, "data-active": active || undefined, "aria-current": active || undefined };
     },
     [activeId, activeAttribute],
   );
