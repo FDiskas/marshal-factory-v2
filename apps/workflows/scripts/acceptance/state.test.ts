@@ -8,7 +8,7 @@ const steps: Scenario["steps"] = [
   { do: "park", for: "24h" },
 ];
 const SCENARIOS: Record<string, Scenario> = { waits: { gate: "live", summary: "", steps } };
-const STATE: RunState = { v: 1, scenario: "waits", stepsHash: stepsHash(steps), next: 2, bindings: { a: JOB }, resumeAt: 86_400_000, pendingAnswer: null };
+const STATE: RunState = { v: 1, scenario: "waits", stepsHash: stepsHash(steps), next: 2, bindings: { a: JOB }, resumeAt: 86_400_000, dispatched: {}, pendingAnswer: null };
 
 describe("run state", () => {
   test("survives a round trip through its file text", () => {

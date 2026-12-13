@@ -100,6 +100,7 @@ const JOB: Needs = { job: true, heads: false, reverts: false };
 
 export const EXPECT: { [K in ExpectKind]: { needs: Needs; check: Check<K> } } = {
   stage: { needs: JOB, check: (e, s) => withJob(s, (j) => (j.stage === e.is ? [] : [`stage is ${j.stage}, expected ${e.is}`])) },
+  stageIn: { needs: JOB, check: (e, s) => withJob(s, (j) => (e.in.includes(j.stage) ? [] : [`stage is ${j.stage}, expected ${e.in.join(" or ")}`])) },
   turnLive: {
     needs: JOB,
     check: (_, s) =>
@@ -140,6 +141,15 @@ export const EXPECT: { [K in ExpectKind]: { needs: Needs; check: Check<K> } } = 
       if (!s.takeover) return ["no take over or hand back ran"];
       const held = s.takeover.driver !== null;
       return held === e.held ? [] : [held ? "the job is still held by a driver" : "the job has no driver"];
+    },
+  },
+  commandEnded: {
+    needs: { job: false, heads: false, reverts: false },
+    check: (e, s) => {
+      const c = s.command?.command;
+      if (!c) return ["no command ran"];
+      if (c.state !== "ended" || !c.ended) return [`command ${s.command?.id} is ${c.state}`];
+      return c.ended.outcome === e.outcome ? [] : [`command ${s.command?.id} ended ${c.ended.outcome}, expected ${e.outcome}`];
     },
   },
   commandSucceeded: {

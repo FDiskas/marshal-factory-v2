@@ -5,11 +5,11 @@ import { stepDeadline } from "./deadline";
 import { check, jobBranches, latestOf, needsOf, type Snapshot, terminalMiss } from "./expect";
 import type { Faults } from "./faults";
 import type { RepoReader } from "./github";
-import type { JobAlias, Failure, Fault, Scenario, Step } from "./model";
-import { type CommandView, OpsError, type Ops, type OpsInputs, type TakeoverView } from "./ops";
+import type { JobAlias, Failure, Scenario, Step } from "./model";
+import { type CommandView, type JobView, OpsError, type Ops, type OpsInputs, type TakeoverView } from "./ops";
 import { describe } from "./plan";
 import { randomUUID } from "node:crypto";
-import { type PendingAnswer, parkDecision, remainingBudget, type RunState, stepsHash } from "./state";
+import { type Dispatched, type PendingAnswer, parkDecision, remainingBudget, type RunState, stepsHash } from "./state";
 
 export interface Ports {
   ops: Ops;
@@ -31,6 +31,7 @@ export interface RunOptions {
 export interface Resume {
   next: number;
   bindings: Readonly<Record<JobAlias, JobId>>;
+  dispatched?: Readonly<Record<JobAlias, Dispatched>>;
   pendingAnswer?: PendingAnswer | null;
 }
 
@@ -70,7 +71,8 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
   const takeovers = new Map<JobAlias, TakeoverView>();
   const commands = new Map<JobAlias, CommandView>();
   let pendingAnswer = from.pendingAnswer ?? null;
-  const dispatched = new Map<JobAlias, { turn: string; runId: string }>();
+  const dispatched = new Map<JobAlias, Dispatched>(Object.entries(from.dispatched ?? {}));
+  const seen = new Map<JobAlias, JobView>();
   const steps = scenario.steps.slice(0, opts.stopAfter ?? scenario.steps.length);
 
   const jobOf = (alias: JobAlias) => {
@@ -104,7 +106,10 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     const reads = needsOf(step.that);
     const alias = step.job ?? null;
     const job = alias !== null ? await ops.run("jobState", { job: jobOf(alias) }) : null;
-    if (alias !== null && job) stages.set(alias, job.stage);
+    if (alias !== null && job) {
+      stages.set(alias, job.stage);
+      seen.set(alias, job);
+    }
     const repo = reads.repo ? await ports.repo.read({ heads: reads.repo.jobHeads && job ? jobBranches(job.job, job.attempt) : [], reverts: reads.repo.reverts, files: reads.repo.files }) : null;
     const first = alias !== null ? dispatched.get(alias) : undefined;
     const kill = reads.run && first ? { ...first, attempts: await faultsOrFail().runAttempts(first.runId) } : null;
@@ -115,6 +120,7 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
 
   async function awaitExpect(step: StepOf<"expect">): Promise<void> {
     const withinMs = step.within ? parseDuration(step.within) : null;
+    const pollMs = (step.poll ? parseDuration(step.poll) : null) ?? opts.pollMs;
     const began = clock.now();
     const deadline = stepDeadline(began, withinMs, opts.runDeadline);
     for (;;) {
@@ -129,8 +135,8 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
         misses = [message(error)];
       }
       if (misses.length === 0) return;
-      if (withinMs === null || clock.now() + opts.pollMs > deadline) throw new StepFailed(`${misses.join("; ")}${step.within ? ` (waited ${Math.round((clock.now() - began) / 1000)}s of ${step.within})` : ""}`);
-      await clock.sleep(opts.pollMs);
+      if (withinMs === null || clock.now() + pollMs > deadline) throw new StepFailed(`${misses.join("; ")}${step.within ? ` (waited ${Math.round((clock.now() - began) / 1000)}s of ${step.within})` : ""}`);
+      await clock.sleep(pollMs);
     }
   }
 
@@ -156,20 +162,28 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
 
   async function fault(step: StepOf<"fault">): Promise<void> {
     const faults = faultsOrFail();
-    const state = await ops.run("jobState", { job: jobOf(step.job) });
-    stages.set(step.job, state.stage);
-    const latest = latestOf(state);
-    const target = (field: "runId" | "sandboxId") => {
-      const id = latest?.[field];
-      if (!id) throw new StepFailed(`the latest turn ${latest ? `${latest.n} (${latest.state})` : "is missing and"} has no ${field} to aim at`);
-      return id;
-    };
-    const hit: { [K in Fault["kind"]]: () => Promise<string> } = {
-      cancelRun: async (id = target("runId")) => (await faults.cancelRun(id), `cancelled run ${id}`),
-      restartWeb: async () => (await faults.restartWeb(), "restarted factory-web"),
-      terminateSandbox: async (id = target("sandboxId")) => (await faults.terminateSandbox(id), `terminated sandbox ${id}`),
-    };
-    log(`      ${await hit[step.fault.kind]()}`);
+    const now = await ops.run("jobState", { job: jobOf(step.job) });
+    stages.set(step.job, now.stage);
+    if (step.fault.kind === "restartWeb") {
+      await faults.restartWeb();
+      log("      restarted factory-web");
+      return;
+    }
+    const aimed = latestOf(seen.get(step.job) ?? now);
+    const field = step.fault.kind === "cancelRun" ? "runId" : "sandboxId";
+    const id = aimed?.[field];
+    if (!aimed || !id) throw new StepFailed(`the latest turn ${aimed ? `${aimed.n} (${aimed.state})` : "is missing and"} has no ${field} to aim at`);
+    const still = now.turns.find((t) => t.id === aimed.id);
+    if (still?.state !== "running") throw new StepFailed(`inconclusive: turn ${aimed.n} is ${still?.state ?? "gone"} before the fault, so the fault would hit nothing`);
+    if (step.fault.kind === "terminateSandbox") {
+      await faults.terminateSandbox(id);
+      log(`      terminated sandbox ${id} of turn ${aimed.n}`);
+      return;
+    }
+    await faults.cancelRun(id);
+    const status = await read(() => faults.runStatus(id));
+    if (status !== "canceled") throw new StepFailed(`inconclusive: run ${id} is ${status} after the cancel, so the turn finished before the cancel landed`);
+    log(`      cancelled run ${id} of turn ${aimed.n}`);
   }
 
   async function audit(step: StepOf<"audit">): Promise<void> {
@@ -199,8 +213,9 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
       case "start": {
         const started = await ops.run("smokeTurn", inputs.start(step, opts.repo));
         jobs.set(step.as, started.job);
-        if (started.turn && started.runId) dispatched.set(step.as, { turn: started.turn, runId: started.runId });
         log(`      ${step.as} is ${started.job}`);
+        if (started.turn && started.runId) dispatched.set(step.as, { turn: started.turn, runId: started.runId });
+        else if (step.crashAt) throw new StepFailed(`smokeTurn queued the job because no slot was free, so crashAt ${step.crashAt} never reaches a runTurn run. Free a slot as docs/acceptance.md "Before a crash run" describes, then run the cell again`);
         return;
       }
       case "expect":
@@ -243,7 +258,7 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
   }
 
   const hash = stepsHash(scenario.steps);
-  const save = (next: number, resumeAt: number | null) => opts.save?.({ v: 1, scenario: name, stepsHash: hash, next, bindings: Object.fromEntries(jobs), resumeAt, pendingAnswer });
+  const save = (next: number, resumeAt: number | null) => opts.save?.({ v: 1, scenario: name, stepsHash: hash, next, bindings: Object.fromEntries(jobs), resumeAt, dispatched: Object.fromEntries(dispatched), pendingAnswer });
 
   async function park(step: StepOf<"park">, next: number): Promise<number | null> {
     const resumeAt = clock.now() + (opts.waitMs ?? parseDuration(step.for) ?? 0);

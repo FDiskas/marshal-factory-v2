@@ -102,10 +102,10 @@ The crash matrix kills one part of the deployed factory while a job runs, then c
 | `runTurn` task | `crash-task-after-turn-ended` | The same, at `after-turn-ended`. |
 | `runTurn` task | `crash-task-ingest-after-commit-seq5` | The same, at `ingest-after-commit@seq5`, in the one ingest batch that commits line 5. |
 | `runTurn` task | `crash-task-cancel-run` | When the turn is running, the kit cancels its `runTurn` run with the Render API. Render does not retry a cancelled run, so reconcile must revive the turn. |
-| `runCommand` task | `crash-command-before-exec` | The kit takes the job over and waits until no turn is live. It runs `echo acceptance-crash-check` with `crashAt: before-exec`, then runs `git status --short`, then hands the job back. |
+| `runCommand` task | `crash-command-before-exec` | The kit takes the job over and waits until no turn is live. It runs `echo acceptance-crash-check` with `crashAt: before-exec` and checks that the command ended `lost`, which only the reactor writes for a run that died without its end. It then runs `git status --short` and hands the job back. |
 | `runCommand` task | `crash-command-after-exit` | The same, with `crashAt: after-exit`. |
 | `runCommand` task | `crash-command-after-output-commit-seq1` | The same, with `crashAt: after-output-commit@seq1`, after the commit that stores the first output chunk. |
-| Web service | `crash-web-implementing` | When the job reaches `implementing`, the kit restarts `factory-web` with the Render API. |
+| Web service | `crash-web-implementing` | When the job is at `implementing` or `verifying`, the kit restarts `factory-web` with the Render API. The agent reports these stages and can leave them within seconds, so the kit reads `jobState` every 5 seconds for this step. |
 | Web service | `crash-web-mid-turn` | The same, while the turn is running. |
 | Web service | `crash-web-pr` | The same, once the job's PR is open. |
 | Sandbox | `crash-sandbox-suspend` | The kit takes the job over, waits until no turn is live, and waits until Render reports the idle sandbox as `suspended`. Then it hands the job back, and the next turn resumes the sandbox. |
@@ -117,7 +117,13 @@ The Render API has no call that suspends a sandbox. A sandbox suspends only afte
 
 Every cell except `crash-sandbox-terminate` runs `auditTurn` on each ended turn of the current attempt once the PR is open. The audit compares the turn's log file with its event stream, and it needs the sandbox. The factory releases the sandbox when the job merges. If the job merges before the audit reads the sandbox, the kit logs `AUDIT SKIPPED` for that turn and goes on. Any other audit failure fails the cell and lists every failed check. The terminate cell has no audit, because its sandbox is gone.
 
-A task cell also checks that the kill fired. The check passes when the first `runTurn` run took more than one attempt, or when the turn was revived. Without it, a crash point that never fires would pass.
+A task cell also checks that the kill fired. The check passes when the first `runTurn` run took more than one attempt, or when the turn was revived. Without it, a crash point that never fires would pass. The kit saves that run's id in the `--state` file, so a resumed run can still check it.
+
+The cells that fault a running turn, `crash-task-cancel-run`, `crash-web-mid-turn` and `crash-sandbox-terminate`, give the agent `sleep 120` as its first command, so the turn runs long enough for a 30-second poll to see it. The cancel and terminate faults aim at the run or sandbox of the turn the triggering read saw. Just before the fault, the kit reads `jobState` again. If that turn is no longer running, the cell fails as `inconclusive` and nothing is hit. After a cancel, the kit reads the run from Render, and the cell fails as `inconclusive` unless the run is `canceled`.
+
+### Before a crash run
+
+A task cell passes `crashAt` to the turn that `smokeTurn` starts. When no slot is free, `smokeTurn` queues the job and starts no turn, so the crash point can never fire. The kit then fails the cell at its first step. Before a run, make sure no other job holds a slot: let running jobs finish or stop them, or raise the running jobs limit on **Settings**.
 
 ### Run the matrix
 

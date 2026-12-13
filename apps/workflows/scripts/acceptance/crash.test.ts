@@ -58,6 +58,28 @@ describe("crash matrix", () => {
     expect(plan(name, scenario).slice(1, -1)).toHaveLength(scenario.steps.length);
   });
 
+  test("each command cell checks the crashed command ended lost before the next command runs", () => {
+    for (const cell of CRASH_MATRIX.filter((c) => c.component === "command")) {
+      const steps = CRASH_SCENARIOS[cellName(cell)]?.steps ?? [];
+      const crashed = steps.findIndex((s) => s.do === "command" && s.crashAt !== undefined);
+      expect(steps[crashed + 1]).toEqual({ do: "expect", job: "job", that: [{ kind: "commandEnded", outcome: "lost" }] });
+      expect(steps[crashed + 2]).toMatchObject({ do: "command", text: "git status --short" });
+    }
+  });
+
+  test("crash-web-implementing triggers on a stage window that outlasts its poll", () => {
+    expect(CRASH_SCENARIOS["crash-web-implementing"]?.steps[1]).toEqual({ do: "expect", job: "job", that: [{ kind: "stageIn", in: ["implementing", "verifying"] }], within: "30m", poll: "5s" });
+  });
+
+  test("cells that fault a running turn give it a slow first command, so the turn outlasts the poll", () => {
+    const running = CRASH_MATRIX.filter((c) => c.kill.kind === "fault" && c.kill.when.kind === "turnRunning").map(cellName);
+    expect(running).toEqual(["crash-task-cancel-run", "crash-web-mid-turn", "crash-sandbox-terminate"]);
+    for (const name of running) {
+      const start = CRASH_SCENARIOS[name]?.steps[0];
+      expect(start?.do === "start" && start.prompt).toStartWith("First run the shell command `sleep 120`");
+    }
+  });
+
   test("docs/acceptance.md names every cell", async () => {
     const doc = await Bun.file(new URL("../../../../docs/acceptance.md", import.meta.url)).text();
     for (const name of CRASH_MATRIX.map(cellName)) expect(doc).toContain(`\`${name}\``);

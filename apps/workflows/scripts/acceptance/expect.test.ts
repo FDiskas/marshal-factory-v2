@@ -62,6 +62,18 @@ describe("each expectation", () => {
     expect(misses([{ kind: "commandSucceeded" }], snap({ command: command(null) }))).toEqual(["command cmd_1 is running"]);
   });
 
+  test("commandEnded reads the last command's recorded outcome", () => {
+    const command = (ended: { outcome: string; exit_code: number | null } | null) => ({ job: JOB, id: "cmd_1", command: { state: ended ? ("ended" as const) : ("running" as const), ended } });
+    ok([{ kind: "commandEnded", outcome: "lost" }], snap({ command: command({ outcome: "lost", exit_code: null }) }));
+    expect(misses([{ kind: "commandEnded", outcome: "lost" }], snap({ command: command({ outcome: "ok", exit_code: 0 }) }))).toEqual(["command cmd_1 ended ok, expected lost"]);
+    expect(misses([{ kind: "commandEnded", outcome: "lost" }], snap())).toEqual(["no command ran"]);
+  });
+
+  test("stageIn holds for any listed stage", () => {
+    ok([{ kind: "stageIn", in: ["implementing", "verifying"] }], snap({ job: jobView({ stage: "verifying" }) }));
+    expect(misses([{ kind: "stageIn", in: ["implementing", "verifying"] }], snap({ job: jobView({ stage: "pr" }) }))).toEqual(["stage is pr, expected implementing or verifying"]);
+  });
+
   test("merged needs the stage and the GitHub PR both merged", () => {
     const job = jobView({ stage: "merged", pr: { number: 7, state: "merged", head: "abc" } });
     ok([{ kind: "merged" }], snap({ job, repo: repo({ pulls: [pull({ number: 7, head: BRANCH, state: "closed", merged: true })] }) }));

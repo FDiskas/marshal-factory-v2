@@ -2,6 +2,7 @@ import type { Expect, Fault, Scenario, Step } from "./model";
 
 const EXPECT_TEXT: { [K in Expect["kind"]]: (e: Extract<Expect, { kind: K }>) => string } = {
   stage: (e) => `stage is ${e.is}`,
+  stageIn: (e) => `stage is ${e.in.join(" or ")}`,
   turnLive: () => "a turn is live",
   turnRunning: () => "the latest turn is running",
   turnsIdle: () => "no turn is live",
@@ -9,6 +10,7 @@ const EXPECT_TEXT: { [K in Expect["kind"]]: (e: Extract<Expect, { kind: K }>) =>
   steerApplied: () => "the last steer is applied",
   driver: (e) => (e.held ? "a driver holds the job" : "no driver holds the job"),
   commandSucceeded: () => "the last command exited 0",
+  commandEnded: (e) => `the last command ended ${e.outcome}`,
   merged: () => "merged, and its PR merged on GitHub",
   reverted: () => "exactly one factory revert PR merged",
   noDuplicates: () => "no duplicate PRs, comments, merges or reverts",
@@ -33,7 +35,7 @@ export function describe(step: Step): string {
     case "start":
       return `start ${step.as}${step.harness ? ` on ${step.harness}` : ""}${step.model ? ` (${step.model})` : ""}${step.crashAt ? ` with crashAt ${step.crashAt}` : ""}: ${step.prompt}`;
     case "expect":
-      return `expect${step.job ? ` ${step.job}` : ""}: ${step.that.map(expectText).join(", ")}${step.within ? ` within ${step.within}` : ""}`;
+      return `expect${step.job ? ` ${step.job}` : ""}: ${step.that.map(expectText).join(", ")}${step.within ? ` within ${step.within}` : ""}${step.poll ? `, polling every ${step.poll}` : ""}`;
     case "control":
       return step.action === "message" ? `steer ${step.job}: ${step.text}` : `${step.action} ${step.job}`;
     case "takeover":

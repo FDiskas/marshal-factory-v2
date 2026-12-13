@@ -2,18 +2,18 @@ import { SandboxId } from "@factory/core";
 import type { SandboxClient } from "@factory/sandbox";
 import { z } from "zod";
 
-/** Kills the kit aims at a deployed factory, plus the two Render reads that prove a kill landed. */
 export interface Faults {
   cancelRun(runId: string): Promise<void>;
   restartWeb(): Promise<void>;
   terminateSandbox(sandboxId: string): Promise<void>;
   runAttempts(runId: string): Promise<number>;
+  runStatus(runId: string): Promise<string>;
   sandboxStatus(sandboxId: string): Promise<string>;
 }
 
 export interface RunControl {
   cancelTaskRun(runId: string): Promise<void>;
-  getTaskRun(runId: string): Promise<{ attempts: readonly unknown[] }>;
+  getTaskRun(runId: string): Promise<{ attempts: readonly unknown[]; status: string }>;
 }
 
 type Env = Record<string, string | undefined>;
@@ -31,6 +31,7 @@ const Services = z.array(z.object({ service: z.object({ id: z.string(), name: z.
 const runFaults = (runs: RunControl) => ({
   cancelRun: (runId: string) => runs.cancelTaskRun(runId),
   runAttempts: async (runId: string) => (await runs.getTaskRun(runId)).attempts.length,
+  runStatus: async (runId: string) => (await runs.getTaskRun(runId)).status,
 });
 
 export function renderFaults({ apiKey, env, runs, sandboxes, fetchFn = fetch }: RenderFaultsDeps): Faults {

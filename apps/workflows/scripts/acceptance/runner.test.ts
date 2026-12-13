@@ -252,6 +252,7 @@ describe("crash steps", () => {
       terminateSandbox: async (id) => void hits.push(`terminate ${id}`),
       runAttempts: async (runId) => (hits.push(`attempts ${runId}`), 1),
       sandboxStatus: async (id) => (hits.push(`status ${id}`), "running"),
+      runStatus: async (runId) => (hits.push(`run status ${runId}`), "canceled"),
       ...over,
     };
     return { faults, hits };
@@ -261,7 +262,7 @@ describe("crash steps", () => {
   const begin: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p" }];
 
   test("each fault aims at the latest turn's run or sandbox, read from jobState", async () => {
-    const { ops } = fakeOps([{ turns: [turnView({ n: 1, state: "ended", runId: "trn-old", sandboxId: "sbx-old" }), live] }]);
+    const { ops } = fakeOps([{ turns: [turnView({ n: 1, id: "turn_old", state: "ended", runId: "trn-old", sandboxId: "sbx-old" }), live] }]);
     const { faults, hits } = fakeFaults();
     const steps: Scenario["steps"] = [
       ...begin,
@@ -270,7 +271,60 @@ describe("crash steps", () => {
       { do: "fault", job: "a", fault: { kind: "terminateSandbox" } },
     ];
     expect(await run("t", scenario(steps), ports(ops, faults), OPTIONS)).toEqual({ kind: "passed" });
-    expect(hits).toEqual(["cancel trn-live", "restart web", `terminate ${SANDBOX}`]);
+    expect(hits).toEqual(["cancel trn-live", "run status trn-live", "restart web", `terminate ${SANDBOX}`]);
+  });
+
+  test("a fault aims at the run the triggering read saw, even when a later turn is newer", async () => {
+    const { ops } = fakeOps([{ turns: [live] }, { turns: [live, turnView({ n: 2, state: "running", runId: "trn-next", sandboxId: "sbx-next" })] }]);
+    const { faults, hits } = fakeFaults();
+    const steps: Scenario["steps"] = [...begin, { do: "expect", job: "a", that: [{ kind: "turnRunning" }], within: "30m" }, { do: "fault", job: "a", fault: { kind: "cancelRun" } }];
+    expect(await run("t", scenario(steps), ports(ops, faults), OPTIONS)).toEqual({ kind: "passed" });
+    expect(hits).toEqual(["cancel trn-live", "run status trn-live"]);
+  });
+
+  test("a turn that ended between the trigger and the fault fails the cell as inconclusive and hits nothing", async () => {
+    const steps = (kind: "cancelRun" | "terminateSandbox"): Scenario["steps"] => [...begin, { do: "expect", job: "a", that: [{ kind: "turnRunning" }], within: "30m" }, { do: "fault", job: "a", fault: { kind } }];
+    for (const kind of ["cancelRun", "terminateSandbox"] as const) {
+      const { faults, hits } = fakeFaults();
+      const { ops } = fakeOps([{ turns: [live] }, { turns: [{ ...live, state: "ended", outcome: "done" }] }]);
+      expect(await run("t", scenario(steps(kind)), ports(ops, faults), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 3, message: expect.stringContaining("inconclusive: turn 1 is ended") }] });
+      expect(hits).toEqual([]);
+    }
+  });
+
+  test("a cancel that reached a run already finished fails the cell as inconclusive", async () => {
+    const { ops } = fakeOps([{ turns: [live] }]);
+    const { faults } = fakeFaults({ runStatus: async () => "succeeded" });
+    const steps: Scenario["steps"] = [...begin, { do: "fault", job: "a", fault: { kind: "cancelRun" } }];
+    expect(await run("t", scenario(steps), ports(ops, faults), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: "inconclusive: run trn-live is succeeded after the cancel, so the turn finished before the cancel landed" }] });
+  });
+
+  test("a self-kill start that queues the job without a turn fails at once", async () => {
+    const { ops, calls } = fakeOps([{}], { smokeTurn: () => ({ job: JOB, attempt: 1, turn: null, runId: null }) });
+    const steps: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p", crashAt: "after-attach" }, { do: "expect", job: "a", that: [{ kind: "selfKilled" }], within: "30m" }];
+    expect(await run("t", scenario(steps), ports(ops, fakeFaults().faults), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 1, job: "a", message: expect.stringContaining("no slot was free") }] });
+    expect(calls.map((c) => c.task)).toEqual(["smokeTurn"]);
+  });
+
+  test("the first runTurn run survives a resume, so selfKilled still reads it", async () => {
+    const selfKill: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p", crashAt: "after-attach" }, { do: "expect", job: "a", that: [{ kind: "selfKilled" }], within: "2m" }];
+    const saved: RunState[] = [];
+    const first = fakeOps([{ turns: [turnView({ n: 1, id: "turn_1", state: "running" })] }]);
+    await run("t", scenario(selfKill), ports(first.ops, fakeFaults().faults), { ...OPTIONS, save: async (st) => void saved.push(st), stopAfter: 1 });
+    const state = saved.at(-1) as RunState;
+    expect(state.dispatched).toEqual({ a: { turn: "turn_1", runId: "trn-1" } });
+    const { faults, hits } = fakeFaults({ runAttempts: async (runId) => (hits.push(`attempts ${runId}`), 2) });
+    const later = fakeOps([{ turns: [turnView({ n: 1, id: "turn_1", state: "running" })] }]);
+    expect(await run("t", scenario(selfKill), ports(later.ops, faults), OPTIONS, { next: state.next, bindings: state.bindings, dispatched: state.dispatched })).toEqual({ kind: "passed" });
+    expect(hits).toEqual(["attempts trn-1"]);
+  });
+
+  test("an expect step with its own poll interval polls at that interval", async () => {
+    const clock = fakeClock();
+    const { ops } = fakeOps([{ stage: "triage" }, { stage: "implementing" }]);
+    const steps: Scenario["steps"] = [...begin, { do: "expect", job: "a", that: [{ kind: "stageIn", in: ["implementing", "verifying"] }], within: "30m", poll: "5s" }];
+    expect(await run("t", scenario(steps), { ops, repo: emptyRepo, clock, log: () => {} }, OPTIONS)).toEqual({ kind: "passed" });
+    expect(clock.slept).toEqual([5_000]);
   });
 
   test("a fault with no target, or with no faults port, fails its step and hits nothing", async () => {

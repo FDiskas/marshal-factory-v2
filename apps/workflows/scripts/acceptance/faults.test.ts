@@ -20,7 +20,7 @@ function fakeRender(services: { id: string; name: string }[], restart = 202) {
 
 function fakeRuns(attempts = 3) {
   const cancelled: string[] = [];
-  const runs: RunControl = { cancelTaskRun: async (id) => void cancelled.push(id), getTaskRun: async () => ({ attempts: Array.from({ length: attempts }, () => ({})) }) };
+  const runs: RunControl = { cancelTaskRun: async (id) => void cancelled.push(id), getTaskRun: async () => ({ attempts: Array.from({ length: attempts }, () => ({})), status: "canceled" }) };
   return { runs, cancelled };
 }
 
@@ -69,6 +69,7 @@ describe("renderFaults", () => {
     await faults.cancelRun("trn-1");
     expect(cancelled).toEqual(["trn-1"]);
     expect(await faults.runAttempts("trn-1")).toBe(2);
+    expect(await faults.runStatus("trn-1")).toBe("canceled");
   });
 
   test("terminateSandbox ends the sandbox and sandboxStatus reads it back", async () => {

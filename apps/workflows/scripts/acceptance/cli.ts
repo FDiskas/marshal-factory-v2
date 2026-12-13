@@ -96,7 +96,7 @@ export async function main(argv: readonly string[], env: Env, io: Io, scenarios:
         await ports.clock.sleep(decision.ms);
       }
     }
-    const from: Resume = { next: state.next, bindings: state.bindings, pendingAnswer: state.pendingAnswer };
+    const from: Resume = { next: state.next, bindings: state.bindings, dispatched: state.dispatched, pendingAnswer: state.pendingAnswer };
     return report([[state.scenario, await run(state.scenario, scenario, ports, options(runDeadline), from)]], args, io);
   }
 
