@@ -19,6 +19,7 @@ const THREAD: Record<ThreadState, { open?: boolean; add: string[]; remove: strin
   working: { open: true, add: [FACTORY_LABEL], remove: [FAILED_LABEL] },
   failed: { add: [FAILED_LABEL], remove: [FACTORY_LABEL] },
   stopped: { add: [], remove: [FACTORY_LABEL] },
+  released: { add: [], remove: [] },
   done: { open: false, add: [], remove: [] },
 };
 
@@ -91,6 +92,7 @@ export function githubLink(client: IssueClient, db: Queryable, budget: PollBudge
     refusal: (reason, ref) => REFUSALS[reason](ref),
     async mark({ repo, number }, state) {
       const want = THREAD[state];
+      if (want.open === undefined && want.add.length === 0 && want.remove.length === 0) return;
       const issue = await client.issue(repo, number);
       if (want.open === true && !issue.open) await client.setIssueState(repo, number, "open");
       const add = want.add.filter((label) => !issue.labels.includes(label));

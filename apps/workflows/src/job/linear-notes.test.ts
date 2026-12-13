@@ -243,6 +243,25 @@ describeDb("notes on a job's Linear issue", () => {
     expect(await stops(f.job)).toEqual([expect.objectContaining({ payload: expect.objectContaining({ kind: "stop", reason: "source", by: "factory" }) })]);
   });
 
+  test("a stop from removing the label moves the issue back to Todo with no comment, and adding the label back retries the job once", async () => {
+    const f = await filed();
+    await run(f.job);
+    linear.move(f.issue, "In Progress", alice);
+    const unlabeled = delivered(linear.issueDelivery(f.issue, "update", alice, linear.unlabel(f.issue, "factory", alice).updatedFrom));
+    expect(await ingest(ingestDeps(), unlabeled)).toMatchObject({ kind: "intent", state: { ok: true } });
+    await record(f.turn, [{ kind: "turn_ended", outcome: "cancelled", lastSeq: 0, costUsd: null }]);
+    await run(f.job);
+    await run(f.job);
+    expect(await attemptOf(f.job)).toEqual({ attempt: 1, stage: "failed" });
+    expect(linear.stateOf(f.issue).name).toBe("Todo");
+    expect(notesOn(f.issue), "no stop comment").toEqual([expect.stringContaining("is working on this issue")]);
+    expect(await finished(f.job)).toContainEqual({ kind: "marked" });
+    const relabeled = delivered(linear.issueDelivery(f.issue, "update", alice, linear.label(f.issue, "factory", alice, new Date(Date.now() + 1_000)).updatedFrom));
+    expect(await ingest(ingestDeps(), relabeled)).toMatchObject({ kind: "intent", state: { ok: true } });
+    await pollSources({ ...ingestDeps(), log: () => {} }, { at: new Date().toISOString() });
+    expect(await retryRequests(f.job)).toHaveLength(1);
+  });
+
   test("a crash between the comment and effect.finished edits the comment on the replay instead of posting another", async () => {
     const f = await filed();
     const crash = (point: string) => (point === "after-source-note" ? Promise.reject(new Crashed(point)) : undefined);

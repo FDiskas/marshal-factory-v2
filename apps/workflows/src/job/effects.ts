@@ -18,12 +18,12 @@ import {
   mergeGate,
   STOPPED_MERGE,
   type RunMemory,
+  writesComment,
 } from "@factory/core";
 import { failEffect, finishEffect, startEffect } from "@factory/db";
 import { clip } from "@factory/events";
 import { GitHubError, GrantMissing, GraphQLRefused, jobCommentMarker, type PrReader, prTitle, revertMarker, supersededMarker } from "@factory/github";
-import { LinearError } from "@factory/sources/link";
-import { type SourceLink } from "@factory/sources/link";
+import { LinearError, type SourceLink } from "@factory/sources/link";
 import { linkOf } from "../sources/links";
 import type { JobDeps } from "./deps";
 import { readFailureOf } from "./read-failure";
@@ -191,14 +191,14 @@ async function sourceNote(deps: JobDeps, p: JobProgress, e: EffectOf<"source_not
   const since = new Date((p.effects.get(e.id)?.startedAt ?? deps.clock()).getTime() - NOTE_SEARCH_SLACK_MS);
   const origin = await deps.publicUrl();
   const jobUrl = origin ? new URL(jobPath(p.job.id), origin).toString() : null;
-  const { commentId, action } = await link.note(ref, e.id, e.note, { jobUrl, since });
-  await deps.crash("after-source-note");
+  const posted = writesComment(e.note) ? await link.note(ref, e.id, e.note, { jobUrl, since }) : null;
+  if (posted) await deps.crash("after-source-note");
   const state = markOf(e.note);
   if (state) {
     await link.mark(ref, state);
     await deps.crash("after-source-mark");
   }
-  return { kind: "commented", commentId, action };
+  return posted ? { kind: "commented", ...posted } : { kind: "marked" };
 }
 
 type GitHubEffectOp = Exclude<EffectOp, "source_note">;

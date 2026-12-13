@@ -66,6 +66,7 @@ const MOVES: Readonly<Record<ThreadState, { state: WantedState; evenIfClosed: bo
   working: { state: "in_progress", evenIfClosed: true, restoreFactoryLabel: true, failed: "remove" },
   failed: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: "add" },
   stopped: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
+  released: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   done: { state: "done", evenIfClosed: true, restoreFactoryLabel: false, failed: null },
 };
 

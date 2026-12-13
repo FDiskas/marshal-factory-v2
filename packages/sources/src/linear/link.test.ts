@@ -295,6 +295,8 @@ describeDb("ingest a Linear issue", () => {
     linear.unlabel(issue.id, "factory", alice);
     expect(await at("working"), "a dashboard retry puts the label back and drops factory-failed").toEqual({ state: "In Progress", labels: ["factory"] });
     expect(await at("stopped")).toEqual({ state: "Todo", labels: ["factory"] });
+    await at("working");
+    expect(await at("released"), "a stop from the issue moves it back without touching its labels").toEqual({ state: "Todo", labels: ["factory"] });
     expect(await at("done")).toEqual({ state: "Done", labels: ["factory"] });
   });
 
@@ -304,6 +306,7 @@ describeDb("ingest a Linear issue", () => {
     const ref = { source: "linear", issue: issue.id } as const;
     await link.mark(ref, "failed");
     await link.mark(ref, "stopped");
+    await link.mark(ref, "released");
     expect(linear.stateOf(issue.id).name).toBe("Canceled");
     await link.mark(ref, "done");
     expect(linear.stateOf(issue.id).name).toBe("Done");
