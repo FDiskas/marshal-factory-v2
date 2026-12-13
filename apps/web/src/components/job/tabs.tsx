@@ -31,12 +31,13 @@ interface JobTabsProps {
 
 export function JobTabs({ job, view, tab, onTab, timeline, command, activity, diffHeading }: JobTabsProps) {
   const diff = tab === "diff";
+  const wide = diff || tab === "timeline";
   const [headerSlot, setHeaderSlot] = useState<HTMLDivElement | null>(null);
   return (
-    <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className={diff ? "gap-0" : "gap-3"}>
+    <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className={wide ? "gap-0" : "gap-3"}>
       <div ref={setHeaderSlot} className={diff ? "@container" : "hidden"} />
-      <div className={diff ? "border-b px-2 @3xl:px-3" : undefined}>
-        <TabsList variant="underline" className={diff ? "w-full justify-start" : "w-full justify-start border-b"}>
+      <div className={wide ? "border-b px-2 @3xl:px-3" : undefined}>
+        <TabsList variant="underline" className={wide ? "w-full justify-start" : "w-full justify-start border-b"}>
           {JOB_TABS.map((value) => {
             const { label, icon: Icon } = TAB[value];
             return (
@@ -48,7 +49,7 @@ export function JobTabs({ job, view, tab, onTab, timeline, command, activity, di
           })}
         </TabsList>
       </div>
-      <TabsPanel value="timeline" keepMounted className="flex flex-col gap-4">
+      <TabsPanel value="timeline" keepMounted>
         {timeline}
       </TabsPanel>
       <TabsPanel value="diff">

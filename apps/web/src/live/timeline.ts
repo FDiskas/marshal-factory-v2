@@ -70,7 +70,7 @@ export type TimelineItem = { key: string; at: string } & (
   | { kind: "stage_refused"; from: Stage; to: Stage; reason: string }
   | { kind: "turn"; turn: TurnId; n: number; mark: TurnMark }
   | { kind: "message"; turn: TurnId; messageId: string; role: "assistant" | "thought"; text: string; clipped: boolean }
-  | { kind: "tool"; turn: TurnId; callId: string; title: string; toolKind: string; status: "running" | "completed" | "failed"; input: string; output: string | null; diffs: Diff[] }
+  | { kind: "tool"; turn: TurnId; callId: string; title: string; toolKind: string; status: "running" | "completed" | "failed"; input: string; output: string | null; diffs: Diff[]; endedAt: string | null }
   | { kind: "plan"; turn: TurnId; entries: { content: string; status: string }[] }
   | { kind: "report"; turn: TurnId; report: StageReport }
   | { kind: "pr"; turn: TurnId; request: PrRequest | null }
@@ -600,13 +600,13 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "tool.started": {
       if (!turn) return;
       const { call_id, title, kind, input } = event.payload;
-      return add({ key, at, kind: "tool", turn, callId: call_id, title, toolKind: kind, status: "running", input, output: null, diffs: [] }, `tool:${turn}:${call_id}`);
+      return add({ key, at, kind: "tool", turn, callId: call_id, title, toolKind: kind, status: "running", input, output: null, diffs: [], endedAt: null }, `tool:${turn}:${call_id}`);
     }
     case "tool.finished": {
       if (!turn) return;
       const { call_id, status, output, diffs } = event.payload;
-      if (update(`tool:${turn}:${call_id}`, (item) => (item.kind === "tool" ? { ...item, status, output, diffs } : item))) return;
-      return add({ key, at, kind: "tool", turn, callId: call_id, title: call_id, toolKind: "other", status, input: "", output, diffs }, `tool:${turn}:${call_id}`);
+      if (update(`tool:${turn}:${call_id}`, (item) => (item.kind === "tool" ? { ...item, status, output, diffs, endedAt: at } : item))) return;
+      return add({ key, at, kind: "tool", turn, callId: call_id, title: call_id, toolKind: "other", status, input: "", output, diffs, endedAt: at }, `tool:${turn}:${call_id}`);
     }
     case "permission.decided":
       if (event.payload.decision === "allow") return;
