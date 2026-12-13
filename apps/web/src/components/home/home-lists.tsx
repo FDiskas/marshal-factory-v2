@@ -82,7 +82,7 @@ function Title({ card }: { card: BoardCard }) {
   return (
     <span className="flex min-w-0 flex-1 items-baseline gap-2">
       <span className="truncate font-medium">{card.title}</span>
-      <span className="hidden shrink-0 truncate font-mono text-muted-foreground text-xs sm:inline">{card.repo}</span>
+      <span className="hidden min-w-0 max-w-[40%] shrink truncate font-mono text-muted-foreground text-xs sm:inline">{card.repo}</span>
     </span>
   );
 }
