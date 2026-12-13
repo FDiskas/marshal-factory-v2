@@ -1,8 +1,9 @@
 import { type SetupStep, type SetupStepId, setupRemaining } from "@factory/core";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, ListChecksIcon } from "lucide-react";
 import Link from "next/link";
-import { SettingsRow, SettingsRows, SettingsSection } from "@/components/kit/settings";
-import { Badge } from "@/components/ui/badge";
+import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
+import { SettingsHeader, SettingsSection } from "@/components/kit/settings";
+import { settingsSection } from "@/components/settings/sections";
 import { Button } from "@/components/ui/button";
 import { requireCan } from "../../../../principal";
 import { setupSteps } from "../../../../setup-steps";
@@ -17,10 +18,10 @@ const INTEGRATIONS: readonly { id: string; label: string; summary: string; href:
 
 type Status = "connected" | "partial" | "none";
 
-const BADGE: Record<Status, { label: string; variant: "success" | "warning" | "outline" }> = {
-  connected: { label: "Connected", variant: "success" },
-  partial: { label: "Incomplete", variant: "warning" },
-  none: { label: "Not connected", variant: "outline" },
+const TONE: Record<Status, { tone: ConnectionTone; label: string }> = {
+  connected: { tone: "on", label: "Connected" },
+  partial: { tone: "partial", label: "Incomplete" },
+  none: { tone: "off", label: "Not connected" },
 };
 
 function progressOf(steps: readonly SetupStep[], ids: readonly SetupStepId[]): { status: Status; open: SetupStep | null } {
@@ -33,34 +34,41 @@ export default async function IntegrationsPage() {
   await requireCan("change_settings");
   const steps = await setupSteps();
   const remaining = setupRemaining(steps);
+  const { label, description } = settingsSection("/settings/integrations");
   return (
     <>
-      <SettingsSection title="Integrations" description="Where work comes from and where it goes. Each one opens its own setup page.">
-        <SettingsRows>
+      <SettingsHeader title={label} description={description} />
+      <SettingsSection title="Connections" description="Each one opens its own setup page.">
+        <ul aria-label="Integrations" className="divide-y overflow-hidden rounded-2xl border bg-card shadow-xs/5">
           {INTEGRATIONS.map((integration) => {
             const { status, open } = progressOf(steps, integration.steps);
             return (
-              <div key={integration.id} data-integration={integration.id} data-state={status}>
-                <SettingsRow
+              <li key={integration.id} data-integration={integration.id} data-state={status}>
+                <ConnectionHeader
                   label={integration.label}
-                  help={open?.detail?.replace(/^Optional\. /, "") ?? integration.summary}
+                  tone={TONE[status].tone}
+                  status={
+                    <>
+                      <span className="text-foreground">{TONE[status].label}</span> · {open?.detail?.replace(/^Optional\. /, "") ?? integration.summary}
+                    </>
+                  }
                 >
-                  <Badge variant={BADGE[status].variant}>{BADGE[status].label}</Badge>
                   <Button variant="outline" size="sm" render={<Link href={integration.href} aria-label={`Open ${integration.label} setup`} />}>
                     {status === "connected" ? "Manage" : "Set up"}
                   </Button>
-                </SettingsRow>
-              </div>
+                </ConnectionHeader>
+              </li>
             );
           })}
-        </SettingsRows>
+        </ul>
       </SettingsSection>
       <SettingsSection title="Setup checklist">
         <Link
           href="/setup"
-          className="press flex items-center justify-between gap-4 rounded-xl border bg-card px-4 py-3.5 outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
+          className="press flex items-center gap-3 rounded-xl border bg-card px-4 py-3.5 outline-none transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span className="flex min-w-0 flex-col">
+          <ListChecksIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="flex min-w-0 flex-1 flex-col">
             <span className="font-medium text-sm">Open the setup checklist</span>
             <span className="text-muted-foreground text-xs tabular-nums">{remaining === 0 ? "Every required step is done." : `${remaining} required ${remaining === 1 ? "step is" : "steps are"} left.`}</span>
           </span>

@@ -35,8 +35,8 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
     startTransition(() => action(form));
   };
   return (
-    <form onSubmit={submit} aria-label={`Policy of ${repo}`} className="mt-2 flex flex-col gap-3 rounded-lg border p-3">
-      <h3 className="text-sm font-medium">Policy</h3>
+    <form onSubmit={submit} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
+      <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
       <input type="hidden" name="requestId" value={requestId} />
       <div className="grid gap-3 sm:grid-cols-2">
@@ -97,7 +97,7 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
             {STATUS[state.kind]}
           </span>
         ) : null}
-        <Button type="submit" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
+        <Button type="submit" variant="outline" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
           {pending ? <Spinner /> : null}
           Save
         </Button>

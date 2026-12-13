@@ -4,12 +4,22 @@ import { cn } from "@/lib/utils";
 
 const present = (node: ReactNode) => node !== undefined && node !== null && node !== false;
 
+/** A settings page's h1 and the line under it. */
+export function SettingsHeader({ title, description }: { title: ReactNode; description?: ReactNode }) {
+  return (
+    <div>
+      <h1 className="text-balance font-semibold text-2xl tracking-tight">{title}</h1>
+      {present(description) && <p className="mt-1 text-pretty text-muted-foreground text-sm">{description}</p>}
+    </div>
+  );
+}
+
 export function SettingsSection({ title, description, action, children, className }: { title: ReactNode; description?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
     <section className={cn("flex flex-col gap-3", className)}>
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="font-semibold text-sm tracking-tight">{title}</h2>
+          <h2 className="font-medium text-sm">{title}</h2>
           {present(description) && <p className="mt-0.5 text-pretty text-muted-foreground text-sm">{description}</p>}
         </div>
         {action}

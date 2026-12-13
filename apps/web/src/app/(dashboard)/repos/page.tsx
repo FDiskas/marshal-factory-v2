@@ -8,9 +8,10 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { ConnectionCard, ConnectionHeader } from "@/components/kit/connection";
+import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { RepoPolicyForm } from "@/components/repos/repo-policy-form";
 import { requireCan } from "../../../principal";
@@ -36,12 +37,13 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
     newestOnboardingJobs(db().db),
   ]);
   return (
-    <Page title="Repositories">
-      <header className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">The repositories the factory works in. The New job form offers the enabled ones.</p>
-      </header>
+    <Page title="Repositories" width="2xl">
+      <div>
+        <p className="text-balance font-semibold text-2xl tracking-tight">Where the factory works</p>
+        <p className="mt-1 text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
+      </div>
       {notice ? (
-        <p role="status" className="rounded-lg border px-3 py-2 text-sm">
+        <p role="status" className="rounded-xl border bg-card px-4 py-3 text-sm">
           {notice}
         </p>
       ) : null}
@@ -68,58 +70,73 @@ function Registered({
 }) {
   const lost = (repo: RepoRow) => reach.kind === "listed" && !reach.repos.some((r) => sameRepo(r.fullName, repo.fullName));
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>Registered</h2>
-        </CardTitle>
-        <CardDescription>A disabled repository stays registered with its settings, and jobs already running in it carry on.</CardDescription>
-      </CardHeader>
-      <CardPanel>
-        {repos.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No repository is registered yet. Add one from the list below.</p>
-        ) : (
-          <ul aria-label="Registered repositories" className="flex flex-col divide-y">
-            {repos.map((repo) => (
-              <li key={repo.fullName} aria-label={repo.fullName} className="flex flex-col gap-1 py-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-sm">{repo.fullName}</span>
-                    {repo.enabled ? <Badge variant="success">Enabled</Badge> : <Badge variant="outline">Disabled</Badge>}
-                    {lost(repo) ? <Badge variant="destructive">GitHub App has no access</Badge> : null}
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <form action={refreshRecipe}>
-                      <input type="hidden" name="repo" value={repo.fullName} />
-                      <input type="hidden" name="requestId" value={randomUUID()} />
-                      <Button type="submit" variant="ghost" size="sm" aria-label={`Refresh recipe of ${repo.fullName}`}>
-                        Refresh recipe
-                      </Button>
-                    </form>
-                    <form action={setRepositoryEnabled}>
-                      <input type="hidden" name="repo" value={repo.fullName} />
-                      <input type="hidden" name="enabled" value={String(!repo.enabled)} />
-                      <input type="hidden" name="requestId" value={randomUUID()} />
-                      <Button type="submit" variant="outline" size="sm" aria-label={`${repo.enabled ? "Disable" : "Enable"} ${repo.fullName}`}>
-                        {repo.enabled ? "Disable" : "Enable"}
-                      </Button>
-                    </form>
-                  </div>
-                </div>
-                <Onboarding repo={repo.fullName} read={recipes.find((r) => r.repo === repo.fullName) ?? null} job={onboarding.get(repo.fullName) ?? null} />
-                <WarmState repo={repo.fullName} hasRecipe={Boolean(recipes.find((r) => r.repo === repo.fullName)?.recipe)} overview={warm.find((w) => w.repo === repo.fullName) ?? null} />
-                <RepoPolicyForm repo={repo.fullName} policy={repo.policy} />
-                <Secrets
-                  repo={repo.fullName}
-                  recipe={recipes.find((r) => r.repo === repo.fullName)?.recipe?.recipe ?? null}
-                  saved={secrets.filter((s) => s.repo === repo.fullName)}
-                />
+    <SettingsSection title="Registered" action={<span className="text-muted-foreground text-xs tabular-nums">{repos.filter((repo) => repo.enabled).length} of {repos.length} enabled</span>}>
+      {repos.length === 0 ? (
+        <p className="rounded-xl border bg-card px-4 py-6 text-center text-muted-foreground text-sm">No repository is registered yet. Add one from the list below.</p>
+      ) : (
+        <ul aria-label="Registered repositories" className="flex flex-col gap-4">
+          {repos.map((repo) => {
+            const recipe = recipes.find((r) => r.repo === repo.fullName) ?? null;
+            const noAccess = lost(repo);
+            return (
+              <li key={repo.fullName} aria-label={repo.fullName}>
+                <ConnectionCard
+                  header={
+                    <ConnectionHeader
+                      label={<span className="font-mono text-[13px]">{repo.fullName}</span>}
+                      mark={repo.fullName}
+                      tone={noAccess ? "failed" : repo.enabled ? "on" : "off"}
+                      status={repo.enabled ? "Enabled for new jobs" : "Disabled"}
+                    >
+                      {noAccess ? <Badge variant="destructive">GitHub App has no access</Badge> : null}
+                      <form action={setRepositoryEnabled}>
+                        <input type="hidden" name="repo" value={repo.fullName} />
+                        <input type="hidden" name="enabled" value={String(!repo.enabled)} />
+                        <input type="hidden" name="requestId" value={randomUUID()} />
+                        <Button type="submit" variant="outline" size="sm" aria-label={`${repo.enabled ? "Disable" : "Enable"} ${repo.fullName}`}>
+                          {repo.enabled ? "Disable" : "Enable"}
+                        </Button>
+                      </form>
+                    </ConnectionHeader>
+                  }
+                >
+                  <Field
+                    title="Recipe"
+                    action={
+                      <form action={refreshRecipe}>
+                        <input type="hidden" name="repo" value={repo.fullName} />
+                        <input type="hidden" name="requestId" value={randomUUID()} />
+                        <Button type="submit" variant="ghost" size="xs" aria-label={`Refresh recipe of ${repo.fullName}`}>
+                          Refresh
+                        </Button>
+                      </form>
+                    }
+                  >
+                    <Onboarding repo={repo.fullName} read={recipe} job={onboarding.get(repo.fullName) ?? null} />
+                  </Field>
+                  <WarmState repo={repo.fullName} hasRecipe={Boolean(recipe?.recipe)} overview={warm.find((w) => w.repo === repo.fullName) ?? null} />
+                  <RepoPolicyForm repo={repo.fullName} policy={repo.policy} />
+                  <Secrets repo={repo.fullName} recipe={recipe?.recipe?.recipe ?? null} saved={secrets.filter((s) => s.repo === repo.fullName)} />
+                </ConnectionCard>
               </li>
-            ))}
-          </ul>
-        )}
-      </CardPanel>
-    </Card>
+            );
+          })}
+        </ul>
+      )}
+    </SettingsSection>
+  );
+}
+
+/** One field of a repository card: a title with an optional quiet control on the right, then its content. */
+function Field({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <h3 className="font-medium text-sm">{title}</h3>
+        {action}
+      </div>
+      {children}
+    </div>
   );
 }
 
@@ -133,20 +150,22 @@ function Secrets({ repo, recipe, saved }: { repo: RepoFullName; recipe: Recipe |
   const unlisted = saved.filter((s) => !listed.some((env) => env.name === s.name));
   const missing = missingEnv(recipe ?? undefined, saved.map((s) => s.name));
   return (
-    <section aria-label={`Secrets of ${repo}`} className="mt-2 flex flex-col gap-2 rounded-lg border p-3">
-      <h3 className="text-sm font-medium">Secrets</h3>
-      <p className="text-xs text-muted-foreground">
+    <section aria-label={`Secrets of ${repo}`} className="flex flex-col gap-1.5">
+      <h3 className="flex min-h-6 items-center font-medium text-sm">Secrets</h3>
+      <p className="text-pretty text-muted-foreground text-xs">
         {listed.length > 0
-          ? "Setup commands get the secrets the recipe lists as environment variables."
-          : recipe ? "The recipe lists no env names, so setup commands get every secret saved here as an environment variable." : "There is no recipe yet, so no setup runs and jobs use none of these. Once a recipe that lists no env names is read, its setup commands get every secret saved here."}{" "}
-        Values are encrypted and never shown again. The agent never gets them, and setup logs show values of {SECRET_MIN_LENGTH} or more characters as [redacted].
+          ? "Setup gets the secrets the recipe lists as environment variables."
+          : recipe
+            ? "The recipe lists no env names, so setup gets every secret saved here."
+            : "No recipe yet, so no setup runs. Once one is read, setup gets the secrets saved here."}{" "}
+        Values are encrypted, never shown again, kept from the agent, and [redacted] in setup logs once {SECRET_MIN_LENGTH} or more characters long.
       </p>
       {missing.length > 0 ? (
         <p className="text-xs text-destructive-foreground">
           Missing required: {missing.join(", ")}. Jobs in this repository fail setup until each is saved.
         </p>
       ) : null}
-      <ul aria-label={`Secret names of ${repo}`} className="flex flex-col divide-y">
+      <ul aria-label={`Secret names of ${repo}`} className="mt-1 flex flex-col divide-y overflow-hidden rounded-lg border bg-background empty:hidden">
         {listed.map((env) => (
           <SecretRow key={env.name} repo={repo} name={env.name} saved={savedOf(env.name)} required={env.required} purpose={env.purpose} />
         ))}
@@ -161,9 +180,9 @@ function Secrets({ repo, recipe, saved }: { repo: RepoFullName; recipe: Recipe |
 
 function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullName; name: string; saved: RepoSecretInfo | null; required: boolean; purpose: string }) {
   return (
-    <li aria-label={name} className="flex flex-col gap-1 py-2">
+    <li aria-label={name} className="flex flex-col gap-1.5 px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-mono text-xs">{name}</span>
+        <span className="font-medium font-mono text-xs">{name}</span>
         {required ? <Badge variant="secondary">Required</Badge> : null}
         {saved ? <Badge variant="success">Set</Badge> : required ? <Badge variant="destructive">Missing</Badge> : <Badge variant="outline">Not set</Badge>}
         {saved ? (
@@ -211,7 +230,7 @@ function SecretForm({ repo, name }: { repo: RepoFullName; name: string | null })
         aria-label={`Value of ${label} of ${repo}`}
         className="h-8 w-56 font-mono text-xs"
       />
-      <Button type="submit" size="sm" aria-label={`Save ${label} of ${repo}`}>
+      <Button type="submit" variant="outline" size="sm" aria-label={`Save ${label} of ${repo}`}>
         Save
       </Button>
     </form>
@@ -359,21 +378,20 @@ function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecip
     line = staleLine;
   }
   return (
-    <section aria-label={`Warm snapshot of ${repo}`} data-warm-snapshot={state} className="flex flex-col gap-1">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className={`min-w-0 flex-1 text-xs ${state === "failed" ? "text-destructive-foreground" : "text-muted-foreground"}`}>
-          <span className="font-medium">Warm snapshot.</span> {line}
-        </p>
+    <section aria-label={`Warm snapshot of ${repo}`} data-warm-snapshot={state} className="flex flex-col gap-1.5">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <h3 className="font-medium text-sm">Warm snapshot</h3>
         {hasRecipe ? (
           <form action={rebuildWarmSnapshot}>
             <input type="hidden" name="repo" value={repo} />
             <input type="hidden" name="requestId" value={randomUUID()} />
-            <Button type="submit" variant="ghost" size="sm" aria-label={`Rebuild warm snapshot of ${repo}`}>
+            <Button type="submit" variant="ghost" size="xs" aria-label={`Rebuild warm snapshot of ${repo}`}>
               Rebuild
             </Button>
           </form>
         ) : null}
       </div>
+      <p className={`text-xs ${state === "failed" ? "text-destructive-foreground" : "text-muted-foreground"}`}>{line}</p>
       {newest?.status === "failed" ? <pre className="max-h-32 overflow-auto rounded-md bg-muted px-2 py-1.5 font-mono text-xs whitespace-pre-wrap break-words">{newest.error}</pre> : null}
     </section>
   );
@@ -407,43 +425,40 @@ function Available({ repos, reach }: { repos: RepoRow[]; reach: Reach }) {
   }
   const addable = reach.repos.filter((candidate) => !repos.some((repo) => sameRepo(repo.fullName, candidate.fullName)));
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>
-          <h2>Available to add</h2>
-        </CardTitle>
-        <CardDescription>
+    <SettingsSection
+      title="Available to add"
+      description={
+        <>
           Repositories the GitHub App is installed on. To reach another, <Link href="/setup/github-app" className="underline underline-offset-4">install the App on it</Link>.
-        </CardDescription>
-      </CardHeader>
-      <CardPanel>
-        {addable.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {reach.repos.length === 0 ? "The GitHub App is not installed on any repository yet." : "Every repository the GitHub App can reach is registered."}
-          </p>
-        ) : (
-          <ul aria-label="Repositories available to add" className="flex flex-col divide-y">
-            {addable.map((repo) => (
-              <AddRow key={repo.fullName} repo={repo} />
-            ))}
-          </ul>
-        )}
-      </CardPanel>
-    </Card>
+        </>
+      }
+    >
+      {addable.length === 0 ? (
+        <p className="rounded-xl border bg-card px-4 py-6 text-center text-muted-foreground text-sm">
+          {reach.repos.length === 0 ? "The GitHub App is not installed on any repository yet." : "Every repository the GitHub App can reach is registered."}
+        </p>
+      ) : (
+        <ul aria-label="Repositories available to add" className="divide-y overflow-hidden rounded-xl border bg-card">
+          {addable.map((repo) => (
+            <AddRow key={repo.fullName} repo={repo} />
+          ))}
+        </ul>
+      )}
+    </SettingsSection>
   );
 }
 
 function AddRow({ repo }: { repo: ReachableRepo }) {
   return (
-    <li aria-label={repo.fullName} className="flex flex-wrap items-center justify-between gap-2 py-2">
-      <div className="flex items-center gap-2">
-        <span className="font-mono text-sm">{repo.fullName}</span>
+    <li aria-label={repo.fullName} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="truncate font-mono text-[13px]">{repo.fullName}</span>
         {repo.private ? <Badge variant="secondary">Private</Badge> : null}
       </div>
       <form action={addRepository}>
         <input type="hidden" name="repo" value={repo.fullName} />
         <input type="hidden" name="requestId" value={randomUUID()} />
-        <Button type="submit" size="sm" aria-label={`Add ${repo.fullName}`}>
+        <Button type="submit" variant="outline" size="sm" aria-label={`Add ${repo.fullName}`}>
           Add
         </Button>
       </form>

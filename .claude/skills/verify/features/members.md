@@ -24,9 +24,9 @@ Preconditions:
 
 - Baseline from the README. `bun .claude/skills/verify/checks/members.ts` runs every sub-feature; one turn of the fake agent runs, so it takes about a minute.
 
-- **Invite.** On `/members`, fill `getByRole("textbox", { name: "GitHub login" })` and click `getByRole("button", { name: "Invite" })`. The link is `getByTestId("invite-link")`. Rows are `getByRole("table", { name: "Members" }).locator('tr[data-login="<login>"]')` with `data-state` `invited`, `active` or `removed`.
+- **Invite.** On `/members`, fill `getByRole("textbox", { name: "GitHub login" })` and click `getByRole("button", { name: "Invite" })`. The link is `getByTestId("invite-link")`. Rows are `getByRole("region", { name: "Members" }).locator('li[data-login="<login>"]')` with `data-state` `owner`, `active`, `invited` or `removed`. The region holds two lists: people with access, and `Invites`, where a removed seat stays with a `Removed` badge and `New link`.
 - **Join.** Open the link's path as `anonymous` and read `getByTestId("invited-login")`. Then run `sign-in.ts <run>/hubot.json hubot <token>` with the run's env, and `openDashboard(check, { as: "hubot" })` drives as hubot.
-- **Remove and revoke.** Click the row's `Remove` or `Revoke`, then the same button in `getByRole("alertdialog")`.
+- **Remove and revoke.** A member's row has an ellipsis menu: click `getByRole("button", { name: "Actions for <login>" })`, then `getByRole("menuitem", { name: "Remove" })`. A pending invite shows `Revoke` and `New link` on its row. Then click the same verb in `getByRole("alertdialog")`.
 - **Database.** `db.sh sql "select login, state, github_id, version from members"`, and the facts on `stream like 'member:%'`. `db.sh rebuild-check` covers the `members` table.
 
 ## Gotchas
