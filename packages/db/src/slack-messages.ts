@@ -147,7 +147,7 @@ export async function slackDeliveryHealth(db: Queryable): Promise<SlackDeliveryH
 
 export async function slackNotifies(db: Queryable): Promise<boolean> {
   const connection = await sourceConfig(db, "slack");
-  return connection?.state === "connected" && (await slackDestination(db, connection.config)).kind !== "blocked";
+  return connection !== null && connection.state !== "failed" && (await slackDestination(db, connection.config)).kind !== "blocked";
 }
 
 export type SlackDestination = { kind: "channel"; channel: string } | { kind: "owner_dm"; user: string } | { kind: "blocked"; why: string };

@@ -21,7 +21,7 @@ import { resolveSlackMessage } from "./slack-messages";
 import { saveSourceConnection } from "./source-connections";
 import { isPruned, JobPruned, loadPrunedJob, pruneDeliveries, retainJob, retentionCandidates } from "./retention";
 import { retryFailedJob } from "./retry-fixture";
-import { jobs, jobWakes, llmCalls, llmClosedTurns, prunedJobs, prunedTurns, slackMessages } from "./schema";
+import { jobs, jobWakes, llmCalls, llmClosedTurns, prunedJobs, prunedTurns, slackMessages, type SourceConnectionState } from "./schema";
 import { jobSpends, spendSummary, turnSpendUsd } from "./spend";
 import { insertEvents } from "./store";
 import { attemptStream, jobStream } from "./streams";
@@ -144,7 +144,7 @@ describeDb("retention on Postgres", () => {
     await expectReplayMatches();
   });
 
-  const connectSlack = (state: "connected" | "failed", notifyProblem: string | null = null) =>
+  const connectSlack = (state: SourceConnectionState, notifyProblem: string | null = null) =>
     saveSourceConnection(
       pg.db,
       sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "r".repeat(32) }),
@@ -188,6 +188,15 @@ describeDb("retention on Postgres", () => {
     expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job))).toEqual([{ id }]);
     await resolveSlackMessage(pg.db, { id, state: "open", ts: "1700000000.000100", fingerprint: "f" }, "No longer needs you", later(99));
     expect(await retainJob(pg.db, c.job, later(99), policy)).toBe("pruned");
+  });
+
+  test("a job whose open Slack message waits on a re-saved connection still connecting is not pruned", async () => {
+    await connectSlack("connecting");
+    const c = await failedJob();
+    await slackRow(c.job);
+    expect(await retainJob(pg.db, c.job, later(8), policy)).toBe("archived");
+    expect(await retainJob(pg.db, c.job, later(99), policy)).toBe("kept");
+    expect(await pg.db.select({ id: slackMessages.id }).from(slackMessages).where(eq(slackMessages.job, c.job))).toHaveLength(1);
   });
 
   test("pruning keeps a summary and the spend, deletes every event and row of the job, and a replay still matches", async () => {
