@@ -80,6 +80,7 @@ describe("blocks", () => {
     expect(fromMrkdwn("see <https://x.example|the doc> and <https://y.example>, cc <@U1|mona> in <#C1|eng> <!here> a &lt; b &amp;&amp; c")).toBe(
       "see the doc (https://x.example) and https://y.example, cc @mona in #eng @here a < b && c",
     );
+    expect(fromMrkdwn("<https://x.example|a | b | c>"), "a label keeps every | after the first").toBe("a | b | c (https://x.example)");
     expect(shortcutTask("fix *this*", "https://t.slack.com/archives/C1/p1")).toBe("fix *this*\n\nFrom Slack: https://t.slack.com/archives/C1/p1");
   });
 

@@ -36,7 +36,8 @@ const decodeEntities = (text: string) => text.replaceAll("&lt;", "<").replaceAll
 export function fromMrkdwn(text: string): string {
   return decodeEntities(
     text.replace(/<([^<>]+)>/g, (_, inner: string) => {
-      const [target = "", label] = inner.split("|", 2);
+      const bar = inner.indexOf("|");
+      const [target, label] = bar < 0 ? [inner, undefined] : [inner.slice(0, bar), inner.slice(bar + 1)];
       if (target.startsWith("@") || target.startsWith("#")) return `${target[0]}${label ?? target.slice(1)}`;
       if (target.startsWith("!")) return label ?? `@${target.slice(1)}`;
       return label && label !== target ? `${label} (${target})` : target;
