@@ -22,8 +22,12 @@ const unreachedReason = (error: unknown) =>
   `The factory could not finish the token check with Slack (${error instanceof SlackApiError ? error.code : String(error)}). Press Save and check again on /setup/slack.`;
 
 export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackInput, attempt: TaskAttempt): Promise<ConnectSlackResult> {
+  const connected = async (teamId: string): Promise<ConnectSlackResult> => {
+    await retryStuckSlackMessages(deps.db);
+    return { kind: "connected", teamId };
+  };
   const stored = await sourceConfig(deps.db, "slack");
-  if (stored?.state === "connected" && stored.config.teamId !== null) return { kind: "connected", teamId: stored.config.teamId };
+  if (stored?.state === "connected" && stored.config.teamId !== null) return connected(stored.config.teamId);
   const saved = await sourceSave(deps.db, deps.keys, "slack");
   if (!saved) return { kind: "superseded" };
   const fail = async (reason: string): Promise<ConnectSlackResult> =>
@@ -40,6 +44,5 @@ export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackI
   const now = (deps.clock ?? (() => new Date()))();
   const config = (current: SourceConfig["slack"]) => ({ teamId: who.teamId, teamName: who.teamName, botUserId: who.botUserId, notifyFrom: current.notifyFrom ?? now.toISOString() });
   if (!(await settleSourceSave(deps.db, "slack", saved.version, { state: "connected", detail: null, config }))) return { kind: "superseded" };
-  await retryStuckSlackMessages(deps.db);
-  return { kind: "connected", teamId: who.teamId };
+  return connected(who.teamId);
 }
