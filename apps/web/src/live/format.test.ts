@@ -31,6 +31,7 @@ test("compute is labeled as an estimate at the rate it was priced at, and less t
   expect(computeText(29, 0.158).text).toBe("<$0.01 compute");
   expect(computeText(228, 0.158).text, "$0.01 at the 0.158 rate").toBe("~$0.01 compute");
   expect(computeText(3600, 0.5).text, "an hour at the owner's $0.50 rate").toBe("~$0.50 compute");
+  expect(computeText(3600, 0).text, "a free sandbox costs nothing, not under a cent").toBe("$0.00 compute");
 });
 
 test("token counts read k up to 999.9k and roll over to M", () => {

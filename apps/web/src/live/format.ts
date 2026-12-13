@@ -43,6 +43,7 @@ export const CREDENTIAL_TEXT: Record<CredentialSource, string> = { subscription:
 
 export function computePrice(seconds: number, usdPerHour: number): string {
   const usd = computeUsd(seconds, usdPerHour);
+  if (usd === 0) return "$0.00";
   return usd < 0.01 ? "<$0.01" : `~${formatUsd(usd)}`;
 }
 
