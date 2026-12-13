@@ -1,5 +1,5 @@
 import type { TaskAttempt } from "@factory/core";
-import { type Db, type SealingKeys, settleSourceSave, sourceSave } from "@factory/db";
+import { type Db, type SealingKeys, settleSourceSave, sourceConfig, sourceSave } from "@factory/db";
 import { SlackApiError, type SlackFetch, slackApi, SlackRateLimited, tokenProblem } from "@factory/sources/slack-api";
 import { z } from "zod";
 
@@ -21,6 +21,8 @@ const unreachedReason = (error: unknown) =>
   `The factory could not finish the token check with Slack (${error instanceof SlackApiError ? error.code : String(error)}). Press Save and check again on /setup/slack.`;
 
 export async function connectSlack(deps: ConnectSlackDeps, _input: ConnectSlackInput, attempt: TaskAttempt): Promise<ConnectSlackResult> {
+  const stored = await sourceConfig(deps.db, "slack");
+  if (stored?.state === "connected" && stored.config.teamId !== null) return { kind: "connected", teamId: stored.config.teamId };
   const saved = await sourceSave(deps.db, deps.keys, "slack");
   if (!saved) return { kind: "superseded" };
   const fail = async (reason: string): Promise<ConnectSlackResult> =>

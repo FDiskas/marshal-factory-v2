@@ -77,6 +77,17 @@ describeDb("connectSlack", () => {
     expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "failed", detail: expect.stringContaining("fatal_error") });
   });
 
+  test("a last retry after an earlier attempt connected this save does not ask Slack again, so an outage cannot fail it", async () => {
+    const { updatedAt } = await save(slack.botToken);
+    const input = { savedAt: updatedAt.toISOString() };
+    expect(await connectSlack(deps(), input, RETRYING)).toEqual({ kind: "connected", teamId: slack.team.id });
+    slack.fail("auth.test", "fatal_error");
+    const retry = await connectSlack(deps(), input, LAST).catch((error: unknown) => error);
+    slack.fail("auth.test", null);
+    expect(retry).toEqual({ kind: "connected", teamId: slack.team.id });
+    expect(await sourceConfig(pg.db, "slack")).toMatchObject({ state: "connected", detail: null });
+  });
+
   test("a rate-limited run for an older save of the same token leaves the newer save alone", async () => {
     const { updatedAt: older } = await save(slack.botToken);
     slack.rateLimit("auth.test", 600);
