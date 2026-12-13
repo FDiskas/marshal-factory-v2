@@ -39,7 +39,5 @@ export const WORDMARK = `${blockText("marshal")}\n\n${blockText("factory")}`;
 
 export const NOT_FOUND_MARK = blockText("404");
 
-export const EMPTY_TRAY = ["╭──────────╮", "│          │", "├──╮    ╭──┤", "╰──┴────┴──╯"].join("\n");
-
 /** A flat braille trace: the signal of a factory with nothing to report. */
 export const FLAT_LINE = "⠒".repeat(6);

@@ -29,7 +29,11 @@ const { MotionGlobalConfig } = await import("motion/react");
 MotionGlobalConfig.skipAnimations = true;
 
 afterEach(cleanup);
-afterAll(() => GlobalRegistrator.unregister());
+// A card leaving through AnimatePresence finishes on a scheduler task, which must run before the DOM goes away.
+afterAll(async () => {
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  GlobalRegistrator.unregister();
+});
 
 const READ_AT = Date.now();
 const acts: BoardCard["acts"] = { stage: "waiting", attempt: 1, stopRequested: false, prState: null, decision: null, merging: null, watch: null, retryOpen: false, dismissible: null, turns: 1, live: false, pushing: false, question: true, driver: null, commandOpen: false, commandsUnpushed: 0, sandbox: "none" };
@@ -78,100 +82,72 @@ const feed = (frame: BoardFrame) =>
   act(() => {
     for (const source of FakeEventSource.open) source.onmessage?.({ data: JSON.stringify(frame) });
   });
-const row = (title: string) => screen().getByRole("link", { name: title }).closest("li") as HTMLElement;
+const desk = () => screen().getByRole("region", { name: "Inbox items" });
+const chip = (title: string) => within(desk()).getByRole("button", { name: `Details for ${title}` });
+const card = () => within(desk()).getByRole("article");
 
-describe("the inbox list", () => {
-  test("groups items under counted section headers, questions before failures, with a terse reason and no actions until a row expands", () => {
+describe("the inbox desk", () => {
+  test("queues items most urgent first, shows the first one's card, and counts what waits", () => {
     mount([failed, asking]);
-    expect(screen().getAllByRole("heading").map((h) => h.textContent)).toEqual(["Questions1", "Failed1"]);
-    expect(row("Failed job").textContent).toContain("Stopped");
-    expect(row("Failed job").textContent).not.toContain("Stopped.");
-    expect(screen().queryByRole("region", { name: "Question" })).toBeNull();
-    expect(screen().queryByRole("form", { name: "Retry job" })).toBeNull();
+    const chips = within(within(desk()).getByRole("list", { name: /Queue/ })).getAllByRole("button");
+    expect(chips.map((c) => c.getAttribute("aria-label"))).toEqual(["Details for Asking job", "Details for Failed job"]);
+    expect(chip("Asking job").getAttribute("aria-current")).toBe("true");
+    expect(card().getAttribute("aria-label")).toBe("Asking job");
+    expect(within(card()).getByRole("region", { name: "Question" }).textContent).toContain("Which branch?");
+    expect(desk().textContent).toContain("2 waiting");
+    expect(within(desk()).queryByRole("form", { name: "Retry job" })).toBeNull();
   });
 
-  test("J moves the cursor, Enter expands the active row, Escape collapses it", async () => {
+  test("J and K walk the queue and the card follows, with the failed job's reason and its Retry and Dismiss", async () => {
     mount([failed, asking]);
     await press("j");
-    expect(row("Asking job").getAttribute("aria-current")).toBe("true");
-    await press("Enter");
-    expect(within(row("Asking job")).getByRole("region", { name: "Question" }).textContent).toContain("Which branch?");
-    await press("j");
-    expect(row("Failed job").getAttribute("aria-current")).toBe("true");
-    expect(within(row("Asking job")).queryByRole("region", { name: "Question" }), "moving does not collapse").not.toBeNull();
-    await press("Escape");
-    await waitFor(() => expect(screen().queryByRole("region", { name: "Question" })).toBeNull());
+    expect(chip("Failed job").getAttribute("aria-current")).toBe("true");
+    expect(document.activeElement).toBe(chip("Failed job"));
+    await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Failed job"));
+    expect(card().textContent).toContain("Stopped");
+    expect(within(desk()).getByRole("form", { name: "Retry job" })).toBeTruthy();
+    expect(within(desk()).getByRole("button", { name: /Dismiss/ }).getAttribute("aria-keyshortcuts")).toBe("N");
+    expect(within(desk()).getByRole("button", { name: /Retry job/ }).getAttribute("aria-keyshortcuts")).toBe("Y");
+    await press("k");
+    await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Asking job"));
   });
 
-  test("expanding one row collapses the other and shows the full reason in a banner", async () => {
+  test("clicking a chip picks its item, and Later moves on and wraps", async () => {
     mount([failed, asking]);
-    await act(() => fireEvent.click(within(row("Asking job")).getByRole("button", { name: /^Details/ })));
-    expect(screen().getByRole("region", { name: "Question" })).toBeTruthy();
-    await act(() => fireEvent.click(within(row("Failed job")).getByRole("button", { name: /^Details/ })));
-    await waitFor(() => expect(screen().queryByRole("region", { name: "Question" })).toBeNull());
-    expect(row("Failed job").textContent).toContain("Stopped.");
-    expect(within(row("Failed job")).getByRole("form", { name: "Retry job" })).toBeTruthy();
-    expect(row("Failed job").getAttribute("aria-current")).toBe("true");
+    await act(() => fireEvent.click(chip("Failed job")));
+    await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Failed job"));
+    await act(() => fireEvent.click(within(desk()).getByRole("button", { name: /^Later/ })));
+    await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Asking job"));
   });
 
-  test("Escape with focus inside the open panel hands focus to the active row, and J moves on from there", async () => {
+  test("a half-written answer survives moving to another item and back", async () => {
     mount([failed, asking]);
-    await press("j");
-    await press("Enter");
-    const send = within(row("Asking job")).getByRole("button", { name: "Send answer" });
-    await act(() => send.focus());
-    await press("Escape");
-    await waitFor(() => expect(screen().queryByRole("region", { name: "Question" })).toBeNull());
-    expect(document.activeElement).toBe(row("Asking job"));
-    await press("j");
-    expect(row("Failed job").getAttribute("aria-current")).toBe("true");
-    expect(document.activeElement).toBe(row("Failed job"));
-  });
-
-  test("a half-written answer survives collapsing the row and expanding another, and the hidden panel is inert", async () => {
-    mount([failed, asking]);
-    await act(() => fireEvent.click(within(row("Asking job")).getByRole("button", { name: /^Details/ })));
-    const answer = within(row("Asking job")).getByRole("textbox", { name: "Your answer" }) as HTMLTextAreaElement;
+    const answer = within(desk()).getByRole("textbox", { name: "Your answer" }) as HTMLTextAreaElement;
     await act(() => fireEvent.change(answer, { target: { value: "Use main" } }));
-    await act(() => fireEvent.click(within(row("Failed job")).getByRole("button", { name: /^Details/ })));
-    await waitFor(() => expect(screen().queryByRole("region", { name: "Question" })).toBeNull());
-    expect(answer.isConnected).toBe(true);
-    expect(answer.closest("[inert]"), "a collapsed panel is out of the tab order").not.toBeNull();
-    await act(() => fireEvent.click(within(row("Asking job")).getByRole("button", { name: /^Details/ })));
-    const again = within(row("Asking job")).getByRole("textbox", { name: "Your answer" }) as HTMLTextAreaElement;
-    expect(again.value).toBe("Use main");
-    expect(again.closest("[inert]")).toBeNull();
+    await press("j");
+    await waitFor(() => expect(within(desk()).queryByRole("textbox", { name: "Your answer" })).toBeNull());
+    await press("k");
+    await waitFor(() => expect((within(desk()).getByRole("textbox", { name: "Your answer" }) as HTMLTextAreaElement).value).toBe("Use main"));
   });
 
-  test("an expanded item that leaves the inbox and comes back returns collapsed", async () => {
-    mount([failed, asking]);
-    await act(() => fireEvent.click(within(row("Asking job")).getByRole("button", { name: /^Details/ })));
-    expect(screen().getByRole("region", { name: "Question" })).toBeTruthy();
-    await feed({ type: "remove", ids: [asking.id] });
-    expect(screen().queryByRole("link", { name: "Asking job" })).toBeNull();
-    await feed({ type: "upsert", cards: [asking] });
-    await waitFor(() => expect(within(row("Asking job")).getByRole("button", { name: /^Details/ }).getAttribute("aria-expanded")).toBe("false"));
-    expect(screen().queryByRole("region", { name: "Question" })).toBeNull();
-  });
-
-  test("Enter on the focused row button expands a collapsed row, and opens the job once it is expanded", async () => {
+  test("Enter opens the current item's job through its title link", async () => {
     mount([failed, asking]);
     let opened = 0;
-    screen()
+    within(card())
       .getByRole("link", { name: "Asking job" })
       .addEventListener("click", (event) => {
         event.preventDefault();
         opened++;
       });
-    const details = within(row("Asking job")).getByRole("button", { name: /^Details/ });
-    expect(fireEvent.keyDown(details, { key: "Enter" }), "collapsed: the browser clicks the button").toBe(true);
-    expect(opened).toBe(0);
-    await act(() => fireEvent.click(details));
-    expect(details.getAttribute("aria-expanded")).toBe("true");
-    expect(fireEvent.keyDown(details, { key: "Enter", repeat: true }), "a held Enter's repeats are swallowed").toBe(false);
-    expect(opened, "the repeat of the Enter that expanded the row opens nothing").toBe(0);
-    expect(fireEvent.keyDown(details, { key: "Enter" }), "expanded: Enter is taken over").toBe(false);
-    await waitFor(() => expect(opened).toBe(1));
+    await press("Enter");
+    expect(opened).toBe(1);
+  });
+
+  test("the current item leaving the inbox hands the card to the next one", async () => {
+    mount([failed, asking]);
+    await feed({ type: "remove", ids: [asking.id] });
+    await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Failed job"));
+    expect(chip("Failed job").getAttribute("aria-current")).toBe("true");
   });
 
   test("an empty inbox reads Inbox zero", () => {
