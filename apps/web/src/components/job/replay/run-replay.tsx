@@ -472,10 +472,11 @@ export interface RunReplayProps {
 /**
  * devl's run replay as a job's Timeline under its header and the tab bar: the attempt's trace, the stages as the plan,
  * every timeline item in the activity log, and the next action with the job's output on the right. Below the widest
- * layout the output moves above the activity, so the next action stays first.
+ * layout only the next action and the details move above the activity, so the next action stays first and the live
+ * tail stays near the top: the PR shows in the header and the activity, the latest message in the activity.
  */
 export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab, readAt, details }: RunReplayProps) {
-  const now = useNow() ?? readAt;
+  const now = Math.max(useNow() ?? readAt, ...view.items.slice(-1).map((item) => Date.parse(item.at)));
   const entries = useMemo(() => entriesOf(view.items, now, !view.hasOlder), [view.items, now, view.hasOlder]);
   const steps = useMemo(() => planOf(view.stage, view.items, entries, now), [view.stage, view.items, entries, now]);
   const trace = useMemo(() => traceOf(entries, now), [entries, now]);
@@ -493,12 +494,18 @@ export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab,
               <Plan steps={steps} live={working !== null} footer={<Stats view={view} />} />
             </div>
           </aside>
-          <section aria-label="Output" className="border-b p-4 [grid-area:output] @6xl:border-s @6xl:border-b-0">
+          <section aria-label="Output" className="border-b p-4 [grid-area:output] @max-6xl:[&:not(:has([data-above-activity]:not(:empty)))]:hidden @6xl:border-s @6xl:border-b-0">
             <div className="flex flex-col gap-4 @6xl:sticky @6xl:top-15 @6xl:max-h-[calc(100svh-6.25rem)] @6xl:overflow-y-auto">
-              <h2 className="-mb-2 font-medium">Output</h2>
-              <NextAction job={job} view={view} />
-              <JobOutput view={view} live={working !== null} onTab={onTab} />
-              {details}
+              <h2 className="-mb-2 hidden font-medium @6xl:block">Output</h2>
+              <div data-above-activity className="contents">
+                <NextAction job={job} view={view} />
+              </div>
+              <div className="hidden @6xl:block">
+                <JobOutput view={view} live={working !== null} onTab={onTab} />
+              </div>
+              <div data-above-activity className="contents">
+                {details}
+              </div>
             </div>
           </section>
           <section aria-label="Run activity" className="flex min-w-0 flex-col p-4 [grid-area:activity]">
