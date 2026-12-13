@@ -24,5 +24,5 @@ export async function loadJobView(db: Db, job: JobId): Promise<JobView | null> {
 export async function loadOlderRows(db: Db, job: JobId, before: JobCursor, through: JobCursor): Promise<OlderRows> {
   const beforeKey = formatCursor(before);
   const view = await foldJob(db, job, EMPTY_VIEW, { keepNewest: TIMELINE_WINDOW, onlyBefore: beforeKey }, through);
-  return { before: beforeKey, through: formatCursor(through), items: view.items, hasOlder: view.hasOlder };
+  return { before: beforeKey, through: formatCursor(through), items: view.items, hasOlder: view.hasOlder, windowStage: view.windowStage };
 }

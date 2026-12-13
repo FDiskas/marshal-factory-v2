@@ -61,6 +61,11 @@
   --color-stage-merged: var(--stage-merged);
   --color-stage-failed: var(--stage-failed);
 
+  --color-tool-execute: var(--tool-execute);
+  --color-tool-execute-foreground: var(--tool-execute-foreground);
+  --color-tool-edit: var(--tool-edit);
+  --color-tool-edit-foreground: var(--tool-edit-foreground);
+
   --color-syntax-keyword: var(--syntax-keyword);
   --color-syntax-string: var(--syntax-string);
   --color-syntax-number: var(--syntax-number);
@@ -170,6 +175,11 @@
   --stage-merged: var(--success);
   --stage-failed: var(--destructive);
 
+  --tool-execute: var(--color-amber-500);
+  --tool-execute-foreground: var(--color-amber-600);
+  --tool-edit: var(--color-orange-500);
+  --tool-edit-foreground: var(--color-orange-600);
+
   --syntax-keyword: var(--color-violet-700);
   --syntax-string: var(--color-emerald-700);
   --syntax-number: var(--color-amber-800);
@@ -226,6 +236,9 @@
   --stage-implementing: var(--color-teal-400);
   --stage-verifying: var(--color-amber-400);
   --stage-pr: var(--color-indigo-400);
+
+  --tool-execute-foreground: var(--color-amber-400);
+  --tool-edit-foreground: var(--color-orange-400);
 
   --syntax-keyword: var(--color-violet-300);
   --syntax-string: var(--color-emerald-300);

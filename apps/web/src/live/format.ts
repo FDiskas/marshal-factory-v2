@@ -1,4 +1,4 @@
-import { computeUsd, type CredentialSource, type FailureCause, formatRate, type ModelSpend, SCREENSHOT_LIMITS, type ScreenshotRejection, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
+import { computeUsd, type CredentialSource, type FailureCause, formatRate, knownSpendUsd, type ModelSpend, type SpendLine, SCREENSHOT_LIMITS, type ScreenshotRejection, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
 
 export const formatUsd = (usd: number) => (usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(2)}`);
 
@@ -45,6 +45,22 @@ export function computePrice(seconds: number, usdPerHour: number): string {
   const usd = computeUsd(seconds, usdPerHour);
   if (usd === 0) return "$0.00";
   return usd < 0.01 ? "<$0.01" : `~${formatUsd(usd)}`;
+}
+
+/** The known spend of a line: its priced model spend plus the compute estimate, marked `~` when the estimate is in it. `no price` when turns ran and nothing in the line has a price. */
+export function spendText(line: SpendLine, usdPerHour: number): string {
+  const compute = computeUsd(line.computeSeconds, usdPerHour);
+  if (line.model.usd === null && compute === 0) return line.turns > 0 ? "no price" : "$0.00";
+  const usd = knownSpendUsd(line, usdPerHour);
+  if (compute === 0) return formatUsd(usd);
+  return usd < 0.01 ? "<$0.01" : `~${formatUsd(usd)}`;
+}
+
+/** The turns a known spend leaves out: those with only tokens, and those not metered at all. Null when every turn has a price. */
+export function unpricedText(model: ModelSpend): string | null {
+  const tokens = model.usd === null ? model.tokens : model.unpricedTokens;
+  const parts = [tokens && `${formatTokens(totalTokens(tokens))} tokens with no price`, model.unmeteredTurns > 0 && `${model.unmeteredTurns} ${model.unmeteredTurns === 1 ? "turn" : "turns"} not metered`].filter(Boolean);
+  return parts.length > 0 ? parts.join(", ") : null;
 }
 
 export function computeText(seconds: number, usdPerHour: number): SpendText {

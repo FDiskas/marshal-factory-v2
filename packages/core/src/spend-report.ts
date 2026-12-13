@@ -31,11 +31,20 @@ export interface SpendLine {
 
 export const NO_SPEND_LINE: SpendLine = { model: NO_MODEL_SPEND, computeSeconds: 0, turns: 0 };
 
+/** The model spend that has a price plus the compute estimate. A turn with no price adds nothing. */
+export const knownSpendUsd = (line: SpendLine, usdPerHour: number) => (line.model.usd ?? 0) + computeUsd(line.computeSeconds, usdPerHour);
+
+/** `trend` holds the group's own line for each bucket of the summary's `series`, in the same order. */
+export interface SpendGroup {
+  line: SpendLine;
+  trend: SpendLine[];
+}
+
 export interface SpendSummary {
   total: SpendLine;
-  byHarness: { harness: HarnessId; line: SpendLine }[];
-  byModel: { harness: HarnessId; model: string | null; line: SpendLine }[];
-  byRepo: { repo: RepoFullName; line: SpendLine }[];
+  byHarness: (SpendGroup & { harness: HarnessId })[];
+  byModel: (SpendGroup & { harness: HarnessId; model: string | null })[];
+  byRepo: (SpendGroup & { repo: RepoFullName })[];
   series: SpendSeries;
 }
 
@@ -70,9 +79,16 @@ const addLine = (a: SpendLine, b: SpendLine): SpendLine => ({ model: addModelSpe
 
 const lineOfTurn = (turn: SpendTurn): SpendLine => ({ model: modelSpendOf([{ metering: turn.metering, ran: true }]), computeSeconds: 0, turns: 1 });
 
+interface SpendInput {
+  turns: readonly SpendTurn[];
+  computes: readonly SpendCompute[];
+  lines: readonly { subject: SpendSubject; line: SpendLine }[];
+  window: SpendWindow;
+  usdPerHour: number;
+}
 
-function breakdown<K>(lines: readonly { subject: SpendSubject; line: SpendLine }[], usdPerHour: number, keyOf: (s: SpendSubject) => K, idOf: (k: K) => string): { key: K; line: SpendLine }[] {
-  const knownUsd = (line: SpendLine) => (line.model.usd ?? 0) + computeUsd(line.computeSeconds, usdPerHour);
+function breakdown<K>({ turns, computes, lines, window, usdPerHour }: SpendInput, keyOf: (s: SpendSubject) => K, idOf: (k: K) => string): (SpendGroup & { key: K })[] {
+  const knownUsd = (line: SpendLine) => knownSpendUsd(line, usdPerHour);
   const groups = new Map<string, { key: K; line: SpendLine }>();
   for (const { subject, line } of lines) {
     const key = keyOf(subject);
@@ -80,7 +96,10 @@ function breakdown<K>(lines: readonly { subject: SpendSubject; line: SpendLine }
     const group = groups.get(id);
     groups.set(id, { key, line: group ? addLine(group.line, line) : line });
   }
-  return [...groups.entries()].sort(([a, x], [b, y]) => knownUsd(y.line) - knownUsd(x.line) || y.line.turns - x.line.turns || a.localeCompare(b)).map(([, group]) => group);
+  const inGroup = (id: string) => (s: SpendSubject) => idOf(keyOf(s)) === id;
+  return [...groups.entries()]
+    .sort(([a, x], [b, y]) => knownUsd(y.line) - knownUsd(x.line) || y.line.turns - x.line.turns || a.localeCompare(b))
+    .map(([id, group]) => ({ ...group, trend: seriesOf(turns.filter(inGroup(id)), computes.filter(inGroup(id)), window).points.map((p) => p.line) }));
 }
 
 function seriesOf(turns: readonly SpendTurn[], computes: readonly SpendCompute[], { from, until }: SpendWindow): SpendSeries {
@@ -115,11 +134,12 @@ function seriesOf(turns: readonly SpendTurn[], computes: readonly SpendCompute[]
 export function summarizeSpend(turns: readonly SpendTurn[], computes: readonly SpendCompute[], window: SpendWindow, usdPerHour: number): SpendSummary {
   const awake = computes.map((c) => ({ subject: c, line: { ...NO_SPEND_LINE, computeSeconds: awakeSeconds(c.awake, window.until, window.from) } }));
   const lines = [...turns.map((t) => ({ subject: t, line: lineOfTurn(t) })), ...awake.filter(({ line }) => line.computeSeconds > 0)];
+  const input: SpendInput = { turns, computes, lines, window, usdPerHour };
   return {
     total: lines.reduce((total, { line }) => addLine(total, line), NO_SPEND_LINE),
-    byHarness: breakdown(lines, usdPerHour, (s) => s.harness, (h) => h).map(({ key, line }) => ({ harness: key, line })),
-    byModel: breakdown(lines, usdPerHour, (s) => ({ harness: s.harness, model: s.model }), (k) => `${k.harness}\n${k.model ?? ""}`).map(({ key, line }) => ({ ...key, line })),
-    byRepo: breakdown(lines, usdPerHour, (s) => s.repo, (r) => r).map(({ key, line }) => ({ repo: key, line })),
+    byHarness: breakdown(input, (s) => s.harness, (h) => h).map(({ key, ...group }) => ({ harness: key, ...group })),
+    byModel: breakdown(input, (s) => ({ harness: s.harness, model: s.model }), (k) => `${k.harness}\n${k.model ?? ""}`).map(({ key, ...group }) => ({ ...key, ...group })),
+    byRepo: breakdown(input, (s) => s.repo, (r) => r).map(({ key, ...group }) => ({ repo: key, ...group })),
     series: seriesOf(turns, computes, window),
   };
 }

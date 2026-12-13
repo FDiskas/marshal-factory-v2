@@ -35,20 +35,20 @@ try {
   const estimateTitle = await totals.locator('xpath=.//dt[normalize-space()="Compute estimate"]/following-sibling::dd[1]//*[@title]').getAttribute("title");
   assert(estimateTitle?.startsWith("Up to $"), `the compute total says how it is estimated: ${estimateTitle}`);
 
-  for (const [table, name] of [
-    ["By agent", "Claude Code"],
-    ["By model", "Claude Code · Default"],
-  ] as const) {
-    const row = (await page.getByRole("table", { name: table }).getByRole("row", { name: new RegExp(`^${name}`) }).innerText()).replace(/\s+/g, " ");
-    note({ step: table, row });
-    assert(new RegExp(`${turns} 0$`).test(row), `${table} gives ${name} every turn, none not metered: ${row}`);
-  }
+  const agentRow = (await page.getByRole("table", { name: "By agent" }).getByRole("row", { name: /^Claude Code/ }).innerText()).replace(/\s+/g, " ");
+  note({ step: "By agent", agentRow });
+  assert(new RegExp(`${turns} 0$`).test(agentRow), `By agent gives Claude Code every turn, none not metered: ${agentRow}`);
+  const modelRows = (await page.getByRole("table", { name: "By model" }).getByRole("row", { name: /^Claude Code · / }).allInnerTexts()).map((row) => row.replace(/\s+/g, " "));
+  const modelTurns = modelRows.map((row) => Number(/(\d+) (\d+)$/.exec(row)?.[1]));
+  note({ step: "By model", modelRows });
+  assert(modelRows.some((row) => row.startsWith("Claude Code · Default")), `By model lists the default model: ${modelRows.join(" | ")}`);
+  assert(modelTurns.reduce((sum, n) => sum + n, 0) === turns && modelRows.every((row) => / 0$/.test(row)), `By model splits every turn across the Claude Code models, none not metered: ${modelRows.join(" | ")}`);
   const repo = (await $`${db} rows ${`select repo from jobs where id = '${job}'`}`.text()).trim();
   const repoRow = (await page.getByRole("table", { name: "By repository" }).getByRole("row", { name: new RegExp(`^${repo}`) }).innerText()).replace(/\s+/g, " ");
   note({ step: "By repository", repoRow });
   assert(repoRow.startsWith(repo), `By repository names the job's repository: ${repoRow}`);
 
-  await page.getByRole("combobox", { name: "Period" }).selectOption("custom");
+  await page.getByRole("navigation", { name: "Period" }).getByRole("button", { name: "Custom" }).click();
   await page.getByLabel("From", { exact: true }).fill("2020-01-01");
   await page.getByLabel("To", { exact: true }).fill("2020-01-31");
   await page.getByRole("button", { name: "Apply" }).click();
@@ -58,7 +58,7 @@ try {
   const emptyTotals = (await page.getByRole("region", { name: "Totals" }).innerText()).replace(/\s+/g, " ");
   note({ step: "custom range before any job", url: page.url(), emptyTotals });
   assert(/Turns 0/.test(emptyTotals) && emptyTotals.includes("no price"), `a range before any job is empty, with no price rather than $0: ${emptyTotals}`);
-  const range = await page.getByRole("main").locator("header p").innerText();
+  const range = await page.getByRole("main").locator("header p").first().innerText();
   note({ step: "custom range header", range });
   assert(range.includes("from 2020-01-01 00:00 to 2020-02-01 00:00 UTC"), `the header names the custom range in UTC days, whatever the browser's zone: ${range}`);
 
@@ -68,6 +68,24 @@ try {
   const monthStored = Number((await $`${db} rows ${"select (select count(*) from turns where started_at is not null and ended_at >= date_trunc('month', now() at time zone 'UTC') at time zone 'UTC') + (select count(*) from pruned_turns where started_at is not null and ended_at >= date_trunc('month', now() at time zone 'UTC') at time zone 'UTC')"}`.text()).trim());
   note({ step: "this month", monthTurns, monthStored });
   assert(monthTurns === monthStored, `This month counts the turns since the first of the month: ${monthTurns} vs ${monthStored}`);
+
+  await page.getByRole("navigation", { name: "Period" }).getByRole("link", { name: "90d" }).click();
+  await page.waitForURL(/period=90d/);
+  await page.getByRole("main").getByText(/^Model spend and the compute estimate, from /).waitFor();
+  const ninetyTurns = Number(/Turns (\d+)/.exec((await totals.innerText()).replace(/\s+/g, " "))?.[1]);
+  const ninetyStored = Number((await $`${db} rows ${"select (select count(*) from turns where started_at is not null and ended_at >= now() - interval '90 days') + (select count(*) from pruned_turns where started_at is not null and ended_at >= now() - interval '90 days')"}`.text()).trim());
+  note({ step: "last 90 days", ninetyTurns, ninetyStored });
+  assert(ninetyTurns === ninetyStored, `Last 90 days counts the turns of the last 90 days: ${ninetyTurns} vs ${ninetyStored}`);
+
+  const chart = page.getByRole("region", { name: "Spend over time" }).getByRole("application");
+  const box = await chart.boundingBox();
+  assert(box, "the spend chart is on the page");
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2);
+  await page.getByRole("region", { name: "Spend over time" }).getByText(/^[A-Z][a-z]{2} \d{1,2}, UTC$/).waitFor();
+  const scrubbed = (await page.getByRole("region", { name: "Spend over time" }).innerText()).replace(/\s+/g, " ");
+  await capture("03-scrub", "main");
+  note({ step: "chart scrub", scrubbed });
+  assert(/Turns \d+/.test(scrubbed) && /Compute estimate (~\$\d+\.\d+|<\$0\.01|\$0\.00)/.test(scrubbed), `the pointer on the chart shows that bucket's values: ${scrubbed}`);
 
   const rebuild = await $`${db} rebuild-check`.nothrow();
   note({ step: "rebuild-check", exitCode: rebuild.exitCode });

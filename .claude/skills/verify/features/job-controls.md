@@ -14,7 +14,7 @@ On a job page a person can stop the job, interrupt or steer the running turn, ta
 
 ## How to get to it (user POV)
 
-- Open a job page. `Take over` (the `Driver` region) and `Stop job` sit beside the title. The panel under the header is the job's one next action: the `Controls` region (`Steer the agent` form and `Interrupt`) on a job that takes a message, the `Question` on a waiting job, `Retry job` on a failed one. A held job shows the `Driver` strip (`Taken over by …`, `Hand back`) above that panel.
+- Open a job page. `Take over` (the `Driver` region) and `Stop job` sit beside the title. The job's one next action leads the `Output` region on the Timeline tab, and sits under the header on the other tabs: the `Controls` region (`Steer the agent` form and `Interrupt`) on a job that takes a message, the `Question` on a waiting job, `Retry job` on a failed one. A held job shows the `Driver` strip (`Taken over by …`, `Hand back`) above that panel.
 - Choose the `Command`, `Diff` or `Files` tab in the job page's tab list.
 - Use `Retry job` on a failed job's page or its Inbox item.
 

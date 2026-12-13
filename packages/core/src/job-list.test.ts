@@ -16,6 +16,7 @@ describe("presetPeriod", () => {
   test("the rolling presets end now", () => {
     expect(presetPeriod("7d", now)).toEqual({ from: new Date("2026-12-01T15:30:00Z"), to: now });
     expect(presetPeriod("30d", now)).toEqual({ from: new Date("2026-11-08T15:30:00Z"), to: now });
+    expect(presetPeriod("90d", now)).toEqual({ from: new Date("2026-09-09T15:30:00Z"), to: now });
   });
 
   test("this month starts at midnight UTC on the first", () => {

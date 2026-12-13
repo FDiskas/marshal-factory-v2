@@ -1,21 +1,17 @@
 "use client";
 
-import { HARNESS_FROM_TEXT, harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, parseCursor } from "@factory/core";
-import { ChevronUpIcon, GitPullRequestIcon } from "lucide-react";
-import { useTransition } from "react";
+import { HARNESS_FROM_TEXT, harnessLine, isTerminalTurn, jobActions } from "@factory/core";
+import { GitPullRequestIcon } from "lucide-react";
 import { JobControls, StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
-import { TimelineRow } from "@/app/(dashboard)/jobs/[id]/timeline-row";
 import { JobActivity } from "@/components/activity/job-activity";
-import { AsciiLoader } from "@/components/ascii/ascii-loader";
 import { useMe } from "@/components/me";
 import { Spend } from "@/components/spend";
 import { StageBadge } from "@/components/stage-badge";
-import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { cn } from "@/lib/utils";
 import { CREDENTIAL_TEXT, outcomeText, STATE_TEXT } from "../../live/format";
-import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, type MessageRoute, messageRoute, stopOf, type TurnSummary } from "../../live/timeline";
+import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, type MessageRoute, messageRoute, type TurnSummary } from "../../live/timeline";
 import type { FeedStatus } from "../../live/use-event-source";
 import { useNow } from "../../live/use-now";
 import { Attempts } from "./attempts";
@@ -25,6 +21,7 @@ import { DetailRow } from "./detail-row";
 import { DriverBar } from "./driver-bar";
 import type { JobTab } from "./job-tab";
 import { controlsApply, focusOf, NextAction } from "./next-action";
+import { ReplayHeader, RunReplay } from "./replay/run-replay";
 import { StageStepper } from "./stage-stepper";
 import type { ReviewHeading } from "./review/review-header";
 import { JobTabs } from "./tabs";
@@ -149,31 +146,6 @@ function Details({ job, view, readAt }: { job: string; view: JobView; readAt: nu
   );
 }
 
-function ShowEarlier({ loadOlder }: { loadOlder: () => Promise<void> }) {
-  const [pending, startTransition] = useTransition();
-  return (
-    <Button type="button" variant="ghost" size="sm" disabled={pending} className="press self-center" onClick={() => startTransition(loadOlder)}>
-      {pending ? <Spinner /> : <ChevronUpIcon />}
-      Show earlier
-    </Button>
-  );
-}
-
-const WORKING_TEXT = { pending: "Starting the sandbox", running: "Agent working" } as const;
-
-function workingText(view: JobView, status: FeedStatus): string | null {
-  const state = latestTurn(view)?.state;
-  if (status !== "live" || stopOf(view) !== null) return null;
-  return state === "pending" || state === "running" ? WORKING_TEXT[state] : null;
-}
-
-function Working({ view, status }: { view: JobView; status: FeedStatus }) {
-  const text = workingText(view, status);
-  return <div role="status" className="empty:absolute">{text ? <AsciiLoader label={text} className="ps-6.5 pt-1.5" /> : null}</div>;
-}
-
-const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
-
 export interface JobDetailProps {
   job: string;
   view: JobView;
@@ -185,12 +157,14 @@ export interface JobDetailProps {
   readAt: number;
 }
 
-/** A job's header, its one next action, its details and its tabs. On the Diff tab the review takes the whole width and brings its own header. It sizes to its container, so a page or a side panel can hold it. */
+/** A job's header, its one next action, its details and its tabs. The Timeline and Diff tabs take the whole width with a header of their own above the tab bar. It sizes to its container, so a page or a side panel can hold it. */
 export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, onTab, readAt }: JobDetailProps) {
   const diffHeading = useDiffHeading(job, view);
+  const wide = tab === "diff" || tab === "timeline";
   return (
-    <div className={cn("@container flex min-w-0 flex-col", tab === "diff" ? null : "gap-4")}>
-      {tab === "diff" ? null : (
+    <div className={cn("@container flex min-w-0 flex-col", wide ? null : "gap-4")}>
+      {tab === "timeline" ? <ReplayHeader job={job} view={view} status={status} readAt={readAt} /> : null}
+      {wide ? null : (
         <>
           <JobHeader job={job} view={view} status={status} readAt={readAt} />
           <NextAction job={job} view={view} />
@@ -203,19 +177,7 @@ export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, o
         view={view}
         tab={tab}
         onTab={onTab}
-        timeline={
-          <>
-            {view.hasOlder ? <ShowEarlier loadOlder={loadOlder} /> : null}
-            <ol className="flex flex-col" aria-label="Timeline" data-events={view.events}>
-              {view.items.map((item) => (
-                <li key={item.key} data-key={item.key} className={arrivedLive(item.key, lastInitialKey) ? "timeline-enter" : undefined}>
-                  <TimelineRow item={item} job={job} />
-                </li>
-              ))}
-            </ol>
-            <Working view={view} status={status} />
-          </>
-        }
+        timeline={<RunReplay job={job} view={view} status={status} lastInitialKey={lastInitialKey} loadOlder={loadOlder} onTab={onTab} readAt={readAt} details={<Details job={job} view={view} readAt={readAt} />} />}
         command={<CommandBox job={job} view={view} />}
         activity={<JobActivity activity={view.activity} />}
       />
