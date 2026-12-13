@@ -118,6 +118,22 @@ describe("apps/web write boundary", () => {
     expect(await coreErrors('import { createLens } from "@factory/driver/lens";\nimport { renderSandboxApi } from "@factory/sandbox";\nexport const x = [createLens, renderSandboxApi];', "apps/web/src/services.ts")).toEqual([]);
   });
 
+  test.each([
+    ['import { spawn } from "node:child_process";\nexport const x = spawn;', "apps/web/src/lens/probe.ts"],
+    ['import { exec } from "child_process";\nexport const x = exec;', "apps/web/src/jobs/probe.ts"],
+    ['import { spawn } from "node:child_process";\nexport const x = spawn;', "apps/web/src/services.ts"],
+    ['import { spawn } from "node:child_process";\nexport const x = spawn;', "apps/web/src/components/job/probe.tsx"],
+  ])("apps/web starts no processes outside the local Lens: %p in %p", async (code, file) => {
+    expect(await coreErrors(code, file)).toEqual(["no-restricted-imports"]);
+  });
+
+  test("lets the local Lens spawn a shell, and nothing else it imports changes", async () => {
+    const file = "apps/web/src/lens/local-lens.ts";
+    expect(await coreErrors('import { spawn } from "node:child_process";\nimport { createLens } from "@factory/driver/lens";\nexport const x = [spawn, createLens];', file)).toEqual([]);
+    expect(await coreErrors('import { renderSandboxApi } from "@factory/sandbox";\nexport const x = renderSandboxApi;', file)).toEqual(["no-restricted-imports"]);
+    expect(await coreErrors('import { append } from "@factory/db";\nexport const x = append;', file)).toEqual(["no-restricted-imports"]);
+  });
+
   test("apps/web may not render raw HTML, so sandbox bytes reach the page as text", async () => {
     const code = "export const Line = ({ text }: { text: string }) => <span dangerouslySetInnerHTML={{ __html: text }} />;";
     expect(await coreErrors(code, "apps/web/src/components/job/probe.tsx")).toEqual(["no-restricted-syntax"]);

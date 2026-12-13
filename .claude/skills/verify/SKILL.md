@@ -32,9 +32,9 @@ The local factory differs from Render in these ways:
 - PRs, CI, merges and reverts never happen, because there is no GitHub. The dashboard's own GitHub calls, and `syncRepo`'s, go to `FACTORY_LOCAL_GITHUB_API_URL`, a loopback port where `scripts/fake-github.ts` serves `FakeGitHub` while a check runs. No other workflow task uses it. `reconcile`, `connectLogin` and `configureWebhook` are not registered, and the workflow log shows `Task Not found: local/<task>` if the dashboard starts one.
 - Slack and Linear are never called. Account linking on `/settings/account` goes to `FACTORY_LOCAL_IDENTITY_URL`, a loopback port where `scripts/fake-identity.ts` serves `FakeIdentityProvider` while a check runs. `connectLinear` on the local workflow server calls `FACTORY_LOCAL_LINEAR_API_URL`, where `scripts/fake-linear.ts` serves `FakeLinear` while a check runs. The account-links check seeds the `source_connections` row. `slack.ts` saves it through `/setup/slack` and runs `connectSlack` in-process against `FakeSlack`, because `connectSlack` is not registered locally.
 - A repository recipe's setup runs on this machine, as you, in the job's scratch checkout. The local workspace has no agent user, so there is no `runuser`, and the sandbox allows all egress. Give a check's recipe only commands that are harmless here, and no `system` packages or `runtimes`.
-- The Diff and Files tabs read a Render sandbox through the Lens and answer 500 locally.
+- The Diff and Files tabs read the local sandbox directories through the same Lens script, run with `bash` on this machine. The recorded agent edits nothing, so a check writes the edits it wants to see into `$FACTORY_LOCAL_SANDBOX_ROOT/workspace/<job key>/`.
 
-Verify GitHub, the Lens and real agents on Render (see Production checks).
+Verify GitHub, the Lens on a real sandbox, and real agents on Render (see Production checks).
 
 ## Launch
 
@@ -70,6 +70,7 @@ Ready-made checks. Each exits 0 only when every assertion held, and prints its e
 bun .claude/skills/verify/checks/new-job.ts    # composer → job page → live timeline → reload → turn ends → Needs you row on home; no repeated stream versions
 bun .claude/skills/verify/checks/working-loader.ts  # needs FACTORY_LOCAL_AGENT_DELAY_MS=3000: loader under the timeline animates on screen, holds still while the panel is hidden, and empties its persistent status region once a stop is pending
 bun .claude/skills/verify/checks/auth-gate.ts  # signed out: pages redirect to /sign-in, streams and Lens answer 401, /api/health is public
+bun .claude/skills/verify/checks/review.ts     # turn running → files in the workspace → Diff tab tree → Viewed folds → two line comments survive a reload → J to the last file keeps it active → Review → Request changes stores one control.requested with the composed text → delivered
 bun .claude/skills/verify/checks/takeover.ts   # question → take over → command → hand back → answer resumes the session → interrupt → stop → activity
 bun .claude/skills/verify/checks/repositories.ts  # fake GitHub → add → disable → enable, one repo fact each → removal webhook disables, no fact → enable refused → /activity names the owner
 bun .claude/skills/verify/checks/onboarding.ts    # fake GitHub with no recipe → add → onboarding job writing → Refresh files no second job → Stop → failed → job page Retry job → attempt 2 → writing

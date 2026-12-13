@@ -169,7 +169,7 @@ export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, o
       <Details job={job} view={view} readAt={readAt} />
       <JobTabs
         job={job}
-        pr={view.pr}
+        view={view}
         tab={tab}
         onTab={onTab}
         timeline={
