@@ -1,5 +1,7 @@
 import { describeRefusal, OWNER_ID_SETTING, OWNER_LOGIN_SETTING, type SignInRefusal } from "@factory/core";
 import Link from "next/link";
+import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
+import { Button } from "@/components/ui/button";
 
 const REFUSALS: Record<SignInRefusal["reason"], { title: string; body: string }> = {
   not_invited: {
@@ -24,17 +26,19 @@ const REFUSALS: Record<SignInRefusal["reason"], { title: string; body: string }>
   },
 };
 
+const SIGN_IN_FAILED = { title: "Sign-in failed", body: "GitHub sign-in did not complete. Try again from the sign-in page." };
+
 const isRefusal = (code: string): code is SignInRefusal["reason"] => Object.hasOwn(REFUSALS, code);
 
 export default async function SignInError({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
   const { error } = await searchParams;
-  const code = typeof error === "string" ? error : "unknown";
-  const { title, body } = isRefusal(code) ? REFUSALS[code] : { title: "Sign-in failed", body: `GitHub sign-in did not complete (${code}).` };
+  const { title, body } = typeof error === "string" && isRefusal(error) ? REFUSALS[error] : SIGN_IN_FAILED;
   return (
-    <main>
-      <h1>{title}</h1>
-      <p>{body}</p>
-      <Link href="/sign-in">Back to sign-in</Link>
-    </main>
+    <StandalonePage>
+      <StandaloneHeading title={title}>{body}</StandaloneHeading>
+      <Button variant="outline" size="lg" className="press w-full" render={<Link href="/sign-in" />}>
+        Back to sign-in
+      </Button>
+    </StandalonePage>
   );
 }

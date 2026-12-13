@@ -1,10 +1,11 @@
 "use client";
 
 import { type BoardCard, type InboxItem, jobPath } from "@factory/core";
-import { ArrowRightIcon, CheckIcon } from "lucide-react";
+import { ArrowRightIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import type { ReactNode, Ref } from "react";
+import { FLAT_LINE } from "@/components/ascii/art";
 import { STAGE_META } from "@/components/board/stage-meta";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
@@ -52,8 +53,10 @@ function Section({ id, title, count, more, empty, children }: { id: string; titl
         ) : null}
       </header>
       {count === 0 ? (
-        <p className="flex h-10 items-center gap-2 rounded-lg border border-dashed px-3 text-[13px] text-muted-foreground">
-          <CheckIcon aria-hidden className="size-3.5" />
+        <p className="flex h-10 items-center gap-2.5 rounded-lg border border-dashed px-3 text-[13px] text-muted-foreground">
+          <span aria-hidden className="ascii-glyphs text-muted-foreground opacity-72">
+            {FLAT_LINE}
+          </span>
           {empty}
         </p>
       ) : (

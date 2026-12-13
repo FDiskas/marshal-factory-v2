@@ -1,9 +1,10 @@
 "use client";
 
 import { type InboxItem, inboxOf, type ItemKey } from "@factory/core";
-import { InboxIcon } from "lucide-react";
 import { LayoutGroup, MotionConfig } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { EMPTY_TRAY } from "@/components/ascii/art";
+import { AsciiArt } from "@/components/ascii/ascii-art";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
@@ -15,8 +16,8 @@ function InboxZero() {
   return (
     <Empty className="rounded-xl border">
       <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <InboxIcon />
+        <EmptyMedia className="mb-5">
+          <AsciiArt art={EMPTY_TRAY} className="text-xs opacity-72" />
         </EmptyMedia>
         <EmptyTitle>Inbox zero</EmptyTitle>
         <EmptyDescription>Nothing needs you. Questions, PRs to review, failed jobs and failed reverts show up here.</EmptyDescription>

@@ -1,5 +1,7 @@
 import { INVITE_TOKEN, inviteByToken } from "@factory/db";
 import Link from "next/link";
+import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
+import { Button } from "@/components/ui/button";
 import { db } from "../../../../services";
 import { signInWithGitHub } from "../../actions";
 
@@ -14,11 +16,12 @@ const EXPIRED = { title: "Invite expired", body: "This invite link has expired. 
 
 function UnusableInvite({ title, body }: { title: string; body: string }) {
   return (
-    <main>
-      <h1>{title}</h1>
-      <p>{body}</p>
-      <Link href="/sign-in">Back to sign-in</Link>
-    </main>
+    <StandalonePage>
+      <StandaloneHeading title={title}>{body}</StandaloneHeading>
+      <Button variant="outline" size="lg" className="press w-full" render={<Link href="/sign-in" />}>
+        Back to sign-in
+      </Button>
+    </StandalonePage>
   );
 }
 
@@ -28,15 +31,20 @@ export default async function InviteLanding({ params }: { params: Promise<{ toke
   if (invite === null) return <UnusableInvite {...NOT_VALID} />;
   if (invite.expiresAt <= new Date()) return <UnusableInvite {...EXPIRED} />;
   return (
-    <main>
-      <h1>Marshal Factory</h1>
-      <p>
-        You are invited as the GitHub account <strong data-testid="invited-login">{invite.login}</strong>. Sign in to GitHub as that account to join.
-      </p>
+    <StandalonePage>
+      <StandaloneHeading title="Join Marshal Factory">
+        You are invited as the GitHub account{" "}
+        <strong data-testid="invited-login" className="font-mono font-medium text-foreground">
+          {invite.login}
+        </strong>
+        . Sign in to GitHub as that account to join.
+      </StandaloneHeading>
       <form action={signInWithGitHub}>
         <input type="hidden" name="token" value={token} />
-        <button type="submit">Sign in with GitHub</button>
+        <Button type="submit" size="lg" className="press w-full">
+          Sign in with GitHub
+        </Button>
       </form>
-    </main>
+    </StandalonePage>
   );
 }

@@ -1,3 +1,5 @@
+import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
+import { Button } from "@/components/ui/button";
 import { returnPath } from "@/lib/return-path";
 import { signInWithGitHub } from "./actions";
 import { PasskeySignIn } from "./passkey-sign-in";
@@ -5,13 +7,18 @@ import { PasskeySignIn } from "./passkey-sign-in";
 export default async function SignIn({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
   const next = returnPath((await searchParams).next);
   return (
-    <main>
-      <h1>Marshal Factory</h1>
-      <form action={signInWithGitHub}>
-        {next && <input type="hidden" name="next" value={next} />}
-        <button type="submit">Sign in with GitHub</button>
-      </form>
-      <PasskeySignIn next={next} />
-    </main>
+    <StandalonePage>
+      <StandaloneHeading title="Sign in to Marshal Factory">Coding agents work your team&apos;s tickets in cloud sandboxes and hand back pull requests.</StandaloneHeading>
+      <div className="flex flex-col gap-2">
+        <form action={signInWithGitHub}>
+          {next && <input type="hidden" name="next" value={next} />}
+          <Button type="submit" size="lg" className="press w-full">
+            Sign in with GitHub
+          </Button>
+        </form>
+        <PasskeySignIn next={next} />
+      </div>
+      <p className="text-xs text-muted-foreground/72">Only the owner and invited members can sign in.</p>
+    </StandalonePage>
   );
 }

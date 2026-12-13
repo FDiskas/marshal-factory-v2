@@ -4,7 +4,7 @@ The Inbox lists the jobs that need a person, most urgent first: questions, PRs t
 
 ## Sub-features
 
-- `inbox-empty` shows `Inbox zero` and `Nothing needs you` when no job needs a person. Local.
+- `inbox-empty` shows `Inbox zero` and `Nothing needs you` under a small box-drawing tray when no job needs a person. Local.
 - `inbox-keys` moves a cursor with J and K (or the arrows), expands the active row with Enter, opens its job with a second Enter, and collapses with Esc. The footer shows the hints. Local.
 - `inbox-question` lists the factory's question with `Your answer` and `Send answer`. Local: every local job asks one after turn 1, because its PR cannot open.
 - `inbox-answer` starts a follow-up turn that resumes the agent's session. Local.

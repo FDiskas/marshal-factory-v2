@@ -22,7 +22,19 @@ function useFollowBottom(newest: string, following: boolean) {
     };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    // Following means staying pinned through any layout change, not only new rows: the working loader, an expanding row
+    // or a resized window. atBottom only turns false when the reader scrolls up, so a reader who left the bottom stays put.
+    const pin = () => {
+      if (follow.current && atBottom.current) window.scrollTo({ top: document.documentElement.scrollHeight });
+    };
+    const resized = new ResizeObserver(pin);
+    resized.observe(document.body);
+    window.addEventListener("resize", pin);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", pin);
+      resized.disconnect();
+    };
   }, []);
   useLayoutEffect(() => {
     if (follow.current && atBottom.current) window.scrollTo({ top: document.documentElement.scrollHeight });
