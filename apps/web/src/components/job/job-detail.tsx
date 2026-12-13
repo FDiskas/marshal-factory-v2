@@ -144,7 +144,7 @@ function workingText(view: JobView, status: FeedStatus): string | null {
 
 function Working({ view, status }: { view: JobView; status: FeedStatus }) {
   const text = workingText(view, status);
-  return <div role="status">{text ? <AsciiLoader label={text} className="ps-6.5 pt-1.5" /> : null}</div>;
+  return <div role="status" className="empty:absolute">{text ? <AsciiLoader label={text} className="ps-6.5 pt-1.5" /> : null}</div>;
 }
 
 const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
