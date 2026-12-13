@@ -24,11 +24,14 @@ test("a job that mixes priced, token-only and unmetered turns shows every part i
   expect(modelSpendText({ usd: null, tokens: unpricedTokens, unpricedTokens, unmeteredTurns: 1 }).text).toBe("4.1k tokens + 1 turn not metered");
 });
 
-test("compute is labeled as an estimate, and less than a cent reads <$0.01", () => {
-  expect(computeText(3600).text).toBe("~$0.16 compute");
-  expect(computeText(3600).title).toStartWith("Estimate:");
-  expect(computeText(29).text).toBe("<$0.01 compute");
-  expect(computeText(228).text, "$0.01 at the 0.158 rate").toBe("~$0.01 compute");
+test("compute is labeled as an estimate at the rate it was priced at, and less than a cent reads <$0.01", () => {
+  expect(computeText(3600, 0.158).text).toBe("~$0.16 compute");
+  expect(computeText(3600, 0.158).title).toStartWith("Estimate:");
+  expect(computeText(3600, 0.158).title).toContain("at up to $0.158/h");
+  expect(computeText(29, 0.158).text).toBe("<$0.01 compute");
+  expect(computeText(228, 0.158).text, "$0.01 at the 0.158 rate").toBe("~$0.01 compute");
+  expect(computeText(3600, 0.5).text, "an hour at the owner's $0.50 rate").toBe("~$0.50 compute");
+  expect(computeText(3600, 0).text, "a free sandbox costs nothing, not under a cent").toBe("$0.00 compute");
 });
 
 test("token counts read k up to 999.9k and roll over to M", () => {

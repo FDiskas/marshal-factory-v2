@@ -5,6 +5,7 @@ The owner connects a Slack app on `/setup/slack`: the page shows the app manifes
 ## Sub-features
 
 - `slack-checklist` lists `Connect Slack` as the last setup step with an `Optional` badge, not counted in the steps left, and marks it done once the connection is `connected`. Local.
+- `slack-saved-activity` records `Connect Slack` as one `source.saved` on `source:slack`, which names no credential, and `/activity` lists `octocat saved the connection to Slack`. Local.
 - `slack-manifest` shows the manifest in `[data-manifest]` with `/api/slack/commands`, `/api/slack/interactions` and `/account/link/slack/callback` under this factory's base URL, and `Download the manifest`. Local.
 - `slack-save` saves the four credentials sealed with state `connecting` and starts `connectSlack`. Local for the save. `connectSlack` is not registered locally (`result=not_started`), so the check runs it in-process against the saved row with `FakeSlack`.
 - `slack-connected` shows `[data-slack-state="connected"]` and the workspace name. Local.
@@ -18,7 +19,7 @@ The owner connects a Slack app on `/setup/slack`: the page shows the app manifes
 
 ## How to get to it (user POV)
 
-- Open `Setup` in the header, then `Connect Slack`, or go to `/setup/slack`.
+- Open `Setup` in the sidebar, then `Connect Slack`, or go to `/setup/slack`.
 - Fill `Bot User OAuth Token`, `Signing Secret`, `Client ID` and `Client Secret`, pick `Send notifications to`, and click `Connect Slack`.
 - Later, change `Send notifications to` and `Channel ID (for a channel)` under `Notifications` and click `Save destination`.
 

@@ -9,8 +9,8 @@ export function CheckList({ checks }: { checks: readonly EvidenceCheck[] }) {
     <ul className="flex flex-col gap-1.5" aria-label="Checks">
       {checks.map((check, i) => (
         <li key={`${check.name}-${i}`} data-check={check.name} data-passed={check.passed} className="flex flex-col gap-1">
-          <span className={`flex items-center gap-1.5 ${check.passed ? "" : "text-destructive"}`}>
-            {check.passed ? <CircleCheckIcon aria-hidden className="size-3.5 shrink-0 text-success" /> : <CircleXIcon aria-hidden className="size-3.5 shrink-0" />}
+          <span className={`flex items-center gap-1.5 ${check.passed ? "" : "text-destructive-foreground"}`}>
+            {check.passed ? <CircleCheckIcon aria-hidden className="size-3.5 shrink-0 text-success-foreground" /> : <CircleXIcon aria-hidden className="size-3.5 shrink-0" />}
             <span className="font-medium">{CHECK_NAME_LABELS[check.name]}</span>
             <span className="text-xs text-muted-foreground">
               {check.passed ? "passed" : check.exitCode === null ? "was stopped" : `exited ${check.exitCode}`} · {formatDuration(check.durationMs)}
@@ -47,7 +47,7 @@ export function ChecksPanel({ checks }: { checks: ChecksView | null }) {
       ) : (
         <>
           <p className="font-medium">{checksTitle(checks)}</p>
-          {checks.error ? <p className="text-pretty text-warning">{checks.error}</p> : <CheckList checks={checks.checks} />}
+          {checks.error ? <p className="text-pretty text-warning-foreground">{checks.error}</p> : <CheckList checks={checks.checks} />}
         </>
       )}
       <p className="text-xs text-muted-foreground">The factory runs these in a sandbox of their own. They do not block or allow a merge.</p>

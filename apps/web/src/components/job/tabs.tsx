@@ -2,7 +2,7 @@
 
 import { FileDiffIcon, FolderTreeIcon, HistoryIcon, ListIcon, type LucideIcon, TerminalIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsPanel, TabsList, TabsTab } from "@/components/ui/tabs";
 import { DiffTab } from "./diff";
 import { FilesTab } from "./files";
 import { JOB_TABS, type JobTab, jobTabOf } from "./job-tab";
@@ -29,30 +29,30 @@ interface JobTabsProps {
 export function JobTabs({ job, pr, tab, onTab, timeline, command, activity }: JobTabsProps) {
   return (
     <Tabs value={tab} onValueChange={(value) => onTab(jobTabOf(value))} className="gap-6">
-      <TabsList variant="line" className="w-full justify-start border-b pb-1">
+      <TabsList variant="underline" className="w-full justify-start border-b pb-1">
         {JOB_TABS.map((value) => {
           const { label, icon: Icon } = TAB[value];
           return (
-            <TabsTrigger key={value} value={value} className="flex-none px-2.5">
+            <TabsTab key={value} value={value} className="flex-none px-2.5">
               <Icon aria-hidden />
               <span className="sr-only sm:not-sr-only">{label}</span>
-            </TabsTrigger>
+            </TabsTab>
           );
         })}
       </TabsList>
-      <TabsContent value="timeline" keepMounted className="flex flex-col gap-8">
+      <TabsPanel value="timeline" keepMounted className="flex flex-col gap-8">
         {timeline}
-      </TabsContent>
-      <TabsContent value="diff">
+      </TabsPanel>
+      <TabsPanel value="diff">
         {tab === "diff" ? <DiffTab job={job} pr={pr} /> : null}
-      </TabsContent>
-      <TabsContent value="files">
+      </TabsPanel>
+      <TabsPanel value="files">
         {tab === "files" ? <FilesTab job={job} /> : null}
-      </TabsContent>
-      <TabsContent value="command" keepMounted>
+      </TabsPanel>
+      <TabsPanel value="command" keepMounted>
         {command}
-      </TabsContent>
-      <TabsContent value="activity">{activity}</TabsContent>
+      </TabsPanel>
+      <TabsPanel value="activity">{activity}</TabsPanel>
     </Tabs>
   );
 }

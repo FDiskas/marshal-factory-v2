@@ -13,7 +13,7 @@
 
 ## How to get to it (user POV)
 
-- Click `Jobs` in the header.
+- Click `Jobs` in the sidebar.
 - Pick filters and click `Apply`. `Clear` goes back to every job.
 - Click a title to open the job.
 
@@ -23,7 +23,7 @@ Preconditions:
 
 - Baseline from the README.
 
-- **Check.** `bun .claude/skills/verify/checks/jobs-list.ts` files two jobs, waits for the first to end turn 1, opens `Jobs` from the header, and reads `getByRole("table", { name: "Jobs" })`. It asserts the order, the repository, `Claude Code · Default`, a model spend and a `~$` compute on the first job's row (`tr[data-job="<id>"]`). It then picks `Stage` `Waiting`, then `Source` `GitHub` (`No jobs match`), opens a 2020 custom range, opens unreadable parameters, and clicks the first title. It saves `01-jobs.png`, `02-waiting.png` and `03-no-match.png`.
+- **Check.** `bun .claude/skills/verify/checks/jobs-list.ts` files two jobs, waits for the first to end turn 1, opens `Jobs` from the sidebar, and reads `getByRole("table", { name: "Jobs" })`. It asserts the order, the repository, `Claude Code · Default`, a model spend and a `~$` compute on the first job's row (`tr[data-job="<id>"]`). It then picks `Stage` `Waiting`, then `Source` `GitHub` (`No jobs match`), opens a 2020 custom range, opens unreadable parameters, and clicks the first title. It saves `01-jobs.png`, `02-waiting.png` and `03-no-match.png`.
 - **Retention check.** `bun .claude/skills/verify/checks/retention.ts` files a job, stops it, runs `retention` at now plus 8 days, and finds the row under `Stage` `Archived` with `failed` and `archived`, and not under `Failed`. After a run at now plus 100 days the row is gone from `/jobs`, and the job page shows the summary with `Turns` and `Spend`. The `/spend` totals for today and `spendSummary` at a fixed now are the same before and after. It saves `01-spend-before.png`, `02-jobs-archived.png`, `03-pruned-job.png` and `04-spend-after.png`.
 - **Proof.** `jobs.claimed_at` equals the `job.claimed` event's `created_at` at millisecond precision, and `db.sh rebuild-check` exits 0.
 

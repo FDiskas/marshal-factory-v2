@@ -20,12 +20,12 @@ import { NO_TEXT } from "../../jobs/refusals";
 import { FAILURE_TEXT, formatElapsed, outcomeText } from "../../live/format";
 
 const KIND: Record<InboxKind, { label: string; icon: LucideIcon; tone: string }> = {
-  question: { label: "Question", icon: MessageCircleQuestionIcon, tone: "text-warning" },
+  question: { label: "Question", icon: MessageCircleQuestionIcon, tone: "text-warning-foreground" },
   review: { label: "Review", icon: GitPullRequestIcon, tone: "text-foreground" },
-  failed: { label: "Failed", icon: CircleAlertIcon, tone: "text-destructive" },
-  revert_failed: { label: "Revert failed", icon: TriangleAlertIcon, tone: "text-destructive" },
+  failed: { label: "Failed", icon: CircleAlertIcon, tone: "text-destructive-foreground" },
+  revert_failed: { label: "Revert failed", icon: TriangleAlertIcon, tone: "text-destructive-foreground" },
   idle: { label: "Interrupted", icon: PauseIcon, tone: "text-muted-foreground" },
-  held_idle: { label: "Held and idle", icon: HandIcon, tone: "text-warning" },
+  held_idle: { label: "Held and idle", icon: HandIcon, tone: "text-warning-foreground" },
 };
 
 const isFailureCause = (cause: string | null): cause is FailureCause => (FAILURE_CAUSES as readonly string[]).includes(cause ?? "");
@@ -64,9 +64,9 @@ function Detail({ item }: { item: InboxItem }) {
       </p>
     );
   }
-  if (attention?.kind === "handover") return <p className="text-pretty text-warning">{attention.reason}</p>;
+  if (attention?.kind === "handover") return <p className="text-pretty text-warning-foreground">{attention.reason}</p>;
   if (attention?.kind === "would_merge") return <p className="text-pretty text-muted-foreground">Nothing blocks this merge. Autonomy is trial, so the factory waits for you.</p>;
-  if (attention?.kind === "revert_failed") return <p className="break-words text-pretty text-destructive">Main is red, and the revert failed: {attention.reason}</p>;
+  if (attention?.kind === "revert_failed") return <p className="break-words text-pretty text-destructive-foreground">Main is red, and the revert failed: {attention.reason}</p>;
   if (attention?.kind === "interrupted") return <p className="text-pretty text-muted-foreground">The turn was interrupted and nobody moved the job on. Send a message to continue.</p>;
   return null;
 }
@@ -82,11 +82,11 @@ function Dismiss({ item, offer }: { item: InboxItem; offer: JobActions["dismiss"
       <input type="hidden" name="item" value={offer} />
       <input type="hidden" name="requestId" value={requestId} />
       <Button type="submit" variant="ghost" size="sm" disabled={waiting} className="press text-muted-foreground">
-        {waiting ? <Spinner data-icon="inline-start" /> : <EyeOffIcon data-icon="inline-start" />}
+        {waiting ? <Spinner /> : <EyeOffIcon />}
         Dismiss
       </Button>
       {state.kind === "error" ? (
-        <p className="text-xs text-destructive" aria-live="polite">
+        <p className="text-xs text-destructive-foreground" aria-live="polite">
           {state.message}
         </p>
       ) : null}
@@ -120,7 +120,7 @@ function Message({ job, offer, label, placeholder, button }: { job: string; offe
         {offer !== true ? (
           <p className="text-xs text-muted-foreground">{NO_TEXT[offer.no]}</p>
         ) : state.kind === "error" ? (
-          <p className="text-xs text-destructive" aria-live="polite">
+          <p className="text-xs text-destructive-foreground" aria-live="polite">
             {state.message}
           </p>
         ) : state.kind === "recorded" ? (
@@ -129,7 +129,7 @@ function Message({ job, offer, label, placeholder, button }: { job: string; offe
           </p>
         ) : null}
         <Button type="submit" size="sm" variant="outline" disabled={!allowed || pending || text.trim() === ""} className="press ms-auto">
-          {pending ? <Spinner data-icon="inline-start" /> : <SendIcon data-icon="inline-start" />}
+          {pending ? <Spinner /> : <SendIcon />}
           {button}
         </Button>
       </div>
@@ -167,12 +167,12 @@ function Retry({ card, offer }: { card: BoardCard; offer: JobActions["retryJob"]
         {offer !== true ? (
           <p className="text-xs text-muted-foreground">{NO_TEXT[offer.no]}</p>
         ) : state.kind === "error" ? (
-          <p className="text-xs text-destructive" aria-live="polite">
+          <p className="text-xs text-destructive-foreground" aria-live="polite">
             {state.message}
           </p>
         ) : null}
         <Button type="submit" size="sm" disabled={offer !== true || waiting} className="press ms-auto">
-          {waiting ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
+          {waiting ? <Spinner /> : <RotateCcwIcon />}
           Retry job
         </Button>
       </div>

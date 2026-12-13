@@ -2,7 +2,7 @@ import { type HarnessSpec, isLiveLogin, isLoginProviderId, isOpenLoginState, log
 import type { ConnectionInfo, LoginRow } from "@factory/db";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardPanel, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { CredentialForm } from "./credential-form";
 import { startLogin } from "../../app/(dashboard)/connect/actions";
 import { DisconnectButton } from "./disconnect-button";
@@ -36,7 +36,7 @@ function SignIn({ provider, label, login, now }: { provider: LoginProviderId; la
         {note ? <span className="text-xs text-muted-foreground">{note}</span> : null}
       </div>
       {ended ? (
-        <p role="status" className="text-xs text-destructive">
+        <p role="status" className="text-xs text-destructive-foreground">
           {ended.state === "expired" ? "The last sign-in expired." : "The last sign-in failed."} {ended.error}
         </p>
       ) : null}
@@ -45,7 +45,7 @@ function SignIn({ provider, label, login, now }: { provider: LoginProviderId; la
 }
 
 function ConnectionState({ spec, connection }: { spec: HarnessSpec; connection: ConnectionInfo | null }) {
-  if (connection) return <Badge>Connected</Badge>;
+  if (connection) return <Badge variant="success">Connected</Badge>;
   return spec.serverKey ? <Badge variant="secondary">Server key</Badge> : <Badge variant="outline">Not connected</Badge>;
 }
 
@@ -60,7 +60,7 @@ export function ProviderCard({ spec, provider, connection, login, now }: { spec:
           <ConnectionState spec={spec} connection={connection} />
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      <CardPanel className="flex flex-col gap-4">
         {spec.serverKey ? (
           <p data-server-key className="text-sm text-muted-foreground">
             Without a connection, {spec.label} runs on the factory&apos;s server key through the model proxy, which meters every call.
@@ -74,7 +74,7 @@ export function ProviderCard({ spec, provider, connection, login, now }: { spec:
             A subscription is licensed to one person. Check {VENDOR[provider]}&apos;s terms before the team shares one login.
           </p>
         ) : null}
-      </CardContent>
+      </CardPanel>
       {connection ? (
         <CardFooter className="justify-end border-t py-3">
           <DisconnectButton provider={provider} label={spec.label} />

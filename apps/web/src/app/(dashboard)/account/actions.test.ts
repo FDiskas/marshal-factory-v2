@@ -1,6 +1,7 @@
 import { createDatabase, type Database, identitiesOf, linkIdentity, schema } from "@factory/db";
+import { eq } from "drizzle-orm";
 import { migrate } from "@factory/db/migrate";
-import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
+import { describeDb, freshDatabase, linkRequestId, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
 import { redirect } from "next/navigation";
 import type { LinkClient } from "../../../identity-links/link-flow";
@@ -79,9 +80,9 @@ describeDb("disconnecting a linked account", () => {
       { id: "user-1", name: "Octo", email: "octo@example.test", githubLogin: "octocat" },
       { id: "user-2", name: "Mona", email: "mona@example.test", githubLogin: "monalisa" },
     ]);
-    await linkIdentity(database.db, "user-1", { provider: "slack", externalId: "U1", workspaceId: "T1", displayName: "Octo" });
-    await linkIdentity(database.db, "user-1", { provider: "linear", externalId: "lin-1", workspaceId: "org-1", displayName: "Octo" });
-    await linkIdentity(database.db, "user-2", { provider: "slack", externalId: "U2", workspaceId: "T1", displayName: "Mona" });
+    await linkIdentity(database.db, "user-1", { provider: "slack", externalId: "U1", workspaceId: "T1", displayName: "Octo" }, linkRequestId());
+    await linkIdentity(database.db, "user-1", { provider: "linear", externalId: "lin-1", workspaceId: "org-1", displayName: "Octo" }, linkRequestId());
+    await linkIdentity(database.db, "user-2", { provider: "slack", externalId: "U2", workspaceId: "T1", displayName: "Mona" }, linkRequestId());
   });
   afterAll(async () => {
     await database?.end();
@@ -91,14 +92,21 @@ describeDb("disconnecting a linked account", () => {
 
   test("unlinks only the signed-in person's own account for that provider, and a signed-out request unlinks nothing", async () => {
     const providers = async (userId: string) => (await identitiesOf(database!.db, userId)).map((l) => l.provider);
-    expect((await thrownBy(disconnectIdentity(formOf({ provider: "slack" }))))?.digest).toStartWith("NEXT_REDIRECT;replace;/sign-in;");
+    const unlinked = async () =>
+      (await database!.db.select({ stream: schema.events.stream, payload: schema.events.payload }).from(schema.events).where(eq(schema.events.type, "identity.unlinked"))).map((e) => [e.stream, e.payload]);
+    const requestId = crypto.randomUUID();
+    expect((await thrownBy(disconnectIdentity(formOf({ provider: "slack", requestId }))))?.digest).toStartWith("NEXT_REDIRECT;replace;/sign-in;");
     expect(await providers("user-1")).toEqual(["linear", "slack"]);
 
     signedIn = true;
-    await disconnectIdentity(formOf({ provider: "slack", userId: "user-2" }));
+    await disconnectIdentity(formOf({ provider: "slack", userId: "user-2", requestId }));
     expect(await providers("user-1")).toEqual(["linear"]);
     expect(await providers("user-2")).toEqual(["slack"]);
-    expect(await thrownBy(disconnectIdentity(formOf({ provider: "github" }))), "only Slack and Linear links exist").not.toBeNull();
+    expect(await unlinked(), "one identity.unlinked on the person's own account stream").toEqual([["account:user-1", { by: "user:user-1", request_id: requestId, provider: "slack" }]]);
+    await disconnectIdentity(formOf({ provider: "slack", requestId }));
+    expect(await unlinked(), "a resubmit of the same form writes nothing more").toHaveLength(1);
+    expect(await thrownBy(disconnectIdentity(formOf({ provider: "github", requestId: crypto.randomUUID() }))), "only Slack and Linear links exist").not.toBeNull();
+    expect(await thrownBy(disconnectIdentity(formOf({ provider: "linear" }))), "a form with no request id unlinks nothing").not.toBeNull();
     expect(await providers("user-1")).toEqual(["linear"]);
   });
 });

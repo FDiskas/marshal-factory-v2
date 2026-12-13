@@ -127,7 +127,7 @@ export type SettledWindow = z.infer<typeof SettledWindow>;
 
 export const settledAwake = (windows: readonly AwakeWindow[]): readonly SettledWindow[] | null => (windows.every((w): w is SettledWindow => w.to !== null) ? windows : null);
 
-export const computeUsd = (seconds: number): number => (seconds / 3600) * SANDBOX_USD_PER_HOUR;
+export const computeUsd = (seconds: number, usdPerHour: number): number => (seconds / 3600) * usdPerHour;
 
 export interface JobSpend {
   model: ModelSpend;

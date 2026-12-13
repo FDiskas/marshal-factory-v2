@@ -1,16 +1,17 @@
-import { harnessLabel, modelLabel, SANDBOX_USD_PER_HOUR, type SpendLine, totalTokens } from "@factory/core";
-import { spendSummary } from "@factory/db";
+import { formatRate, harnessLabel, modelLabel, type SpendLine, totalTokens } from "@factory/core";
+import { loadSettings, spendSummary } from "@factory/db";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { PeriodFields } from "@/components/list-filters";
 import { ComputeCell, ModelPriceCell, TokensCell } from "@/components/spend-cells";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { computePrice, formatTokens, formatUsd } from "@/live/format";
 import { type SearchParams, spendViewOf } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +21,11 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
   await requirePrincipal();
   const now = new Date();
   const view = spendViewOf(await searchParams, now);
-  const summary = await spendSummary(db().db, view.period, now);
+  const [summary, { computeUsdPerHour }] = await Promise.all([spendSummary(db().db, view.period, now), loadSettings(db().db)]);
   const { total } = summary;
   return (
-    <main className="mx-auto flex max-w-5xl flex-col gap-6 px-4 py-8">
+    <Page title="Spend" width="5xl">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Spend</h1>
         <p className="text-sm text-muted-foreground">
           Model spend and the compute estimate by agent, model and repository, from {utcText(view.period.from)} to {utcText(new Date(Math.min(view.period.to.getTime(), now.getTime())))} UTC.
         </p>
@@ -40,8 +40,8 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         <Total label="Model spend" title="What the harnesses priced. Codex and Cursor report no price; their turns count in Tokens.">
           {total.model.usd === null ? "no price" : formatUsd(total.model.usd)}
         </Total>
-        <Total label="Compute estimate" title={`Up to $${SANDBOX_USD_PER_HOUR.toFixed(3)} an hour while a sandbox is awake. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`}>
-          {total.computeSeconds > 0 ? computePrice(total.computeSeconds) : "none"}
+        <Total label="Compute estimate" title={`Up to ${formatRate(computeUsdPerHour)} while a sandbox is awake, the compute rate on the Settings page. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`}>
+          {total.computeSeconds > 0 ? computePrice(total.computeSeconds, computeUsdPerHour) : "none"}
         </Total>
         <Total label="Tokens">{total.model.tokens === null ? "none" : formatTokens(totalTokens(total.model.tokens))}</Total>
         <Total label="Turns" title="Turns that ran and ended in the period. Not metered turns reported neither a price nor tokens.">
@@ -59,19 +59,19 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         </Link>
         .
       </p>
-    </main>
+    </Page>
   );
 }
 
 function Total({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return (
-    <Card size="sm" title={title}>
+    <Card title={title}>
       <CardHeader>
         <CardDescription>{label}</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardPanel>
         <p className="text-xl font-semibold tabular-nums">{children}</p>
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }
@@ -84,7 +84,7 @@ function Breakdown({ title, rows }: { title: string; rows: { key: string; name: 
           <h2>{title}</h2>
         </CardTitle>
       </CardHeader>
-      <CardContent>
+      <CardPanel>
         {rows.length === 0 ? (
           <p className="text-sm text-muted-foreground">Nothing ran in this period.</p>
         ) : (
@@ -113,7 +113,7 @@ function Breakdown({ title, rows }: { title: string; rows: { key: string; name: 
             </TableBody>
           </Table>
         )}
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }

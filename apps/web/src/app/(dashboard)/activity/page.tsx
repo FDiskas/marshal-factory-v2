@@ -4,10 +4,11 @@ import Link from "next/link";
 import { ActivityList } from "@/components/activity/activity-list";
 import { ActivityLive } from "@/components/activity/activity-live";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
-import { buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +25,8 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const page = await listActivity(db().db, { before, limit: PAGE });
   const names = await resolveActors(db().db, page.actors);
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Activity">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Activity</h1>
         <p className="text-sm text-muted-foreground">Who did what, newest first, across every job.</p>
       </header>
       {before === undefined ? <ActivityLive newest={Number(page.entries[0]?.key ?? 0)} /> : null}
@@ -46,11 +46,11 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         </ActorNamesProvider>
       )}
       {page.next !== null ? (
-        <Link href={`/activity?before=${page.next}`} className={buttonVariants({ variant: "ghost", size: "sm", className: "self-center" })}>
-          <ChevronDownIcon data-icon="inline-start" />
+        <Button variant="ghost" size="sm" className="self-center" render={<Link href={`/activity?before=${page.next}`} />}>
+          <ChevronDownIcon />
           Older
-        </Link>
+        </Button>
       ) : null}
-    </main>
+    </Page>
   );
 }

@@ -1,6 +1,6 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/db/migrations/001_event_log.sql@21ce196
-import type { ActorId, Autonomy, ControlReason, SlackKind, SlackMessageState, BaseSnapshotBuildId, ConnectedSource, ConnectionMethod, CredentialSource, HarnessId, JobId, LoginProviderId, LoginState, ProviderId, ChecksAtHead, DecisionRow, EvidenceSummary, ItemKey, LoopRounds, MergeMethod, MergeTrigger, ProvisionHash, Readable, Recipe, RecipeHash, RepoFullName, RetryRow, SandboxGroupId, SeatState, SandboxId, SnapshotId, Source, Stage, TurnId, TurnKind, TurnOutcome, TurnState, WarmKey, WarmSnapshotBuildId, WatchEnd } from "@factory/core";
-import { CONNECTED_SOURCES, HARNESS_IDS, SEAT_STATES } from "@factory/core";
+import type { ActorId, Autonomy, ControlReason, SlackKind, SlackMessageState, BaseSnapshotBuildId, ConnectedSource, ConnectionMethod, CredentialSource, HarnessFrom, HarnessId, JobId, LoginProviderId, LoginState, ProviderId, ChecksAtHead, DecisionRow, EvidenceSummary, ItemKey, LoopRounds, MergeMethod, MergeTrigger, ProvisionHash, Readable, Recipe, RecipeHash, RepoFullName, RetryRow, SandboxGroupId, SeatState, SandboxId, SnapshotId, Source, Stage, TurnId, TurnKind, TurnOutcome, TurnState, WarmKey, WarmSnapshotBuildId, WatchEnd } from "@factory/core";
+import { CONNECTED_SOURCES, HARNESS_FROM, HARNESS_IDS, SANDBOX_USD_PER_HOUR, SEAT_STATES } from "@factory/core";
 import { CLOCK_TYPES, HUMAN_TYPES } from "@factory/events";
 import { sql } from "drizzle-orm";
 import type { QuestionRow } from "./question";
@@ -13,6 +13,7 @@ export const CLOCK_TYPE_LIST = sql.raw(CLOCK_TYPES.map((type) => `'${type}'`).jo
 
 const SEAT_STATE_LIST = sql.raw(SEAT_STATES.map((state) => `'${state}'`).join(", "));
 const HARNESS_LIST = sql.raw(HARNESS_IDS.map((harness) => `'${harness}'`).join(", "));
+const HARNESS_FROM_LIST = sql.raw(HARNESS_FROM.map((from) => `'${from}'`).join(", "));
 
 /** A transaction id. Text in TypeScript, so no precision is lost past 2^53. */
 const xid8 = customType<{ data: string; driverData: string }>({ dataType: () => "xid8" });
@@ -72,6 +73,7 @@ export const settings = pgTable(
     defaultHarness: text("default_harness").$type<HarnessId>().notNull(),
     defaultModel: text("default_model"),
     maxRunning: integer("max_running").notNull(),
+    computeUsdPerHour: doublePrecision("compute_usd_per_hour").notNull().default(SANDBOX_USD_PER_HOUR),
     updatedBy: text("updated_by").$type<ActorId>(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -79,6 +81,7 @@ export const settings = pgTable(
     check("settings_one_row", sql`${t.id} = 'workspace'`),
     check("settings_default_harness", sql`${t.defaultHarness} in (${HARNESS_LIST})`),
     check("settings_max_running", sql`${t.maxRunning} > 0`),
+    check("settings_compute_rate", sql`${t.computeUsdPerHour} >= 0`),
   ],
 );
 
@@ -164,10 +167,11 @@ export const jobs = pgTable(
     driverActiveAt: timestamp("driver_active_at", { withTimezone: true }),
     harness: text("harness").$type<HarnessId>().notNull().default("claude"),
     model: text("model"),
+    harnessFrom: text("harness_from").$type<HarnessFrom>(),
     claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
   },
-  (t) => [index("jobs_claimed").on(t.claimedAt.desc().nullsFirst(), t.id.desc().nullsFirst())],
+  (t) => [index("jobs_claimed").on(t.claimedAt.desc().nullsFirst(), t.id.desc().nullsFirst()), check("jobs_harness_from", sql`${t.harnessFrom} in (${HARNESS_FROM_LIST})`)],
 );
 
 export const merges = pgTable(

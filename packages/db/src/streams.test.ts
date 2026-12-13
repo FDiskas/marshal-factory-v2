@@ -1,6 +1,6 @@
 import { AttemptNumber, jobId } from "@factory/core";
 import { expect, test } from "bun:test";
-import { attemptStream, InvalidStream, memberStream, parseStream, SETTINGS_STREAM } from "./streams";
+import { accountStream, attemptStream, InvalidStream, memberStream, parseStream, SETTINGS_STREAM, sourceStream } from "./streams";
 
 test("a member stream names one lowercase GitHub login and no job", () => {
   expect(parseStream(memberStream("mona-lisa"))).toEqual({ kind: "member", login: "mona-lisa" });
@@ -15,4 +15,10 @@ test("an attempt stream splits on its last #, since a GitHub job id has one of i
 test("the settings stream is the one workspace stream and names no job", () => {
   expect(parseStream(SETTINGS_STREAM)).toEqual({ kind: "settings" });
   for (const stream of ["settings:", "settings:other"]) expect(() => parseStream(stream)).toThrow(InvalidStream);
+});
+
+test("an account stream names one user id, and a source stream one connected source", () => {
+  expect(parseStream(accountStream("Xy_9-a"))).toEqual({ kind: "account", userId: "Xy_9-a" });
+  expect(parseStream(sourceStream("linear"))).toEqual({ kind: "source", source: "linear" });
+  for (const stream of ["account:", "account:a:b", "source:github", "source:"]) expect(() => parseStream(stream)).toThrow(InvalidStream);
 });

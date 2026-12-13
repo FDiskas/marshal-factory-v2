@@ -2,31 +2,12 @@
 
 import { BOARD_COLUMNS } from "@factory/core";
 import { LayoutGroup, MotionConfig } from "motion/react";
-import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
-import type { FeedStatus } from "../../live/use-event-source";
 import { useNow } from "../../live/use-now";
 import { Column } from "./column";
 
-const DOT: Record<FeedStatus, { text: string; tone: string }> = {
-  live: { text: "Live", tone: "bg-success" },
-  connecting: { text: "Connecting", tone: "bg-warning animate-pulse" },
-  reconnecting: { text: "Connecting", tone: "bg-warning animate-pulse" },
-  signed_out: { text: "Off", tone: "bg-muted-foreground/40" },
-};
-
-export function LiveDot({ status }: { status: FeedStatus }) {
-  const dot = DOT[status];
-  return (
-    <span data-board-status={status} className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-      <span aria-hidden className={cn("size-1.5 rounded-full transition-colors", dot.tone)} />
-      {dot.text}
-    </span>
-  );
-}
-
 export function Board() {
-  const { cards, movedAt, status, readAt } = useBoard();
+  const { cards, movedAt, readAt } = useBoard();
   const now = useNow() ?? readAt;
   const columns = BOARD_COLUMNS.filter((stage) => stage !== "failed" || cards.some((card) => card.stage === "failed"));
   return (
@@ -43,9 +24,6 @@ export function Board() {
           </div>
         </LayoutGroup>
       </MotionConfig>
-      <footer className="flex justify-end">
-        <LiveDot status={status} />
-      </footer>
     </section>
   );
 }

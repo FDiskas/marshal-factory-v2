@@ -10,6 +10,7 @@ import {
   LOGIN_PROVIDER_IDS,
   offersModel,
   PROVIDER_IDS,
+  resolveHarness,
   setupTokenHint,
   legacySandboxCredential,
   sandboxCredential,
@@ -80,6 +81,35 @@ describe("a job's harness and model", () => {
     expect(harnessLine({ harness: "codex", model: "gpt-6.2-sol" })).toBe("Codex · GPT-6.2 Sol");
     expect(harnessLine({ harness: "grok", model: null })).toBe("Grok Build · Default");
     expect(harnessLine({ harness: "claude", model: "claude-next" }), "a model the list does not know shows its id").toBe("Claude Code · claude-next");
+  });
+});
+
+describe("resolveHarness", () => {
+  const picked = { harness: "claude", model: "claude-opus-5-5" } as const;
+  const repo = { harness: "codex", model: "gpt-6.2-sol" } as const;
+  const workspace = { harness: "grok", model: null } as const;
+  const layers = (p: typeof picked | null, r: typeof repo | null) =>
+    [
+      { from: "picked", value: p },
+      { from: "repo", value: r },
+      { from: "workspace", value: workspace },
+    ] as const;
+
+  test("the first layer that names a harness wins with its own model and says where it came from", () => {
+    expect(resolveHarness(layers(picked, repo))).toEqual({ ...picked, from: "picked" });
+    expect(resolveHarness(layers(null, repo))).toEqual({ ...repo, from: "repo" });
+    expect(resolveHarness(layers(null, null))).toEqual({ ...workspace, from: "workspace" });
+  });
+
+  test("a choice with no model takes it from the first lower layer on the same harness, else the harness default", () => {
+    const label = (harness: "codex" | "claude") => [{ from: "label", value: { harness } }, ...layers(null, repo)] as const;
+    expect(resolveHarness(label("codex"))).toEqual({ harness: "codex", model: "gpt-6.2-sol", from: "label" });
+    expect(resolveHarness(label("claude"))).toEqual({ harness: "claude", model: null, from: "label" });
+  });
+
+  test("no layer that names a harness means Claude Code on its default model, from the factory default", () => {
+    expect(resolveHarness([{ from: "repo", value: null }])).toEqual({ harness: "claude", model: null, from: "default" });
+    expect(resolveHarness([])).toEqual({ harness: "claude", model: null, from: "default" });
   });
 });
 

@@ -1,5 +1,6 @@
 import { listRepos, recentDeliveries, sourceConfig } from "@factory/db";
 import { LinearCheckAgain, LinearForm } from "@/components/setup/linear-form";
+import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
 import { authConfig } from "../../../../auth";
 import { requireCan } from "../../../../principal";
@@ -9,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 const STATE = {
   connecting: { label: "Checking", variant: "outline" },
-  connected: { label: "Connected", variant: "default" },
+  connected: { label: "Connected", variant: "success" },
   failed: { label: "Failed", variant: "destructive" },
 } as const;
 
@@ -21,20 +22,22 @@ export default async function LinearSetup() {
   const base = authConfig(process.env).baseURL;
   const state = info ? STATE[info.state] : null;
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page
+      parent={{ href: "/setup", label: "Setup" }}
+      title="Linear"
+      actions={
+        state ? (
+          <Badge variant={state.variant} data-linear-state={info?.state}>
+            {state.label}
+          </Badge>
+        ) : (
+          <Badge variant="outline" data-linear-state="none">
+            Not connected
+          </Badge>
+        )
+      }
+    >
       <header className="flex flex-col gap-1">
-        <div className="flex items-center gap-2">
-          <h1 className="text-xl font-semibold tracking-tight">Linear</h1>
-          {state ? (
-            <Badge variant={state.variant} data-linear-state={info?.state}>
-              {state.label}
-            </Badge>
-          ) : (
-            <Badge variant="outline" data-linear-state="none">
-              Not connected
-            </Badge>
-          )}
-        </div>
         <p className="text-sm text-muted-foreground">
           Add the <code>factory</code> label to an unstarted Linear issue to file it as a job. The factory comments on the issue, moves it through the team's states as the job goes, and reads answers from comments. Remove the label or cancel
           the issue to stop the job.
@@ -46,12 +49,12 @@ export default async function LinearSetup() {
         </p>
       ) : null}
       {info?.state === "connected" && info.detail ? (
-        <p role="alert" className="text-sm text-destructive" data-linear-warning>
+        <p role="alert" className="text-sm text-destructive-foreground" data-linear-warning>
           {sentence(info.detail)}
         </p>
       ) : null}
       {info?.state === "failed" ? (
-        <p role="alert" className="text-sm text-destructive" data-linear-failure>
+        <p role="alert" className="text-sm text-destructive-foreground" data-linear-failure>
           {sentence(info.detail ?? "The last check failed")} Paste a working key and save, or fix it in Linear and check again.
         </p>
       ) : null}
@@ -83,6 +86,6 @@ export default async function LinearSetup() {
           </ul>
         )}
       </section>
-    </main>
+    </Page>
   );
 }

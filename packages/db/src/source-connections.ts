@@ -1,9 +1,13 @@
 import { type ActorId, type ConnectedSource, RepoFullName } from "@factory/core";
+import { sourceSaved } from "@factory/events";
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import type { Queryable } from "./pool";
+import type { Queryable, Tx } from "./pool";
+import { streamHead } from "./read";
 import { type SourceConnectionState, sourceConnections } from "./schema";
 import { needsReseal, type SealingKeys, seal, unseal } from "./sealed";
+import { insertEvents } from "./store";
+import { sourceStream } from "./streams";
 
 const id = z.string().min(1).max(200);
 const NotifyTarget = z.discriminatedUnion("kind", [z.strictObject({ kind: z.literal("owner_dm") }), z.strictObject({ kind: z.literal("channel"), id })]);
@@ -99,6 +103,17 @@ export async function saveSourceCandidate<S extends ConnectedSource>(db: Queryab
     .returning({ updatedAt: sourceConnections.updatedAt });
   if (!saved) throw new Error(`the ${source} connection was not written`);
   return saved;
+}
+
+/**
+ * Records the owner's save of a source's credentials, before the transaction writes them. False for a request id already
+ * recorded: the caller then writes nothing, so a resubmitted older form cannot bring back the credentials it carried.
+ */
+export async function recordSourceSaved(tx: Tx, source: ConnectedSource, by: ActorId, requestId: string): Promise<boolean> {
+  const stream = sourceStream(source);
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${stream}, 0))`);
+  const [appended] = await insertEvents(tx, stream, [{ type: sourceSaved, source: "web", payload: { by, request_id: requestId }, idempotencyKey: `source.saved:${source}:${requestId}` }], { expectedVersion: await streamHead(tx, stream) });
+  return appended?.inserted === true;
 }
 
 export interface SourceConnectionInfo<S extends ConnectedSource> {

@@ -7,13 +7,14 @@ import { LocalTime } from "@/components/local-time";
 import { ComputeCell, ModelPriceCell, TokensCell } from "@/components/spend-cells";
 import { StageBadge } from "@/components/stage-badge";
 import { Badge } from "@/components/ui/badge";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { jobsViewOf, type SearchParams } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -34,9 +35,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     return query ? `/jobs?${query}` : "/jobs";
   };
   return (
-    <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-8">
+    <Page title="Jobs" width="6xl">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Jobs</h1>
         <p className="text-sm text-muted-foreground">Every job, newest claim first. The period filters on each job&apos;s last activity: its last stage move or turn.</p>
       </header>
       <form action="/jobs" aria-label="Filters" className="flex flex-wrap items-end gap-3">
@@ -90,9 +90,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           <Button type="submit" size="sm">
             Apply
           </Button>
-          <Link href="/jobs" className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Button variant="ghost" size="sm" render={<Link href="/jobs" />}>
             Clear
-          </Link>
+          </Button>
         </div>
       </form>
       {page.rows.length === 0 ? (
@@ -148,17 +148,17 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       )}
       <nav aria-label="Pages" className="flex justify-center gap-2">
         {view.after !== null ? (
-          <Link href={pageHref(null)} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <Button variant="ghost" size="sm" render={<Link href={pageHref(null)} />}>
             Newest
-          </Link>
+          </Button>
         ) : null}
         {page.next !== null ? (
-          <Link href={pageHref(cursorText(page.next))} className={buttonVariants({ variant: "ghost", size: "sm" })}>
-            <ChevronDownIcon data-icon="inline-start" />
+          <Button variant="ghost" size="sm" render={<Link href={pageHref(cursorText(page.next))} />}>
+            <ChevronDownIcon />
             Older
-          </Link>
+          </Button>
         ) : null}
       </nav>
-    </main>
+    </Page>
   );
 }

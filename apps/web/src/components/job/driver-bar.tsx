@@ -8,8 +8,8 @@ import { LocalTime } from "@/components/local-time";
 import { useMe } from "@/components/me";
 import {
   AlertDialog,
-  AlertDialogCancel,
-  AlertDialogContent,
+  AlertDialogClose,
+  AlertDialogPopup,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
@@ -51,7 +51,7 @@ function useDriverForm(action: typeof takeOver) {
 
 function FormError({ state }: { state: DriverFormState }) {
   return state.kind === "error" ? (
-    <p className="text-xs text-destructive" aria-live="polite">
+    <p className="text-xs text-destructive-foreground" aria-live="polite">
       {state.message}
     </p>
   ) : null;
@@ -66,7 +66,7 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
       <input type="hidden" name="requestId" value={requestId} />
     </>
   );
-  const icon = waiting ? <Spinner data-icon="inline-start" /> : <HandIcon data-icon="inline-start" />;
+  const icon = waiting ? <Spinner /> : <HandIcon />;
   if (offer === "force" && holder) {
     return (
       <div className="flex flex-col items-end gap-1">
@@ -75,7 +75,7 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
             {icon}
             Take over
           </AlertDialogTrigger>
-          <AlertDialogContent>
+          <AlertDialogPopup>
             <AlertDialogHeader>
               <AlertDialogTitle>
                 Take the job from <Who actor={holder.by} className="" />?
@@ -87,13 +87,13 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
             <form action={formAction}>
               {fields}
               <AlertDialogFooter>
-                <AlertDialogCancel>Keep their hold</AlertDialogCancel>
+                <AlertDialogClose render={<Button variant="outline" />}>Keep their hold</AlertDialogClose>
                 <Button type="submit" disabled={waiting} className="press">
                   Take over
                 </Button>
               </AlertDialogFooter>
             </form>
-          </AlertDialogContent>
+          </AlertDialogPopup>
         </AlertDialog>
         <FormError state={state} />
       </div>
@@ -119,10 +119,10 @@ export function HandBackButton({ job, acts, holder, forced }: { job: string; act
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
         <AlertDialogTrigger render={<Button size="sm" disabled={waiting} className="press" />}>
-          {waiting ? <Spinner data-icon="inline-start" /> : <UndoDotIcon data-icon="inline-start" />}
+          {waiting ? <Spinner /> : <UndoDotIcon />}
           Hand back
         </AlertDialogTrigger>
-        <AlertDialogContent>
+        <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>{forced ? <>Hand back <Who actor={holder} className="" />&rsquo;s hold?</> : "Hand the job back to the factory?"}</AlertDialogTitle>
             <AlertDialogDescription>The factory picks the job up from its current stage. A red head gets its fix round, and an allowed merge runs.</AlertDialogDescription>
@@ -147,13 +147,13 @@ export function HandBackButton({ job, acts, holder, forced }: { job: string; act
               </div>
             ) : null}
             <AlertDialogFooter>
-              <AlertDialogCancel>Keep driving</AlertDialogCancel>
+              <AlertDialogClose render={<Button variant="outline" />}>Keep driving</AlertDialogClose>
               <Button type="submit" disabled={waiting} className="press">
                 Hand back
               </Button>
             </AlertDialogFooter>
           </form>
-        </AlertDialogContent>
+        </AlertDialogPopup>
       </AlertDialog>
       <FormError state={state} />
     </div>
@@ -194,7 +194,7 @@ export function DriverBar({ job, view }: { job: string; view: JobView }) {
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 gap-2">
-          <HandIcon aria-hidden className={cn("mt-0.5 size-4 shrink-0", mine ? "text-foreground" : "text-warning")} />
+          <HandIcon aria-hidden className={cn("mt-0.5 size-4 shrink-0", mine ? "text-foreground" : "text-warning-foreground")} />
           <div className="flex min-w-0 flex-col gap-0.5">
             <p className="font-medium text-pretty">
               Taken over by {mine ? "you" : <Who actor={holder.by} />}. The factory starts nothing on its own.

@@ -14,7 +14,7 @@ The Inbox lists the jobs that need a person, most urgent first: questions, PRs t
 
 ## How to get to it (user POV)
 
-- Choose `Inbox` or `Activity` in the header.
+- Choose `Inbox` or `Activity` in the sidebar.
 - Choose the `Activity` tab on a job page for that job's entries.
 
 ## Driving it with Playwright

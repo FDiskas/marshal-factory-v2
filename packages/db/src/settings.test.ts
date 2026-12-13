@@ -49,7 +49,7 @@ describeDb("workspace settings on Postgres", () => {
   });
 
   test("a save writes the row and one settings.changed naming only what changed", async () => {
-    const next: WorkspaceSettings = { defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: 3 };
+    const next: WorkspaceSettings = { ...DEFAULT_SETTINGS, defaultHarness: "codex", defaultModel: "gpt-6.2-sol" };
     const requestId = randomUUID();
     expect(await changeSettings(pg.db, { next, by: OWNER, requestId })).toBe("changed");
     expect(await loadSettings(pg.db)).toEqual(next);
@@ -79,7 +79,7 @@ describeDb("workspace settings on Postgres", () => {
   });
 
   test("a model the harness does not offer is refused before anything is written", async () => {
-    await expect(changeSettings(pg.db, { next: { defaultHarness: "claude", defaultModel: "gpt-6.2-sol", maxRunning: 3 }, by: OWNER, requestId: randomUUID() })).rejects.toThrow();
+    await expect(changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, defaultModel: "gpt-6.2-sol" }, by: OWNER, requestId: randomUUID() })).rejects.toThrow();
     expect(await facts()).toEqual([]);
   });
 
@@ -87,5 +87,19 @@ describeDb("workspace settings on Postgres", () => {
     await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, maxRunning: 1 }, by: OWNER, requestId: randomUUID() });
     const [entry] = (await listActivity(pg.db, { limit: 1 })).entries;
     expect(entry).toMatchObject({ subject: { kind: "settings" }, action: "changed_settings", actor: OWNER, detail: "Max running jobs: 3 → 1" });
+  });
+
+  test("a new compute rate is stored and logged with its old and new price", async () => {
+    const requestId = randomUUID();
+    expect(await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, computeUsdPerHour: 0.2 }, by: OWNER, requestId })).toBe("changed");
+    expect((await loadSettings(pg.db)).computeUsdPerHour).toBe(0.2);
+    expect((await facts()).map((f) => f.payload)).toEqual([{ by: OWNER, request_id: requestId, changes: { compute_usd_per_hour: { from: DEFAULT_SETTINGS.computeUsdPerHour, to: 0.2 } } }]);
+    const [entry] = (await listActivity(pg.db, { limit: 1 })).entries;
+    expect(entry).toMatchObject({ action: "changed_settings", detail: "Compute rate: $0.158/h → $0.200/h" });
+  });
+
+  test("a negative compute rate is refused before anything is written", async () => {
+    await expect(changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, computeUsdPerHour: -1 }, by: OWNER, requestId: randomUUID() })).rejects.toThrow();
+    expect(await facts()).toEqual([]);
   });
 });

@@ -1,9 +1,10 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter } from "@/components/ui/card";
-import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Card, CardPanel, CardFooter } from "@/components/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -12,12 +13,20 @@ import { checkLinearAgain, type LinearFormState, saveLinear } from "../../app/(d
 const STATUS: Partial<Record<LinearFormState["kind"], string>> = { checking: "Saved. Checking the key with Linear; reload in a few seconds.", saved: "Saved." };
 
 export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved: boolean; repos: readonly string[]; defaultRepo: string | null; oauthClientId: string | null }) {
-  const [state, action, pending] = useActionState(saveLinear, { kind: "idle" });
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [state, action, pending] = useActionState(async (previous: LinearFormState, form: FormData) => {
+    try {
+      return await saveLinear(previous, form);
+    } finally {
+      setRequestId(crypto.randomUUID());
+    }
+  }, { kind: "idle" });
   return (
     <Card>
       <form action={action} aria-label="Linear connection" className="flex flex-col gap-6">
-        <CardContent>
-          <FieldGroup>
+        <CardPanel>
+          <input type="hidden" name="requestId" value={requestId} />
+          <div className="flex w-full flex-col gap-5">
             <Field>
               <FieldLabel htmlFor="apiKey">API key</FieldLabel>
               <Input id="apiKey" name="apiKey" type="password" autoComplete="off" required={!saved} placeholder={saved ? "Stored. Paste a new key to replace it." : "lin_api_…"} />
@@ -45,18 +54,18 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
                 <Input id="oauthClientSecret" name="oauthClientSecret" type="password" autoComplete="off" placeholder={saved ? "Stored when set. Paste to replace it." : ""} />
               </Field>
             </div>
-            <FieldDescription>Optional. A Linear OAuth app lets members link their Linear account on their account page, so their actions show their name.</FieldDescription>
-          </FieldGroup>
-        </CardContent>
+            <p className="text-muted-foreground text-xs">Optional. A Linear OAuth app lets members link their Linear account on their account page, so their actions show their name.</p>
+          </div>
+        </CardPanel>
         <CardFooter className="justify-end gap-3">
-          {state.kind === "error" ? <FieldError className="mr-auto">{state.message}</FieldError> : null}
+          {state.kind === "error" ? <FormError className="mr-auto">{state.message}</FormError> : null}
           {STATUS[state.kind] ? (
             <span role="status" className="text-sm text-muted-foreground">
               {STATUS[state.kind]}
             </span>
           ) : null}
           <Button type="submit" disabled={pending}>
-            {pending ? <Spinner data-icon="inline-start" /> : null}
+            {pending ? <Spinner /> : null}
             {saved ? "Save" : "Connect Linear"}
           </Button>
         </CardFooter>
@@ -70,10 +79,10 @@ export function LinearCheckAgain() {
   return (
     <form action={action} aria-label="Check the Linear connection again" className="flex items-center gap-3">
       <Button type="submit" variant="outline" size="sm" disabled={pending}>
-        {pending ? <Spinner data-icon="inline-start" /> : null}
+        {pending ? <Spinner /> : null}
         Check again
       </Button>
-      {state.kind === "error" ? <FieldError>{state.message}</FieldError> : null}
+      {state.kind === "error" ? <FormError>{state.message}</FormError> : null}
       {state.kind === "checking" ? (
         <span role="status" className="text-sm text-muted-foreground">
           Checking the key with Linear; reload in a few seconds.

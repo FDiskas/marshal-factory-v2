@@ -33,7 +33,7 @@ const { saveSettings } = await import("./actions");
 
 const formOf = (fields: Record<string, string>) => {
   const form = new FormData();
-  for (const [name, value] of Object.entries({ requestId: randomUUID(), defaultHarness: "claude", defaultModel: "", maxRunning: "3", ...fields })) form.set(name, value);
+  for (const [name, value] of Object.entries({ requestId: randomUUID(), defaultHarness: "claude", defaultModel: "", maxRunning: "3", computeUsdPerHour: "0.158", ...fields })) form.set(name, value);
   return form;
 };
 
@@ -57,9 +57,9 @@ describeDb("the Settings page's action", () => {
   });
 
   test("the owner's save asks for change_settings, writes the row, and records one change", async () => {
-    expect(await saveSettings({ kind: "idle" }, formOf({ defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: "5" }))).toEqual({ kind: "saved" });
+    expect(await saveSettings({ kind: "idle" }, formOf({ defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: "5", computeUsdPerHour: "0.25" }))).toEqual({ kind: "saved" });
     expect(asked).toEqual(["change_settings"]);
-    expect(await loadSettings(database!.db)).toEqual({ defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: 5 });
+    expect(await loadSettings(database!.db)).toEqual({ defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: 5, computeUsdPerHour: 0.25 });
     expect(await facts()).toHaveLength(1);
   });
 
@@ -77,6 +77,8 @@ describeDb("the Settings page's action", () => {
     [{ maxRunning: "-2" }, "At least one job must be able to run."],
     [{ maxRunning: "lots" }, "Enter a whole number of jobs."],
     [{ defaultHarness: "gemini" }, "Pick a harness."],
+    [{ computeUsdPerHour: "" }, "Enter a price in dollars an hour."],
+    [{ computeUsdPerHour: "-0.1" }, "The compute rate cannot be negative."],
   ])("refuses %p with a reason and writes nothing", async (fields, message) => {
     expect(await saveSettings({ kind: "idle" }, formOf(fields))).toEqual({ kind: "error", message });
     expect(await loadSettings(database!.db)).toEqual(DEFAULT_SETTINGS);

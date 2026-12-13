@@ -5,6 +5,7 @@ import { LoginPoller } from "@/components/connect/login-panel";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
 import { noticeOf } from "./result";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -17,9 +18,8 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
   const logins = new Map(loginRows.map((row) => [row.provider, row]));
   const now = new Date();
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Connect">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Connect</h1>
         <p className="text-sm text-muted-foreground">The harnesses a job can run on. Keys are sealed when saved and never shown again.</p>
       </header>
       {notice ? (
@@ -33,6 +33,6 @@ export default async function ConnectPage({ searchParams }: { searchParams: Prom
           <ProviderCard key={id} spec={HARNESSES[id]} provider={id} connection={connections.get(id) ?? null} login={isLoginProviderId(id) ? (logins.get(id) ?? null) : null} now={now} />
         ))}
       </div>
-    </main>
+    </Page>
   );
 }

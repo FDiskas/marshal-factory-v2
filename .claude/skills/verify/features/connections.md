@@ -12,7 +12,7 @@ The Connect page lists the harnesses a job can run on and lets the owner save an
 
 ## How to get to it (user POV)
 
-- Choose `Connect` in the header.
+- Choose `Connect` in the sidebar.
 
 ## Driving it with Playwright
 

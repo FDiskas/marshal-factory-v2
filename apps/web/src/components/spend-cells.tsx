@@ -1,6 +1,9 @@
+"use client";
+
 import { type ModelSpend, totalTokens, type TurnTokens } from "@factory/core";
 import { TableCell } from "@/components/ui/table";
 import { computePrice, computeText, formatTokens, formatUsd, modelSpendText, tokensTitle } from "../live/format";
+import { useComputeRate } from "./compute-rate";
 
 const NONE = <span className="text-muted-foreground">-</span>;
 
@@ -18,9 +21,10 @@ export function ModelPriceCell({ model }: { model: ModelSpend }) {
 }
 
 export function ComputeCell({ seconds }: { seconds: number }) {
+  const usdPerHour = useComputeRate();
   return (
-    <TableCell className="text-right tabular-nums" title={seconds > 0 ? (computeText(seconds).title ?? undefined) : undefined}>
-      {seconds > 0 ? computePrice(seconds) : NONE}
+    <TableCell className="text-right tabular-nums" title={seconds > 0 ? (computeText(seconds, usdPerHour).title ?? undefined) : undefined}>
+      {seconds > 0 ? computePrice(seconds, usdPerHour) : NONE}
     </TableCell>
   );
 }

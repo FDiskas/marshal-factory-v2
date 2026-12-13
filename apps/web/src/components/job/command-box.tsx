@@ -39,13 +39,13 @@ function PhaseBadge({ phase }: { phase: CommandPhase }) {
     case "ended":
       switch (phase.outcome) {
         case "ok":
-          return <span className={cn(pill, "bg-success/15 text-success")}>Exit 0</span>;
+          return <span className={cn(pill, "bg-success/15 text-success-foreground")}>Exit 0</span>;
         case "exit_nonzero":
-          return <span className={cn(pill, "bg-destructive/10 text-destructive")}>Exit {phase.exitCode ?? "?"}</span>;
+          return <span className={cn(pill, "bg-destructive/10 text-destructive-foreground")}>Exit {phase.exitCode ?? "?"}</span>;
         case "timeout":
-          return <span className={cn(pill, "bg-warning/15 text-warning")}>Timed out</span>;
+          return <span className={cn(pill, "bg-warning/15 text-warning-foreground")}>Timed out</span>;
         case "lost":
-          return <span className={cn(pill, "bg-warning/15 text-warning")}>Lost</span>;
+          return <span className={cn(pill, "bg-warning/15 text-warning-foreground")}>Lost</span>;
         case "refused":
           return <span className={cn(pill, "bg-muted text-muted-foreground")}>Refused</span>;
       }
@@ -98,7 +98,7 @@ function Output({ run, newest }: { run: CommandRun; newest: boolean }) {
           <span className="text-muted-foreground">{run.phase.kind === "requested" ? "Waiting for the sandbox." : "No output yet."}</span>
         ) : (
           run.output.map((chunk) => (
-            <span key={chunk.seq} className={chunk.stream === "err" ? "text-destructive" : undefined}>
+            <span key={chunk.seq} className={chunk.stream === "err" ? "text-destructive-foreground" : undefined}>
               {chunk.text}
             </span>
           ))
@@ -187,14 +187,14 @@ export function CommandBoxView({ job, view, offer, state, pending, action, reque
             className="min-h-9 font-mono md:text-sm"
           />
           <Button type="submit" size="sm" disabled={blocked || text.trim() === ""} className="press h-9">
-            {waiting ? <Spinner data-icon="inline-start" /> : <CornerDownLeftIcon data-icon="inline-start" />}
+            {waiting ? <Spinner /> : <CornerDownLeftIcon />}
             Run
           </Button>
         </div>
         {offer !== true ? (
           <p className="text-xs text-pretty text-muted-foreground">{commandNoText(offer, offer.by ? driver : null)}</p>
         ) : state.kind === "error" ? (
-          <p className="text-xs text-destructive" aria-live="polite">
+          <p className="text-xs text-destructive-foreground" aria-live="polite">
             {state.message}
           </p>
         ) : (

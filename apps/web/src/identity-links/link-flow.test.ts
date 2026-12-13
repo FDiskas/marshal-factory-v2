@@ -2,7 +2,7 @@ import { actorOf, type ConnectedSource } from "@factory/core";
 import { createDatabase, type Database, identitiesOf, linkIdentity, principalOfExternal, saveSourceConnection, schema, sealingKeysFrom } from "@factory/db";
 import { eq, sql } from "drizzle-orm";
 import { migrate } from "@factory/db/migrate";
-import { describeDb, FakeIdentityProvider, freshDatabase, type TestDatabase } from "@factory/testing";
+import { describeDb, FakeIdentityProvider, freshDatabase, linkRequestId, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { finishLink, type LinkDeps, linkClient, startLink } from "./link-flow";
 import { linkRows } from "./link-rows";
@@ -158,7 +158,7 @@ describeDb("linking a Slack or Linear account", () => {
   });
 
   test("a connection that cannot be read makes only its own row unavailable", async () => {
-    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U-OCTO", workspaceId: "T1", displayName: "Octo Cat" });
+    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U-OCTO", workspaceId: "T1", displayName: "Octo Cat" }, linkRequestId());
     await pg.db.update(schema.sourceConnections).set({ config: sql`'{"teamId": 5}'::jsonb` }).where(eq(schema.sourceConnections.source, "slack"));
     try {
       expect(await linkRows(pg.db, "owner1")).toEqual([
@@ -171,7 +171,7 @@ describeDb("linking a Slack or Linear account", () => {
   });
 
   test("a link proved in another workspace than the connected one shows as such and acts as no one", async () => {
-    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U-OCTO", workspaceId: "T-BEFORE", displayName: "Octo Cat" });
+    await linkIdentity(pg.db, "owner1", { provider: "slack", externalId: "U-OCTO", workspaceId: "T-BEFORE", displayName: "Octo Cat" }, linkRequestId());
     expect((await linkRows(pg.db, "owner1")).find((row) => row.provider === "slack")).toEqual({ provider: "slack", connection: "linkable", link: { displayName: "Octo Cat", inConnectedWorkspace: false } });
     expect(await principalOfExternal(pg.db, "slack", "U-OCTO", "T1")).toBeNull();
     fake.signInAs("slack", { userId: "U-OCTO", workspaceId: "T1", name: "Octo Cat" });

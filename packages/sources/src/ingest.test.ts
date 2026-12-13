@@ -31,6 +31,7 @@ function recordingTasks(): TaskStarter & { keys: string[] } {
 const repo = RepoFullName.parse("acme/web");
 const unregistered = RepoFullName.parse("acme/unknown");
 const disabled = RepoFullName.parse("acme/archived");
+const api = RepoFullName.parse("acme/api");
 const OWNER_GITHUB_ID = 583231;
 const alice = { id: 101, login: "alice" };
 
@@ -38,12 +39,13 @@ describeDb("ingest a GitHub issue", () => {
   let database: TestDatabase;
   let pg: Database;
   const github = new FakeGitHub();
-  for (const r of [repo, unregistered, disabled]) github.installations.set(r, 1);
+  for (const r of [repo, unregistered, disabled, api]) github.installations.set(r, 1);
 
   beforeAll(async () => {
     database = await freshDatabase({ setup: migrate });
     pg = createDatabase(database.url, 4);
     await seedRepo(pg.db, repo);
+    await seedRepo(pg.db, api);
     await pg.db.insert(schema.repos).values({ fullName: disabled, enabled: false });
     await pg.db.insert(schema.users).values({ id: "owner1", name: "Octo Cat", email: "octocat@example.test", githubLogin: "octocat" });
     await pg.db.insert(schema.accounts).values({ id: "acc1", userId: "owner1", providerId: "github", accountId: String(OWNER_GITHUB_ID) });
@@ -134,6 +136,50 @@ describeDb("ingest a GitHub issue", () => {
     expect(await jobOf(event.ref)).toBeUndefined();
   });
 
+  test("an agent: label runs the job on that harness, with the workspace's model when the workspace runs the same harness", async () => {
+    github.seedIssue(repo, 130, { labels: ["factory", "Agent:Codex"] });
+    const event = labeled(repo, 130, "write");
+    const settings = { ...DEFAULT_SETTINGS, maxRunning: 1_000, defaultHarness: "codex", defaultModel: "gpt-6.2-sol" } as const;
+    expect(await ingest({ ...deps(), settings }, event)).toMatchObject({ kind: "claimed" });
+    expect(await jobOf(event.ref)).toMatchObject({ repo, harness: "codex", model: "gpt-6.2-sol", harnessFrom: "label" });
+  });
+
+  test("a model: label its agent: does not offer is refused with a note that names both, edited on a repeat, and no job", async () => {
+    github.seedIssue(repo, 131, { labels: ["factory", "agent:claude", "model:gpt-6.2-sol"] });
+    const event = labeled(repo, 131, "write");
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "bad_label" });
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "bad_label" });
+    expect(commentsOn(131)).toEqual([expect.objectContaining({ type: "Bot", body: expect.stringContaining("Claude Code does not offer model:gpt-6.2-sol.") })]);
+    expect(await jobOf(event.ref)).toBeUndefined();
+  });
+
+  test("a label's text quoted in a refusal mentions no one", async () => {
+    github.seedIssue(repo, 134, { labels: ["factory", "agent:@acme/everyone"] });
+    const event = labeled(repo, 134, "write");
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "bad_label" });
+    const [refusal] = commentsOn(134);
+    expect(refusal?.body).toContain("agent:@​acme/everyone");
+    expect(refusal?.body).not.toContain("@acme");
+  });
+
+  test("a repo: label files the issue's job in another enabled repo when the filer may write to both", async () => {
+    github.seedIssue(repo, 132, { labels: ["factory", "repo:api"] });
+    github.setRole(api, alice.login, "write");
+    const event = labeled(repo, 132, "write");
+    expect(await ingest(deps(), event)).toEqual({ kind: "claimed", job: jobIdOf(event.ref) });
+    expect(await jobOf(event.ref)).toMatchObject({ repo: api });
+  });
+
+  test("a repo: label routing to a repo the filer may not write to is refused, naming both repos", async () => {
+    const triager = { id: 303, login: "router" };
+    github.seedIssue(repo, 133, { labels: ["factory", "repo:acme/api"] });
+    github.setRole(api, triager.login, "read");
+    const event = labeled(repo, 133, "write", triager);
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "not_permitted" });
+    expect(commentsOn(133)).toEqual([expect.objectContaining({ body: expect.stringContaining(`Only people with write access to ${repo} and ${api}`) })]);
+    expect(await jobOf(event.ref)).toBeUndefined();
+  });
+
   test.each([
     ["unlabeled", { labels: ["bug"] }, 107],
     ["closed", { state: "closed" as const }, 108],
@@ -154,17 +200,17 @@ describeDb("ingest a GitHub issue", () => {
   ];
 
   /** A job filed from issue `number`, its first turn running. */
-  async function running(number: number) {
+  async function running(number: number, jobRepo: RepoFullName = repo) {
     github.seedIssue(repo, number);
-    const claimed = await claimJob(pg.db, { source: "github", externalId: `${repo}#${number}`, task: "Fix it", repo, claimedBy: githubActor(alice.id, alice.login), harness: "claude", model: null }, 1_000);
+    const claimed = await claimJob(pg.db, { source: "github", externalId: `${repo}#${number}`, task: "Fix it", repo: jobRepo, claimedBy: githubActor(alice.id, alice.login), harness: "claude", model: null }, 1_000);
     const turn = claimed.turn!;
     for (const fact of started) expect(await recordTurnFact(pg.db, await loadTurnProgress(pg.db, turn), fact)).toBe("recorded");
     return { job: claimed.job, turn, ref: { source: "github", repo, number } as const };
   }
 
   /** A job waiting on the agent's question "Which name?" with options max_items and limit. */
-  async function waiting(number: number) {
-    const r = await running(number);
+  async function waiting(number: number, jobRepo: RepoFullName = repo) {
+    const r = await running(number, jobRepo);
     const report = { kind: "event", seq: 1, event: { type: "stage.reported", payload: { stage: "waiting", summary: "two fit", question: { text: "Which name?", options: ["max_items", "limit"] } } } } satisfies ParsedLine;
     const askedAt = await pg.db.transaction(async (tx) => {
       const [row] = await appendTurnLines(tx, { job: r.job, turn: r.turn }, [report]);
@@ -242,6 +288,17 @@ describeDb("ingest a GitHub issue", () => {
     github.setRole(repo, triager.login, "triage");
     expect(await ingest(deps(), reply(w.ref, "1", new Date(w.askedAt.getTime() + 60_000), triager))).toEqual({ kind: "dropped", why: "not_permitted" });
     expect(await answers(w.job)).toEqual([]);
+  });
+
+  test("a reply on a job a repo: label routed elsewhere needs write on that repo too", async () => {
+    const w = await waiting(215, api);
+    const bob = { id: 404, login: "bob" };
+    github.setRole(repo, bob.login, "write");
+    github.setRole(api, bob.login, "read");
+    const event = reply(w.ref, "1", new Date(w.askedAt.getTime() + 60_000), bob);
+    expect(await ingest(deps(), event)).toEqual({ kind: "dropped", why: "not_permitted" });
+    github.setRole(api, bob.login, "write");
+    expect(await ingest(deps(), event)).toMatchObject({ kind: "intent", job: w.job, state: { ok: true } });
   });
 
   test("a reply written before the question was asked is dropped", async () => {

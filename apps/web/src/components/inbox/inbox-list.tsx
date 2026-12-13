@@ -3,13 +3,12 @@
 import { inboxOf } from "@factory/core";
 import { InboxIcon } from "lucide-react";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
-import { LiveDot } from "@/components/board/board";
 import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { InboxRow } from "./inbox-row";
 
 export function InboxList() {
-  const { cards, status, readAt } = useBoard();
+  const { cards, readAt } = useBoard();
   const now = useNow();
   const at = new Date(now ?? readAt);
   const items = inboxOf(cards, at);
@@ -32,9 +31,6 @@ export function InboxList() {
           ))}
         </ol>
       )}
-      <footer className="flex justify-end">
-        <LiveDot status={status} />
-      </footer>
     </section>
   );
 }

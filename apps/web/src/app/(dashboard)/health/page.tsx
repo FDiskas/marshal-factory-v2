@@ -2,15 +2,16 @@ import { can, type FailureStreak, HARNESSES, type HealthLevel, type HealthReadin
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardAction, CardPanel, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { healthReadings } from "../../../health-readings";
 import { requirePrincipal } from "../../../principal";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
-const LEVEL: Record<HealthLevel, { label: string; variant: "secondary" | "outline" | "destructive" }> = {
-  ok: { label: "OK", variant: "secondary" },
-  warn: { label: "Warning", variant: "outline" },
+const LEVEL: Record<HealthLevel, { label: string; variant: "success" | "warning" | "destructive" }> = {
+  ok: { label: "OK", variant: "success" },
+  warn: { label: "Warning", variant: "warning" },
   error: { label: "Problem", variant: "destructive" },
 };
 
@@ -52,11 +53,11 @@ function Section({ id, title, description, health, fix, children }: { id: Health
           <Badge variant={LEVEL[health.level].variant}>{LEVEL[health.level].label}</Badge>
         </CardAction>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardPanel className="flex flex-col gap-3">
         {health.reasons.length > 0 ? (
           <ul className="flex flex-col gap-1" data-reasons>
             {health.reasons.map((reason) => (
-              <li key={reason} className={health.level === "error" ? "text-destructive" : undefined}>
+              <li key={reason} className={health.level === "error" ? "text-destructive-foreground" : undefined}>
                 {reason}
               </li>
             ))}
@@ -64,7 +65,7 @@ function Section({ id, title, description, health, fix, children }: { id: Health
         ) : null}
         {children}
         {fix}
-      </CardContent>
+      </CardPanel>
     </Card>
   );
 }
@@ -205,9 +206,8 @@ export default async function HealthPage() {
   const overall = worstLevel(Object.values(health).map((section) => section.level));
   const fix = (href: string, label: string) => (owner ? <FixLink href={href}>{label}</FixLink> : null);
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Health">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Health</h1>
         <p className="text-sm text-muted-foreground" data-overall={overall}>
           {overall === "ok" ? "Everything the factory needs is working." : "Some parts need attention. Each section says why."}
         </p>
@@ -227,6 +227,6 @@ export default async function HealthPage() {
       <Section id="snapshots" title="Snapshots" description="The base image every sandbox starts from, and each repo's warm snapshot." health={health.snapshots} fix={fix("/repos", "Open Repositories")}>
         <Snapshots r={r} />
       </Section>
-    </main>
+    </Page>
   );
 }

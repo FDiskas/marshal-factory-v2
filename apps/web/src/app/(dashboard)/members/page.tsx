@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { authConfig } from "../../../auth";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
+import { Page } from "@/components/shell/page";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ const DateOnly = ({ at }: { at: Date }) => <time dateTime={at.toISOString()}>{at
 
 const STATE = {
   invited: { label: "Invited", variant: "outline" },
-  active: { label: "Member", variant: "default" },
+  active: { label: "Member", variant: "secondary" },
   removed: { label: "Removed", variant: "secondary" },
 } as const;
 
@@ -23,9 +24,8 @@ export default async function MembersPage() {
   const owner = authConfig(process.env).ownerLogin?.trim();
   const now = new Date();
   return (
-    <main className="mx-auto flex max-w-3xl flex-col gap-6 px-4 py-8">
+    <Page title="Members">
       <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold tracking-tight">Members</h1>
         <p className="text-sm text-muted-foreground">
           Invite a teammate by GitHub login. They sign in with GitHub through the link, once, within seven days. Members file, answer, steer, take over and merge; only the owner changes settings and members.
         </p>
@@ -48,7 +48,7 @@ export default async function MembersPage() {
             <tr data-login={owner.toLowerCase()} data-state="owner">
               <td className="py-2.5 pr-3 font-medium">{owner}</td>
               <td className="py-2.5 pr-3">
-                <Badge>Owner</Badge>
+                <Badge variant="secondary">Owner</Badge>
               </td>
               <td className="hidden py-2.5 pr-3 text-muted-foreground sm:table-cell">Set by {OWNER_LOGIN_SETTING}</td>
               <td className="hidden sm:table-cell" />
@@ -76,6 +76,6 @@ export default async function MembersPage() {
         </tbody>
       </table>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">No one is invited yet.</p> : null}
-    </main>
+    </Page>
   );
 }

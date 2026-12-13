@@ -1,6 +1,6 @@
 "use client";
 
-import { harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, parseCursor } from "@factory/core";
+import { HARNESS_FROM_TEXT, harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, parseCursor } from "@factory/core";
 import { ChevronUpIcon, GitPullRequestIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useTransition } from "react";
 import { JobActivity } from "@/components/activity/job-activity";
@@ -33,7 +33,7 @@ function TurnStatus({ turn, repo }: { turn: TurnSummary | null; repo: string | n
   if (!turn) return null;
   const live = !isTerminalTurn(turn.state);
   return (
-    <span className={cn("flex items-center gap-1.5", turn.state === "failed" && "text-destructive")}>
+    <span className={cn("flex items-center gap-1.5", turn.state === "failed" && "text-destructive-foreground")}>
       {live ? <Spinner className="size-3" /> : null}
       {STATE_TEXT[turn.state]}
       {turn.outcome && turn.outcome !== "done" ? <span className="text-muted-foreground">({outcomeText(turn.outcome, repo)})</span> : null}
@@ -66,6 +66,7 @@ function Header({ job, view, status, readAt }: { job: string; view: JobView; sta
         <Spend model={total} computeSeconds={jobComputeSeconds(view, now)} suffix={view.attempt > 1 && total.usd !== null ? " in total" : undefined} />
         <span className="font-medium text-foreground" data-credential={turn?.credential ?? undefined}>
           {harnessLine(view.harness)}
+          {view.harnessFrom ? ` · ${HARNESS_FROM_TEXT[view.harnessFrom]}` : null}
           {turn?.credential ? ` · ${CREDENTIAL_TEXT[turn.credential]}` : null}
         </span>
         {view.repo ? (
@@ -99,7 +100,7 @@ function ShowEarlier({ loadOlder }: { loadOlder: () => Promise<void> }) {
   const [pending, startTransition] = useTransition();
   return (
     <Button type="button" variant="ghost" size="sm" disabled={pending} className="press self-center" onClick={() => startTransition(loadOlder)}>
-      {pending ? <Spinner data-icon="inline-start" /> : <ChevronUpIcon data-icon="inline-start" />}
+      {pending ? <Spinner /> : <ChevronUpIcon />}
       Show earlier
     </Button>
   );

@@ -2,7 +2,7 @@ import { actorOf, AttemptNumber, DEFAULT_SETTINGS, type JobId, jobIdOf, linearAc
 import { claimJob, createDatabase, type Database, linkIdentity, readStream, schema, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { moveStageNow, retryFailedJob } from "@factory/db/testing";
-import { describeDb, FakeLinear, type FakeLinearUser, freshDatabase, type TestDatabase } from "@factory/testing";
+import { describeDb, FakeLinear, type FakeLinearUser, freshDatabase, linkRequestId, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { and, eq } from "drizzle-orm";
 import { admits } from "../admits";
@@ -43,7 +43,7 @@ describeDb("ingest a Linear issue", () => {
     await pg.db.insert(schema.users).values({ id: "owner1", name: "Octo Cat", email: "octocat@example.test", githubLogin: "octocat" });
     await pg.db.insert(schema.accounts).values({ id: "acc1", userId: "owner1", providerId: "github", accountId: "583231" });
     await pg.db.insert(schema.ownerBinding).values({ githubId: "583231", githubLogin: "octocat" });
-    await linkIdentity(pg.db, "owner1", { provider: "linear", externalId: owner.id, workspaceId: linear.organization.id, displayName: owner.name });
+    await linkIdentity(pg.db, "owner1", { provider: "linear", externalId: owner.id, workspaceId: linear.organization.id, displayName: owner.name }, linkRequestId());
   });
   afterAll(async () => {
     await pg?.end();
@@ -107,14 +107,35 @@ describeDb("ingest a Linear issue", () => {
     expect(await ingest(deps(null), event)).toMatchObject({ kind: "refused", reason: "no_repo" });
     expect(commentsOn(issue.id)).toEqual([expect.stringContaining("could not tell which repository this issue belongs to")]);
     expect(linear.writes().map((w) => w.operation), "the repeat edits the refusal under the same id").toEqual(expect.arrayContaining(["CommentCreate", "CommentUpdate"]));
-    const unknown = labeledBy(alice, { repo: "acme/nowhere" });
+    const unknown = labeledBy(alice, { repo: "nowhere" });
     expect(await ingest(deps(web), unknown.event), "a label never falls back to the default repo").toMatchObject({ kind: "refused", reason: "no_repo" });
     expect(await jobOf(issue.id)).toBeUndefined();
   });
 
-  test("a label naming a disabled repo is refused as unavailable", async () => {
-    const { event } = labeledBy(alice, { repo: "archived" });
-    expect(await ingest(deps(), event)).toMatchObject({ kind: "refused", reason: "repo_unavailable" });
+  test("a label naming a disabled repo, or a full name the factory does not have, is refused as unavailable and named", async () => {
+    expect(await ingest(deps(), labeledBy(alice, { repo: "archived" }).event)).toMatchObject({ kind: "refused", reason: "repo_unavailable" });
+    const { issue, event } = labeledBy(alice, { repo: "acme/nowhere" });
+    expect(await ingest(deps(web), event)).toMatchObject({ kind: "refused", reason: "repo_unavailable" });
+    expect(commentsOn(issue.id)).toEqual([expect.stringContaining("The factory does not work on acme/nowhere.")]);
+  });
+
+  test("a flat repo: label routes like a Repository group label, and an Agent group label picks the harness", async () => {
+    const flat = labeledBy(alice, { labels: ["repo:API"] });
+    expect(await ingest(deps(web), flat.event)).toMatchObject({ kind: "claimed" });
+    expect(await jobOf(flat.issue.id)).toMatchObject({ repo: api, harnessFrom: "workspace" });
+
+    const issue = linear.seedIssue({ repo: "acme/api" });
+    issue.labelIds.push(linear.labelNamed("codex", "Agent").id, linear.labelNamed("gpt-6.2-astra", "Model").id);
+    const event = delivered(linear.issueDelivery(issue.id, "update", alice, linear.label(issue.id, "factory", alice).updatedFrom));
+    expect(await ingest(deps(web), event)).toMatchObject({ kind: "claimed" });
+    expect(await jobOf(issue.id)).toMatchObject({ repo: api, harness: "codex", model: "gpt-6.2-astra", harnessFrom: "label" });
+  });
+
+  test("a group label and a flat label naming different repos conflict, and the refusal says which", async () => {
+    const { issue, event } = labeledBy(alice, { labels: ["repo:web"], repo: "api" });
+    expect(await ingest(deps(web), event)).toMatchObject({ kind: "refused", reason: "bad_label" });
+    expect(commentsOn(issue.id)).toEqual([expect.stringContaining("Conflicting labels: repo:web, repo:api. Keep one.")]);
+    expect(await jobOf(issue.id)).toBeUndefined();
   });
 
   test("a guest, a deactivated user and an app cannot file; the refusal says so in Linear's words", async () => {

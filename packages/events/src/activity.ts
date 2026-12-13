@@ -29,6 +29,9 @@ export const ACTIVITY_ACTIONS = [
   "disabled_repo",
   "saved_secret",
   "removed_secret",
+  "linked_account",
+  "unlinked_account",
+  "saved_source",
 ] as const;
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 
@@ -54,6 +57,7 @@ type PayloadOf<T extends StoredEvent["type"]> = Extract<StoredEvent, { type: T }
 export const DETAIL_MAX = 200;
 const ONE = 1 as AttemptNumber;
 const CONTROL_ACTION = { steer: "steered", interrupt: "interrupted", stop: "stopped" } as const satisfies Record<PayloadOf<"control.requested">["kind"], ActivityAction>;
+const PROVIDER_LABEL = { linear: "Linear", slack: "Slack" } as const satisfies Record<PayloadOf<"identity.linked">["provider"], string>;
 const DRIVER_ACTION = { take_over: "took_over", hand_back: "handed_back", force: "forced_hand_back" } as const satisfies Record<PayloadOf<"driver.changed">["how"], ActivityAction>;
 
 export const ACTIVITY = {
@@ -76,6 +80,9 @@ export const ACTIVITY = {
   "repo.enabled_changed": (p) => ({ actor: p.by, action: p.enabled ? "enabled_repo" : "disabled_repo", attempt: null, detail: "" }),
   "repo.secret_saved": (p) => ({ actor: p.by, action: "saved_secret", attempt: null, detail: p.name }),
   "repo.secret_removed": (p) => ({ actor: p.by, action: "removed_secret", attempt: null, detail: p.name }),
+  "identity.linked": (p) => ({ actor: p.by, action: "linked_account", attempt: null, detail: `${PROVIDER_LABEL[p.provider]} · ${p.display_name}` }),
+  "identity.unlinked": (p) => ({ actor: p.by, action: "unlinked_account", attempt: null, detail: PROVIDER_LABEL[p.provider] }),
+  "source.saved": (p) => ({ actor: p.by, action: "saved_source", attempt: null, detail: "" }),
 } satisfies { [T in StoredEvent["type"]]?: (payload: PayloadOf<T>, source: string) => Described | null };
 
 export type HumanType = keyof typeof ACTIVITY;

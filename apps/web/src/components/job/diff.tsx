@@ -3,15 +3,15 @@
 import type { DiffFile, DiffView } from "@factory/driver/lens";
 import { ChevronRightIcon, FileDiffIcon } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
 import { lensUrl, useLensRead, useRefresh } from "../../lens/client";
 import { isLoading, LensSkeleton, type PrLink, ProblemNotice, ReadAt, RefreshButton, onScreen, Untrusted } from "./lens-view";
 
 const STATUS: Record<DiffFile["status"], { letter: string; label: string; className: string }> = {
-  added: { letter: "A", label: "added", className: "text-success" },
-  modified: { letter: "M", label: "modified", className: "text-warning" },
-  deleted: { letter: "D", label: "deleted", className: "text-destructive" },
+  added: { letter: "A", label: "added", className: "text-success-foreground" },
+  modified: { letter: "M", label: "modified", className: "text-warning-foreground" },
+  deleted: { letter: "D", label: "deleted", className: "text-destructive-foreground" },
 };
 
 const LINE: Record<"add" | "del" | "ctx", { sign: string; className: string }> = {
@@ -51,7 +51,7 @@ function Hunk({ hunk }: { hunk: DiffFile["hunks"][number] }) {
         <div key={i} className={cn("flex", LINE[line.kind].className)}>
           <span className="w-10 shrink-0 pr-2 text-right text-muted-foreground/60 select-none">{line.old ?? ""}</span>
           <span className="w-10 shrink-0 pr-2 text-right text-muted-foreground/60 select-none">{line.new ?? ""}</span>
-          <span className={cn("w-4 shrink-0 select-none", line.kind === "add" && "text-success", line.kind === "del" && "text-destructive")}>{LINE[line.kind].sign}</span>
+          <span className={cn("w-4 shrink-0 select-none", line.kind === "add" && "text-success-foreground", line.kind === "del" && "text-destructive-foreground")}>{LINE[line.kind].sign}</span>
           <span className="pr-4 whitespace-pre">{line.text}</span>
         </div>
       ))}
@@ -77,10 +77,10 @@ function FileCard({ file }: { file: DiffFile }) {
           </Badge>
         ))}
         <span className="shrink-0 font-mono tabular-nums">
-          <span className="text-success">+{file.additions}</span> <span className="text-destructive">-{file.deletions}</span>
+          <span className="text-success-foreground">+{file.additions}</span> <span className="text-destructive-foreground">-{file.deletions}</span>
         </span>
       </CollapsibleTrigger>
-      <CollapsibleContent>
+      <CollapsiblePanel>
         <div className="overflow-x-auto border-t font-mono text-xs leading-5">
           {file.notices.map((notice, i) => (
             <p key={i} className="border-b px-3 py-2 font-sans text-muted-foreground last:border-b-0">
@@ -92,7 +92,7 @@ function FileCard({ file }: { file: DiffFile }) {
           ))}
           {silent ? <p className="px-3 py-2 font-sans text-muted-foreground">{file.binary ? "Binary file, not shown." : "No text changes to show."}</p> : null}
         </div>
-      </CollapsibleContent>
+      </CollapsiblePanel>
     </Collapsible>
   );
 }
@@ -106,7 +106,7 @@ function Summary({ view }: { view: DiffView }) {
         {view.files.length + view.omitted} {view.files.length + view.omitted === 1 ? "file" : "files"} changed
       </span>
       <span className="font-mono tabular-nums">
-        <span className="text-success">+{additions}</span> <span className="text-destructive">-{deletions}</span>
+        <span className="text-success-foreground">+{additions}</span> <span className="text-destructive-foreground">-{deletions}</span>
       </span>
       <span>
         against base <span className="font-mono">{view.base.slice(0, 7)}</span>

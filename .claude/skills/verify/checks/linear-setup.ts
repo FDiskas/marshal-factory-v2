@@ -27,7 +27,7 @@ async function settle(until: string) {
 }
 async function remainingCountsOnlyRequiredSteps() {
   const remaining = Number(await page.locator("[data-setup-remaining]").getAttribute("data-setup-remaining"));
-  const required = await page.locator('li[data-state="todo"]:not([data-step="linear"])').count();
+  const required = await page.locator('li[data-state="todo"]:not([data-optional])').count();
   return remaining === required;
 }
 async function save(fields: { apiKey?: string; defaultRepo?: string }) {
@@ -107,6 +107,14 @@ try {
   expect((await page.locator('[data-step="linear"]').getAttribute("data-state")) === "done", "the setup step is done once Linear is connected");
   expect(await remainingCountsOnlyRequiredSteps(), "the steps left still count only the required steps");
   await owner.capture("06-setup-linear-done", "main");
+
+  const savedFacts = await rows("select payload->>'by' from events where stream = 'source:linear' and type = 'source.saved' order by stream_version");
+  expect(savedFacts.split("\n").length === 4, "each of the four key saves is one source.saved on source:linear", { savedFacts });
+  expect((await rows("select count(*) from events where stream = 'source:linear' and payload::text like '%lin_api%'")) === "0", "no source.saved names the key");
+  await page.goto("/activity");
+  const activity = (await page.getByRole("list", { name: "Activity" }).innerText()).split("\n");
+  expect(activity.some((row) => row.startsWith("octocat saved the connection to Linear")), "/activity shows octocat saved the connection to Linear");
+  await owner.capture("07-activity-linear-saved", "main");
 
   if (failures.length) throw new Error(failures.join("\n"));
   console.log(JSON.stringify({ ok: true, evidence: owner.evidence }));

@@ -4,14 +4,14 @@ Software Factory V2 runs coding agents on your team's tickets and turns each tic
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ski043/marshal-factory-v2)
 
-The agents are Claude Code, Codex, Cursor, and Grok Build. Jobs come from the dashboard form. [prd.md](prd.md) describes the product and what is out of scope. [docs/architecture.md](docs/architecture.md) describes how it is built.
+The agents are Claude Code, Codex, Cursor, and Grok Build. Jobs come from the dashboard form, from GitHub and Linear issues, and from Slack. [prd.md](prd.md) describes the product and what is out of scope. [docs/architecture.md](docs/architecture.md) describes how it is built.
 
 ## What you need
 
 - A Render account with a payment method. The Blueprint creates a Postgres database, a web service, a Workflow service, and a cron job on paid plans.
 - A GitHub account that owns or can install apps on the repositories you want the factory to work on.
 - At least one model provider credential:
-  - an Anthropic API key, for Claude Code
+  - an Anthropic API key or a Claude subscription token, for Claude Code
   - an OpenAI API key or a ChatGPT login, for Codex
   - a Cursor API key or a Cursor login, for Cursor
   - an xAI API key or a Grok login, for Grok Build
@@ -48,7 +48,9 @@ The steps take about 15 minutes. Most of that time is the first build and the sa
 
 ### Point sign-in at your dashboard
 
-GitHub OAuth apps have no manifest flow and no API, and Render picks the dashboard URL when it creates the service, often with a random suffix. So the OAuth app can only name the real URL after the first deploy.
+GitHub sends the sign-in callback only to the URL registered on the OAuth app. Render picks the dashboard URL when it creates the service, often with a random suffix, and GitHub OAuth apps have no manifest flow and no API. So you can register the real URL only after the first deploy. You do this edit once.
+
+Signing in through the GitHub App instead would not remove this step. The App is private to your account, and GitHub lets only the account that owns a private App authorize it, so the people you invite could not sign in. [Why sign-in keeps its own OAuth app](docs/architecture.md#why-sign-in-keeps-its-own-oauth-app) has the details.
 
 1. Open the OAuth app in [GitHub developer settings](https://github.com/settings/developers).
 2. Set **Homepage URL** to the dashboard URL.
@@ -63,10 +65,18 @@ Open **Setup** in the dashboard header to follow along. The `/setup` page lists 
 2. Open **Account** in the header and click **Add passkey**. A passkey signs you in when GitHub is unavailable. The Setup page marks the step done once you hold one.
 3. Open **GitHub App** in the header. Click **Create GitHub App** and confirm on GitHub.
 4. On the same page, install the App on the repositories the factory may work on and click **Configure webhook**.
-5. Open **Connect** in the header and connect at least one provider with an API key or a subscription login. Claude Code uses `ANTHROPIC_API_KEY` and needs no step here.
+5. Open **Connect** in the header and connect at least one provider with an API key or a subscription login. Claude Code runs on `ANTHROPIC_API_KEY` and needs no step here. To run it on your own login instead, run `claude setup-token` on your machine and paste the token on this page. A saved Claude key or token wins over `ANTHROPIC_API_KEY`.
 6. Wait until the **Base sandbox snapshot** card on the dashboard home shows **Ready**. The factory starts the build by itself within a minute of the first deploy. If the card shows **Failed** after three tries, read the error and click **Build again**.
-7. Register a repository. Set `FACTORY_DEMO_REPO` to `owner/name` on `factory-web` in Render. Render redeploys the service and registers the repository.
+7. Open **Repositories** in the header and click **Add** next to a repository the GitHub App is installed on. Or set `FACTORY_DEMO_REPO` to `owner/name` on `factory-web` in Render, and Render redeploys the service and registers the repository.
 8. File your first job with the form on the dashboard home page.
+
+The Setup page also lists two optional steps, Connect Linear (`/setup/linear`) and Connect Slack (`/setup/slack`). Once a repository is registered, adding the `factory` label to one of its GitHub issues files a job too.
+
+### Run the factory
+
+- **Settings** sets the default harness, the default model and how many jobs run at once. A repository on **Repositories** can set its own default harness and model and its own cap on running jobs. `FACTORY_MAX_RUNNING_JOBS` only seeds the first value.
+- **Health** shows whether webhooks arrive, harnesses are connected, the reconcile cron runs and the sandbox group has room. Every signed-in member can open it.
+- A merged or failed job is archived 7 days after its last move, once no inbox item is left for it, and leaves the board. An archived job loses its timeline 90 days later and keeps a summary and its spend. Change the windows with `FACTORY_ARCHIVE_AFTER_DAYS` and `FACTORY_RETENTION_DAYS` on `factory-workflows`.
 
 ### Back up the encryption key
 

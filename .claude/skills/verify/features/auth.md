@@ -14,14 +14,14 @@ One admission check decides this. `admit()` in `apps/web/src/auth.ts` runs in th
 - `auth-no-linking` refuses a GitHub account whose verified email matches an existing user with `account_not_linked`, instead of attaching it to that user. Covered by `apps/web/src/auth.test.ts`; the local sign-in script cannot set a GitHub email.
 - `auth-refuse-invite` explains `invite_invalid` and `invite_expired` on `/sign-in/error`. Local ([members](./members.md)).
 - `auth-signout` ends the session with `Sign out`. Local.
-- `auth-owner-nav` shows `Connect` and `GitHub App` in the header only to a role that may `change_settings`, and `Members` only to a role that may `manage_members`. The owner sees all three, a member none. Local.
+- `auth-owner-nav` shows `Connect` and `GitHub App` in the sidebar only to a role that may `change_settings`, and `Members` only to a role that may `manage_members`. The owner sees all three, a member none. Local.
 - `auth-passkey` lets a signed-in person add a passkey on `/account`, sign in with it from `/sign-in`, and remove it, after which it no longer signs in. A passkey whose user is no longer admitted gets no session and lands on `/sign-in/error?error=<reason>`. Removing a member, or an owner rebind to another GitHub account, deletes their passkeys. A passkey must verify the user, so the virtual authenticator needs `isUserVerified: true`. Adding one needs a session under a day old. `generate-authenticate-options` and `verify-authentication` answer 429 past 10 requests a minute from one IP. Local, with a Chrome virtual authenticator. The relying party id is the hostname of `VERIFY_BASE_URL`, which `up.sh` sets to `localhost`.
 
 ## How to get to it (user POV)
 
 - Open any page while signed out.
-- Choose `Sign out` in the header.
-- Choose the login (`Account`) in the header, then `Add passkey`. Later, on `/sign-in`, choose `Sign in with a passkey`.
+- Open the account menu (the login at the bottom of the sidebar) and choose `Sign out`.
+- Open the account menu and choose `Account`, then `Add passkey`. Later, on `/sign-in`, choose `Sign in with a passkey`.
 
 ## Driving it with Playwright
 
