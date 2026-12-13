@@ -23,7 +23,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
   const view = spendViewOf(await searchParams, now);
   const [summary, { computeUsdPerHour }] = await Promise.all([spendSummary(db().db, view.period, now), loadSettings(db().db)]);
   const { total } = summary;
-  const days = summary.byDay.map(({ day, line }) => ({ day, modelUsd: line.model.usd, computeSeconds: line.computeSeconds, turns: line.turns }));
+  const series = { ...summary.series, points: summary.series.points.map(({ start, line }) => ({ start, modelUsd: line.model.usd, computeSeconds: line.computeSeconds, turns: line.turns })) };
   return (
     <Page title="Spend" width="5xl">
       <header className="flex flex-col gap-1">
@@ -49,7 +49,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
           <Stat label="Tokens" value={total.model.tokens === null ? "none" : formatTokens(totalTokens(total.model.tokens))} />
         </StatsStrip>
       </section>
-      {total.turns > 0 || total.computeSeconds > 0 ? <SpendChart days={days} usdPerHour={computeUsdPerHour} /> : null}
+      {total.turns > 0 || total.computeSeconds > 0 ? <SpendChart series={series} usdPerHour={computeUsdPerHour} /> : null}
       <Breakdown title="By agent" usdPerHour={computeUsdPerHour} rows={summary.byHarness.map((g) => ({ key: g.harness, name: harnessLabel(g.harness), line: g.line }))} />
       <Breakdown title="By model" usdPerHour={computeUsdPerHour} rows={summary.byModel.map((g) => ({ key: `${g.harness}:${g.model ?? ""}`, name: `${harnessLabel(g.harness)} · ${g.model === null ? "Default" : modelLabel(g.model)}`, line: g.line }))} />
       <Breakdown title="By repository" usdPerHour={computeUsdPerHour} rows={summary.byRepo.map((g) => ({ key: g.repo, name: g.repo, line: g.line }))} />

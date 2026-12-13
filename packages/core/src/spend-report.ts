@@ -36,13 +36,35 @@ export interface SpendSummary {
   byHarness: { harness: HarnessId; line: SpendLine }[];
   byModel: { harness: HarnessId; model: string | null; line: SpendLine }[];
   byRepo: { repo: RepoFullName; line: SpendLine }[];
-  /** Every UTC day the window touches, oldest first, including days with nothing in them. `day` is the day's UTC midnight in epoch milliseconds. */
-  byDay: { day: number; line: SpendLine }[];
+  series: SpendSeries;
 }
+
+/** A week starts on Monday, as in ISO weeks. Every bucket is in UTC. */
+export type SpendBucket = "day" | "week" | "month";
+
+export interface SpendSeries {
+  bucket: SpendBucket;
+  /** Oldest first, including buckets with nothing in them. `start` is the bucket's first UTC millisecond. */
+  points: { start: number; line: SpendLine }[];
+  /** The window starts after the first bucket does, so the first bucket covers only part of its day, week or month. */
+  firstPartial: boolean;
+  /** The window holds more than `SPEND_SERIES_MAX` months, and the series shows only the newest. The totals and breakdowns still cover the whole window. */
+  clipped: boolean;
+}
+
+export const SPEND_SERIES_MAX = 92;
 
 const DAY_MS = 86_400_000;
 
 const utcDay = (at: number) => Math.floor(at / DAY_MS) * DAY_MS;
+
+const monthIndex = (at: number) => new Date(at).getUTCFullYear() * 12 + new Date(at).getUTCMonth();
+
+const BUCKETS: Record<SpendBucket, { startOf: (at: number) => number; shift: (start: number, by: number) => number; between: (a: number, b: number) => number }> = {
+  day: { startOf: utcDay, shift: (start, by) => start + by * DAY_MS, between: (a, b) => Math.round((b - a) / DAY_MS) },
+  week: { startOf: (at) => utcDay(at) - ((new Date(at).getUTCDay() + 6) % 7) * DAY_MS, shift: (start, by) => start + by * 7 * DAY_MS, between: (a, b) => Math.round((b - a) / (7 * DAY_MS)) },
+  month: { startOf: (at) => Date.UTC(new Date(at).getUTCFullYear(), new Date(at).getUTCMonth(), 1), shift: (start, by) => Date.UTC(new Date(start).getUTCFullYear(), new Date(start).getUTCMonth() + by, 1), between: (a, b) => monthIndex(b) - monthIndex(a) },
+};
 
 const addLine = (a: SpendLine, b: SpendLine): SpendLine => ({ model: addModelSpend(a.model, b.model), computeSeconds: a.computeSeconds + b.computeSeconds, turns: a.turns + b.turns });
 
@@ -61,21 +83,33 @@ function breakdown<K>(lines: readonly { subject: SpendSubject; line: SpendLine }
   return [...groups.entries()].sort(([a, x], [b, y]) => knownUsd(y.line) - knownUsd(x.line) || y.line.turns - x.line.turns || a.localeCompare(b)).map(([, group]) => group);
 }
 
-function byDay(turns: readonly SpendTurn[], computes: readonly SpendCompute[], { from, until }: SpendWindow): { day: number; line: SpendLine }[] {
-  const days = new Map<number, { line: SpendLine; awakeMs: number }>();
-  for (let day = utcDay(from); day < until; day += DAY_MS) days.set(day, { line: NO_SPEND_LINE, awakeMs: 0 });
+function seriesOf(turns: readonly SpendTurn[], computes: readonly SpendCompute[], { from, until }: SpendWindow): SpendSeries {
+  const last = Math.max(from, until - 1);
+  const count = (bucket: SpendBucket) => BUCKETS[bucket].between(BUCKETS[bucket].startOf(from), BUCKETS[bucket].startOf(last)) + 1;
+  const bucket = (["day", "week"] as const).find((b) => count(b) <= SPEND_SERIES_MAX) ?? "month";
+  const { startOf, shift } = BUCKETS[bucket];
+  const clipped = count(bucket) > SPEND_SERIES_MAX;
+  const first = clipped ? shift(startOf(last), 1 - SPEND_SERIES_MAX) : startOf(from);
+  const shownFrom = Math.max(from, first);
+  const buckets = new Map<number, { line: SpendLine; awakeMs: number }>();
+  for (let start = first; start < until; start = shift(start, 1)) buckets.set(start, { line: NO_SPEND_LINE, awakeMs: 0 });
   for (const turn of turns) {
-    const bucket = days.get(utcDay(turn.endedAt));
-    if (bucket) bucket.line = addLine(bucket.line, lineOfTurn(turn));
+    const entry = buckets.get(startOf(turn.endedAt));
+    if (entry) entry.line = addLine(entry.line, lineOfTurn(turn));
   }
   for (const window of computes.flatMap((c) => c.awake)) {
     const end = Math.min(window.to ?? until, until);
-    for (let start = Math.max(window.from, from); start < end; start = utcDay(start) + DAY_MS) {
-      const bucket = days.get(utcDay(start));
-      if (bucket) bucket.awakeMs += Math.min(end, utcDay(start) + DAY_MS) - start;
+    for (let at = Math.max(window.from, shownFrom); at < end; at = shift(startOf(at), 1)) {
+      const entry = buckets.get(startOf(at));
+      if (entry) entry.awakeMs += Math.min(end, shift(startOf(at), 1)) - at;
     }
   }
-  return [...days].map(([day, { line, awakeMs }]) => ({ day, line: { ...line, computeSeconds: Math.round(awakeMs / 1000) } }));
+  return {
+    bucket,
+    points: [...buckets].map(([start, { line, awakeMs }]) => ({ start, line: { ...line, computeSeconds: Math.round(awakeMs / 1000) } })),
+    firstPartial: from > first,
+    clipped,
+  };
 }
 
 export function summarizeSpend(turns: readonly SpendTurn[], computes: readonly SpendCompute[], window: SpendWindow, usdPerHour: number): SpendSummary {
@@ -86,6 +120,6 @@ export function summarizeSpend(turns: readonly SpendTurn[], computes: readonly S
     byHarness: breakdown(lines, usdPerHour, (s) => s.harness, (h) => h).map(({ key, line }) => ({ harness: key, line })),
     byModel: breakdown(lines, usdPerHour, (s) => ({ harness: s.harness, model: s.model }), (k) => `${k.harness}\n${k.model ?? ""}`).map(({ key, line }) => ({ ...key, line })),
     byRepo: breakdown(lines, usdPerHour, (s) => s.repo, (r) => r).map(({ key, line }) => ({ repo: key, line })),
-    byDay: byDay(turns, computes, window),
+    series: seriesOf(turns, computes, window),
   };
 }
