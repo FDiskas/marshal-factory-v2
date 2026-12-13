@@ -33,8 +33,7 @@ export async function saveSettings(_previous: SettingsState, form: FormData): Pr
   if (!next.success) return { kind: "error", message: next.error.issues[0]?.message ?? "Those settings are not valid." };
   const result = await changeSettings(db().db, { next: next.data, by: owner.actor, requestId: requestId.data });
   if (result === "unchanged") return { kind: "unchanged" };
-  revalidatePath("/settings");
-  revalidatePath("/");
+  revalidatePath("/", "layout");
   await kickWaiting(next.data.maxRunning, requestId.data);
   return { kind: "saved" };
 }
