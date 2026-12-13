@@ -19,7 +19,7 @@ The owner connects a Slack app on `/setup/slack`: the page shows the app manifes
 
 ## How to get to it (user POV)
 
-- Open `Setup` in the header, then `Connect Slack`, or go to `/setup/slack`.
+- Open `Setup` in the sidebar, then `Connect Slack`, or go to `/setup/slack`.
 - Fill `Bot User OAuth Token`, `Signing Secret`, `Client ID` and `Client Secret`, pick `Send notifications to`, and click `Connect Slack`.
 - Later, change `Send notifications to` and `Channel ID (for a channel)` under `Notifications` and click `Save destination`.
 
