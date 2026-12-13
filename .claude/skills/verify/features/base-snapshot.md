@@ -1,6 +1,6 @@
 # Base snapshot
 
-The Snapshots row on `/health` shows the owner a one-line `Base sandbox snapshot` status in place of the plain `Base` reading a member sees. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
+The Snapshots detail on `/health` shows the owner a one-line `Base sandbox snapshot` status in place of the plain `Base` reading a member sees. It reads the newest `base_snapshots` row and the rows for that row's provision hash and group, and shows one of five states: not started, building since a time, failed while reconcile still retries, failed after 3 builds in a row with a `Build again` button, or ready since a time. Jobs and subscription sign-ins fail until the snapshot is ready, and every state but ready says so in faint text on the row.
 
 ## Sub-features
 
@@ -10,7 +10,7 @@ The Snapshots row on `/health` shows the owner a one-line `Base sandbox snapshot
 
 ## How to get to it (user POV)
 
-- Open `/health` as the owner. The row sits at the top of the Snapshots section.
+- Open `/health` as the owner and select the `Snapshots` row (or press `5`). The row sits at the top of its detail card. The `Snapshot builds` bars under the checks list show every build's result.
 
 ## Driving it with Playwright
 
