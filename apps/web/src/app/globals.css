@@ -222,6 +222,8 @@
   }
   html {
     @apply font-sans;
+    /* Clears the shell's sticky header (h-11) and footer (h-10) when focus or an anchor scrolls the page. */
+    scroll-padding-block: 2.75rem 2.5rem;
   }
   body {
     @apply bg-background text-foreground;
