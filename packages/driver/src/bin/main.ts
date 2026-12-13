@@ -19,6 +19,7 @@ import {
   turnPaths,
 } from "../protocol";
 import { collectChanges, containsBase } from "./changes";
+import { readScreenshots, ScreenshotNames } from "./screenshots";
 import { execCommand, parseExecCommand, stopCommand } from "./exec-command";
 import { agentOf } from "./lens";
 import { claimTurn, ownerState, selfOwner } from "./claim";
@@ -144,6 +145,16 @@ function changes(paths: TurnPaths, baseSha: string | undefined) {
   return { files: set.files.length, truncated: set.truncated, contains_base: containsBase(workspace, user, baseSha) };
 }
 
+function screenshots(paths: TurnPaths, turn: TurnId, names: readonly string[]) {
+  const claimed = ScreenshotNames.parse(names);
+  const input = readInput(paths);
+  if (input === "missing" || "invalid" in input) throw new Error(`input.json is ${input === "missing" ? "missing" : "invalid"}`);
+  const readout = readScreenshots(workspaceOf(input), turn, claimed, agentUser(harnessProfile(input)));
+  const draft = `${paths.screenshots}.${process.pid}`;
+  writeFileSync(draft, JSON.stringify(readout), { mode: 0o600 });
+  renameSync(draft, paths.screenshots);
+}
+
 /** Test and local-sandbox overrides; production sets none. */
 function harnessProfile(input: TurnInput): HarnessProfile {
   const command = process.env.FACTORY_AGENT_COMMAND;
@@ -189,7 +200,8 @@ async function main(): Promise<void> {
     process.exitCode = await stopCommand(CommandId.parse(turnArg), agentOf(process.env), join(root, "commands"));
     return;
   }
-  const paths = turnPaths(root, TurnId.parse(turnArg));
+  const turn = TurnId.parse(turnArg);
+  const paths = turnPaths(root, turn);
   switch (command) {
     case "start":
       return void (await print(`${JSON.stringify(await start(paths))}\n`));
@@ -204,8 +216,10 @@ async function main(): Promise<void> {
       return void (await print(`${JSON.stringify(await reap(paths))}\n`));
     case "changes":
       return void (await print(`${JSON.stringify(changes(paths, flags[0]))}\n`));
+    case "screenshots":
+      return screenshots(paths, turn, flags);
     default:
-      process.stderr.write("usage: driver.mjs start|run|follow|reap|changes <turn> [--after <seq> --max-ms <ms>] [<base sha> --max-files <n> --max-bytes <n> --max-file-bytes <n>] | exec-command <id> <workspace> <base64 text> | stop-command <id>\n");
+      process.stderr.write("usage: driver.mjs start|run|follow|reap|changes|screenshots <turn> [--after <seq> --max-ms <ms>] [<base sha> --max-files <n> --max-bytes <n> --max-file-bytes <n>] [<name.png>...] | exec-command <id> <workspace> <base64 text> | stop-command <id>\n");
       process.exitCode = 2;
   }
 }

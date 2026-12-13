@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { chmodSync, chownSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { asUser, readAsAgent, searchPath } from "./as-agent";
 import type { AgentUser } from "./shell";
 
 export interface InspectLimits {
@@ -35,7 +36,6 @@ const GIT_TIMEOUT_MS = 60_000;
 const BINARY_PROBE = 8_000;
 const GITLINK = "160000";
 const LINK = "120000";
-const searchPath = () => process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin";
 
 class Refused extends Error {
   constructor(
@@ -57,8 +57,6 @@ interface Git {
   (args: string[], opts?: GitOptions): Buffer;
   capped(args: string[], max: number): { bytes: Buffer; cut: boolean };
 }
-
-const asUser = (user: AgentUser | null) => (user ? { uid: user.uid, gid: user.gid } : {});
 
 function scratchRepo(workspace: string, user: AgentUser | null) {
   const dir = mkdtempSync(`${tmpdir()}/factory-lens-`);
@@ -292,7 +290,7 @@ function untrackedBytes(full: string, max: number, user: AgentUser | null): Buff
     const stat = lstatSync(full);
     if (stat.isSymbolicLink()) return Buffer.from(readlinkSync(full));
     if (!stat.isFile()) return { reason: "not_a_file", detail: "not a regular file or a symlink" };
-    return readAsAgent(full, max, user);
+    return readFileAsAgent(full, max, user);
   } catch (error) {
     return { reason: "unreadable", detail: error instanceof Error ? error.message.slice(-500) : String(error) };
   }
@@ -475,11 +473,11 @@ function textOf(bytes: Buffer, path: string): string {
   return bytes.toString("utf8");
 }
 
-function readAsAgent(path: string, max: number, user: AgentUser | null): Buffer {
-  const result = spawnSync("head", ["-c", String(max), "--", path], { env: { PATH: searchPath() }, maxBuffer: max + 1024, timeout: GIT_TIMEOUT_MS, killSignal: "SIGKILL", ...asUser(user) });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Refused("not_found", `${path} could not be read: ${result.stderr.toString().slice(-500)}`);
-  return result.stdout;
+function readFileAsAgent(path: string, max: number, user: AgentUser | null): Buffer {
+  const read = readAsAgent(path, max, user, GIT_TIMEOUT_MS);
+  if (read.ok) return read.bytes;
+  if (read.spawnError) throw read.spawnError;
+  throw new Refused("not_found", `${path} could not be read: ${read.stderr.slice(-500)}`);
 }
 
 function workFile(req: Extract<InspectRequest, { verb: "file" }>, user: AgentUser | null) {
@@ -499,7 +497,7 @@ function workFile(req: Extract<InspectRequest, { verb: "file" }>, user: AgentUse
   if (!real.startsWith(`${root}/`)) throw new Refused("outside_workspace", `${req.path} resolves outside the workspace`);
   const stat = statSync(real);
   if (!stat.isFile()) throw new Refused("not_a_file", `${req.path} is not a regular file`);
-  const bytes = readAsAgent(real, req.limits.fileBytes, user);
+  const bytes = readFileAsAgent(real, req.limits.fileBytes, user);
   return { path: req.path, rev: "work", size: stat.size, text: textOf(bytes, req.path), truncated: stat.size > bytes.length };
 }
 
