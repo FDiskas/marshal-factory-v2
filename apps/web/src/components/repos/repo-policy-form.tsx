@@ -3,7 +3,8 @@
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -90,7 +91,7 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
         </Field>
       </div>
       <div className="flex items-center justify-end gap-3">
-        {state.kind === "error" ? <FieldError match className="mr-auto">{state.message}</FieldError> : null}
+        {state.kind === "error" ? <FormError className="mr-auto">{state.message}</FormError> : null}
         {STATUS[state.kind] ? (
           <span role="status" className="text-sm text-muted-foreground">
             {STATUS[state.kind]}

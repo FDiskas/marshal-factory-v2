@@ -3,7 +3,8 @@
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardFooter } from "@/components/ui/card";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -45,11 +46,11 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
                 <Input id="oauthClientSecret" name="oauthClientSecret" type="password" autoComplete="off" placeholder={saved ? "Stored when set. Paste to replace it." : ""} />
               </Field>
             </div>
-            <FieldDescription>Optional. A Linear OAuth app lets members link their Linear account on their account page, so their actions show their name.</FieldDescription>
+            <p className="text-muted-foreground text-xs">Optional. A Linear OAuth app lets members link their Linear account on their account page, so their actions show their name.</p>
           </div>
         </CardPanel>
         <CardFooter className="justify-end gap-3">
-          {state.kind === "error" ? <FieldError match className="mr-auto">{state.message}</FieldError> : null}
+          {state.kind === "error" ? <FormError className="mr-auto">{state.message}</FormError> : null}
           {STATUS[state.kind] ? (
             <span role="status" className="text-sm text-muted-foreground">
               {STATUS[state.kind]}
@@ -73,7 +74,7 @@ export function LinearCheckAgain() {
         {pending ? <Spinner /> : null}
         Check again
       </Button>
-      {state.kind === "error" ? <FieldError match>{state.message}</FieldError> : null}
+      {state.kind === "error" ? <FormError>{state.message}</FormError> : null}
       {state.kind === "checking" ? (
         <span role="status" className="text-sm text-muted-foreground">
           Checking the key with Linear; reload in a few seconds.

@@ -3,7 +3,8 @@
 import type { ProviderId } from "@factory/core";
 import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { saveApiKey, saveSetupToken } from "../../app/(dashboard)/connect/actions";
@@ -28,7 +29,7 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
   return (
     <form action={action} data-credential-form={kind}>
       <input type="hidden" name="provider" value={provider} />
-      <Field data-invalid={state.error ? true : undefined}>
+      <Field invalid={Boolean(state.error)}>
         <FieldLabel htmlFor={id}>{replacing ? form.replacing : form.label}</FieldLabel>
         <div className="flex gap-2">
           <Input
@@ -48,7 +49,7 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
           </Button>
         </div>
         {form.help ? <FieldDescription>{form.help}</FieldDescription> : null}
-        {state.error ? <FieldError match>{state.error}</FieldError> : null}
+        {state.error ? <FormError>{state.error}</FormError> : null}
       </Field>
     </form>
   );

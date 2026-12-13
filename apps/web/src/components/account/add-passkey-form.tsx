@@ -3,7 +3,8 @@
 import { useRouter } from "next/navigation";
 import { type FormEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { authClient } from "@/lib/auth-client";
@@ -35,7 +36,7 @@ export function AddPasskeyForm() {
 
   return (
     <form onSubmit={add}>
-      <Field data-invalid={error ? true : undefined}>
+      <Field invalid={Boolean(error)}>
         <FieldLabel htmlFor="passkey-name">Passkey name (optional)</FieldLabel>
         <div className="flex gap-2">
           <Input id="passkey-name" name="name" autoComplete="off" placeholder="Work laptop" aria-invalid={error ? true : undefined} />
@@ -44,7 +45,7 @@ export function AddPasskeyForm() {
             Add passkey
           </Button>
         </div>
-        {error ? <FieldError match>{error}</FieldError> : null}
+        {error ? <FormError>{error}</FormError> : null}
       </Field>
     </form>
   );

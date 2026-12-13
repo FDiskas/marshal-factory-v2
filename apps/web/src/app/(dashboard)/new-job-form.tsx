@@ -3,7 +3,8 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
@@ -53,7 +54,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
         <CardPanel>
           <input type="hidden" name="submissionId" value={submissionId} />
           <div className="flex w-full flex-col gap-5">
-            <Field data-invalid={state.error ? true : undefined}>
+            <Field invalid={Boolean(state.error)}>
               <FieldLabel htmlFor="task">Task</FieldLabel>
               <Textarea
                 id="task"
@@ -67,7 +68,7 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
                   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) form.current?.requestSubmit();
                 }}
               />
-              {state.error ? <FieldError match>{state.error}</FieldError> : null}
+              {state.error ? <FormError>{state.error}</FormError> : null}
             </Field>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field>

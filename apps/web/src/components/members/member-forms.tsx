@@ -14,7 +14,8 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
 import { invite, type InviteState, remove, type RemoveState } from "../../app/(dashboard)/members/actions";
@@ -65,7 +66,7 @@ export function InviteForm() {
   return (
     <form action={action} className="flex flex-col gap-3" aria-label="Invite a member">
       <input type="hidden" name="requestId" value={requestId} />
-      <Field data-invalid={state.kind === "error" ? true : undefined}>
+      <Field invalid={state.kind === "error"}>
         <FieldLabel htmlFor={id}>GitHub login</FieldLabel>
         <div className="flex gap-2">
           <Input id={id} name="login" required autoComplete="off" spellCheck={false} placeholder="hubot" aria-invalid={state.kind === "error" ? true : undefined} />
@@ -74,7 +75,7 @@ export function InviteForm() {
             Invite
           </Button>
         </div>
-        {state.kind === "error" ? <FieldError match>{state.message}</FieldError> : <FieldDescription>Inviting a login that already has an open invite replaces its link.</FieldDescription>}
+        {state.kind === "error" ? <FormError>{state.message}</FormError> : <FieldDescription>Inviting a login that already has an open invite replaces its link.</FieldDescription>}
       </Field>
       {state.kind === "invited" ? <InviteLink login={state.login} path={state.path} expiresAt={state.expiresAt} /> : null}
     </form>

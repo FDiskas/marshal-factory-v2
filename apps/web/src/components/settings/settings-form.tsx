@@ -4,7 +4,8 @@ import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNN
 import { useActionState, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardFooter } from "@/components/ui/card";
-import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
+import { FormError } from "@/components/form-error";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -57,7 +58,7 @@ export function SettingsForm({ settings, connected }: { settings: WorkspaceSetti
           </div>
         </CardPanel>
         <CardFooter className="justify-end gap-3">
-          {state.kind === "error" ? <FieldError match className="mr-auto">{state.message}</FieldError> : null}
+          {state.kind === "error" ? <FormError className="mr-auto">{state.message}</FormError> : null}
           {STATUS[state.kind] ? (
             <span role="status" className="text-sm text-muted-foreground">
               {STATUS[state.kind]}
