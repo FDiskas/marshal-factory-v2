@@ -45,7 +45,7 @@ export interface SlackClaimRequest {
   fingerprint: string;
 }
 
-export type SlackClaim = { kind: "fresh"; channel: string } | { kind: "reclaimed"; channel: string; firstClaimedAt: Date } | { kind: "held" };
+export type SlackClaim = { kind: "fresh"; channel: string } | { kind: "reclaimed"; channel: string; ts: string | null; firstClaimedAt: Date } | { kind: "held" };
 
 export async function claimSlackMessage(db: Queryable, request: SlackClaimRequest, by: string, now: Date, leaseMs: number): Promise<SlackClaim> {
   const inserted = await db
@@ -58,8 +58,8 @@ export async function claimSlackMessage(db: Queryable, request: SlackClaimReques
     .update(t)
     .set({ claimedAt: now, claimedBy: by, updatedAt: now })
     .where(and(eq(t.itemKey, request.itemKey), eq(t.state, "posting"), lt(t.claimedAt, new Date(now.getTime() - leaseMs))))
-    .returning({ channel: t.channel, firstClaimedAt: t.firstClaimedAt });
-  return row ? { kind: "reclaimed", channel: row.channel, firstClaimedAt: row.firstClaimedAt } : { kind: "held" };
+    .returning({ channel: t.channel, ts: t.ts, firstClaimedAt: t.firstClaimedAt });
+  return row ? { kind: "reclaimed", ...row } : { kind: "held" };
 }
 
 export async function reopenSlackMessage(db: Queryable, id: string, by: string, now: Date): Promise<boolean> {

@@ -69,6 +69,7 @@ export type SlackStop = "rate_limited" | "token" | "destination";
 export type SlackSyncResult = { kind: "not_connected" } | { kind: "blocked"; why: string } | { kind: "synced"; done: number; skipped: number; failed: number; stopped: SlackStop | null };
 
 const RECOVERY_MARGIN_S = 60;
+const RECOVERY_PAGES = 5;
 const GONE = new Set(["message_not_found", "cant_update_message"]);
 const NOT_REACHABLE = new Set(["channel_not_found", "not_in_channel", "is_archived"]);
 const JOIN_SKIPPED = new Set(["method_not_supported_for_channel_type", "already_in_channel", "missing_scope"]);
@@ -200,6 +201,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
     await join(channel);
     const oldest = String(Math.floor(since.getTime() / 1000) - RECOVERY_MARGIN_S);
     let cursor: string | undefined;
+    let pages = 0;
     do {
       const params = { oldest, limit: "200", include_all_metadata: "true", ...(cursor ? { cursor } : {}) };
       const page = History.parse(
@@ -213,7 +215,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
       const hit = page.messages.find((m) => m.metadata?.event_type === NOTICE_EVENT && m.metadata.event_payload.row === rowId);
       if (hit) return hit.ts;
       cursor = page.has_more ? page.response_metadata?.next_cursor || undefined : undefined;
-    } while (cursor);
+    } while (cursor && ++pages < RECOVERY_PAGES);
     return null;
   }
 
@@ -286,7 +288,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
     );
     if (claim.kind === "held") return false;
     const message = renderNotice(notice.item, facts);
-    const found = claim.kind === "reclaimed" ? await findPosted(claim.channel, id, claim.firstClaimedAt, "post_again") : null;
+    const found = claim.kind === "reclaimed" ? (claim.ts ?? (await findPosted(claim.channel, id, claim.firstClaimedAt, "post_again"))) : null;
     const ts = found ? await deliver(claim.channel, id, found, notice, message) : await postNew(claim.channel, id, notice, message);
     return openOrDeleteDuplicate(id, claim.channel, ts, notice.fingerprint, ts !== found);
   }

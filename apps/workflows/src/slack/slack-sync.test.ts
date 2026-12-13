@@ -180,6 +180,28 @@ describeDb("slackSync", () => {
     expect((await rows())[0]?.ts).toBe(slack.posts[0]?.ts);
   });
 
+  test("a reclaimed row that already has a message updates it in place without reading history", async () => {
+    await ask("the old message");
+    await sync();
+    await pg.db.update(schema.slackMessages).set({ state: "posting", claimedBy: "dead-run", claimedAt: clock });
+    later(LEASE + 1_000);
+    slack.calls.length = 0;
+    expect(await sync()).toMatchObject({ done: 1 });
+    expect(slack.calls).not.toContain("conversations.history");
+    expect(slack.posts).toHaveLength(1);
+    expect(await rows()).toMatchObject([{ state: "open", ts: slack.posts[0]?.ts }]);
+  });
+
+  test("recovery reads a bounded number of history pages, then posts again", async () => {
+    const { job } = await ask("the endless channel");
+    await crashedPost(job, "D0OWNER");
+    for (let i = 0; i < 1_200; i++) slack.postAsOther("D0OWNER");
+    later(LEASE + 1_000);
+    slack.calls.length = 0;
+    expect(await sync()).toMatchObject({ done: 1 });
+    expect(slack.calls.filter((method) => method === "conversations.history")).toHaveLength(5);
+  });
+
   test("two syncs at once post one message", async () => {
     await ask("the race");
     await Promise.all([sync(), sync(), sync()]);
