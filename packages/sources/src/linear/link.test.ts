@@ -319,6 +319,18 @@ describeDb("ingest a Linear issue", () => {
     await expect(linkFor(web, crypto.randomUUID()).mark({ source: "linear", issue: issue.id }, "done")).rejects.toMatchObject({ kind: "auth" });
   });
 
+  test("a pull request opened or merged after a failure clears factory-failed, so a finished issue does not look failed", async () => {
+    const link = linkFor();
+    linear.labelNamed("factory-failed");
+    const reviewed = linear.seedIssue({ labels: ["factory"] });
+    const merged = linear.seedIssue({ labels: ["factory"] });
+    for (const issue of [reviewed, merged]) await link.mark({ source: "linear", issue: issue.id }, "failed");
+    await link.mark({ source: "linear", issue: reviewed.id }, "review");
+    await link.mark({ source: "linear", issue: merged.id }, "done");
+    expect({ state: linear.stateOf(reviewed.id).name, labels: linear.labelNamesOf(reviewed.id) }).toEqual({ state: "In Review", labels: ["factory"] });
+    expect({ state: linear.stateOf(merged.id).name, labels: linear.labelNamesOf(merged.id) }).toEqual({ state: "Done", labels: ["factory"] });
+  });
+
   test("a canceled issue stays canceled through a failure or a stop, and moves only for a merge or a retry", async () => {
     const link = linkFor();
     const issue = linear.seedIssue({ labels: ["factory"], state: "Canceled" });

@@ -64,11 +64,11 @@ function noteBody(note: SourceNote, jobUrl: string | null): string {
 const MOVES: Readonly<Record<ThreadState, { state: WantedState; evenIfClosed: boolean; restoreFactoryLabel: boolean; failed: "add" | "remove" | null }>> = {
   started: { state: "in_progress", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   working: { state: "in_progress", evenIfClosed: true, restoreFactoryLabel: true, failed: "remove" },
-  review: { state: "in_review", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
+  review: { state: "in_review", evenIfClosed: false, restoreFactoryLabel: false, failed: "remove" },
   failed: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: "add" },
   stopped: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
   stopped_from_thread: { state: "todo", evenIfClosed: false, restoreFactoryLabel: false, failed: null },
-  done: { state: "done", evenIfClosed: true, restoreFactoryLabel: false, failed: null },
+  done: { state: "done", evenIfClosed: true, restoreFactoryLabel: false, failed: "remove" },
 };
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
