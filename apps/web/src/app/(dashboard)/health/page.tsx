@@ -229,7 +229,7 @@ export default async function HealthPage() {
         <Section id="sources" title="Sources" description="Where jobs come from, and the last delivery each one sent." health={health.sources} fix={fix("/setup/github-app", "Open the GitHub App setup")}>
           <Sources r={r} now={now} />
         </Section>
-        <Section id="connections" title="Provider connections" description="The harnesses a job can run on." health={health.connections} fix={fix("/connect", "Open Connect")}>
+        <Section id="connections" title="Provider connections" description="The harnesses a job can run on." health={health.connections} fix={fix("/settings/harnesses", "Open Harnesses")}>
           <Connections r={r} now={now} />
         </Section>
         <Section id="sandboxes" title="Sandboxes" description="Live Render sandboxes, from the last sweep." health={health.sandboxes} fix={null}>
