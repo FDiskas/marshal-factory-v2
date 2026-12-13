@@ -9,7 +9,6 @@ import { settingsSectionsFor } from "./sections";
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
 
-/** The section list: a column beside the content on wide screens, a scrolling row of pills above it on narrow ones. */
 export function SettingsNav({ role }: { role: Role }) {
   const pathname = usePathname();
   const sections = settingsSectionsFor(role);

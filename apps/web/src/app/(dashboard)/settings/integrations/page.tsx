@@ -43,12 +43,7 @@ export default async function IntegrationsPage() {
               <div key={integration.id} data-integration={integration.id} data-state={status}>
                 <SettingsRow
                   label={integration.label}
-                  help={
-                    <>
-                      {integration.summary}
-                      {open?.detail ? <span className="mt-0.5 block text-foreground/80">{open.detail.replace(/^Optional\. /, "")}</span> : null}
-                    </>
-                  }
+                  help={open?.detail?.replace(/^Optional\. /, "") ?? integration.summary}
                 >
                   <Badge variant={BADGE[status].variant}>{BADGE[status].label}</Badge>
                   <Button variant="outline" size="sm" render={<Link href={integration.href} aria-label={`Open ${integration.label} setup`} />}>

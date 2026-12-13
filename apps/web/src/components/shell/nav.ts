@@ -12,7 +12,6 @@ export interface NavItem {
   icon: LucideIcon;
   badge?: NavBadge;
   can?: Action;
-  /** Shown only while a required setup step is left. */
   untilSetupDone?: true;
 }
 

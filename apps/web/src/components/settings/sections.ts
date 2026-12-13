@@ -8,7 +8,7 @@ export interface SettingsSectionLink {
   can?: Action;
 }
 
-/** Every route under /settings, in nav order. A section without `can` is open to every signed-in person. */
+/** A section without `can` is open to every signed-in person, so a member always has Account. */
 export const SETTINGS_SECTIONS: readonly SettingsSectionLink[] = [
   { href: "/settings", label: "General", icon: SlidersHorizontalIcon, can: "change_settings" },
   { href: "/settings/harnesses", label: "Harnesses", icon: KeyRoundIcon, can: "change_settings" },
