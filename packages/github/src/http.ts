@@ -40,6 +40,7 @@ export class GitHubError extends Error {
     readonly path: string,
     detail: string,
     readonly githubMessage: string | null = null,
+    readonly waitExceeded = false,
   ) {
     super(`GitHub ${method} ${path} returned ${status}${detail ? `: ${detail}` : ""}`);
     this.name = "GitHubError";
@@ -110,7 +111,7 @@ export async function gitHubCall<S extends z.ZodType>(fetchFn: Fetch, request: G
     if (response.ok) return parsed(request, schema, text);
     const wait = rateLimitWaitMs(response, text, attempt, retry.now());
     if (wait === null || attempt >= retry.attempts || wait > retry.maxWaitMs) {
-      throw new GitHubError(response.status, request.method, request.path, errorDetail(text), ErrorBody.safeParse(safeJson(text)).data?.message ?? null);
+      throw new GitHubError(response.status, request.method, request.path, errorDetail(text), ErrorBody.safeParse(safeJson(text)).data?.message ?? null, wait !== null);
     }
     await retry.sleep(wait);
   }

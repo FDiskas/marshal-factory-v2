@@ -63,6 +63,7 @@ export { BASE_BRANCH, loadPrHandoff, type PrHandoff, type PrResult, type PrSettl
 export { questionOf } from "./question";
 export { needsReseal, type SealingKeys, sealingKeysFrom, seal, unseal } from "./sealed";
 export { type AttemptSandbox, lensSlotOf } from "./attempts";
+export { type RecordedScreenshot, recordedScreenshot } from "./screenshots";
 export { beginTaskAttempt, pruneTaskAttempts } from "./task-attempts";
 export { sandboxOwners } from "./sweep";
 export { type ChecksEvidence, type ChecksFact, checksFinishedKey, type ChecksRef, type ChecksTarget, loadChecksTarget, recordChecksFact } from "./checks";

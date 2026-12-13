@@ -1,16 +1,22 @@
-import { assessmentInputSchema, normalizeAssessment, REPORTED_STAGES } from "@factory/core";
+import { assessmentInputSchema, normalizeAssessment, REPORTED_STAGES, SCREENSHOT_LIMITS, ScreenshotClaims } from "@factory/core";
 import { PrRequest, StageReport, SUMMARY_MAX, TEXT_MAX, TITLE_MAX } from "@factory/events";
 import { createConnection } from "node:net";
 import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import { z } from "zod";
-import { CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, type ReportRequest } from "../protocol";
+import { CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, type ReportRequest, SCREENSHOTS_ENV } from "../protocol";
 import { checkoutRecipeIssue } from "./recipe-gate";
+import { screenshotIssue } from "./screenshot-check";
 
 const NOT_LISTENING = "The factory is not listening. End your turn.";
 
+const screenshotsDescription = (dir: string | undefined) =>
+  dir
+    ? `PNG screenshots of the visible changes, each with a caption. Save each file directly in ${dir}, at most ${SCREENSHOT_LIMITS.fileBytes / 1024 / 1024} MiB each. That directory is outside your checkout and never committed.`
+    : "Screenshots are not available in this turn. Leave this out.";
+
 // Flat object schemas: the model API refuses a top-level oneOf, so the waiting-needs-a-question rule is checked by StageReport after the call.
-const TOOLS = [
+const tools = (screenshotDir: string | undefined) => [
   {
     name: "report_stage",
     description:
@@ -44,6 +50,7 @@ const TOOLS = [
         title: { type: "string", minLength: 1, maxLength: 200 },
         body: { type: "string", maxLength: TEXT_MAX },
         assessment: { ...z.toJSONSchema(assessmentInputSchema, { io: "input", unrepresentable: "any" }), description: "Your assessment of the work: the factory decides whether to merge from it." },
+        screenshots: { ...z.toJSONSchema(ScreenshotClaims, { io: "input", unrepresentable: "any" }), description: screenshotsDescription(screenshotDir) },
       },
       required: ["title", "body", "assessment"],
       additionalProperties: false,
@@ -52,11 +59,8 @@ const TOOLS = [
 ] as const;
 
 const PrRequestArgs = z
-  .strictObject({ title: PrRequest.shape.title, body: PrRequest.shape.body, assessment: assessmentInputSchema })
-  .transform(({ assessment, ...rest }) => {
-    const { screenshots: _, ...normalized } = normalizeAssessment(assessment);
-    return PrRequest.parse({ ...rest, assessment: normalized });
-  });
+  .strictObject({ title: PrRequest.shape.title, body: PrRequest.shape.body, assessment: assessmentInputSchema, screenshots: ScreenshotClaims.optional() })
+  .transform(({ assessment, screenshots, ...rest }) => PrRequest.parse({ ...rest, assessment: normalizeAssessment(assessment), ...(screenshots?.length ? { screenshots } : {}) }));
 
 const text = (message: string, isError = false) => ({ content: [{ type: "text", text: message }], ...(isError ? { isError: true } : {}) });
 
@@ -88,8 +92,10 @@ function ask(socket: string, request: ReportRequest): Promise<ReportReply> {
 async function call(params: { name?: unknown; arguments?: unknown }) {
   const request = toRequest(params.name, params.arguments ?? {});
   if (typeof request === "string") return text(request, true);
-  const recipeIssue = request.tool === "request_pr" ? checkoutRecipeIssue(process.env[CHECKOUT_ENV]) : null;
-  if (recipeIssue) return text(recipeIssue, true);
+  if (request.tool === "request_pr") {
+    const issue = checkoutRecipeIssue(process.env[CHECKOUT_ENV]) ?? screenshotIssue(process.env[SCREENSHOTS_ENV], request.args.screenshots ?? []);
+    if (issue) return text(issue, true);
+  }
   const socket = process.env[REPORT_SOCKET_ENV];
   if (!socket) return text(NOT_LISTENING, true);
   const reply = await ask(socket, request);
@@ -107,7 +113,7 @@ async function handle(message: { id?: string | number; method?: string; params?:
     case "ping":
       return send({ id, result: {} });
     case "tools/list":
-      return send({ id, result: { tools: TOOLS } });
+      return send({ id, result: { tools: tools(process.env[SCREENSHOTS_ENV]) } });
     case "tools/call":
       return send({ id, result: await call(params) });
     default:

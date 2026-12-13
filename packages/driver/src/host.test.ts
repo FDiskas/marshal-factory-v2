@@ -1,4 +1,4 @@
-import { controlIdOf, SandboxGroupId, type SandboxId, TurnId } from "@factory/core";
+import { controlIdOf, SandboxGroupId, type SandboxId, ScreenshotName, TurnId } from "@factory/core";
 import { parseLine } from "@factory/events";
 import { type SandboxApi, SandboxClient } from "@factory/sandbox";
 import { FAKE_ACP_AGENT, LocalSandboxApi } from "@factory/testing";
@@ -334,5 +334,24 @@ describe("DriverHost", () => {
       writeFileSync(`${at}/fixture.txt`, "<<<<<<< ours\n<<<<<<< ours\nedited twice\n>>>>>>> theirs\n");
       expect((await host.changes(marked, sha)).set.markers).toEqual(["app.ts", "fixture.txt", "new.ts"]);
     });
+  });
+
+  test("screenshots hands back what the sandbox wrote for the claimed files, unparsed, and null when nothing readable came back", async () => {
+    const turn = newTurn();
+    await host.putInput(turn, fields(turn));
+    const dir = `${api.root}/workspace/.screenshots/${turn}`;
+    mkdirSync(dir, { recursive: true });
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), randomBytes(4096)]);
+    writeFileSync(`${dir}/home.png`, png);
+    const claims = [
+      { file: ScreenshotName.parse("home.png"), caption: "the home page" },
+      { file: ScreenshotName.parse("gone.png"), caption: "never saved" },
+    ];
+
+    const readout = await host.screenshots(turn, claims);
+
+    expect<unknown>(readout).toEqual({ accepted: [{ file: "home.png", base64: png.toString("base64") }], rejected: [{ file: "gone.png", reason: "missing" }] });
+    expect(await host.screenshots(turn, []), "no claim runs nothing").toEqual({ accepted: [], rejected: [] });
+    expect(await host.screenshots(newTurn(), claims), "a turn with no input.json fails the command").toBeNull();
   });
 });

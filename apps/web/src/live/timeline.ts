@@ -56,7 +56,7 @@ import {
   supersededHead,
 } from "@factory/core";
 import type { FeedEvent } from "@factory/db";
-import { type Activity, activityOf, clip, clockEventOf, clockFactsOf, driverTokens, isRetriablePrFailure, type PrRequest, prFailureQuestion, type StageReport, type StoredPrFailure } from "@factory/events";
+import { type Activity, activityOf, clip, clockEventOf, clockFactsOf, driverTokens, isRetriablePrFailure, type PrEvidence, type PrRequest, prFailureQuestion, type StageReport, type StoredPrFailure } from "@factory/events";
 import { type RetryClose, retryRefusedText, type RetryRefusal } from "../jobs/refusals";
 import { outcomeText } from "./format";
 
@@ -74,7 +74,7 @@ export type TimelineItem = { key: string; at: string } & (
   | { kind: "plan"; turn: TurnId; entries: { content: string; status: string }[] }
   | { kind: "report"; turn: TurnId; report: StageReport }
   | { kind: "pr"; turn: TurnId; request: PrRequest | null }
-  | { kind: "pr_opened"; turn: TurnId; number: number; url: string }
+  | { kind: "pr_opened"; turn: TurnId; number: number; url: string; evidence: PrEvidence | null }
   | { kind: "pr_failed"; turn: TurnId; reason: StoredPrFailure; detail: string }
   | { kind: "setup"; result: { ok: true } | { ok: false; step: string; exitCode: number | null; excerpt: string } }
   | { kind: "checks"; sha: string; checks: EvidenceCheck[]; error: string | null }
@@ -572,11 +572,11 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "job.archived":
       return add({ key, at, kind: "notice", turn: null, level: "info", text: "The job was archived and left the board." });
     case "pr.opened": {
-      const { turn_id, number, url } = event.payload;
+      const { turn_id, number, url, evidence } = event.payload;
       view.pr = { number, url };
       view.commandFacts.push({ kind: "pr_settled", turn: turn_id, failure: null });
       setPr(turn_id, { result: { kind: "opened" }, retrying: false });
-      return add({ key, at, kind: "pr_opened", turn: turn_id, number, url });
+      return add({ key, at, kind: "pr_opened", turn: turn_id, number, url, evidence: evidence ?? null });
     }
     case "pr.failed": {
       const { turn_id, reason, detail } = event.payload;

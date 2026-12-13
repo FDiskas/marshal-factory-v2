@@ -1,5 +1,5 @@
-import { type AttemptNumber, attemptBranch, factoryEventId, type JobId, PR_BODY_MAX, PR_TITLE_MAX, RepoFullName, type SandboxId, type Stage, type TurnId } from "@factory/core";
-import { baseRefreshed, clip, type PrFailure, prDispatched, prFailed, prOpened, prPushing, prRequested, sandboxAttached, TITLE_MAX, turnRequested, workspacePrepared } from "@factory/events";
+import { type AttemptNumber, attemptBranch, factoryEventId, type JobId, PR_BODY_MAX, PR_TITLE_MAX, RepoFullName, type SandboxId, type ScreenshotClaim, type Stage, type TurnId } from "@factory/core";
+import { baseRefreshed, clip, type PrEvidence, type PrFailure, prDispatched, prFailed, prOpened, prPushing, prRequested, sandboxAttached, TITLE_MAX, turnRequested, workspacePrepared } from "@factory/events";
 import { and, eq, sql } from "drizzle-orm";
 import type { Db, Queryable } from "./pool";
 import { type LogEvent, readStream } from "./read";
@@ -25,6 +25,7 @@ export interface PrHandoff {
   attemptTurns: TurnId[];
   mode: "scratch" | "clone";
   text: { title: string; body: string };
+  claimedScreenshots: { claims: ScreenshotClaim[]; requestedAt: Date } | null;
   bases: string[];
   baseRefreshed: boolean;
   baseOfOwnedHead: Map<string, string>;
@@ -147,9 +148,10 @@ export async function loadPrHandoff(db: Db, input: { job: JobId; attempt: Attemp
     attemptTurns: requestedTurns(facts).map((t) => t.turn_id),
     mode,
     text: {
-      title: clip(oneLine(request?.title ?? "") || oneLine(job.title), PR_TITLE_MAX),
-      body: clip(request?.body.trim() || `Opened by Marshal Factory for ${job.key}, turn ${n}.`, PR_BODY_MAX),
+      title: clip(oneLine(request?.payload.title ?? "") || oneLine(job.title), PR_TITLE_MAX),
+      body: clip(request?.payload.body.trim() || `Opened by Marshal Factory for ${job.key}, turn ${n}.`, PR_BODY_MAX),
     },
+    claimedScreenshots: request?.payload.screenshots?.length ? { claims: request.payload.screenshots, requestedAt: request.at } : null,
     bases,
     baseRefreshed: bases.length > 1,
     baseOfOwnedHead,
@@ -163,14 +165,14 @@ const oneLine = (text: string) => text.replace(/[\s\u0000-\u001f\u007f]+/g, " ")
 
 async function requestAt(db: Db, turn: TurnId, seq: number) {
   const [row] = await db
-    .select({ payload: events.payload })
+    .select({ payload: events.payload, at: events.createdAt })
     .from(events)
     .where(and(eq(events.stream, turnStream(turn)), eq(events.streamVersion, seq), eq(events.type, prRequested.type)));
   if (!row) throw new Error(`turn ${turn} has no pr.requested at seq ${seq}`);
-  return prRequested.payload.parse(row.payload);
+  return { payload: prRequested.payload.parse(row.payload), at: row.at };
 }
 
-export type PrResult = { kind: "opened"; number: number; url: string; headSha: string } | { kind: "empty" } | { kind: "failed"; reason: PrFailure; detail: string };
+export type PrResult = { kind: "opened"; number: number; url: string; headSha: string; evidence?: PrEvidence } | { kind: "empty" } | { kind: "failed"; reason: PrFailure; detail: string };
 
 export async function recordPrHead(db: Db, h: PrHandoff, headSha: string): Promise<void> {
   const stream = attemptStream(h.job, h.attempt);
@@ -195,7 +197,7 @@ export async function recordPrResult(db: Db, h: PrHandoff, result: PrResult, set
   const settled = result.kind === "empty" ? { kind: "failed" as const, reason: "no_changes" as const, detail: `the turn changed no files against ${h.base.sha.slice(0, 12)}` } : result;
   const fact: NewEvent =
     settled.kind === "opened"
-      ? { type: prOpened, source: "workflows", payload: { turn_id, number: settled.number, url: settled.url, head_sha: settled.headSha }, idempotencyKey: `pr-opened:${turn_id}` }
+      ? { type: prOpened, source: "workflows", payload: { turn_id, number: settled.number, url: settled.url, head_sha: settled.headSha, ...(settled.evidence ? { evidence: settled.evidence } : {}) }, idempotencyKey: `pr-opened:${turn_id}` }
       : {
           type: prFailed,
           source: "workflows",

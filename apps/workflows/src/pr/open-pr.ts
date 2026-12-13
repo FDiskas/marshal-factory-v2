@@ -1,7 +1,7 @@
 import { AttemptNumber, JobId, purposeOf, RECIPE_PATH, recipeChangeProblem, type RecipeChangeScope, type TaskAttempt, type TaskStarter, TurnId } from "@factory/core";
 import { type Db, kickJob, loadPrHandoff, type PrHandoff, type PrResult, type PrSettled, recordPrHead, recordPrResult, Superseded } from "@factory/db";
 import { driverHost, type DriverHostOptions, secretValuesOf } from "@factory/driver/host";
-import { GitHubError, type PrOutcome, type PrReader, type PullRequests } from "@factory/github";
+import { GitHubError, type PrOutcome, type PrReader, type PullRequests, type ScreenshotsInput } from "@factory/github";
 import type { SandboxClient } from "@factory/sandbox";
 import { z } from "zod";
 import { classify } from "../failure";
@@ -14,7 +14,7 @@ export const OpenPrInput = z.strictObject({
 });
 export type OpenPrInput = z.infer<typeof OpenPrInput>;
 
-export const PR_CRASH_POINTS = ["after-changes", "after-push"] as const;
+export const PR_CRASH_POINTS = ["after-changes", "after-screenshots", "after-push"] as const;
 export type PrCrashPoint = (typeof PR_CRASH_POINTS)[number];
 
 export interface PrDeps {
@@ -51,7 +51,7 @@ export async function openPr(deps: PrDeps, input: OpenPrInput, attempt: TaskAtte
   };
   let result: PrResult;
   try {
-    result = await attemptPr(deps, handoff);
+    result = await attemptPr(deps, handoff, attempt.last);
   } catch (error) {
     if (error instanceof Superseded) return superseded();
     const failure = classify(error);
@@ -64,7 +64,7 @@ export async function openPr(deps: PrDeps, input: OpenPrInput, attempt: TaskAtte
   return settle(result);
 }
 
-async function attemptPr(deps: PrDeps, handoff: PrHandoff): Promise<PrResult> {
+async function attemptPr(deps: PrDeps, handoff: PrHandoff, lastAttempt: boolean): Promise<PrResult> {
   if (handoff.mode === "scratch") return { kind: "failed", reason: "scratch_workspace", detail: `the base ${handoff.base.sha} exists only in the sandbox` };
 
   if (handoff.prNumber !== null) {
@@ -90,6 +90,11 @@ async function attemptPr(deps: PrDeps, handoff: PrHandoff): Promise<PrResult> {
   if (!scope) return { kind: "failed", reason: "no_github_app", detail: "create the App from GitHub App setup" };
   const recipeProblem = recipeChangeProblem(changes, scope);
   if (recipeProblem) return { kind: "failed", reason: "invalid_recipe", detail: recipeProblem };
+  const readout = handoff.claimedScreenshots ? await host.screenshots(handoff.turn, handoff.claimedScreenshots.claims) : null;
+  // An earlier attempt may have opened the PR with these screenshots before it crashed, so a failed read retries rather than record them unreadable.
+  if (handoff.claimedScreenshots && readout === null && !lastAttempt) throw new Error(`the sandbox handed back no screenshots for ${handoff.turn}`);
+  const screenshots: ScreenshotsInput | undefined = handoff.claimedScreenshots ? { turn: handoff.turn, ...handoff.claimedScreenshots, readout } : undefined;
+  await deps.crash("after-screenshots");
 
   const inputs = await Promise.all(handoff.attemptTurns.map((turn) => host.input(turn)));
   const pulls = await deps.pullRequests(handoff.turn, inputs.flatMap((input) => (input ? secretValuesOf(input) : [])));
@@ -97,7 +102,7 @@ async function attemptPr(deps: PrDeps, handoff: PrHandoff): Promise<PrResult> {
   let outcome: PrOutcome;
   try {
     const heads = { baseOfOwned: handoff.baseOfOwnedHead, bases: handoff.bases, record: (sha: string) => recordPrHead(deps.db, handoff, sha) };
-    outcome = await pulls.openOrUpdate({ repo: handoff.repo, base: handoff.base, head: handoff.head, ...handoff.text }, changes, heads);
+    outcome = await pulls.openOrUpdate({ repo: handoff.repo, base: handoff.base, head: handoff.head, ...handoff.text }, changes, heads, screenshots);
   } catch (error) {
     if (error instanceof GitHubError && error.status === 404 && error.path.endsWith("/installation")) {
       return { kind: "failed", reason: "not_installed", detail: `install the App on ${handoff.repo}` };
@@ -106,7 +111,7 @@ async function attemptPr(deps: PrDeps, handoff: PrHandoff): Promise<PrResult> {
   }
   if (outcome.kind === "refused") return outcome.reason === "empty" ? { kind: "empty" } : { kind: "failed", reason: outcome.reason, detail: outcome.detail };
   await deps.crash("after-push");
-  return { kind: "opened", number: outcome.number, url: outcome.url, headSha: outcome.headSha };
+  return { kind: "opened", number: outcome.number, url: outcome.url, headSha: outcome.headSha, ...(outcome.evidence ? { evidence: outcome.evidence } : {}) };
 }
 
 /** An onboarding change must add the recipe, so the gate reads whether the base the change was made on already has one. */

@@ -89,7 +89,7 @@ export function refusalOf(changes: ChangeSet, text: readonly string[], secrets: 
 function secretsIn(changes: ChangeSet, text: readonly string[], secrets: readonly Secret[]): string[] {
   const leaks: string[] = [];
   for (const secret of secrets) {
-    const find = finder(secret);
+    const find = secretFinder(secret);
     const tag = `<${secret.name}>`;
     const where = [
       ...(text.some(find.inText) ? ["the PR title or body"] : []),
@@ -100,7 +100,7 @@ function secretsIn(changes: ChangeSet, text: readonly string[], secrets: readonl
   return leaks;
 }
 
-function finder(secret: Secret) {
+export function secretFinder(secret: Secret) {
   if ("pattern" in secret) {
     const one = new RegExp(secret.pattern.source, secret.pattern.flags.replace("g", ""));
     const every = new RegExp(secret.pattern.source, `${one.flags}g`);

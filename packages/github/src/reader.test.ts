@@ -1,7 +1,8 @@
 import { RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
-import { FakeGitHub, RULES_PLAN_MESSAGE } from "@factory/testing";
+import { FakeGitHub, pngWithIdat, RULES_PLAN_MESSAGE } from "@factory/testing";
 import { beforeEach, expect, test } from "bun:test";
 import { gitHubApp } from "./app";
+import { blobSha } from "./changes";
 import { prReader } from "./reader";
 
 const repo = RepoFullName.parse("ski043/marshal-factory-demo");
@@ -144,6 +145,21 @@ test("readFile reads a file's text at a ref, null where no file is, and never mi
 
   github.installations.delete(repo);
   await expect(reader().readFile(repo, ".factory/setup.json", after)).rejects.toThrow("returned 404");
+});
+
+test("blob reads a blob's raw bytes, null for a blob the repo lacks, and refuses one over the size it is allowed", async () => {
+  const image = pngWithIdat(Array.from({ length: 200 }, (_, i) => (i * 37) & 0xff));
+  const sha = blobSha(image);
+  github.blobs.set(sha, image);
+  const read = reader();
+
+  expect(Buffer.from((await read.blob(repo, sha, image.length)) ?? []).equals(image), "bytes that are not UTF-8 come back whole").toBe(true);
+  expect(await read.blob(repo, "0".repeat(40), image.length)).toBeNull();
+  await expect(read.blob(repo, sha, image.length - 1)).rejects.toThrow(`over the ${image.length - 1} allowed`);
+  expect(github.minted.at(-1)?.permissions).toEqual({ pull_requests: "read", contents: "read", metadata: "read" });
+
+  github.installations.delete(repo);
+  await expect(reader().blob(repo, sha, image.length)).rejects.toThrow("returned 404");
 });
 
 test("treeFiles lists a commit's files with their blob shas in one read, and says when GitHub cut the listing short", async () => {
