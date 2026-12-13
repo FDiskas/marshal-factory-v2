@@ -39,7 +39,7 @@ const render = (cards: BoardCard[]) =>
   renderToString(
     <ComputeRateProvider usdPerHour={0.158}>
       <BoardProvider initial={cards} readAt={READ_AT}>
-        <HomeStats spend={{ modelUsd: 1.5, computeSeconds: 0 }} />
+        <HomeStats spend={{ turns: 3, modelUsd: 1.5, computeSeconds: 0 }} />
         <NewJobForm submissionId="00000000-0000-4000-8000-000000000000" repos={[{ fullName: "acme/web", preset: { harness: "claude", model: null } }]} connected={{ claude: "api_key" }} preset={{ harness: "claude", model: null }} />
         <HomeLists />
       </BoardProvider>

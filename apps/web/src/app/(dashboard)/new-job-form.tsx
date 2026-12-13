@@ -97,15 +97,15 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
           placeholder="Add a /health route that returns the build's commit sha"
           className="field-sizing-content block max-h-72 min-h-24 w-full resize-none bg-transparent px-4 pt-3.5 text-foreground text-sm/6 outline-none placeholder:text-muted-foreground/72"
         />
-        <div className="flex items-center gap-1 p-2 ps-1.5">
-          <div className="flex min-w-0 flex-1 items-center gap-0.5">
+        <div className="flex items-end gap-1 p-2 ps-1.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">
             <PillSelect
               id="repo"
               name="repo"
               label="Repository"
               required
               value={repo}
-              className="max-w-[42%] font-mono sm:max-w-60"
+              className="max-w-full font-mono sm:max-w-64"
               onChange={(event) => {
                 setRepo(event.target.value);
                 setHarness(presetOf(event.target.value).harness);
@@ -122,14 +122,14 @@ export function NewJobForm({ submissionId: rendered, repos, connected, preset: w
                 </PillOption>
               ))}
             </PillSelect>
-            <PillSelect id="harness" name="harness" label="Harness" value={harness} className="max-w-[30%] sm:max-w-none" onChange={(event) => setHarness(event.target.value as HarnessId)}>
+            <PillSelect id="harness" name="harness" label="Harness" value={harness} onChange={(event) => setHarness(event.target.value as HarnessId)}>
               {HARNESS_IDS.map((id) => (
                 <PillOption key={id} value={id} disabled={!usable(id, connected)}>
                   {usable(id, connected) ? HARNESSES[id].label : `${HARNESSES[id].label} (not connected)`}
                 </PillOption>
               ))}
             </PillSelect>
-            <PillSelect key={`${repo}:${harness}`} id="model" name="model" label="Model" className="max-w-[28%] sm:max-w-none" defaultValue={harness === preset.harness ? (preset.model ?? "") : ""}>
+            <PillSelect key={`${repo}:${harness}`} id="model" name="model" label="Model" defaultValue={harness === preset.harness ? (preset.model ?? "") : ""}>
               <PillOption value="">Default model</PillOption>
               {HARNESSES[harness].models.map((model) => (
                 <PillOption key={model.id} value={model.id}>

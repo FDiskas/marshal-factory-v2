@@ -90,9 +90,9 @@ function NeedsRow({ item, now }: { item: InboxItem; now: number }) {
   const { label, tone } = NEEDS_LABEL[item.kind];
   return (
     <Row href={jobPath(item.card.id)} title={item.card.title}>
-      <Badge variant={tone} className="w-24 shrink-0 justify-start">
-        {label}
-      </Badge>
+      <span className="flex w-24 shrink-0">
+        <Badge variant={tone}>{label}</Badge>
+      </span>
       <Title card={item.card} />
       <span className="shrink-0 text-muted-foreground text-xs tabular-nums">{shortAge(now - item.since.getTime())}</span>
     </Row>

@@ -1,10 +1,10 @@
 # New job and live timeline
 
-The owner describes a change on `/` and starts a job. The browser lands on the job page, which streams every stored event of the job as a timeline row while the agent works, and survives reloads and dropped connections without losing or repeating a row.
+The owner describes a change in the composer on `/` ([Home](./home.md)) and starts a job. The browser lands on the job page, which streams every stored event of the job as a timeline row while the agent works, and survives reloads and dropped connections without losing or repeating a row.
 
 ## Sub-features
 
-- `job-submit` creates a job from the form and opens its page. Local.
+- `job-submit` creates a job from the composer and opens its page. The composer is one `Task` textarea with a toolbar of three selects, `Repository`, `Harness` and `Model`, and the `Start job` icon button. Harnesses that are not connected show as disabled options. Local.
 - `job-header` shows the title, stage, run state, model spend and compute estimate ([Spend](./spend.md)), harness, model and where the harness came from (`from label`, `picked when filed`, `from repo default`, `from workspace default`), repo and the live status. Local.
 - `job-timeline` streams rows (`Queued`, `Turn 1 requested`, `Turn 1 started in sandbox …`, tool calls, stage reports, `PR requested: …`, the agent's message, `Turn 1 ended: done · $…`). Local.
 - `job-reload` keeps every row after a reload mid-turn and adds no duplicate. Local.
@@ -16,8 +16,9 @@ The owner describes a change on `/` and starts a job. The browser lands on the j
 ## How to get to it (user POV)
 
 - Fill `Task` on `/` and choose `Start job`.
-- Press ⌘ Enter in the `Task` textbox.
-- Open a card on the board (`Open <title>` link) to reach an existing job's page.
+- Press Enter, or ⌘ Enter, in the `Task` textbox. Shift Enter adds a line.
+- Press `/` or `c` anywhere on `/` outside a field to focus `Task`.
+- Open a row under `Needs you` or `Running` on `/` to reach an existing job's page.
 
 ## Driving it with Playwright
 
@@ -25,7 +26,7 @@ Preconditions:
 
 - Baseline from the README. `bun .claude/skills/verify/checks/new-job.ts` runs the whole recipe below.
 
-- **Submit.** Fill `getByRole("textbox", { name: "Task" })` and click `getByRole("button", { name: "Start job" })`. The URL becomes `/jobs/dashboard%3A<uuid>` within a second. The `Harness` combobox defaults to `Claude Code`, and `Model` defaults to `Default`.
+- **Submit.** Fill `getByRole("textbox", { name: "Task" })` and click `getByRole("button", { name: "Start job" })`. The URL becomes `/jobs/dashboard%3A<uuid>` within a second. The `Harness` combobox defaults to `Claude Code`, and `Model` defaults to `Default model`, whose value is empty. All three selects are native `<select>` elements, so `selectOption` and `inputValue` work on them.
 - **Header.** `getByRole("heading", { level: 1, name: <task> })` appears with the stage text and `Live`.
 - **Stream.** In `getByRole("list", { name: "Timeline" })`, `Turn 1 started` appears within 30 s, then the fixture's rows, then `Turn 1 ended: done · $0.0000`. The stage text moves to `implementing`, then `verifying`.
 - **Reload.** Reload after `Turn 1 started`. The rows come back, and new rows keep arriving.

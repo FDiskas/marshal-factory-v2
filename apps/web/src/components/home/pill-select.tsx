@@ -14,7 +14,7 @@ export function PillSelect({ className, label, id, ...props }: Omit<ComponentPro
       </label>
       <select
         id={id}
-        className="h-8 w-full min-w-0 cursor-pointer appearance-none truncate rounded-full border border-transparent bg-transparent ps-3 pe-7 text-[13px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-64"
+        className="field-sizing-content h-8 min-w-0 max-w-full cursor-pointer appearance-none truncate rounded-full border border-transparent bg-transparent ps-3 pe-7 text-[13px] text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-64"
         {...props}
       />
       <ChevronDownIcon aria-hidden className="pointer-events-none absolute end-2.5 size-3.5 text-muted-foreground/72" />

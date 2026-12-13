@@ -9,9 +9,13 @@ import { homeOf } from "./home-model";
 
 /** What the server read from spendSummary for the last 24 hours. */
 export interface DaySpend {
+  turns: number;
   modelUsd: number | null;
   computeSeconds: number;
 }
+
+/** No turn ended means nothing was spent. Turns with no price are the harnesses that report none. */
+const spendText = ({ turns, modelUsd }: DaySpend) => (modelUsd !== null ? formatUsd(modelUsd) : turns === 0 ? "$0.00" : "No price");
 
 export function HomeStats({ spend }: { spend: DaySpend }) {
   const { cards, readAt } = useBoard();
@@ -19,11 +23,11 @@ export function HomeStats({ spend }: { spend: DaySpend }) {
   const usdPerHour = useComputeRate();
   const view = homeOf(cards, new Date(now));
   return (
-    <StatsStrip label="Factory today" className="rounded-lg border-x">
+    <StatsStrip label="Factory today" className="overflow-hidden rounded-lg border-x">
       <Stat label="Needs you" value={view.needsYou.length} tone={view.needsYou.length > 0 ? "accent" : "default"} hint={view.needsYou.length > 0 ? "Questions, reviews, failures" : "All clear"} />
       <Stat label="Running" value={view.running.length} hint={`${view.live} ${view.live === 1 ? "turn" : "turns"} live`} />
       <Stat label="Merged, 7 days" value={view.mergedThisWeek} />
-      <Stat label="Spend, 24 hours" value={spend.modelUsd === null ? "No price" : formatUsd(spend.modelUsd)} hint={`${computePrice(spend.computeSeconds, usdPerHour)} compute`} />
+      <Stat label="Spend, 24 hours" value={spendText(spend)} hint={`${computePrice(spend.computeSeconds, usdPerHour)} compute`} />
     </StatsStrip>
   );
 }
