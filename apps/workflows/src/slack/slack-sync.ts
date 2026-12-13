@@ -223,7 +223,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
     return z.object({ ts: z.string() }).parse(await call(channel, "chat.postMessage", { ...messageParams(message), metadata })).ts;
   }
 
-  /** chat.update needs membership, which an app posting through chat:write.public may lack, so a refused update joins first, or asks for the channels:join reinstall. */
+  /** chat.update needs membership, which an app posting through chat:write.public may lack. */
   async function update(channel: string, ts: string, message: SlackMessage): Promise<void> {
     const params = { ts, ...messageParams(message) };
     try {
@@ -245,8 +245,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
     }
   }
 
-  /** After a run lost the record to another, puts back what the winner recorded, or marks the row for the next plan to edit. */
-  async function converge(id: string, shown: Shown): Promise<void> {
+  async function putBackWinner(id: string, shown: Shown): Promise<void> {
     const now = await slackMessageById(deps.db, id);
     if (now?.state === "resolved" && now.ts && now.resolution !== null && !(shown.kind === "resolved" && shown.resolution === now.resolution)) {
       const found = await loadBoardRow(deps.db, now.job);
@@ -298,7 +297,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
     const ts = await deliver(row.channel, row.id, row.ts, notice, renderNotice(notice.item, facts));
     if (await editSlackMessage(deps.db, row.id, { ts: row.ts, fingerprint: row.fingerprint }, { ts, fingerprint: notice.fingerprint }, deps.clock())) return true;
     if (ts !== row.ts) await call(row.channel, "chat.delete", { ts });
-    else await converge(row.id, { kind: "notice", fingerprint: notice.fingerprint });
+    else await putBackWinner(row.id, { kind: "notice", fingerprint: notice.fingerprint });
     return false;
   }
 
@@ -319,7 +318,7 @@ function slackRun(deps: SlackSyncDeps, api: SlackApi, notifyChannel: string | nu
     const ts = row.ts ?? (await findPosted(row.channel, row.id, row.firstClaimedAt, "stop_for_reinstall"));
     if (ts) await showResolved(row, ts, card, resolution);
     if (await resolveSlackMessage(deps.db, row, resolution, now, ts)) return true;
-    await converge(row.id, { kind: "resolved", resolution });
+    await putBackWinner(row.id, { kind: "resolved", resolution });
     return false;
   }
 

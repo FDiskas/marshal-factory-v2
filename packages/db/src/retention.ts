@@ -72,7 +72,7 @@ export function retainJob(db: Db, job: JobId, now: Date, policy: RetentionPolicy
         await insertEvents(tx, jobStream(job), [{ type: jobArchived, source: "workflows", payload: { move_id: step.moveId }, idempotencyKey: `job-archived:${job}:${step.moveId}` }]);
         return "archived";
       case "prune":
-        if (await slackStillShows(tx, job)) return "kept";
+        if (await slackCanStillResolve(tx, job)) return "kept";
         await pruneJob(tx, job, step.awake);
         return "pruned";
     }
@@ -83,8 +83,7 @@ export function retainJob(db: Db, job: JobId, now: Date, policy: RetentionPolicy
 export const stopReasonOf = (job: SQL, attempt: SQL) =>
   sql<ControlReason | null>`(select e.payload->>'reason' from events e where e.job = ${job} and e.type = ${controlRequested.type} and e.payload->>'kind' = 'stop' and coalesce((e.payload->>'attempt')::int, 1) = ${attempt} order by e.seq desc limit 1)`;
 
-/** A message slackSync can still resolve keeps its job; one it cannot, because Slack is off or blocked or the message is stuck, is dropped with the job. */
-async function slackStillShows(tx: Tx, job: JobId): Promise<boolean> {
+async function slackCanStillResolve(tx: Tx, job: JobId): Promise<boolean> {
   const [row] = await tx
     .select({ id: slackMessages.id })
     .from(slackMessages)

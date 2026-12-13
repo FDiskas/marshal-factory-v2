@@ -197,7 +197,6 @@ export async function lockSourceConnection<S extends ConnectedSource>(tx: Querya
   return { config: CONFIG[source].parse(row.config) as SourceConfig[S], inbound: INBOUND[source].parse(JSON.parse(unseal(keys, purpose(source, "inbound"), row.inbound))) as SourceInbound[S] };
 }
 
-/** Counts a failure to reach the notification destination before any message exists; at `limit` it records `problem`, which stops notifications until the owner saves the destination again. */
 export async function countSlackNotifyFailure(db: Queryable, problem: string, limit: number): Promise<SourceConfig["slack"]> {
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ config: sourceConnections.config }).from(sourceConnections).where(eq(sourceConnections.source, "slack")).for("update");

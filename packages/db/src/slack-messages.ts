@@ -85,19 +85,17 @@ export interface SlackShown {
   fingerprint: string;
 }
 
-/** Records an edit only while the row still shows what the edit read, so of two overlapping edits, or an edit and a resolve, the loser records nothing. */
-export async function editSlackMessage(db: Queryable, id: string, read: SlackShown, shown: SlackShown, now: Date): Promise<boolean> {
+export async function editSlackMessage(db: Queryable, id: string, expected: SlackShown, shown: SlackShown, now: Date): Promise<boolean> {
   const edited = await db
     .update(t)
     .set({ ...shown, failures: 0, lastError: null, updatedAt: now })
-    .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.ts, read.ts), eq(t.fingerprint, read.fingerprint)))
+    .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.ts, expected.ts), eq(t.fingerprint, expected.fingerprint)))
     .returning({ id: t.id });
   return edited.length > 0;
 }
 
 const UNKNOWN_FINGERPRINT = "";
 
-/** Marks an open row as showing something unknown, so the next plan edits it again. */
 export async function forgetSlackFingerprint(db: Queryable, id: string, fingerprint: string, now: Date): Promise<void> {
   await db
     .update(t)
@@ -105,12 +103,11 @@ export async function forgetSlackFingerprint(db: Queryable, id: string, fingerpr
     .where(and(eq(t.id, id), eq(t.state, "open"), eq(t.fingerprint, fingerprint)));
 }
 
-/** Records a resolution only while the row is as the resolve read it, so an edit recorded meanwhile makes the next plan resolve again. */
-export async function resolveSlackMessage(db: Queryable, read: Pick<SlackMessageRow, "id" | "state" | "ts" | "fingerprint">, resolution: string, now: Date, ts: string | null = null): Promise<boolean> {
+export async function resolveSlackMessage(db: Queryable, expected: Pick<SlackMessageRow, "id" | "state" | "ts" | "fingerprint">, resolution: string, now: Date, ts: string | null = null): Promise<boolean> {
   const resolved = await db
     .update(t)
     .set({ state: "resolved", resolution, failures: 0, lastError: null, updatedAt: now, ...(ts ? { ts } : {}) })
-    .where(and(eq(t.id, read.id), ne(t.state, "resolved"), eq(t.state, read.state), eq(t.fingerprint, read.fingerprint), read.ts === null ? isNull(t.ts) : eq(t.ts, read.ts)))
+    .where(and(eq(t.id, expected.id), ne(t.state, "resolved"), eq(t.state, expected.state), eq(t.fingerprint, expected.fingerprint), expected.ts === null ? isNull(t.ts) : eq(t.ts, expected.ts)))
     .returning({ id: t.id });
   return resolved.length > 0;
 }
@@ -148,7 +145,6 @@ export async function slackDeliveryHealth(db: Queryable): Promise<SlackDeliveryH
   return { stuck: stuck?.n ?? 0, lastError: last?.error ? { error: last.error, at: last.at } : null };
 }
 
-/** Whether slackSync can still bring a message up to date: Slack is connected and its destination is not blocked. */
 export async function slackNotifies(db: Queryable): Promise<boolean> {
   const connection = await sourceConfig(db, "slack");
   return connection?.state === "connected" && (await slackDestination(db, connection.config)).kind !== "blocked";
