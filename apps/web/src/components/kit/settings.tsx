@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useId } from "react";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+
+const present = (node: ReactNode) => node !== undefined && node !== null && node !== false;
 
 export function SettingsSection({ title, description, action, children, className }: { title: ReactNode; description?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {
   return (
@@ -8,7 +10,7 @@ export function SettingsSection({ title, description, action, children, classNam
       <div className="flex items-end justify-between gap-4">
         <div className="min-w-0">
           <h2 className="font-semibold text-sm tracking-tight">{title}</h2>
-          {description !== undefined && <p className="mt-0.5 text-pretty text-muted-foreground text-sm">{description}</p>}
+          {present(description) && <p className="mt-0.5 text-pretty text-muted-foreground text-sm">{description}</p>}
         </div>
         {action}
       </div>
@@ -21,15 +23,36 @@ export function SettingsRows({ children, className }: { children: ReactNode; cla
   return <div className={cn("divide-y overflow-hidden rounded-xl border bg-card", className)}>{children}</div>;
 }
 
-/** One setting: label and help on the left, the control on the right. Pass `htmlFor` when the control is a single labelable element. */
+/** One setting: label and help on the left, the control on the right. Pass `htmlFor` when the control is a single labelable element; otherwise the controls are grouped under the label. */
 export function SettingsRow({ label, help, htmlFor, children, wide = false }: { label: ReactNode; help?: ReactNode; htmlFor?: string; children?: ReactNode; wide?: boolean }) {
+  const labelId = useId();
+  const helpId = useId();
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-4 py-3.5">
       <div className="min-w-0 flex-1 basis-44">
-        {htmlFor === undefined ? <p className="font-medium text-sm">{label}</p> : <Label htmlFor={htmlFor}>{label}</Label>}
-        {help !== undefined && <div className="mt-0.5 text-pretty text-muted-foreground text-xs">{help}</div>}
+        {htmlFor === undefined ? (
+          <p id={labelId} className="font-medium text-sm">
+            {label}
+          </p>
+        ) : (
+          <Label htmlFor={htmlFor}>{label}</Label>
+        )}
+        {present(help) && (
+          <div id={helpId} className="mt-0.5 text-pretty text-muted-foreground text-xs">
+            {help}
+          </div>
+        )}
       </div>
-      {children !== undefined && <div className={cn("flex shrink-0 items-center gap-2", wide && "w-full sm:w-64")}>{children}</div>}
+      {present(children) && (
+        <div
+          role={htmlFor === undefined ? "group" : undefined}
+          aria-labelledby={htmlFor === undefined ? labelId : undefined}
+          aria-describedby={present(help) ? helpId : undefined}
+          className={cn("flex shrink-0 items-center gap-2", wide && "w-full sm:w-64")}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }

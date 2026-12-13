@@ -52,6 +52,10 @@ describe("parseAssessment", () => {
     expect(parseAssessment({ recommendation: "merge" })).toBeNull();
   });
 
+  test("an assessment that still carries screenshots reads without them", () => {
+    expect(parseAssessment({ ...assessment(), screenshots: [{ file: "a.png", caption: "the page" }] })).toEqual(assessment());
+  });
+
   test("a six-check merge reads as confident", () => {
     expect(parseAssessment(legacy({ reviewFocus: "The sort" }))).toEqual({ ...assessment(), notes: "The sort" });
   });

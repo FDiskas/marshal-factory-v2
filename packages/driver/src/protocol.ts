@@ -36,6 +36,7 @@ export interface TurnPaths {
   err: string;
   acp: string;
   changes: string;
+  screenshots: string;
 }
 
 export const turnsDir = (root: string) => `${root}/turns`;
@@ -53,8 +54,11 @@ export function turnPaths(root: string, turn: TurnId): TurnPaths {
     err: `${dir}/driver.err`,
     acp: `${dir}/acp.jsonl`,
     changes: `${dir}/changes.json`,
+    screenshots: `${dir}/screenshots.json`,
   };
 }
+
+export const screenshotDir = (checkout: string, turn: TurnId) => `${dirname(checkout)}/.screenshots/${turn}`;
 
 export const CREDS_ROOT = "/factory/creds";
 
@@ -188,6 +192,7 @@ export type ReportReply = { ok: true; seq: number } | { ok: false; error: string
 export const REPORT_REQUEST_MAX_BYTES = 128 * 1024;
 export const REPORT_SOCKET_ENV = "FACTORY_REPORT_SOCKET";
 export const CHECKOUT_ENV = "FACTORY_CHECKOUT";
+export const SCREENSHOTS_ENV = "FACTORY_SCREENSHOTS_DIR";
 
 const quote = (arg: string) => `'${arg.replaceAll("'", `'\\''`)}'`;
 

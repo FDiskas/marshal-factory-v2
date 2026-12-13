@@ -10,6 +10,7 @@ import { createContext, type ReactElement, type ReactNode, use, useEffect, useSt
 import { signOut } from "@/app/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { isTyping } from "@/components/kit/use-list-keys";
 import { Kbd } from "@/components/ui/kbd";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Sheet, SheetPopup, SheetTitle } from "@/components/ui/sheet";
@@ -24,7 +25,6 @@ export type SetupProgress = { done: number; total: number };
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
 
-const isTyping = (target: EventTarget | null) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
 
 const Shell = createContext<{ openNav: () => void } | null>(null);
 

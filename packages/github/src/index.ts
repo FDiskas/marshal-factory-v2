@@ -10,6 +10,7 @@ export type { MergeAnswer, MergePin } from "./merge";
 export { type BranchHeads, DIGEST_TRAILER, FactoryBranch, type PushRefusal, type Secret } from "./push";
 export * from "./pulls";
 export type { RevertPull, RevertTarget } from "./revert";
+export { type InspectedScreenshots, type InspectedShot, inspectScreenshots, type RejectedShot, type ScreenshotEvidence, screenshotsMarkdown, type StoredShot } from "./screenshots";
 export { neutralize, prBody, prTitle } from "./text";
 export * from "./reader";
 export * from "./webhook";

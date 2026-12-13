@@ -73,3 +73,46 @@ test("when the active item leaves the list, the item at its index becomes active
   rerender(<List ids={["a", "c"]} onOpen={() => {}} />);
   expect(active()).toBe("c");
 });
+
+test("a keyboard move focuses the active item, so Enter opens the highlighted row", async () => {
+  const onOpen = jest.fn();
+  render(<List ids={["a", "b"]} onOpen={onOpen} />);
+  await press("j");
+  await press("j");
+  expect(document.activeElement?.textContent).toBe("b");
+  await press("Enter", document.activeElement ?? document.body);
+  expect(onOpen).toHaveBeenCalledWith("b");
+});
+
+test("a held Enter opens once, and arrows on an empty list keep their default", async () => {
+  const onOpen = jest.fn();
+  const { rerender } = render(<List ids={["a"]} onOpen={onOpen} />);
+  await press("j");
+  await press("Enter");
+  await press("Enter", document.body, { repeat: true });
+  expect(onOpen).toHaveBeenCalledTimes(1);
+
+  rerender(<List ids={[]} onOpen={onOpen} />);
+  const arrow = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true });
+  await act(() => {
+    document.body.dispatchEvent(arrow);
+  });
+  expect(arrow.defaultPrevented).toBe(false);
+});
+
+test("keys inside a dialog belong to the dialog", async () => {
+  const onEscape = jest.fn();
+  render(
+    <>
+      <List ids={["a", "b"]} onEscape={onEscape} onOpen={() => {}} />
+      <div role="dialog">
+        <button type="button">Inside</button>
+      </div>
+    </>,
+  );
+  const inside = screen().getByRole("button", { name: "Inside" });
+  await press("j", inside);
+  await press("Escape", inside);
+  expect(active()).toBeNull();
+  expect(onEscape).not.toHaveBeenCalled();
+});
