@@ -1,7 +1,7 @@
 "use client";
 
 import { COMPUTE_RATE_LIMIT, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
-import { startTransition, useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useRef, useState, useSyncExternalStore } from "react";
 import { SettingsRow, SettingsRows, SettingsSection, settingsHelpId } from "@/components/kit/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,10 +25,15 @@ const savedValues = (settings: WorkspaceSettings): Values => ({
   computeUsdPerHour: String(settings.computeUsdPerHour),
 });
 
+// A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
+const noSubscribe = () => () => {};
+const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
+
 export function SettingsForm({ settings, connected }: { settings: WorkspaceSettings; connected: Partial<Record<ProviderId, ConnectionMethod>> }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<Draft>({ values: null, revision: 0 });
   const revision = useRef(0);
+  const hydrated = useHydrated();
   const [outcome, action, pending] = useActionState(
     async (previous: Outcome, form: FormData): Promise<Outcome> => {
       const submitted = revision.current;
@@ -59,6 +64,7 @@ export function SettingsForm({ settings, connected }: { settings: WorkspaceSetti
         : { text: (!editedSinceResult && STATUS[outcome.result.kind]) || "No unsaved changes", tone: "text-muted-foreground" };
   return (
     <form
+      method="post"
       aria-label="Settings"
       className="flex flex-col gap-10"
       onSubmit={(event) => {
@@ -124,7 +130,7 @@ export function SettingsForm({ settings, connected }: { settings: WorkspaceSetti
             Discard
           </Button>
         ) : null}
-        <Button type="submit" size="sm" className="press min-w-16" disabled={pending}>
+        <Button type="submit" size="sm" className="press min-w-16" disabled={pending || !hydrated}>
           {pending ? <Spinner /> : null}
           Save
         </Button>
