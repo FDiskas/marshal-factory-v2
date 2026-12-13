@@ -31,6 +31,7 @@ function recordingTasks(): TaskStarter & { keys: string[] } {
 const repo = RepoFullName.parse("acme/web");
 const unregistered = RepoFullName.parse("acme/unknown");
 const disabled = RepoFullName.parse("acme/archived");
+const api = RepoFullName.parse("acme/api");
 const OWNER_GITHUB_ID = 583231;
 const alice = { id: 101, login: "alice" };
 
@@ -38,12 +39,13 @@ describeDb("ingest a GitHub issue", () => {
   let database: TestDatabase;
   let pg: Database;
   const github = new FakeGitHub();
-  for (const r of [repo, unregistered, disabled]) github.installations.set(r, 1);
+  for (const r of [repo, unregistered, disabled, api]) github.installations.set(r, 1);
 
   beforeAll(async () => {
     database = await freshDatabase({ setup: migrate });
     pg = createDatabase(database.url, 4);
     await seedRepo(pg.db, repo);
+    await seedRepo(pg.db, api);
     await pg.db.insert(schema.repos).values({ fullName: disabled, enabled: false });
     await pg.db.insert(schema.users).values({ id: "owner1", name: "Octo Cat", email: "octocat@example.test", githubLogin: "octocat" });
     await pg.db.insert(schema.accounts).values({ id: "acc1", userId: "owner1", providerId: "github", accountId: String(OWNER_GITHUB_ID) });
@@ -131,6 +133,41 @@ describeDb("ingest a GitHub issue", () => {
     expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "not_permitted" });
     await ingest(deps(), event);
     expect(commentsOn(number)).toEqual([expect.objectContaining({ body: expect.stringContaining(`Only people with write access to ${repo}`) })]);
+    expect(await jobOf(event.ref)).toBeUndefined();
+  });
+
+  test("an agent: label runs the job on that harness, with the workspace's model when the workspace runs the same harness", async () => {
+    github.seedIssue(repo, 130, { labels: ["factory", "Agent:Codex"] });
+    const event = labeled(repo, 130, "write");
+    const settings = { ...DEFAULT_SETTINGS, maxRunning: 1_000, defaultHarness: "codex", defaultModel: "gpt-6.2-sol" } as const;
+    expect(await ingest({ ...deps(), settings }, event)).toMatchObject({ kind: "claimed" });
+    expect(await jobOf(event.ref)).toMatchObject({ repo, harness: "codex", model: "gpt-6.2-sol", harnessFrom: "label" });
+  });
+
+  test("a model: label its agent: does not offer is refused with a note that names both, edited on a repeat, and no job", async () => {
+    github.seedIssue(repo, 131, { labels: ["factory", "agent:claude", "model:gpt-6.2-sol"] });
+    const event = labeled(repo, 131, "write");
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "bad_label" });
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "bad_label" });
+    expect(commentsOn(131)).toEqual([expect.objectContaining({ type: "Bot", body: expect.stringContaining("Claude Code does not offer model:gpt-6.2-sol.") })]);
+    expect(await jobOf(event.ref)).toBeUndefined();
+  });
+
+  test("a repo: label files the issue's job in another enabled repo when the filer may write to both", async () => {
+    github.seedIssue(repo, 132, { labels: ["factory", "repo:api"] });
+    github.setRole(api, alice.login, "write");
+    const event = labeled(repo, 132, "write");
+    expect(await ingest(deps(), event)).toEqual({ kind: "claimed", job: jobIdOf(event.ref) });
+    expect(await jobOf(event.ref)).toMatchObject({ repo: api });
+  });
+
+  test("a repo: label routing to a repo the filer may not write to is refused, naming both repos", async () => {
+    const triager = { id: 303, login: "router" };
+    github.seedIssue(repo, 133, { labels: ["factory", "repo:acme/api"] });
+    github.setRole(api, triager.login, "read");
+    const event = labeled(repo, 133, "write", triager);
+    expect(await ingest(deps(), event)).toEqual({ kind: "refused", ref: event.ref, reason: "not_permitted" });
+    expect(commentsOn(133)).toEqual([expect.objectContaining({ body: expect.stringContaining(`Only people with write access to ${repo} and ${api}`) })]);
     expect(await jobOf(event.ref)).toBeUndefined();
   });
 

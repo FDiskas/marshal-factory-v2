@@ -1,12 +1,12 @@
 import { type Actor, clipText, jobIdOf, linearActor, MAX_ATTEMPTS, NOTE_MAX, type RefOf, type RepoFullName, type CommentNote, type ThreadState } from "@factory/core";
-import { listRepos, principalOfExternal, type Queryable } from "@factory/db";
+import { principalOfExternal, type Queryable } from "@factory/db";
 import { neutralize } from "@factory/github";
 import { type SourceEvent, taskOf, type UserOf } from "../events";
-import { INGEST_REFUSALS, type IngestRefusal, refusalMarker } from "../ingest";
+import { INGEST_REFUSALS, type IngestRefusal, type RefusalDetail, refusalMarker } from "../ingest";
 import { defineLink, type PollTargets, type Posted, type ScanOptions, type SourceLink, type SourceThread } from "../link";
 import { byKey, POLL, type PollBudget, type PollMeter, pollMeter, rotated } from "../poll";
 import { CLOSED_STATE_TYPES, factoryLabelOf, failedLabelOf, hasFactoryLabel, LINEAR_FACTORY_LABEL, LINEAR_FAILED_LABEL, linearUser } from "./adapter";
-import type { IssueUpdate, Labeling, LinearClient, LinearComment, LinearIssue } from "./client";
+import type { IssueUpdate, Labeling, LinearClient, LinearComment, LinearIssue, LinearLabel } from "./client";
 import { LinearError } from "./client";
 import { isFactoryCommentId, linearCommentId } from "./comment-id";
 import { pickState, type WantedState } from "./states";
@@ -20,13 +20,17 @@ export interface LinearLinkConfig {
 
 type LinearRef = RefOf<"linear">;
 
-const REFUSALS: Readonly<Record<IngestRefusal, string>> = {
-  repo_unavailable: "The factory does not work on the repository this issue names. Ask the factory's owner to add and enable it, then remove and add the `factory` label again.",
-  not_permitted: "The person who added the `factory` label may not file jobs with the factory. Guests and apps cannot, and neither can a member whose linked factory account has a role that cannot file.",
-  no_repo: `The factory could not tell which repository this issue belongs to. Add one label from the \`${REPOSITORY_GROUP}\` group, or ask the factory's owner to set a default repository, then remove and add the \`factory\` label again.`,
-  job_pruned: "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
-  too_many_attempts: `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
+const REFUSALS: Readonly<Record<IngestRefusal, (detail: RefusalDetail) => string>> = {
+  repo_unavailable: ({ repo }) => `The factory does not work on ${repo ?? "the repository this issue names"}. Ask the factory's owner to add and enable it, then remove and add the \`factory\` label again.`,
+  not_permitted: () => "The person who added the `factory` label may not file jobs with the factory. Guests and apps cannot, and neither can a member whose linked factory account has a role that cannot file.",
+  no_repo: () => `The factory could not tell which repository this issue belongs to. Add one label from the \`${REPOSITORY_GROUP}\` group or a \`repo:\` label naming a registered repository, or ask the factory's owner to set a default repository, then remove and add the \`factory\` label again.`,
+  bad_label: ({ note }) => `The factory could not read this issue's labels. ${note} Fix the labels, then remove and add the \`factory\` label again.`,
+  job_pruned: () => "The factory already finished a job for this issue, and its history has been deleted. Open a new issue to run it again.",
+  too_many_attempts: () => `The factory has made ${MAX_ATTEMPTS} attempts at this issue, the most it makes for one job. Its attempts and why they failed are on the factory's dashboard.`,
 };
+
+/** A label in a group reads as `group:name`, so a `Repository` group label and a flat `repo:` label are the same override. */
+const labelText = ({ name, group }: LinearLabel) => (group === null ? name : `${sameName(group, REPOSITORY_GROUP) ? "repo" : group}:${name}`);
 
 const LAST_ATTEMPT = `That was the factory's last attempt at this issue, so it cannot be retried.`;
 
@@ -73,7 +77,7 @@ const MOVES: Readonly<Record<ThreadState, { state: WantedState; evenIfClosed: bo
 
 const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-const CLOSED_THREAD: SourceThread = { open: false, filed: false, fileable: false, title: "", body: "", repo: null };
+const CLOSED_THREAD: SourceThread = { open: false, filed: false, fileable: false, title: "", body: "", labels: [], defaultRepo: null };
 
 const isClosed = (issue: LinearIssue) => issue.archived || CLOSED_STATE_TYPES.has(issue.stateType);
 
@@ -85,15 +89,6 @@ function stopOf(issue: LinearIssue | null): "closed" | "unfiled" | null {
 }
 
 export function linearLink(client: LinearClient, db: Queryable, config: LinearLinkConfig, budget: PollBudget = POLL): SourceLink<"linear"> {
-  async function routeOf(issue: LinearIssue): Promise<RepoFullName | null> {
-    const labels = issue.labelsComplete ? issue.labels : await client.issueLabels(issue.id);
-    const named = labels.filter((l) => l.group !== null && sameName(l.group, REPOSITORY_GROUP)).map((l) => l.name);
-    if (named.length === 0) return config.defaultRepo;
-    const repos = (await listRepos(db)).map((r) => r.fullName);
-    const matches = new Set(named.flatMap((name) => repos.filter((repo) => sameName(repo, name) || sameName(repo.slice(repo.indexOf("/") + 1), name))));
-    return matches.size === 1 ? [...matches][0]! : null;
-  }
-
   async function readIssue(ref: LinearRef): Promise<LinearIssue | null> {
     const issue = await client.issue(ref.issue);
     if (!issue) await client.assertOrganization(config.organizationId);
@@ -156,12 +151,13 @@ export function linearLink(client: LinearClient, db: Queryable, config: LinearLi
       if (!issue) return CLOSED_THREAD;
       const open = !isClosed(issue);
       const filed = filedOn(issue);
-      return { open, filed, fileable: open && filed && issue.stateType === "unstarted", title: issue.title, body: issue.body, repo: await routeOf(issue) };
+      const labels = issue.labelsComplete ? issue.labels : await client.issueLabels(issue.id);
+      return { open, filed, fileable: open && filed && issue.stateType === "unstarted", title: issue.title, body: issue.body, labels: labels.map(labelText), defaultRepo: config.defaultRepo };
     },
     post: (ref, marker, body) => post(ref, marker, body),
     note: (ref, marker, note, { jobUrl }) => post(ref, marker, noteBody(note, jobUrl)),
     mark,
-    refusal: (reason) => REFUSALS[reason],
+    refusal: (reason, _ref, detail) => REFUSALS[reason](detail),
     async lastFiled(ref) {
       const labeled = await lastLabeled(ref);
       return labeled && { ...labeled, bot: false };
