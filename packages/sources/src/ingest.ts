@@ -6,8 +6,9 @@ import { uuidOf } from "./ids";
 import { intake, type IntakeDeps } from "./intake";
 import type { SourceLink } from "./link";
 
+/** Each source's link is built only when an event needs it, so a source whose credentials fail holds up no other. */
 export interface IngestDeps extends IntakeDeps {
-  links: { readonly [S in ExternalSource]?: SourceLink<S> | null };
+  links: { readonly [S in ExternalSource]?: () => Promise<SourceLink<S> | null> };
 }
 
 export const INGEST_REFUSALS = ["repo_unavailable", "not_permitted", "no_repo", "job_pruned", "too_many_attempts"] as const;
@@ -52,7 +53,7 @@ const dropped = (why: DropReason): IngestOutcome => ({ kind: "dropped", why });
 /** Applies one source event. Safe to run twice: the claim, the stop key, the answer key and each refusal comment dedupe. */
 export async function ingest(deps: IngestDeps, event: SourceEvent): Promise<IngestOutcome> {
   if (event.kind === "ignore") return dropped("ignored");
-  const link = deps.links[event.ref.source];
+  const link: SourceLink | null = (await deps.links[event.ref.source]?.()) ?? null;
   if (!link) return dropped("not_connected");
   switch (event.kind) {
     case "file":

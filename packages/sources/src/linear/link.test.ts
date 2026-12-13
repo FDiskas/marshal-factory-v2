@@ -50,11 +50,12 @@ describeDb("ingest a Linear issue", () => {
     await database?.drop();
   });
 
+  const linkFor = (defaultRepo: RepoFullName | null = web, organizationId = linear.organization.id) => linearLink(linearClient(linear.apiKey, { fetch: linear.fetch }), pg.db, { defaultRepo, organizationId });
   const deps = (defaultRepo: RepoFullName | null = web, organizationId = linear.organization.id): IngestDeps => ({
     db: pg.db,
     tasks: async () => recordingTasks(),
     settings: { ...DEFAULT_SETTINGS, maxRunning: 1_000 },
-    links: { linear: linearLink(linearClient(linear.apiKey, { fetch: linear.fetch }), pg.db, { defaultRepo, organizationId }) },
+    links: { linear: async () => linkFor(defaultRepo, organizationId) },
   });
 
   function delivered(payload: Record<string, unknown>): SourceEvent {
@@ -155,7 +156,7 @@ describeDb("ingest a Linear issue", () => {
   });
 
   test("a deleted issue reads as closed and unfiled", async () => {
-    const link = deps().links.linear!;
+    const link = linkFor();
     const issue = linear.seedIssue({ labels: ["factory"] });
     linear.issue(issue.id).deleted = true;
     expect(await link.current({ source: "linear", issue: issue.id })).toMatchObject({ open: false, filed: false, fileable: false });
@@ -190,7 +191,7 @@ describeDb("ingest a Linear issue", () => {
   });
 
   test("a create whose comment exists already edits it whatever Linear's error says, and leaves a comment a person deleted deleted", async () => {
-    const link = deps().links.linear!;
+    const link = linkFor();
     const issue = linear.seedIssue();
     const ref = { source: "linear", issue: issue.id } as const;
     await link.post(ref, "m2", "first");
@@ -202,7 +203,7 @@ describeDb("ingest a Linear issue", () => {
   });
 
   test("post creates the comment under the marker's id, and a replay edits it instead of posting again", async () => {
-    const link = deps().links.linear!;
+    const link = linkFor();
     const issue = linear.seedIssue();
     const ref = { source: "linear", issue: issue.id } as const;
     expect(await link.post(ref, "m1", "first")).toEqual({ commentId: linearCommentId("m1"), action: "created" });
@@ -279,7 +280,7 @@ describeDb("ingest a Linear issue", () => {
   });
 
   test("mark moves the issue through the team's states, keeps the factory label through a failure, and a repeat writes nothing", async () => {
-    const link = deps().links.linear!;
+    const link = linkFor();
     linear.labelNamed("factory-failed");
     const issue = linear.seedIssue({ labels: ["factory"] });
     const ref = { source: "linear", issue: issue.id } as const;
@@ -298,7 +299,7 @@ describeDb("ingest a Linear issue", () => {
   });
 
   test("a canceled issue stays canceled through a failure or a stop, and moves only for a merge or a retry", async () => {
-    const link = deps().links.linear!;
+    const link = linkFor();
     const issue = linear.seedIssue({ labels: ["factory"], state: "Canceled" });
     const ref = { source: "linear", issue: issue.id } as const;
     await link.mark(ref, "failed");
@@ -313,7 +314,7 @@ describeDb("ingest a Linear issue", () => {
   });
 
   test("a team that renamed its states gets the first state of each type", async () => {
-    const link = deps().links.linear!;
+    const link = linkFor();
     const team = linear.addTeam("OPS", [["Ready", "unstarted"], ["Doing", "started"], ["Shipped", "completed"]]);
     const issue = linear.seedIssue({ labels: ["factory"], state: "Ready", teamId: team.id });
     const ref = { source: "linear", issue: issue.id } as const;

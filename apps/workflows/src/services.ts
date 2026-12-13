@@ -370,13 +370,12 @@ export async function withIngestDeps<T>(run: (deps: IngestSourceDeps) => Promise
   const apiKey = env.RENDER_API_KEY as string;
   const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
   try {
-    const reader = await readerOf(database.db, env);
-    const links = sourceLinks(database.db, { github: async () => reader, linear: () => linearConnection(database.db, sealingKeysFrom(env), { endpoint: linearEndpoint(env) }) });
+    const links = sourceLinks(database.db, { github: () => readerOf(database.db, env), linear: () => linearConnection(database.db, sealingKeysFrom(env), { endpoint: linearEndpoint(env) }) });
     return await run({
       db: database.db,
       tasks: async () => renderTasks(apiKey, await workflowSlug(apiKey, env)),
       settings: await loadSettings(database.db),
-      links: { github: await links.github(), linear: await links.linear() },
+      links,
       log: (msg, fields = {}) => console.error(JSON.stringify({ level: "info", component: "sources", msg, ...fields })),
     });
   } finally {

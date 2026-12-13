@@ -162,7 +162,7 @@ describeDb("notes on a job's Linear issue", () => {
     db: pg.db,
     tasks: async () => deps().tasks,
     settings: { ...DEFAULT_SETTINGS, maxRunning: NO_LIMIT },
-    links: { linear: linearLink(linearClient(linear.apiKey, { fetch: linear.fetch }), pg.db, { defaultRepo: repo, organizationId: linear.organization.id }) },
+    links: { linear: async () => linearLink(linearClient(linear.apiKey, { fetch: linear.fetch }), pg.db, { defaultRepo: repo, organizationId: linear.organization.id }) },
   });
   const delivered = (payload: Record<string, unknown>) => {
     const { headers, body } = linear.sign(payload, randomUUID(), SECRET);

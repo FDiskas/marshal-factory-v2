@@ -77,7 +77,7 @@ describeDb("retrying a failed job from its GitHub issue", () => {
     github.commentAs(520, alice, "Use the v2 endpoint.", new Date(failed.stageAt.getTime() + 1_000));
     github.labelIssue(repo, 520, alice, new Date(failed.stageAt.getTime() + 2_000));
     const relabel = githubIssues.parse({ kind: "label", added: true, label: "factory", repo, number: 520, title: issue.title, body: issue.body ?? "", isPr: false, sender: { ...alice, bot: false } });
-    const links = { github: githubLink(reader(), pg.db) };
+    const links = { github: async () => githubLink(reader(), pg.db) };
     expect(await ingest({ db: pg.db, tasks: async () => tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: NO_LIMIT }, links }, relabel)).toMatchObject({ kind: "intent", state: { ok: true } });
 
     await run(claimed.job);

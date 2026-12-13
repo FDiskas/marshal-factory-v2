@@ -46,7 +46,7 @@ describeDb("ingest through the source seam", () => {
 
   const world = () => {
     const memory = memoryLink();
-    const deps: IngestDeps = { db: pg.db, tasks: async () => tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: 1_000 }, links: { linear: memory.link } };
+    const deps: IngestDeps = { db: pg.db, tasks: async () => tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: 1_000 }, links: { linear: async () => memory.link } };
     return { ...memory, deps };
   };
   const issue = (): RefOf<"linear"> => ({ source: "linear", issue: randomUUID() });

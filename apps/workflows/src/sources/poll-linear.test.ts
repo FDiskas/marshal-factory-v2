@@ -40,7 +40,7 @@ describeDb("the sources poll catches what a missed Linear webhook left behind", 
       db: pg.db,
       tasks: async () => recordingTasks(),
       settings: { ...DEFAULT_SETTINGS, maxRunning: 1_000 },
-      links: { linear: linearLink(linearClient(linear.apiKey, { fetch: linear.fetch }), pg.db, { defaultRepo: repo, organizationId }) },
+      links: { linear: async () => linearLink(linearClient(linear.apiKey, { fetch: linear.fetch }), pg.db, { defaultRepo: repo, organizationId }) },
       log: () => {},
     });
     let tick = 0;

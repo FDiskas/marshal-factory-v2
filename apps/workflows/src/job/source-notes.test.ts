@@ -182,7 +182,7 @@ describeDb("notes on a job's GitHub issue", () => {
     expect(await admits(pg.db, unlabeled)).toBe(false);
     const polled = { kind: "stop", ref: { source: "github", repo, number: 507 }, why: "unfiled", by: null } as const;
     expect(await admits(pg.db, polled), "a poll that sees the issue unfiled starts no task for a failed job").toBe(false);
-    const ingestDeps = { db: pg.db, tasks: async () => deps().tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: NO_LIMIT }, links: { github: githubLink(reader(), pg.db) } };
+    const ingestDeps = { db: pg.db, tasks: async () => deps().tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: NO_LIMIT }, links: { github: async () => githubLink(reader(), pg.db) } };
     expect(await ingest(ingestDeps, unlabeled)).toEqual({ kind: "dropped", why: "ignored" });
     await ingest(ingestDeps, polled);
     expect(await stopsOf(f.job), "one stop, the owner's").toEqual(["owner"]);

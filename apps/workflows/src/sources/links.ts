@@ -15,16 +15,22 @@ export interface LinkSources {
 
 export type SourceLinks = { readonly [S in ExternalSource]: () => Promise<SourceLink<S> | null> };
 
+const once = <T>(build: () => Promise<T>): (() => Promise<T>) => {
+  let built: Promise<T> | undefined;
+  return () => (built ??= build());
+};
+
+/** Each link is built on first use and kept, so a source whose credentials fail holds up no other. */
 export function sourceLinks(db: Queryable, from: LinkSources): SourceLinks {
   return {
-    github: async () => {
+    github: once(async () => {
       const reader = await from.github();
       return reader ? githubLink(reader, db) : null;
-    },
-    linear: async () => {
+    }),
+    linear: once(async () => {
       const connection = await from.linear();
       return connection ? linearLink(connection.client, db, connection.config) : null;
-    },
+    }),
   };
 }
 

@@ -58,8 +58,9 @@ describeDb("ingest a GitHub issue", () => {
     db: pg.db,
     tasks: async () => tasks,
     settings: { ...DEFAULT_SETTINGS, maxRunning: 1_000 },
-    links: { github: githubLink(prReader({ appId: github.appId, privateKey: github.privateKey }, github.fetch), pg.db) },
+    links: { github: async () => link() },
   });
+  const link = () => githubLink(prReader({ appId: github.appId, privateKey: github.privateKey }, github.fetch), pg.db);
 
   /** The issue as the webhook saw it, filed by `by` with `role` on the repo. */
   function labeled(r: RepoFullName, number: number, role: FakeRepoRole, by = alice) {
@@ -290,16 +291,14 @@ describeDb("ingest a GitHub issue", () => {
     github.labelIssue(repo, 226, alice, new Date(f.failedAt.getTime() - 60_000));
     github.issues.find((i) => i.number === 226)!.labels = ["factory"];
     expect(await ingest(deps(), labeled(repo, 226, "write", alice)), "the delivery is of the labeling the job already ran").toEqual({ kind: "dropped", why: "stale_filing" });
-    await deps().links.github!.mark(f.ref, "working");
+    await link().mark(f.ref, "working");
     expect(await ingest(deps(), labeled(repo, 226, "write", alice)), "the last labeler is the factory").toEqual({ kind: "dropped", why: "stale_filing" });
     expect(await retries(f.job)).toEqual([]);
   });
 
   test("a relabel on an issue whose timeline is too long to read still retries, keyed to the attempt", async () => {
     const f = await failedJob(228);
-    const d = deps();
-    const link = d.links.github!;
-    const unread = { ...d, links: { ...d.links, github: { ...link, lastFiled: async () => null } } };
+    const unread = { ...deps(), links: { github: async () => ({ ...link(), lastFiled: async () => null }) } };
     expect(await ingest(unread, relabeled(f, "write"))).toMatchObject({ kind: "intent", state: { ok: true } });
     expect((await retries(f.job)).map((r) => r.request_id)).toEqual([uuidOf("retry", f.job, 1)]);
   });

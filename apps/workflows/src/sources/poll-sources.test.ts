@@ -37,12 +37,13 @@ async function setup() {
     db: pg.db,
     tasks: async () => recordingTasks(),
     settings: { ...DEFAULT_SETTINGS, maxRunning: 1_000 },
-    links: { github: githubLink(prReader({ appId: github.appId, privateKey: github.privateKey }, github.fetch), pg.db, budget) },
+    links: { github: async () => link(budget) },
     log: (msg, fields) => void logs.push({ msg, fields }),
   });
+  const link = (budget: PollBudget = POLL) => githubLink(prReader({ appId: github.appId, privateKey: github.privateKey }, github.fetch), pg.db, budget);
   let tick = 0;
   const poll = (budget?: PollBudget) => pollSources(deps(budget), { at: new Date(tick++ * TICK_MS).toISOString() });
-  return { database, pg, github, logs, deps, poll };
+  return { database, pg, github, logs, link, deps, poll };
 }
 
 describeDb("the sources poll catches what a missed webhook left behind", () => {
@@ -205,7 +206,7 @@ describeDb("the sources poll catches what a missed webhook left behind", () => {
 
   test("the label the factory adds back itself, or one older than the failure, retries nothing", async () => {
     const byFactory = await failed(71);
-    await world.deps().links.github!.mark(ref(71), "working");
+    await world.link().mark(ref(71), "working");
     expect(issue(71).labels).toContain("factory");
     const older = await failed(72);
     issue(72).labels = ["factory"];
@@ -236,13 +237,26 @@ describeDb("the sources poll catches what a missed webhook left behind", () => {
     expect(await retries(f.job)).toHaveLength(1);
   });
 
+  test("a source whose link cannot be built, such as a Linear key that will not unseal, holds up neither the GitHub poll nor a GitHub event", async () => {
+    labeledUnheard(42, alice);
+    const linear = async () => Promise.reject(new Error("the stored Linear key does not unseal"));
+    const deps = { ...world.deps(), links: { linear, github: async () => world.link() } };
+    const summary = await pollSources(deps, { at: new Date(998 * TICK_MS).toISOString() });
+    expect(summary.failed).toBe(1);
+    expect(await claimedBy(42)).toHaveLength(1);
+    expect(world.logs).toContainEqual(expect.objectContaining({ msg: "poll source failed", fields: { source: "linear", error: "the stored Linear key does not unseal" } }));
+    const f = await failed(43);
+    world.github.labelIssue(repo, 43, alice, new Date(f.failedAt.getTime() + 1_000));
+    const label = githubIssues.parse({ kind: "label", added: true, label: "factory", repo, number: 43, title: "Issue 43", body: "", isPr: false, sender: { ...alice, bot: false } });
+    expect(await ingest(deps, label)).toMatchObject({ kind: "intent", state: { ok: true } });
+  });
+
   test("one event that fails does not stop the rest of the tick", async () => {
     labeledUnheard(40, alice);
     labeledUnheard(41, alice);
-    const deps = world.deps();
-    const github = deps.links.github!;
+    const github = world.link();
     const failing = { ...github, current: (r: GithubRef) => (r.number === 40 ? Promise.reject(new Error("GitHub answered 502")) : github.current(r)) };
-    const summary = await pollSources({ ...deps, links: { github: failing } }, { at: new Date(999 * TICK_MS).toISOString() });
+    const summary = await pollSources({ ...world.deps(), links: { github: async () => failing } }, { at: new Date(999 * TICK_MS).toISOString() });
     expect(summary.failed).toBe(1);
     expect(await jobOf(40)).toBeUndefined();
     expect(await claimedBy(41)).toHaveLength(1);
