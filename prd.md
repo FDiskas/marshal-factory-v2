@@ -1,6 +1,6 @@
 # Software Factory V2: Product Requirements
 
-Status: living product spec, phases 1 to 4 merged · Owner: Jan · Last updated: 2026-12-07
+Status: living product spec. Everything in §4–§7 is built; the §9 acceptance runs are next · Owner: Jan · Last updated: 2026-12-13
 
 Companion documents:
 
@@ -66,7 +66,7 @@ Metrics are a filter: a feature request that moves none of these waits.
 - Each provider can authenticate with an **API key** or a **subscription login**:
   - Claude: paste a `claude setup-token` token.
   - Codex and Grok: device code.
-  - Cursor: API key only, since it has no headless login.
+  - Cursor: a sign-in link the dashboard shows, opened in the owner's browser.
 
 **Pipeline**
 
@@ -140,7 +140,7 @@ Metrics are a filter: a feature request that moves none of these waits.
 
 ### 5.1 Deploy and set up (owner)
 
-1. Click **Deploy to Render** in the README. Render creates the Web Service, Workflow service, Postgres and Cron Job, and generates the factory's encryption and session secrets. The deploy form asks once each for the GitHub OAuth client id and secret, the owner's GitHub login, a Render API key and an optional Anthropic API key. Nothing needs filling in after the deploy.
+1. Click **Deploy to Render** in the README. Render creates the Web Service, Workflow service, Postgres and Cron Job, and generates the factory's encryption and session secrets. The deploy form asks once each for the GitHub OAuth client id and secret, the owner's GitHub login, a Render API key and an optional Anthropic API key. After the first deploy, the owner edits the GitHub OAuth app's callback URL once, because the dashboard URL exists only then. The factory's GitHub App is private, so it can't serve as the sign-in app for invited members.
 2. Open the dashboard and sign in with GitHub as the owner login set at deploy. Add a passkey.
 3. The setup checklist walks through:
    - creating the GitHub App (manifest flow, one click)
@@ -201,7 +201,7 @@ Priority: **P0** is required for V2, **P1** should ship with V2, and **P2** is n
 - **P0** Linear adapter (port from V1).
 - **P0** Slack: notifications, interactive buttons, `/factory`, and the message shortcut (port from V1).
 - **P0** Every webhook is verified, deduplicated by delivery id, and stored before it is acted on.
-- **P1** Repo routing by label (`Repository` label group in Linear, or `repo:<name>` on GitHub). Without a label, the job goes to the default repo.
+- **P1** Repo routing by label (`Repository` label group in Linear, or `repo:<name>` on GitHub). Without a label, a GitHub issue goes to its own repo, and a Linear issue or Slack request goes to the default repo.
 - **P1** Override labels for harness, model and repo.
 
 ### 6.3 Harnesses
@@ -260,11 +260,7 @@ Priority: **P0** is required for V2, **P1** should ship with V2, and **P2** is n
 
 ## 8. Risks and open questions
 
-These need a spike before we build on them. Details and spike plans are in [architecture §12](docs/architecture.md#12-spikes). Desk research is done ([spike 01](docs/archive/spikes/01-desk-research.md)):
-
-- R5 is settled: Bun for web and cron, Node to start the Workflow service.
-- R4 is settled per provider.
-- R1, R2, R3, R6 and R8 have their API facts confirmed and still need a live run.
+Every risk below is built against, and the §9 acceptance runs prove it on real infrastructure. R5 is settled (Bun for web and cron, Node to start the Workflow service) and R4 is settled per provider. R1, R2, R3, R6 and R8 are proven by fakes and tests; the live proof is §9. Spike history is in [docs/archive/spikes/](docs/archive/spikes/01-desk-research.md).
 
 **Prior art:** Render ships its own [software-factory template](https://github.com/render-examples/software-factory), a minimal agent loop driven by GitHub. V2 is positioned as the production-grade version of the same idea (§4.1). Its security model matches ours.
 
@@ -279,11 +275,11 @@ These need a spike before we build on them. Details and spike plans are in [arch
 | R7 | Provider terms for sharing a subscription login across a team | Legal clarity. Show a notice per provider |
 | R8 | Egress allowlist coverage: each harness's API, telemetry and update hosts | Harnesses failing quietly inside the sandbox |
 
-Open product questions:
+Product questions, decided:
 
-- Q1. GitHub issue repo routing: label (`repo:<name>`) or always the issue's own repo? Proposed: the issue's own repo, with the label as an override for cross-repo work.
-- Q2. Should members be able to change a repo's autonomy level? Proposed: owner only.
-- Q3. How long are archived jobs and their event logs kept? Proposed: 90 days, configurable.
+- Q1. A GitHub issue's job goes to the issue's own repo. A `repo:<owner/name>` label overrides it for cross-repo work.
+- Q2. Only the owner changes a repo's autonomy level.
+- Q3. Finished jobs are archived after 7 days, and their events are pruned 90 days later. `FACTORY_ARCHIVE_AFTER_DAYS` and `FACTORY_RETENTION_DAYS` change both.
 
 ## 9. Acceptance: what "rock solid" means
 

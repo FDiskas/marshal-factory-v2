@@ -85,13 +85,14 @@ try {
   member.note({ step: "hubot filed a job", job });
   const jobUrl = new URL(page.url()).pathname;
 
-  const question = page
+  const item = page
     .getByRole("region", { name: "Inbox items" })
     .getByRole("listitem")
-    .filter({ has: page.getByRole("link", { name: task }) })
-    .getByRole("region", { name: "Question" });
+    .filter({ has: page.getByRole("link", { name: task }) });
+  const question = item.getByRole("region", { name: "Question" });
   await page.goto("/inbox");
-  await question.waitFor({ timeout: TURN_BUDGET_MS });
+  await item.getByRole("button", { name: "Details for" }).click({ timeout: TURN_BUDGET_MS });
+  await question.waitFor();
   await member.capture("04-hubot-inbox", "main");
 
   await question.getByRole("textbox", { name: "Your answer" }).fill("Continue as before.");

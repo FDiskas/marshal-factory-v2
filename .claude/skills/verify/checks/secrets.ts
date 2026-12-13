@@ -145,7 +145,9 @@ try {
   await proveLog(missingJob, "missing");
 
   await page.goto("/inbox");
-  await page.getByRole("region", { name: "Inbox items" }).getByRole("listitem").filter({ hasText: repos.missing }).getByText("The repository's setup failed: required secrets are not saved: MISSING_TOKEN.").waitFor({ timeout: 30_000 });
+  const missingItem = page.getByRole("region", { name: "Inbox items" }).getByRole("listitem").filter({ hasText: repos.missing });
+  await missingItem.getByRole("button", { name: "Details for" }).click({ timeout: 30_000 });
+  await missingItem.getByText("The repository's setup failed: required secrets are not saved: MISSING_TOKEN.").waitFor({ timeout: 30_000 });
   holdsNoValue(await page.content(), "/inbox");
   await capture("07-inbox", "main");
   await page.goto("/");
