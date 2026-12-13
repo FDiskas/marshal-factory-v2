@@ -22,7 +22,6 @@ import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { badgeOf } from "../../live/use-board-feed";
 import { useNow } from "../../live/use-now";
-import { AwayButton } from "./away-digest";
 import { activeHref, type NavBadge, navFor, SIDEBAR_COOKIE } from "./nav";
 
 export type SetupProgress = { done: number; total: number };
@@ -240,11 +239,6 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
         ))}
       </nav>
       {setup && !collapsed ? <SetupRow setup={setup} onNavigate={onNavigate} /> : null}
-      {collapsed ? (
-        <div className="flex shrink-0 justify-center empty:hidden">
-          <AwayButton side="right" />
-        </div>
-      ) : null}
       {onToggle && collapsed ? (
         <div className="flex h-10 shrink-0 items-center justify-center border-t">
           <RailTip collapsed label={<ToggleTip collapsed />}>
@@ -256,7 +250,6 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
       ) : null}
       <div className="flex h-10 shrink-0 items-center gap-1 border-t px-1.5">
         <AccountMenu login={login} collapsed={collapsed} />
-        {collapsed ? null : <AwayButton side={onToggle ? "right" : "top"} onNavigate={onNavigate} />}
         {onToggle && !collapsed ? (
           <RailTip collapsed label={<ToggleTip collapsed={false} />}>
             <Button aria-label="Collapse sidebar" aria-expanded onClick={onToggle} size="icon-sm" variant="ghost">
