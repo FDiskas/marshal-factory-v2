@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { jobCommentMarker } from "@factory/github";
 import { check, needsOf, terminalMiss } from "./expect";
-import { JOB, jobView, pull, repo, snap } from "./fixtures.test-support";
+import { JOB, jobView, pull, repo, snap, turnView } from "./fixtures.test-support";
 import type { Expect } from "./model";
 import type { TurnView } from "./ops";
 
@@ -12,7 +12,7 @@ const byBot = (body: string) => ({ body, bot: true });
 const byHuman = (body: string) => ({ body, bot: false });
 const REVERT_BODY = "Main went red.\n\n<!-- factory:revert:mrg_1 -->";
 
-const turn = (n: number, state: string): TurnView => ({ id: `turn_${n}`, attempt: 1, n, kind: "start", state, outcome: null, sessionId: null, resumed: null });
+const turn = (n: number, state: string): TurnView => turnView({ n, state });
 const ok = (that: Expect[], s: Parameters<typeof check>[1]) => expect(check(that, s)).toEqual([]);
 const misses = (that: Expect[], s: Parameters<typeof check>[1]) => check(that, s);
 
@@ -138,9 +138,9 @@ describe("noDuplicates", () => {
 
 describe("reads and early stops", () => {
   test("needsOf asks GitHub only for what the expectations read", () => {
-    expect(needsOf([{ kind: "turnLive" }])).toEqual({ job: true, repo: null });
-    expect(needsOf([{ kind: "file", path: "a", present: true }])).toEqual({ job: false, repo: { jobHeads: false, reverts: false, files: ["a"] } });
-    expect(needsOf([{ kind: "merged" }, { kind: "noDuplicates" }])).toEqual({ job: true, repo: { jobHeads: true, reverts: true, files: [] } });
+    expect(needsOf([{ kind: "turnLive" }])).toEqual({ job: true, run: false, sandbox: false, repo: null });
+    expect(needsOf([{ kind: "file", path: "a", present: true }])).toEqual({ job: false, run: false, sandbox: false, repo: { jobHeads: false, reverts: false, files: ["a"] } });
+    expect(needsOf([{ kind: "merged" }, { kind: "noDuplicates" }])).toEqual({ job: true, run: false, sandbox: false, repo: { jobHeads: true, reverts: true, files: [] } });
   });
 
   test("a failed job stops the wait unless failing was expected", () => {

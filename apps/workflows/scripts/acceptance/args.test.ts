@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { parseArgs, parseDuration } from "./args";
 import type { Scenario } from "./model";
+import { SCENARIOS as REAL } from "./scenarios";
 
 const SCENARIOS: Record<string, Scenario> = {
   cheap: { gate: "live", summary: "", steps: [] },
@@ -109,5 +110,31 @@ describe("parseArgs", () => {
     expect(refusal("run cheap --dry-run --stop-after")).toBe('--stop-after takes a step number, not ""');
     expect(refusal("run cheap --dry-run --deadline 3d")).toBe('--deadline takes a duration like 30s, 20m or 5h, not "3d"');
     expect(refusal("list extra")).toBe("unknown command list");
+  });
+
+  test("a trailing * selects every scenario with that prefix, once, and an exact name still works", () => {
+    const names = (argv: string) => {
+      const args = parseArgs(argv.split(" "), {}, REAL);
+      return "usage" in args || args.kind !== "run" ? args : args.scenarios;
+    };
+    const crash = Object.keys(REAL).filter((n) => n.startsWith("crash-"));
+    expect(crash).toHaveLength(16);
+    expect(names("run crash-* --dry-run")).toEqual(crash);
+    expect(names("run crash-task-* --dry-run")).toEqual(crash.filter((n) => n.startsWith("crash-task-")));
+    expect(names("run crash-web-pr crash-web-* --dry-run")).toEqual(["crash-web-pr", "crash-web-implementing", "crash-web-mid-turn"]);
+    expect(names("run takeover --dry-run")).toEqual(["takeover"]);
+    expect(refusal("run crash-nope-* --dry-run")).toBe("no scenario starts with crash-nope-");
+    expect(refusal("run crash-*-pr --dry-run")).toStartWith("unknown scenario crash-*-pr");
+  });
+
+  test("a real crash cell refuses the money flag alone and ACCEPTANCE_CRASH alone", () => {
+    const first = (argv: string, env: Record<string, string>) => {
+      const args = parseArgs(argv.split(" "), env, REAL);
+      return "usage" in args ? args.usage.split("\n")[0] : args.kind;
+    };
+    expect(first("run crash-web-pr --i-understand-this-costs-money", {})).toBe("crash-web-pr: a crash scenario kills deployed services: also set ACCEPTANCE_CRASH=1");
+    expect(first("run crash-web-pr", { ACCEPTANCE_CRASH: "1" })).toBe("crash-web-pr: a live run spends model and sandbox money: pass --i-understand-this-costs-money");
+    expect(first("run crash-* --i-understand-this-costs-money", { ACCEPTANCE_CRASH: "1" })).toBe("run");
+    expect(first("run harnesses crash-web-pr --i-understand-this-costs-money", {})).toStartWith("crash-web-pr:");
   });
 });

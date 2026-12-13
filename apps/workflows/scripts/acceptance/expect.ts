@@ -10,10 +10,14 @@ export interface Snapshot {
   takeover: TakeoverView | null;
   command: CommandView | null;
   repo: RepoSnapshot | null;
+  kill: { turn: string; runId: string; attempts: number } | null;
+  sandbox: { id: string; status: string } | null;
 }
 
 export interface ReadPlan {
   job: boolean;
+  run: boolean;
+  sandbox: boolean;
   repo: (Omit<RepoQuery, "heads"> & { jobHeads: boolean }) | null;
 }
 
@@ -21,6 +25,8 @@ interface Needs {
   job: boolean;
   heads: boolean;
   reverts: boolean;
+  run?: true;
+  sandbox?: true;
 }
 
 type Check<K extends ExpectKind> = (e: Extract<Expect, { kind: K }>, s: Snapshot) => string[];
@@ -80,6 +86,16 @@ function resumed(job: JobView): string[] {
   ];
 }
 
+function selfKilled(job: JobView, kill: Snapshot["kill"]): string[] {
+  if (!kill) return ["no self-kill run was started or read"];
+  const turn = job.turns.find((t) => t.id === kill.turn);
+  if (!turn) return [`turn ${kill.turn} is not in the job's state`];
+  const generation = turn.generation ?? 1;
+  return kill.attempts > 1 || generation > 1 ? [] : [`turn ${turn.n} ran once (run ${kill.runId} has ${kill.attempts} attempt, generation ${generation}), so the crash point never fired`];
+}
+
+export const latestOf = (j: JobView) => j.turns.filter((t) => t.attempt === j.attempt).at(-1);
+
 const JOB: Needs = { job: true, heads: false, reverts: false };
 
 export const EXPECT: { [K in ExpectKind]: { needs: Needs; check: Check<K> } } = {
@@ -90,6 +106,14 @@ export const EXPECT: { [K in ExpectKind]: { needs: Needs; check: Check<K> } } = 
       withJob(s, (j) => {
         const latest = j.turns.at(-1);
         return latest && LIVE.has(latest.state) ? [] : [`the latest turn is ${latest ? latest.state : "missing"}, expected pending or running`];
+      }),
+  },
+  turnRunning: {
+    needs: JOB,
+    check: (_, s) =>
+      withJob(s, (j) => {
+        const latest = latestOf(j);
+        return latest?.state === "running" ? [] : [`the latest turn is ${latest ? latest.state : "missing"}, expected running`];
       }),
   },
   turnsIdle: {
@@ -141,6 +165,23 @@ export const EXPECT: { [K in ExpectKind]: { needs: Needs; check: Check<K> } } = 
   },
   noDuplicates: { needs: { job: true, heads: true, reverts: true }, check: (_, s) => withRepo(s, duplicates) },
   resumed: { needs: JOB, check: (_, s) => withJob(s, resumed) },
+  prOpened: { needs: JOB, check: (_, s) => withJob(s, (j) => (j.pr.number !== null ? [] : [`no PR is open yet (stage ${j.stage})`])) },
+  lastTurnEnded: {
+    needs: JOB,
+    check: (e, s) =>
+      withJob(s, (j) => {
+        const latest = latestOf(j);
+        return latest?.outcome === e.outcome ? [] : [`the latest turn ${latest ? `ended ${latest.outcome ?? "not yet"}` : "is missing"}, expected ${e.outcome}`];
+      }),
+  },
+  selfKilled: { needs: { ...JOB, run: true }, check: (_, s) => withJob(s, (j) => selfKilled(j, s.kill)) },
+  sandboxSuspended: {
+    needs: { ...JOB, sandbox: true },
+    check: (_, s) => {
+      if (!s.sandbox) return ["the sandbox status was not read"];
+      return s.sandbox.status === "suspended" ? [] : [`sandbox ${s.sandbox.id} is ${s.sandbox.status}, expected suspended`];
+    },
+  },
   file: {
     needs: { job: false, heads: false, reverts: false },
     check: (e, s) => {
@@ -161,7 +202,7 @@ export function needsOf(that: readonly Expect[]): ReadPlan {
   const files = that.flatMap((e) => (e.kind === "file" ? [e.path] : []));
   const heads = needs.some((n) => n.heads);
   const reverts = needs.some((n) => n.reverts);
-  return { job: needs.some((n) => n.job), repo: heads || reverts || files.length > 0 ? { jobHeads: heads, reverts, files } : null };
+  return { job: needs.some((n) => n.job), run: needs.some((n) => n.run), sandbox: needs.some((n) => n.sandbox), repo: heads || reverts || files.length > 0 ? { jobHeads: heads, reverts, files } : null };
 }
 
 export function terminalMiss(that: readonly Expect[], s: Snapshot): string | null {

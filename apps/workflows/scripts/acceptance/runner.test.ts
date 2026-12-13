@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { emptyRepo, fakeClock, fakeOps, JOB, jobView, pull, repo } from "./fixtures.test-support";
+import type { Faults } from "./faults";
+import { emptyRepo, fakeClock, fakeOps, JOB, jobView, pull, repo, turnView } from "./fixtures.test-support";
 import type { RepoReader } from "./github";
 import type { Scenario } from "./model";
+import { type Ops, OpsError } from "./ops";
 import { type RunOptions, run } from "./runner";
 import { BREAK_MAIN, SCENARIOS } from "./scenarios";
 import type { RunState } from "./state";
@@ -235,5 +237,118 @@ describe("park and answer", () => {
     const outcome = await run("t", scenario([waitThenAnswer[0], waitThenAnswer[2]] as Scenario["steps"]), { ops, repo: emptyRepo, clock: fakeClock(), log: () => {} }, OPTIONS);
     expect(outcome).toMatchObject({ kind: "failed", failures: [{ step: 2, job: "a", stage: "implementing", message: "no question is open to answer (stage implementing)" }] });
     expect(calls.map((c) => c.task)).toEqual(["smokeTurn", "jobState"]);
+  });
+});
+
+describe("crash steps", () => {
+  const SANDBOX = "sbx-live1";
+  const live = turnView({ n: 1, state: "running", runId: "trn-live", sandboxId: SANDBOX });
+
+  function fakeFaults(over: Partial<Faults> = {}) {
+    const hits: string[] = [];
+    const faults: Faults = {
+      cancelRun: async (runId) => void hits.push(`cancel ${runId}`),
+      restartWeb: async () => void hits.push("restart web"),
+      terminateSandbox: async (id) => void hits.push(`terminate ${id}`),
+      runAttempts: async (runId) => (hits.push(`attempts ${runId}`), 1),
+      sandboxStatus: async (id) => (hits.push(`status ${id}`), "running"),
+      ...over,
+    };
+    return { faults, hits };
+  }
+
+  const ports = (ops: Ops, faults?: Faults) => ({ ops, repo: emptyRepo, clock: fakeClock(), log: () => {}, ...(faults ? { faults } : {}) });
+  const begin: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p" }];
+
+  test("each fault aims at the latest turn's run or sandbox, read from jobState", async () => {
+    const { ops } = fakeOps([{ turns: [turnView({ n: 1, state: "ended", runId: "trn-old", sandboxId: "sbx-old" }), live] }]);
+    const { faults, hits } = fakeFaults();
+    const steps: Scenario["steps"] = [
+      ...begin,
+      { do: "fault", job: "a", fault: { kind: "cancelRun" } },
+      { do: "fault", job: "a", fault: { kind: "restartWeb" } },
+      { do: "fault", job: "a", fault: { kind: "terminateSandbox" } },
+    ];
+    expect(await run("t", scenario(steps), ports(ops, faults), OPTIONS)).toEqual({ kind: "passed" });
+    expect(hits).toEqual(["cancel trn-live", "restart web", `terminate ${SANDBOX}`]);
+  });
+
+  test("a fault with no target, or with no faults port, fails its step and hits nothing", async () => {
+    const { ops } = fakeOps([{ turns: [turnView({ n: 1, state: "pending" })] }]);
+    const { faults, hits } = fakeFaults();
+    const cancel: Scenario["steps"] = [...begin, { do: "fault", job: "a", fault: { kind: "cancelRun" } }];
+    expect(await run("t", scenario(cancel), ports(ops, faults), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: "the latest turn 1 (pending) has no runId to aim at" }] });
+    expect(hits).toEqual([]);
+    expect(await run("t", scenario(cancel), ports(ops), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: expect.stringContaining("only a live run builds that client") }] });
+  });
+
+  test("a self-kill passes once the first run took a retry or its turn a revive, and names the run when it did not", async () => {
+    const selfKill: Scenario["steps"] = [{ do: "start", as: "a", prompt: "p", crashAt: "after-attach" }, { do: "expect", job: "a", that: [{ kind: "selfKilled" }], within: "2m" }];
+    const turn = (generation: number) => turnView({ n: 1, id: "turn_1", state: "running", generation });
+    const attempts = [1, 2];
+    const retried = fakeFaults({ runAttempts: async () => attempts.shift() ?? 2 });
+    const { ops, calls } = fakeOps([{ turns: [turn(1)] }]);
+    expect(await run("t", scenario(selfKill), ports(ops, retried.faults), OPTIONS)).toEqual({ kind: "passed" });
+    expect(calls[0]?.args[0]).toMatchObject({ crashAt: "after-attach" });
+
+    const revived = fakeOps([{ turns: [turn(2)] }]);
+    expect(await run("t", scenario(selfKill), ports(revived.ops, fakeFaults().faults), OPTIONS)).toEqual({ kind: "passed" });
+
+    const never = fakeOps([{ turns: [turn(1)] }]);
+    expect(await run("t", scenario(selfKill), ports(never.ops, fakeFaults().faults), OPTIONS)).toMatchObject({
+      kind: "failed",
+      failures: [{ step: 2, message: expect.stringContaining("turn 1 ran once (run trn-1 has 1 attempt, generation 1), so the crash point never fired") }],
+    });
+  });
+
+  test("sandboxSuspended reads the latest turn's sandbox from Render until it is suspended", async () => {
+    const statuses = ["running", "suspending", "suspended"];
+    const { faults, hits } = fakeFaults({ sandboxStatus: async (id) => (hits.push(`status ${id}`), statuses.shift() ?? "suspended") });
+    const { ops } = fakeOps([{ turns: [{ ...live, state: "ended", outcome: "interrupted" }] }]);
+    const steps: Scenario["steps"] = [...begin, { do: "expect", job: "a", that: [{ kind: "sandboxSuspended" }], within: "40m" }];
+    expect(await run("t", scenario(steps), ports(ops, faults), OPTIONS)).toEqual({ kind: "passed" });
+    expect(hits).toEqual([`status ${SANDBOX}`, `status ${SANDBOX}`, `status ${SANDBOX}`]);
+  });
+
+  describe("audit", () => {
+    const ended = [turnView({ n: 1, id: "turn_1", state: "ended", outcome: "done", generation: 2 }), turnView({ n: 2, id: "turn_2", attempt: 1, state: "ended", outcome: "done" })];
+    const audit: Scenario["steps"] = [...begin, { do: "audit", job: "a" }];
+
+    test("audits every ended turn of the current attempt and passes when each passes", async () => {
+      const { ops, calls } = fakeOps([{ turns: [turnView({ n: 1, id: "turn_0", attempt: 0, state: "ended", outcome: "failed_sandbox" }), ...ended, live] }], { auditTurn: () => ({ pass: true, failures: [] }) });
+      expect(await run("t", scenario(audit), ports(ops), OPTIONS)).toEqual({ kind: "passed" });
+      expect(calls.filter((c) => c.task === "auditTurn").map((c) => c.args)).toEqual([["turn_1"], ["turn_2"]]);
+    });
+
+    test("a failed audit fails the step with every failure, by turn", async () => {
+      const { ops } = fakeOps([{ turns: ended }], { auditTurn: ([turn]) => (turn === "turn_2" ? { pass: false, failures: ["2 turn.ended facts", "the file's seqs are 1..N"] } : { pass: true, failures: [] }) });
+      expect(await run("t", scenario(audit), ports(ops), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: "audit failed: turn 2: 2 turn.ended facts; turn 2: the file's seqs are 1..N" }] });
+    });
+
+    test("a released sandbox skips the audit only when the job has merged", async () => {
+      const gone = () => {
+        throw new OpsError("auditTurn", "failed", "turn turn_1 has no sandbox to audit");
+      };
+      const merged = fakeOps([{ turns: ended }, { stage: "merged", turns: ended }], { auditTurn: gone });
+      const lines: string[] = [];
+      expect(await run("t", scenario(audit), { ...ports(merged.ops), log: (l) => lines.push(l) }, OPTIONS)).toEqual({ kind: "passed" });
+      expect(lines.filter((l) => l.includes("AUDIT SKIPPED"))).toHaveLength(2);
+      const working = fakeOps([{ stage: "pr", turns: ended }], { auditTurn: gone });
+      expect(await run("t", scenario(audit), ports(working.ops), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: "auditTurn failed: turn turn_1 has no sandbox to audit" }] });
+    });
+
+    test("an attempt with no ended turn has nothing to audit", async () => {
+      const { ops } = fakeOps([{ turns: [live] }]);
+      expect(await run("t", scenario(audit), ports(ops), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2, message: "attempt 1 has no ended turn to audit" }] });
+    });
+  });
+
+  test("retry submits smokeRetry for the job and fails on a refusal", async () => {
+    const retry: Scenario["steps"] = [...begin, { do: "retry", job: "a" }];
+    const { ops, calls } = fakeOps([{}], { smokeRetry: () => ({ job: JOB, ok: true }) });
+    expect(await run("t", scenario(retry), ports(ops), OPTIONS)).toEqual({ kind: "passed" });
+    expect(calls.at(-1)).toEqual({ task: "smokeRetry", args: [{ job: JOB }] });
+    const refused = fakeOps([{}], { smokeRetry: () => ({ job: JOB, ok: false }) });
+    expect(await run("t", scenario(retry), ports(refused.ops), OPTIONS)).toMatchObject({ kind: "failed", failures: [{ step: 2 }] });
   });
 });

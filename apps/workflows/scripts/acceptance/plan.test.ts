@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { main } from "./cli";
+import type { Scenario } from "./model";
 import { plan } from "./plan";
 import { SCENARIO_NAMES, SCENARIOS } from "./scenarios";
 
@@ -7,9 +8,9 @@ const noFiles = { readFile: async () => null, writeFile: () => Promise.reject(ne
 
 describe("plan", () => {
   test.each(SCENARIO_NAMES)("%s renders one numbered line per step and its spend", (name) => {
-    const scenario = SCENARIOS[name];
+    const scenario = SCENARIOS[name] as Scenario;
     const lines = plan(name, scenario);
-    expect(lines[0]).toStartWith(`${name} (gate live): `);
+    expect(lines[0]).toStartWith(`${name} (gate ${scenario.gate}): `);
     expect(lines.slice(1, -1).map((l) => l.trim().split(".")[0])).toEqual(scenario.steps.map((_, i) => String(i + 1)));
     expect(lines.at(-1)).toContain(`${scenario.steps.filter((s) => s.do === "start").length} smokeTurn run`);
   });
@@ -29,6 +30,13 @@ describe("plan", () => {
   });
 });
 
+test("a fault cell's plan names the trigger, the fault and its count", () => {
+  const lines = plan("crash-web-mid-turn", SCENARIOS["crash-web-mid-turn"] as Scenario);
+  expect(lines).toContain("  2. expect job: the latest turn is running within 30m");
+  expect(lines).toContain("  3. fault job: restart factory-web through the Render API");
+  expect(lines.at(-1)).toBe("  1 smokeTurn run, each a job with model and sandbox spend, and 1 fault against the deployed factory");
+});
+
 describe("dry run", () => {
   test("prints every plan and connects to nothing", async () => {
     const printed: string[] = [];
@@ -36,7 +44,7 @@ describe("dry run", () => {
     const code = await main(["run", ...SCENARIO_NAMES, "--dry-run"], {}, { print: (l) => printed.push(l), connect, ...noFiles });
     expect(code).toBe(0);
     expect(printed).toHaveLength(SCENARIO_NAMES.length);
-    for (const name of SCENARIO_NAMES) expect(printed.some((p) => p.startsWith(`${name} (gate live)`))).toBe(true);
+    for (const name of SCENARIO_NAMES) expect(printed.some((p) => p.startsWith(`${name} (gate ${(SCENARIOS[name] as Scenario).gate})`))).toBe(true);
   });
 
   test("a refused gate exits 2 before connecting", async () => {

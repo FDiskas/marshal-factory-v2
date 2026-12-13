@@ -2,10 +2,11 @@ import { type JobId, QuestionId, type Stage } from "@factory/core";
 import { parseDuration } from "./args";
 import type { Clock } from "./clock";
 import { stepDeadline } from "./deadline";
-import { check, jobBranches, needsOf, type Snapshot, terminalMiss } from "./expect";
+import { check, jobBranches, latestOf, needsOf, type Snapshot, terminalMiss } from "./expect";
+import type { Faults } from "./faults";
 import type { RepoReader } from "./github";
-import type { JobAlias, Failure, Scenario, Step } from "./model";
-import type { CommandView, Ops, OpsInputs, TakeoverView } from "./ops";
+import type { JobAlias, Failure, Fault, Scenario, Step } from "./model";
+import { type CommandView, OpsError, type Ops, type OpsInputs, type TakeoverView } from "./ops";
 import { describe } from "./plan";
 import { randomUUID } from "node:crypto";
 import { type PendingAnswer, parkDecision, remainingBudget, type RunState, stepsHash } from "./state";
@@ -15,6 +16,7 @@ export interface Ports {
   repo: RepoReader;
   clock: Clock;
   log: (line: string) => void;
+  faults?: Faults;
 }
 
 export interface RunOptions {
@@ -39,13 +41,21 @@ type StepOf<D extends Step["do"]> = Extract<Step, { do: D }>;
 const COMMAND_WAIT_MS = 10 * 60_000;
 const READ_TRIES = 3;
 const READ_BACKOFF_MS = 2_000;
+const NO_SANDBOX_TO_AUDIT = "has no sandbox to audit";
 
 export const inputs = {
-  start: (s: StepOf<"start">, repo: string): OpsInputs["smokeTurn"][0] => ({ prompt: s.prompt, repo, ...(s.harness ? { harness: s.harness } : {}), ...(s.model ? { model: s.model } : {}) }),
+  start: (s: StepOf<"start">, repo: string): OpsInputs["smokeTurn"][0] => ({
+    prompt: s.prompt,
+    repo,
+    ...(s.harness ? { harness: s.harness } : {}),
+    ...(s.model ? { model: s.model } : {}),
+    ...(s.crashAt ? { crashAt: s.crashAt } : {}),
+  }),
   control: (s: StepOf<"control">, job: JobId): OpsInputs["smokeControl"][0] => ({ job, action: s.action, ...(s.action === "message" ? { text: s.text } : {}) }),
   takeover: (s: StepOf<"takeover">, job: JobId): OpsInputs["smokeTakeover"][0] =>
     s.action === "take_over" ? { job, action: "take_over" } : { job, action: "hand_back", ...(s.note ? { note: s.note } : {}) },
-  command: (s: StepOf<"command">, job: JobId): OpsInputs["smokeCommand"][0] => ({ job, action: "run", text: s.text }),
+  command: (s: StepOf<"command">, job: JobId): OpsInputs["smokeCommand"][0] => ({ job, action: "run", text: s.text, ...(s.crashAt ? { crashAt: s.crashAt } : {}) }),
+  retry: (_: StepOf<"retry">, job: JobId): OpsInputs["smokeRetry"][0] => ({ job }),
   answer: (s: StepOf<"answer">, job: JobId, questionId: QuestionId, requestId: string) => ({ job, questionId, requestId, ...("option" in s ? { option: s.option } : {}), ...(s.text ? { text: s.text } : {}) }) satisfies OpsInputs["smokeAnswer"][0],
 };
 
@@ -60,12 +70,18 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
   const takeovers = new Map<JobAlias, TakeoverView>();
   const commands = new Map<JobAlias, CommandView>();
   let pendingAnswer = from.pendingAnswer ?? null;
+  const dispatched = new Map<JobAlias, { turn: string; runId: string }>();
   const steps = scenario.steps.slice(0, opts.stopAfter ?? scenario.steps.length);
 
   const jobOf = (alias: JobAlias) => {
     const job = jobs.get(alias);
     if (!job) throw new StepFailed(`no job is bound to ${alias}; start it in an earlier step`);
     return job;
+  };
+
+  const faultsOrFail = () => {
+    if (!ports.faults) throw new StepFailed("this step reaches Render directly, and only a live run builds that client");
+    return ports.faults;
   };
 
   const refusedUnless = (result: { ok?: boolean | undefined }) => {
@@ -90,7 +106,11 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     const job = alias !== null ? await ops.run("jobState", { job: jobOf(alias) }) : null;
     if (alias !== null && job) stages.set(alias, job.stage);
     const repo = reads.repo ? await ports.repo.read({ heads: reads.repo.jobHeads && job ? jobBranches(job.job, job.attempt) : [], reverts: reads.repo.reverts, files: reads.repo.files }) : null;
-    return { job, takeover: alias !== null ? (takeovers.get(alias) ?? null) : null, command: alias !== null ? (commands.get(alias) ?? null) : null, repo };
+    const first = alias !== null ? dispatched.get(alias) : undefined;
+    const kill = reads.run && first ? { ...first, attempts: await faultsOrFail().runAttempts(first.runId) } : null;
+    const sandboxId = reads.sandbox && job ? latestOf(job)?.sandboxId : null;
+    const sandbox = sandboxId ? { id: sandboxId, status: await faultsOrFail().sandboxStatus(sandboxId) } : null;
+    return { job, takeover: alias !== null ? (takeovers.get(alias) ?? null) : null, command: alias !== null ? (commands.get(alias) ?? null) : null, repo, kill, sandbox };
   }
 
   async function awaitExpect(step: StepOf<"expect">): Promise<void> {
@@ -134,11 +154,52 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
     commands.set(step.job, shown);
   }
 
+  async function fault(step: StepOf<"fault">): Promise<void> {
+    const faults = faultsOrFail();
+    const state = await ops.run("jobState", { job: jobOf(step.job) });
+    stages.set(step.job, state.stage);
+    const latest = latestOf(state);
+    const target = (field: "runId" | "sandboxId") => {
+      const id = latest?.[field];
+      if (!id) throw new StepFailed(`the latest turn ${latest ? `${latest.n} (${latest.state})` : "is missing and"} has no ${field} to aim at`);
+      return id;
+    };
+    const hit: { [K in Fault["kind"]]: () => Promise<string> } = {
+      cancelRun: async (id = target("runId")) => (await faults.cancelRun(id), `cancelled run ${id}`),
+      restartWeb: async () => (await faults.restartWeb(), "restarted factory-web"),
+      terminateSandbox: async (id = target("sandboxId")) => (await faults.terminateSandbox(id), `terminated sandbox ${id}`),
+    };
+    log(`      ${await hit[step.fault.kind]()}`);
+  }
+
+  async function audit(step: StepOf<"audit">): Promise<void> {
+    const job = jobOf(step.job);
+    const state = await ops.run("jobState", { job });
+    stages.set(step.job, state.stage);
+    const ended = state.turns.filter((t) => t.attempt === state.attempt && t.outcome !== null);
+    if (ended.length === 0) throw new StepFailed(`attempt ${state.attempt} has no ended turn to audit`);
+    const failures: string[] = [];
+    for (const turn of ended) {
+      try {
+        const result = await ops.run("auditTurn", turn.id);
+        failures.push(...result.failures.map((f) => `turn ${turn.n}: ${f}`));
+        log(`      turn ${turn.n} (generation ${turn.generation ?? 1}): ${result.pass ? "audit passed" : "audit FAILED"}`);
+      } catch (error) {
+        if (!(error instanceof OpsError && error.detail.includes(NO_SANDBOX_TO_AUDIT))) throw error;
+        const now = await ops.run("jobState", { job });
+        if (now.stage !== "merged") throw error;
+        log(`      AUDIT SKIPPED for turn ${turn.n}: the job merged and released its sandbox before the audit ran`);
+      }
+    }
+    if (failures.length > 0) throw new StepFailed(`audit failed: ${failures.join("; ")}`);
+  }
+
   async function execute(step: Step, at: number): Promise<void> {
     switch (step.do) {
       case "start": {
         const started = await ops.run("smokeTurn", inputs.start(step, opts.repo));
         jobs.set(step.as, started.job);
+        if (started.turn && started.runId) dispatched.set(step.as, { turn: started.turn, runId: started.runId });
         log(`      ${step.as} is ${started.job}`);
         return;
       }
@@ -154,6 +215,12 @@ export async function run(name: string, scenario: Scenario, ports: Ports, opts: 
       }
       case "command":
         return runCommand(step);
+      case "fault":
+        return fault(step);
+      case "audit":
+        return audit(step);
+      case "retry":
+        return refusedUnless(await ops.run("smokeRetry", inputs.retry(step, jobOf(step.job))));
       case "answer":
         return answer(step, at);
     }

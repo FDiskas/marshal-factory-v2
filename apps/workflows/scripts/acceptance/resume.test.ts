@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EXIT, type Io, main } from "./cli";
-import { emptyRepo, fakeClock, fakeOps, JOB } from "./fixtures.test-support";
+import { emptyRepo, fakeClock, fakeOps, JOB, turnView } from "./fixtures.test-support";
 import type { Scenario } from "./model";
 import type { JobView } from "./ops";
 import { RunState } from "./state";
@@ -21,8 +21,8 @@ const SCENARIOS: Record<string, Scenario> = {
 };
 
 const turns: JobView["turns"] = [
-  { id: "turn_1", attempt: 1, n: 1, kind: "start", state: "ended", outcome: "done", sessionId: "ses_1", resumed: false },
-  { id: "turn_2", attempt: 1, n: 2, kind: "answer", state: "ended", outcome: "done", sessionId: "ses_1", resumed: true },
+  turnView({ n: 1, state: "ended", outcome: "done", sessionId: "ses_1", resumed: false }),
+  turnView({ n: 2, kind: "answer", state: "ended", outcome: "done", sessionId: "ses_1", resumed: true }),
 ];
 
 function harness(start = 0) {

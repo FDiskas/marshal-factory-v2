@@ -2,19 +2,21 @@
 
 This doc says how to prove [PRD §9](../prd.md#9-acceptance-what-rock-solid-means) on the deployed factory. Each section names one §9 item, how to run it, what it spends, and what counts as a pass.
 
-The acceptance kit in `apps/workflows/scripts/acceptance/` runs most items. It starts jobs and reads their state through the operator tasks on the `factory-workflows` service (`smokeTurn`, `jobState`, `smokeControl`, `smokeTakeover`, `smokeCommand`, `smokeAnswer`). It reads the demo repo through the GitHub REST API and never writes to it. Every scenario is a table of steps in `scenarios.ts`, and one runner executes the table.
+The acceptance kit in `apps/workflows/scripts/acceptance/` runs most items. It starts jobs and reads their state through the operator tasks on the `factory-workflows` service (`smokeTurn`, `jobState`, `smokeControl`, `smokeTakeover`, `smokeCommand`, `smokeAnswer`, `smokeRetry`, `auditTurn`). It reads the demo repo through the GitHub REST API and never writes to it. The crash cells also call the Render API directly to cancel a run, restart `factory-web`, and read or terminate a sandbox. Every scenario is a table of steps in `scenarios.ts`, and one runner executes the table.
 
 ## Run the kit
 
 ```sh
 bun apps/workflows/scripts/acceptance/cli.ts list
 bun apps/workflows/scripts/acceptance/cli.ts run harnesses takeover revert --dry-run
+bun apps/workflows/scripts/acceptance/cli.ts run 'crash-*' --dry-run
 bun apps/workflows/scripts/acceptance/cli.ts run harnesses --i-understand-this-costs-money
 bun apps/workflows/scripts/acceptance/cli.ts resume --state acceptance-state.json --i-understand-this-costs-money
 ```
 
 - `--dry-run` prints each scenario's steps and calls nothing. It reads no secret and builds no client.
-- A live run refuses to start without `--i-understand-this-costs-money`.
+- A live run refuses to start without `--i-understand-this-costs-money`. A crash cell also needs `ACCEPTANCE_CRASH=1`.
+- A name that ends in `*` selects every scenario that starts with the rest of the name, such as `crash-*` or `crash-web-*`.
 - `--local` runs against the disposable local factory from the [verify skill](../.claude/skills/verify/SKILL.md). Load `.verify/current/env` first. Locally a turn ends at `waiting`, because the scratch workspace has no GitHub remote, so combine `--local` with `--stop-after N` to stop before the first GitHub step.
 - `--deadline 330m` caps the whole run, and `--poll 30s` sets how often the kit reads `jobState`.
 - `--wait 1m` replaces the length of every park step. Use it to run a long wait in minutes.
@@ -35,11 +37,13 @@ Add these in the factory repo under **Settings**, **Secrets and variables**, **A
 
 | Name | Kind | What it is | Scope |
 |---|---|---|---|
-| `ACCEPTANCE_RENDER_API_KEY` | Secret | A Render API key for the account that runs the factory. The kit uses it to start operator tasks and to look up the workflow slug. | Render API keys have no scopes and reach every service in the account. Create a key used only for acceptance, so you can revoke it alone. |
+| `ACCEPTANCE_RENDER_API_KEY` | Secret | A Render API key for the account that runs the factory. The kit uses it to start operator tasks and to look up the workflow slug. The crash cells also use it to cancel a run, restart `factory-web`, and read or terminate a sandbox. | Render API keys have no scopes and reach every service in the account. Create a key used only for acceptance, so you can revoke it alone. |
 | `ACCEPTANCE_GITHUB_TOKEN` | Secret | A fine-grained personal access token that reads the demo repo. The demo repo is private, so the kit cannot read it without one. | Repository access: only the demo repo. Permissions: Contents read, Pull requests read, Metadata read. Nothing writes. |
 | `ACCEPTANCE_ENABLED` | Variable | Set it to `true` to allow live runs. While it is unset, every live job is skipped. | |
 | `ACCEPTANCE_REPO` | Variable | The demo repo as `owner/name`. Optional. The default is `ski043/marshal-factory-demo`. | |
 | `FACTORY_WORKFLOW_SLUG` | Variable | The slug of `factory-workflows`. Optional. Without it, the kit finds the slug by the service name. | |
+| `FACTORY_WEB_NAME` | Variable | The name of the web service the crash cells restart. Optional. The default is `factory-web`. | |
+| `RENDER_WORKSPACE_ID` | Variable | The `tea-…` id of the workspace that holds the sandboxes. Optional. The crash cells need it only when the Render key reaches more than one workspace. | |
 | `ACCEPTANCE_NIGHTLY` | Variable | Set it to `true` to run the nightly schedule. Optional, and it also needs `ACCEPTANCE_ENABLED`. | |
 | `ACCEPTANCE_NIGHTLY_SCENARIOS` | Variable | The scenarios the nightly run starts, separated by spaces. Optional. The default is `harnesses`. | |
 
@@ -84,7 +88,78 @@ It runs only on a push to `main`, so a pull request that adds the sentinel passe
 
 ## §9.1 Crash suite
 
-The kit does not run this item yet. Run one point by hand: start a job with `smokeTurn` and a `crashAt` point, then compare the turn's log with its stream with `auditTurn`. The verify skill's Production checks section shows the commands. `apps/workflows/src/crash-suite.test.ts` runs every crash point in-process under `bun test`.
+The crash matrix kills one part of the deployed factory while a job runs, then checks that the job still merges exactly once. Each cell of the matrix is a scenario named `crash-<component>-<point>`. The matrix is data in `apps/workflows/scripts/acceptance/crash.ts`, and one runner executes every cell. `apps/workflows/src/crash-suite.test.ts` still runs every crash point in-process under `bun test`, with no Render account.
+
+### The matrix
+
+| Component | Cell | How the kit kills it |
+|---|---|---|
+| `runTurn` task | `crash-task-after-reserve` | `smokeTurn` passes `crashAt: after-reserve`, and the run sends itself `SIGKILL` there. |
+| `runTurn` task | `crash-task-after-create` | The same, at `after-create`. |
+| `runTurn` task | `crash-task-after-attach` | The same, at `after-attach`. |
+| `runTurn` task | `crash-task-after-turn-started` | The same, at `after-turn-started`. |
+| `runTurn` task | `crash-task-after-driver-start` | The same, at `after-driver-start`. |
+| `runTurn` task | `crash-task-after-turn-ended` | The same, at `after-turn-ended`. |
+| `runTurn` task | `crash-task-ingest-after-commit-seq5` | The same, at `ingest-after-commit@seq5`, in the one ingest batch that commits line 5. |
+| `runTurn` task | `crash-task-cancel-run` | When the turn is running, the kit cancels its `runTurn` run with the Render API. Render does not retry a cancelled run, so reconcile must revive the turn. |
+| `runCommand` task | `crash-command-before-exec` | The kit takes the job over and waits until no turn is live. It runs `echo acceptance-crash-check` with `crashAt: before-exec`, then runs `git status --short`, then hands the job back. |
+| `runCommand` task | `crash-command-after-exit` | The same, with `crashAt: after-exit`. |
+| `runCommand` task | `crash-command-after-output-commit-seq1` | The same, with `crashAt: after-output-commit@seq1`, after the commit that stores the first output chunk. |
+| Web service | `crash-web-implementing` | When the job reaches `implementing`, the kit restarts `factory-web` with the Render API. |
+| Web service | `crash-web-mid-turn` | The same, while the turn is running. |
+| Web service | `crash-web-pr` | The same, once the job's PR is open. |
+| Sandbox | `crash-sandbox-suspend` | The kit takes the job over, waits until no turn is live, and waits until Render reports the idle sandbox as `suspended`. Then it hands the job back, and the next turn resumes the sandbox. |
+| Sandbox | `crash-sandbox-terminate` | While the turn is running, the kit terminates its sandbox with the Render API. The turn ends `failed_sandbox` and the job fails. The kit then retries the job with `smokeRetry`, and the new attempt must merge. |
+
+The task cells cover every point in `apps/workflows/src/turn/crash.ts` that a self-kill can hit. A Render retry reaches the other points again with the same arguments, so a self-kill there would kill every retry too. A test in `crash.test.ts` fails when a new point that a self-kill can hit has no cell.
+
+The Render API has no call that suspends a sandbox. A sandbox suspends only after 15 idle minutes, so the suspend cell holds the job with a takeover until that happens.
+
+Every cell except `crash-sandbox-terminate` runs `auditTurn` on each ended turn of the current attempt once the PR is open. The audit compares the turn's log file with its event stream, and it needs the sandbox. The factory releases the sandbox when the job merges. If the job merges before the audit reads the sandbox, the kit logs `AUDIT SKIPPED` for that turn and goes on. Any other audit failure fails the cell and lists every failed check. The terminate cell has no audit, because its sandbox is gone.
+
+A task cell also checks that the kill fired. The check passes when the first `runTurn` run took more than one attempt, or when the turn was revived. Without it, a crash point that never fires would pass.
+
+### Run the matrix
+
+Print the plan. A dry run needs no secret and no opt-in:
+
+```sh
+bun apps/workflows/scripts/acceptance/cli.ts run 'crash-*' --dry-run
+```
+
+A trailing `*` selects every scenario whose name starts with what comes before it, so `crash-task-*` selects the task cells. Quote the pattern so the shell does not expand it.
+
+A crash cell needs two opt-ins, `--i-understand-this-costs-money` and `ACCEPTANCE_CRASH=1`. The kit refuses a crash cell that has only one of them. Run one cell:
+
+```sh
+ACCEPTANCE_CRASH=1 bun apps/workflows/scripts/acceptance/cli.ts run crash-task-after-attach --i-understand-this-costs-money
+```
+
+Run all cells, one after another:
+
+```sh
+ACCEPTANCE_CRASH=1 bun apps/workflows/scripts/acceptance/cli.ts run 'crash-*' --i-understand-this-costs-money
+```
+
+In GitHub, start **Acceptance** with **Run workflow**. Set **scenarios** to crash names or prefixes, check **crash**, and clear **dry_run**. The `crash` job sets `ACCEPTANCE_CRASH=1` and fails at once when a name does not start with `crash-`. The `live` job never runs crash cells, because it does not set `ACCEPTANCE_CRASH`, and it does not start when **crash** is checked. The nightly schedule never runs crash cells. A GitHub job stops after 350 minutes and the kit runs cells one at a time, so start about four cells per run and cover the matrix across several runs.
+
+**Try a self-kill locally.** The local factory from the verify skill registers `runTurn` with the same retry policy as Render, and its `runTurn` honors `crashAt`. Locally a turn ends at `waiting`, so stop after step 2, the check that the kill fired:
+
+```sh
+ACCEPTANCE_CRASH=1 bun apps/workflows/scripts/acceptance/cli.ts run crash-task-after-turn-started --local --stop-after 2
+```
+
+The local factory has no reconcile task, no Render services, and no Render sandboxes. It cannot revive a cancelled run, restart a web service, or suspend or terminate a sandbox, so only the self-kill task cells run there.
+
+### Cost and pass criteria
+
+- **Cost.** Each cell is one small job. The 16 cells are 16 jobs, plus one retry attempt for `crash-sandbox-terminate`, one command pair for each command cell, and about 15 idle minutes of a suspended sandbox for `crash-sandbox-suspend`. A restart of `factory-web` takes the dashboard and the model proxy down for about a minute, so agent calls in flight fail and the owner's dashboard stops. Do not run crash cells while anyone uses the factory for real work.
+- **Time.** About 30 to 90 minutes per cell. The PR must open within 2 hours, and the merge must follow within 2 more hours.
+- **Pass.** Every job reaches `merged` with its PR merged on GitHub. No job has a second PR on a branch, a second factory comment on its PR, or a second merged PR. Every audit that ran passed. Every task cell shows that its kill fired.
+
+### advanceJob crash points
+
+The points in `apps/workflows/src/job/crash.ts` (`after-dispatch`, `after-revive-pr`, `after-release`, `after-cancel-run`, `after-control-upload`, `before-github-merge`, `after-github-merge`, `after-revert-created`, `after-close-comment`, `after-source-note` and `after-source-mark`) do not run live. `crash-suite.test.ts` covers each of them in-process. `smokeRetry` already passes a `crashAt` to the `advanceJob` runs that its retry intent starts, so a cell could kill those runs on a failed job, for example at `after-dispatch` when the new attempt starts its first turn. The merge, revert, stop and source note points run in `advanceJob` runs that reconcile or a webhook starts, and no operator task passes them a `crashAt`. A live cell for those points needs an operator task that starts `advanceJob` with a `crashAt` on a job whose next step is that effect, for example a job whose CI just passed for `before-github-merge`.
 
 ## §9.2 Webhook chaos
 
