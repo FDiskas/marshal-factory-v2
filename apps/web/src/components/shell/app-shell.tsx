@@ -8,6 +8,7 @@ import { usePathname } from "next/navigation";
 import { useTheme } from "next-themes";
 import { createContext, type ReactElement, type ReactNode, use, useEffect, useState, useTransition } from "react";
 import { signOut } from "@/app/actions";
+import { LogoTile } from "@/components/brand/logo";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
@@ -171,11 +172,10 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
   const fade = cn("transition-opacity duration-150", collapsed && "pointer-events-none opacity-0");
   return (
     <div className="flex h-full min-h-0 flex-col text-sm whitespace-nowrap">
-      <div className="flex h-11 shrink-0 items-center border-b px-1.5">
+      {/* Centering in the 43px row below the border would put the tile at y 11.5 and blur its edges. */}
+      <div className="flex h-11 shrink-0 items-start border-b px-1.5 pt-1.5">
         <Link href="/" onClick={onNavigate} className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-[5px] bg-primary text-[11px] font-semibold text-primary-foreground">
-            M
-          </span>
+          <LogoTile />
           <span className={cn("min-w-0 truncate font-medium", fade)}>Marshal Factory</span>
         </Link>
       </div>

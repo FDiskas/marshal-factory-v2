@@ -69,7 +69,7 @@ Ready-made checks. Each exits 0 only when every assertion held, and prints its e
 ```sh
 bun .claude/skills/verify/checks/new-job.ts    # composer → job page → live timeline → reload → turn ends → Needs you row on home; no repeated stream versions
 bun .claude/skills/verify/checks/working-loader.ts  # needs FACTORY_LOCAL_AGENT_DELAY_MS=3000: loader under the timeline animates on screen, holds still while the panel is hidden, and empties its persistent status region once a stop is pending
-bun .claude/skills/verify/checks/auth-gate.ts  # signed out: pages redirect to /sign-in, streams and Lens answer 401, /api/health is public
+bun .claude/skills/verify/checks/auth-gate.ts  # signed out: pages redirect to /sign-in, streams and Lens answer 401, /api/health and the app icons are public
 bun .claude/skills/verify/checks/review.ts     # turn running → files in the workspace → Diff tab tree → Viewed folds → two line comments survive a reload → J to the last file keeps it active → Review → Request changes stores one control.requested with the composed text → delivered
 bun .claude/skills/verify/checks/takeover.ts   # question → take over → command → hand back → answer resumes the session → interrupt → stop → activity
 bun .claude/skills/verify/checks/repositories.ts  # fake GitHub → add → disable → enable, one repo fact each → removal webhook disables, no fact → enable refused → /activity names the owner
