@@ -9,7 +9,7 @@ import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { Column } from "./column";
 
-const EVERY_JOB: BoardFilter = { repo: null, harness: null };
+const EVERY_JOB: BoardFilter = { repo: null, harness: null, model: null };
 
 /** The Merged and Failed columns a person asked to see in full. The jobs page owns it so its keyboard walks the same cards. */
 export interface BoardExpansion {

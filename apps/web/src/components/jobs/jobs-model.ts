@@ -1,5 +1,5 @@
 import { BOARD_COLUMNS, type BoardCard, harnessLine, type HarnessId, type JobId, type JobSpend, type Stage, STAGE_GROUPS, type StageGroup } from "@factory/core";
-import type { JobListRow } from "@factory/db";
+import type { JobListRow, ModelFilter } from "@factory/db";
 import { type JobStatus, statusOf } from "./job-status";
 
 /** A page row from listJobs, with the job key the list shows. */
@@ -82,7 +82,10 @@ export function listGroupsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId
 export interface BoardFilter {
   repo: string | null;
   harness: HarnessId | null;
+  model: ModelFilter | null;
 }
+
+const modelMatches = (model: string | null, filter: ModelFilter | null) => filter === null || (filter.kind === "default" ? model === null : model === filter.model);
 
 export interface BoardColumn {
   stage: Stage;
@@ -93,7 +96,7 @@ const queuedOldestFirst = (stage: Stage, newestFirst: BoardCard[]) => (stage ===
 
 /** One column per stage. Failed shows only while it holds a job. */
 export function boardColumnsOf(cards: readonly BoardCard[], filter: BoardFilter): BoardColumn[] {
-  const shown = cards.filter((card) => (filter.repo === null || card.repo === filter.repo) && (filter.harness === null || card.harness === filter.harness));
+  const shown = cards.filter((card) => (filter.repo === null || card.repo === filter.repo) && (filter.harness === null || card.harness === filter.harness) && modelMatches(card.model ?? null, filter.model));
   return BOARD_COLUMNS.map((stage) => ({ stage, cards: queuedOldestFirst(stage, shown.filter((card) => card.stage === stage)) })).filter((column) => column.stage !== "failed" || column.cards.length > 0);
 }
 

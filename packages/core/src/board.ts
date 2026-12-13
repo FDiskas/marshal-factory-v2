@@ -53,6 +53,8 @@ export interface BoardRow {
   stageEventId: string | null;
   attempt: number;
   harness: HarnessId;
+  /** jobs.model; null runs the harness default. */
+  model: string | null;
   spend: JobSpend;
   pr: { number: number; url: string } | null;
   turn: { id: TurnId; kind: TurnKind; state: TurnState; outcome: TurnOutcome | null; since: Date } | null;

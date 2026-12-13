@@ -18,6 +18,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   key: "d-job1",
   title: "Rename MAX_ITEMS",
   harness: "claude",
+  model: null,
   repo: RepoFullName.parse("acme/web"),
   stage: "pr",
   stageAt: since,

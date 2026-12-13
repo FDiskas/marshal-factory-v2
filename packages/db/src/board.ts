@@ -17,6 +17,7 @@ interface Raw extends Record<string, unknown> {
   stage_event_id: string | null;
   attempt: number;
   harness: HarnessId;
+  model: string | null;
   pr_number: number | null;
   pr_url: string | null;
   turn_id: TurnId | null;
@@ -112,7 +113,7 @@ async function withSpend(db: Queryable, rows: Omit<BoardRow, "spend">[]): Promis
 
 async function readRows(db: Queryable, where: SQL, limit: number | null): Promise<Omit<BoardRow, "spend">[]> {
   const result = await db.execute<Raw>(sql`
-    select j.id, j.key, j.title, j.repo, j.stage, j.stage_at, j.stage_event_id, j.attempt, j.harness, j.pr_number, j.pr_url, j.pr_head, j.evidence, j.pr_state, j.checks, j.pr_head_owned, j.pr_mergeable, j.decision, j.merging, j.retry, j.dismissed_item, j.driver, j.driver_since, j.driver_active_at, cmd.facts as command_facts,
+    select j.id, j.key, j.title, j.repo, j.stage, j.stage_at, j.stage_event_id, j.attempt, j.harness, j.model, j.pr_number, j.pr_url, j.pr_head, j.evidence, j.pr_state, j.checks, j.pr_head_owned, j.pr_mergeable, j.decision, j.merging, j.retry, j.dismissed_item, j.driver, j.driver_since, j.driver_active_at, cmd.facts as command_facts,
       (select count(*)::int from turns where job = j.id and attempt = j.attempt) as turns,
       t.id as turn_id, t.kind as turn_kind, t.state as turn_state, t.outcome as turn_outcome,
       coalesce(t.started_at, t.requested_at) as turn_since, case when pr.type = ${prFailed.type} then pr.reason end as pr_failure,
@@ -160,6 +161,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
     stageEventId: r.stage_event_id,
     attempt: r.attempt,
     harness: r.harness,
+    model: r.model,
     pr: r.pr_number !== null && r.pr_url !== null ? { number: r.pr_number, url: r.pr_url } : null,
     turn: r.turn_id && r.turn_kind && r.turn_state && r.turn_since ? { id: r.turn_id, kind: r.turn_kind, state: r.turn_state, outcome: r.turn_outcome, since: new Date(r.turn_since) } : null,
     prFailure: r.pr_failure === null ? null : StoredPrFailure.parse(r.pr_failure),

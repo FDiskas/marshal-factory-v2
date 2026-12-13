@@ -85,6 +85,15 @@ describeDb("the board read", () => {
     expect((await loadBoardRow(pg.db, job.job))?.spend.awake).toEqual([]);
   });
 
+  test("listBoard and loadBoardRow carry the job's model, and null for the harness default", async () => {
+    const named = await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: "Use a named model", repo: RepoFullName.parse("acme/web"), claimedBy: "test", harness: "codex", model: "gpt-6.2-sol" }, NO_LIMIT).then(started);
+    const plain = await claim("Use the default model");
+    const board = new Map((await listBoard(pg.db)).map((row) => [row.id, row]));
+    expect(board.get(named.job)).toMatchObject({ harness: "codex", model: "gpt-6.2-sol" });
+    expect(board.get(plain.job)).toMatchObject({ harness: "claude", model: null });
+    expect((await loadBoardRow(pg.db, named.job))?.model).toBe("gpt-6.2-sol");
+  });
+
   test("listBoard carries the latest turn's PR failure until a later openPr run of that turn is dispatched", async () => {
     const a = await claim("Install first");
     const stream = attemptStream(a.job, AttemptNumber.parse(1));

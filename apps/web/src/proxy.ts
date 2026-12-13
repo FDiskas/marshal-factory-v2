@@ -3,7 +3,7 @@ import { auth, deniedPath, type NotAdmitted } from "./auth";
 import { returnPath, signInPath } from "./lib/return-path";
 import { contentSecurityPolicy, NONCE_HEADER, responsePolicy } from "./security";
 
-const PUBLIC_PATHS = [/^\/sign-in(\/|$)/, /^\/api\/auth\//, /^\/api\/health$/, /^\/api\/github\/webhook$/, /^\/api\/linear\/webhook$/, /^\/api\/slack\/(commands|interactions)$/];
+const PUBLIC_PATHS = [/^\/sign-in(\/|$)/, /^\/(icon\.svg|apple-icon\.png)$/, /^\/api\/auth\//, /^\/api\/health$/, /^\/api\/github\/webhook$/, /^\/api\/linear\/webhook$/, /^\/api\/slack\/(commands|interactions)$/];
 
 export const isPublicPath = (pathname: string) => PUBLIC_PATHS.some((path) => path.test(pathname));
 

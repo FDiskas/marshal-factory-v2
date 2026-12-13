@@ -4,6 +4,7 @@ import { type ActionState, BOARD_COLUMNS, boardCard, type BoardRow, type Decisio
 import { ActorId, ROLES } from "./actors";
 import { CommandId, NO_COMMANDS } from "./commands";
 import { BUGBOT_LATE, BUGBOT_WAIT_MS, decideMerge } from "./merge-decision";
+import { harnessLine } from "./harness";
 import { MAX_ATTEMPTS } from "./retry";
 import { JobId, RepoFullName, TurnId } from "./ids";
 import { agentQuestionId } from "./questions";
@@ -16,6 +17,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   key: "d-abcdefgh",
   title: "Create hello.txt",
   harness: "claude",
+  model: null,
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: new Date("2026-11-26T10:00:00Z"),
@@ -99,7 +101,12 @@ describe("the board", () => {
   });
 
   test("the card carries no turn row, only live, attention, CI, evidence and the state jobActions reads", () => {
-    expect(Object.keys(boardCard(row())).sort()).toEqual(["acts", "attempt", "attention", "ci", "evidence", "id", "key", "live", "dismissedItem", "driver", "harness", "pr", "repo", "spend", "stage", "stageAt", "stageCause", "stageEventId", "title"].sort());
+    expect(Object.keys(boardCard(row())).sort()).toEqual(["acts", "attempt", "attention", "ci", "evidence", "id", "key", "live", "dismissedItem", "driver", "harness", "model", "pr", "repo", "spend", "stage", "stageAt", "stageCause", "stageEventId", "title"].sort());
+  });
+
+  test("the card carries the job's harness and model, so it words them as the job page does", () => {
+    expect(harnessLine(boardCard(row({ harness: "codex", model: "gpt-6.2-sol" })))).toBe("Codex · GPT-6.2 Sol");
+    expect(harnessLine(boardCard(row())), "a job on the harness default").toBe("Claude Code · Default");
   });
 
   test("the card words the recipe's checks against the PR head, and shows nothing before any ran", () => {

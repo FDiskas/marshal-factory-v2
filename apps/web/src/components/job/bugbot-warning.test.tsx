@@ -45,6 +45,7 @@ describe("the owner's Merge while a required Bugbot has not reviewed", () => {
       key: "d-job1",
       title: "Rename MAX_ITEMS",
       harness: "claude",
+      model: null,
       repo: RepoFullName.parse("acme/web"),
       stage: "pr",
       stageAt: NOW,
