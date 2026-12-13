@@ -12,6 +12,11 @@ const config: NextConfig = {
   experimental: { mcpServer: false },
   transpilePackages: ["@factory/core", "@factory/db", "@factory/driver", "@factory/events", "@factory/github", "@factory/sandbox", "@factory/sources"],
   headers: async () => [{ source: "/:path*", headers: STATIC_SECURITY_HEADERS }],
+  redirects: async () => [
+    { source: "/connect", destination: "/settings/harnesses", permanent: false },
+    { source: "/members", destination: "/settings/members", permanent: false },
+    { source: "/account", destination: "/settings/account", permanent: false },
+  ],
 };
 
 export default config;

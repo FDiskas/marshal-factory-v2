@@ -10,10 +10,10 @@ describe("setupChecklist", () => {
   test("lists the steps in deploy order, each linking to the page that does it", () => {
     expect(setupChecklist(FRESH).map(({ id, href }) => [id, href])).toEqual([
       ["sign_in", undefined],
-      ["passkey", "/account"],
+      ["passkey", "/settings/account"],
       ["github_app", "/setup/github-app"],
       ["install_app", "/setup/github-app"],
-      ["provider", "/connect"],
+      ["provider", "/settings/harnesses"],
       ["base_snapshot", "/"],
       ["repo", "/repos"],
       ["first_job", "/"],
@@ -61,8 +61,8 @@ describe("setupChecklist", () => {
 
   test("the passkey step is done once the owner has a passkey", () => {
     const step = (facts: SetupFacts) => setupChecklist(facts).find((s) => s.id === "passkey");
-    expect(step(FRESH)).toMatchObject({ state: "todo", href: "/account", detail: expect.stringContaining("Add passkey") });
-    expect(step({ ...FRESH, passkey: true })).toEqual({ id: "passkey", title: "Add a passkey", href: "/account", state: "done" });
+    expect(step(FRESH)).toMatchObject({ state: "todo", href: "/settings/account", detail: expect.stringContaining("Add passkey") });
+    expect(step({ ...FRESH, passkey: true })).toEqual({ id: "passkey", title: "Add a passkey", href: "/settings/account", state: "done" });
   });
 
   test("the webhook step is done once the stored App has a webhook secret", () => {

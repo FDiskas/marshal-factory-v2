@@ -80,7 +80,7 @@ function AccountMenu({ login, collapsed }: { login: string; collapsed: boolean }
         <ChevronsUpDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground", fade)} />
       </MenuTrigger>
       <MenuPopup align="start" side="top" className="w-52">
-        <MenuLinkItem render={<Link href="/account" />}>
+        <MenuLinkItem render={<Link href="/settings/account" />}>
           <UserIcon />
           Account
         </MenuLinkItem>
@@ -141,7 +141,7 @@ interface SidebarProps {
 
 function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: SidebarProps) {
   const pathname = usePathname();
-  const groups = navFor(role);
+  const groups = navFor(role, setup === null);
   const active = activeHref(groups, pathname);
   const inboxCount = useInboxCount();
   const fade = cn("transition-opacity duration-150", collapsed && "pointer-events-none opacity-0");

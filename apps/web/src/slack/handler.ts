@@ -48,7 +48,7 @@ export async function handleSlack(request: Request, route: SlackRoute, deps: Sla
     return new Response(null, { status: 403 });
   }
   const me = await principalOfExternal(deps.db, "slack", parsed.who.user, parsed.who.team);
-  if (!me) return reply(deps, parsed, linkPrompt(new URL("/account#linked-accounts", deps.baseUrl).href));
+  if (!me) return reply(deps, parsed, linkPrompt(new URL("/settings/account#linked-accounts", deps.baseUrl).href));
   if (parsed.kind !== "act" && !can(me.role, "file")) return reply(deps, parsed, ephemeral("Your factory role cannot file jobs."));
   const recorded = await recordSourceDelivery(deps.db, "slack", parsed.triggerId, { event: `slack.${parsed.kind}`, verdict: verdictOf(parsed) });
   say("request recorded", { kind: parsed.kind, duplicate: recorded.duplicate });

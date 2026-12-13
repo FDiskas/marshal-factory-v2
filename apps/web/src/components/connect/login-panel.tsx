@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
-import { cancelSignIn } from "../../app/(dashboard)/connect/actions";
+import { cancelSignIn } from "../../app/(dashboard)/settings/harnesses/actions";
 
 export interface OpenLogin {
   id: string;

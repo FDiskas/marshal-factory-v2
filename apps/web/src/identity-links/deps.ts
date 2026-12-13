@@ -24,4 +24,4 @@ export async function linkDeps(provider: ConnectedSource): Promise<LinkDeps> {
   };
 }
 
-export const accountNotice = (provider: ConnectedSource, outcome: LinkOutcome): URL => new URL(`/account?link=${outcome}&provider=${provider}`, authConfig(process.env).baseURL);
+export const accountNotice = (provider: ConnectedSource, outcome: LinkOutcome): URL => new URL(`/settings/account?link=${outcome}&provider=${provider}`, authConfig(process.env).baseURL);

@@ -107,7 +107,7 @@ describeDb("the slack routes", () => {
   test("an unlinked Slack user gets only the link prompt: no delivery, no job, and no Slack id in the link", async () => {
     const before = await deliveries();
     const command = await send("commands", slack.command(GUEST_SLACK, "build it"));
-    expect(command.json).toMatchObject({ response_type: "ephemeral", blocks: [{}, { elements: [{ url: `${BASE}/account#linked-accounts` }] }] });
+    expect(command.json).toMatchObject({ response_type: "ephemeral", blocks: [{}, { elements: [{ url: `${BASE}/settings/account#linked-accounts` }] }] });
     expect(JSON.stringify(command.json)).not.toContain(GUEST_SLACK);
 
     const press = await send("interactions", slack.blockAction(GUEST_SLACK, { action_id: "factory:file", value: "cmd/1.2.ab" }, values("sneak in")));

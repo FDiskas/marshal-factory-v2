@@ -5,21 +5,21 @@ import { describeDb, freshDatabase, NO_LIMIT, started as startedJob, type TestDa
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import * as services from "../../../services";
+import * as services from "../../../../services";
 
 const OWNER: Principal = { id: "owner1", actor: actorOf("owner1"), login: "octocat", role: "owner" };
 const asked: Action[] = [];
 const kicked: { name: string; args: unknown[] }[] = [];
 let database: Database | undefined;
 
-mock.module("../../../principal", () => ({
+mock.module("../../../../principal", () => ({
   requireCan: async (action: Action) => {
     asked.push(action);
     return { ...OWNER, sessionId: "s1" };
   },
 }));
 mock.module("next/cache", () => ({ revalidatePath: () => {} }));
-mock.module("../../../services", () => ({
+mock.module("../../../../services", () => ({
   ...services,
   db: () => {
     if (!database) throw new Error("the action reached the database");
