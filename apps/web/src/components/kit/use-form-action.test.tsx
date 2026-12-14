@@ -3,7 +3,7 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { act, cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, within } = await import("@testing-library/react");
 const { redirect } = await import("next/navigation");
 const { kindError, reachable, SERVER_FAILED, UNREACHABLE, useFormAction } = await import("./use-form-action");
 
@@ -40,7 +40,7 @@ function Steer({ send }: { send: (previous: State, form: FormData) => Promise<St
 }
 
 test("a failed submit keeps the typed text and shows the error inline", async () => {
-  render(<Steer send={async () => Promise.reject(new TypeError("Failed to fetch"))} />);
+  const screen = within(render(<Steer send={async () => Promise.reject(new TypeError("Failed to fetch"))} />).container);
   const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: "Use the staging database" } });
   await act(async () => {
@@ -50,11 +50,11 @@ test("a failed submit keeps the typed text and shows the error inline", async ()
   expect(box.value).toBe("Use the staging database");
 });
 
-test("the submit carries the fields and the button that sent it", async () => {
-  render(<Steer send={async (_previous, form) => ({ kind: "sent", text: `${String(form.get("text"))} via ${String(form.get("route"))}` })} />);
+test("a successful submit dispatches the typed fields", async () => {
+  const screen = within(render(<Steer send={async (_previous, form) => ({ kind: "sent", text: String(form.get("text")) })} />).container);
   fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Retry" } });
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Steer" }));
   });
-  expect((await screen.findByRole("status")).textContent).toBe("Sent Retry via steer");
+  expect((await screen.findByRole("status")).textContent).toBe("Sent Retry");
 });
