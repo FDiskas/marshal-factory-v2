@@ -6,7 +6,7 @@ import { LocalTime } from "@/components/local-time";
 import { settingsSection } from "@/components/settings/sections";
 import { UserAvatar } from "@/components/user-avatar";
 import { FingerprintIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/kit/confirm-button";
 import { Badge } from "@/components/ui/badge";
 import { auth } from "../../../../auth";
 import { LINK_OUTCOMES } from "../../../../identity-links/link-flow";
@@ -80,12 +80,20 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                         </div>
                       </div>
                       <LocalTime iso={added} format="date" className="hidden text-muted-foreground text-sm tabular-nums sm:block" />
-                      <form action={removePasskey} className="flex justify-end">
-                        <input type="hidden" name="id" value={passkey.id} />
-                        <Button type="submit" variant="ghost" size="sm" aria-label={`Remove ${passkey.name || "unnamed passkey"}`}>
+                      <div className="flex justify-end">
+                        <ConfirmButton
+                          action={removePasskey}
+                          fields={{ id: passkey.id }}
+                          title={`Remove ${name}?`}
+                          body={passkeys.length === 1 ? "It stops signing you in at once. With no passkey left, you can only sign in with GitHub." : "It stops signing you in at once. Your other passkeys keep working."}
+                          confirm="Remove"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Remove ${passkey.name || "unnamed passkey"}`}
+                        >
                           Remove
-                        </Button>
-                      </form>
+                        </ConfirmButton>
+                      </div>
                     </li>
                   );
                 })}

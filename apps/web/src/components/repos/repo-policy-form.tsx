@@ -1,11 +1,12 @@
 "use client";
 
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
+import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -20,8 +21,10 @@ const AUTONOMY_HINT: Record<Autonomy, string> = {
   off: "The factory never merges on its own and hands every PR to you.",
 };
 
-export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPolicy }) {
+/** `connected` names the harnesses with a credential: a default on any other would fail every job from an issue. */
+export function RepoPolicyForm({ repo, policy, connected }: { repo: string; policy: RepoPolicy; connected: readonly HarnessId[] }) {
   const id = useId();
+  const formRef = useRef<HTMLFormElement>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [autonomy, setAutonomy] = useState<Autonomy>(policy.autonomy);
   const [harness, setHarness] = useState<HarnessId | "">(policy.defaultHarness ?? "");
@@ -34,15 +37,18 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
     { kind: "idle" },
     kindError,
   );
+  useFocusRefused(formRef, state);
+  const errorId = `${id}-error`;
+  const invalid = (field: string, help?: string) => refusalProps(state, field, errorId, help);
   return (
-    <form {...form} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
+    <form ref={formRef} {...form} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
       <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
       <input type="hidden" name="requestId" value={requestId} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor={`${id}-autonomy`}>Autonomy</FieldLabel>
-          <NativeSelect id={`${id}-autonomy`} name="autonomy" className="w-full" value={autonomy} onChange={(event) => setAutonomy(event.target.value as Autonomy)}>
+          <NativeSelect id={`${id}-autonomy`} name="autonomy" className="w-full" value={autonomy} {...invalid("autonomy")} onChange={(event) => setAutonomy(event.target.value as Autonomy)}>
             {AUTONOMY_LEVELS.map((level) => (
               <NativeSelectOption key={level} value={level}>
                 {AUTONOMY_LABEL[level]}
@@ -53,23 +59,29 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-max-running`}>Max running jobs</FieldLabel>
-          <Input id={`${id}-max-running`} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} defaultValue={policy.maxRunning ?? ""} placeholder="No repo cap" className="w-32 tabular-nums" />
-          <FieldDescription>Leave empty to share the factory-wide cap with every repo.</FieldDescription>
+          <Input id={`${id}-max-running`} {...invalid("maxRunning", `${id}-max-running-help`)} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} defaultValue={policy.maxRunning ?? ""} placeholder="No repo cap" className="w-32 tabular-nums" />
+          <FieldDescription id={`${id}-max-running-help`}>Leave empty to share the factory-wide cap with every repo.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-harness`}>Default harness</FieldLabel>
-          <NativeSelect id={`${id}-harness`} name="defaultHarness" className="w-full" value={harness} onChange={(event) => setHarness(event.target.value as HarnessId | "")}>
+          <NativeSelect id={`${id}-harness`} name="defaultHarness" className="w-full" value={harness} {...invalid("defaultHarness")} onChange={(event) => setHarness(event.target.value as HarnessId | "")}>
             <NativeSelectOption value="">Workspace default</NativeSelectOption>
-            {HARNESS_IDS.map((harnessId) => (
-              <NativeSelectOption key={harnessId} value={harnessId}>
-                {HARNESSES[harnessId].label}
-              </NativeSelectOption>
-            ))}
+            {HARNESS_IDS.map((harnessId) => {
+              const usable = connected.includes(harnessId);
+              return (
+                <NativeSelectOption key={harnessId} value={harnessId} disabled={!usable && harnessId !== policy.defaultHarness}>
+                  {usable ? HARNESSES[harnessId].label : `${HARNESSES[harnessId].label} (not connected)`}
+                </NativeSelectOption>
+              );
+            })}
           </NativeSelect>
+          {harness !== "" && !connected.includes(harness) ? (
+            <FieldDescription className="text-destructive-foreground">{HARNESSES[harness].label} is not connected, so jobs from issues fail. Connect it under Harnesses, or pick another.</FieldDescription>
+          ) : null}
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-model`}>Default model</FieldLabel>
-          <NativeSelect key={`${harness}:${policy.defaultModel}`} id={`${id}-model`} name="defaultModel" className="w-full" disabled={harness === ""} defaultValue={harness === policy.defaultHarness ? (policy.defaultModel ?? "") : ""}>
+          <NativeSelect key={`${harness}:${policy.defaultModel}`} id={`${id}-model`} name="defaultModel" className="w-full" disabled={harness === ""} {...invalid("defaultModel", `${id}-model-help`)} defaultValue={harness === policy.defaultHarness ? (policy.defaultModel ?? "") : ""}>
             <NativeSelectOption value="">Harness default</NativeSelectOption>
             {harness === ""
               ? null
@@ -79,6 +91,7 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
                   </NativeSelectOption>
                 ))}
           </NativeSelect>
+          <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : "Harness default lets the harness pick."}</FieldDescription>
         </Field>
         <Field className="flex-row gap-3 sm:col-span-2">
           <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={policy.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
@@ -98,13 +111,17 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
         </Field>
       </div>
       <div className="flex items-center justify-end gap-3">
-        {state.kind === "error" ? <FormError className="mr-auto">{state.message}</FormError> : null}
+        {state.kind === "error" ? (
+          <FormError id={errorId} className="mr-auto">
+            {state.message}
+          </FormError>
+        ) : null}
         {STATUS[state.kind] ? (
           <span role="status" className="text-sm text-muted-foreground">
             {STATUS[state.kind]}
           </span>
         ) : null}
-        <Button type="submit" variant="outline" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
+        <Button type="submit" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
           {pending ? <Spinner /> : null}
           Save
         </Button>

@@ -1,10 +1,10 @@
-import { can, repoHarness, resolveHarness, workspaceHarness } from "@factory/core";
+import { can, repoHarness, resolveHarness, setupRemaining, workspaceHarness } from "@factory/core";
 import { listConnections, listRepos, loadSettings } from "@factory/db";
 import { GitBranchIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import { Greeting } from "@/components/home/greeting";
-import { setupNudge } from "@/components/home/home-model";
+import { homeSetupStep } from "@/components/home/home-model";
 import { NeedsYouLink } from "@/components/home/needs-you-link";
 import { SetupNudgeLink } from "@/components/home/setup-nudge";
 import { Page } from "@/components/shell/page";
@@ -23,8 +23,9 @@ export default async function Home() {
   const me = await requirePrincipal();
   const mayChangeSettings = can(me.role, "change_settings");
   const [connections, repos, settings, steps] = await Promise.all([listConnections(db().db), listRepos(db().db), loadSettings(db().db), mayChangeSettings ? setupSteps() : []]);
-  const nudge = setupNudge(steps);
-  const notice = nudge ? <SetupNudgeLink nudge={nudge} /> : null;
+  const next = homeSetupStep(steps);
+  const required = steps.filter((step) => !step.optional).length;
+  const notice = next?.href ? <SetupNudgeLink step={{ ...next, href: next.href }} done={required - setupRemaining(steps)} total={required} /> : null;
   const connected = Object.fromEntries(connections.map((row) => [row.provider, row.method]));
   const enabled = repos.filter((repo) => repo.enabled).map((repo) => ({ fullName: repo.fullName, preset: resolveHarness([{ from: "repo", value: repoHarness(repo.policy) }, { from: "workspace", value: workspaceHarness(settings) }]) }));
   return (

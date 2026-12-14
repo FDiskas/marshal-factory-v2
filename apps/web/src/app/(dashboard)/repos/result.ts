@@ -1,10 +1,10 @@
-import { RepoFullName, SecretName } from "@factory/core";
+import { NEW_SECRET_NAME_MAX, RepoFullName, SecretName } from "@factory/core";
 
 export const REPOS_PATH = "/repos";
 
 const RESULTS = {
   added: (repo: string) => `${repo} added. New jobs can use it. Its recipe is read from main in the background.`,
-  recipe_reading: (repo: string) => `Reading the recipe on ${repo}'s main. Reload in a few seconds to see it.`,
+  recipe_reading: () => "Reading the recipe on main. This card updates when it lands.",
   recipe_not_started: (repo: string) => `The recipe read for ${repo} did not start. Try again in a minute.`,
   warm_rebuilding: (repo: string) => `Rebuilding ${repo}'s warm snapshot. Jobs keep starting from the current one, or the base, until it is ready.`,
   warm_not_started: (repo: string) => `The warm snapshot build for ${repo} did not start. Try again in a minute.`,
@@ -20,6 +20,8 @@ const RESULTS = {
   secret_not_found: (repo: string, name: string) => `${repo} has no secret ${name}, so nothing changed.`,
   secret_not_in_recipe: (repo: string, name: string) => `${repo}'s recipe does not list ${name}, so setup would never get it. Nothing was saved.`,
   secret_bad_name: (repo: string) => `A secret's name takes letters, digits and underscores, and does not start with a digit. Nothing was saved for ${repo}.`,
+  secret_reserved_name: (repo: string, name: string) => `${name} is set by setup's shell or the factory, so a secret under it would break setup. Pick another name. Nothing was saved for ${repo}.`,
+  secret_long_name: (repo: string) => `A secret's name is at most ${NEW_SECRET_NAME_MAX} characters. Nothing was saved for ${repo}.`,
   secret_bad_value: (repo: string) => `A secret's value must be one line of at most 16 384 characters. Nothing was saved for ${repo}.`,
 } as const satisfies Record<string, (repo: string, name: string) => string>;
 export type RepoResult = keyof typeof RESULTS;

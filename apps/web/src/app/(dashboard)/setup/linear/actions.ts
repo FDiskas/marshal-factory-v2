@@ -7,7 +7,12 @@ import { z } from "zod";
 import { requireCan } from "../../../../principal";
 import { db, sealingKey, tasks } from "../../../../services";
 
-export type LinearFormState = { kind: "idle" } | { kind: "checking" } | { kind: "saved" } | { kind: "error"; message: string };
+export type LinearField = "apiKey" | "defaultRepo" | "oauthClientId" | "oauthClientSecret";
+/** `field` names the input a refusal is about. */
+export type LinearFormState = { kind: "idle" } | { kind: "checking" } | { kind: "saved" } | { kind: "error"; message: string; field?: LinearField };
+
+/** Linear's personal API keys start lin_api_. Checking the shape here saves a round trip to Linear for a pasted typo. */
+const API_KEY = /^lin_api_[A-Za-z0-9]{4,}$/;
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "").trim();
 
@@ -26,22 +31,23 @@ export async function saveLinear(_previous: LinearFormState, form: FormData): Pr
   const requestId = z.uuid().safeParse(form.get("requestId"));
   if (!requestId.success) return { kind: "error", message: "The form is incomplete. Reload the page." };
   const apiKey = field(form, "apiKey");
+  if (apiKey && !API_KEY.test(apiKey)) return { kind: "error", message: "A Linear API key starts with lin_api_. Copy it from Linear's Settings, Security and access.", field: "apiKey" };
   const oauthClientId = field(form, "oauthClientId") || null;
   const oauthClientSecret = field(form, "oauthClientSecret") || null;
   const repo = field(form, "defaultRepo");
   const defaultRepo = repo ? RepoFullName.safeParse(repo) : null;
-  if (defaultRepo && (!defaultRepo.success || !(await isEnabledRepo(db().db, defaultRepo.data)))) return { kind: "error", message: "Pick an enabled repository as the default." };
+  if (defaultRepo && (!defaultRepo.success || !(await isEnabledRepo(db().db, defaultRepo.data)))) return { kind: "error", message: "Pick an enabled repository as the default.", field: "defaultRepo" };
   const saved = await db().db.transaction(async (tx): Promise<LinearFormState | Date> => {
     const current = await lockSourceConnection(tx, sealingKey(), "linear");
     const sameClient = oauthClientId === (current?.config.oauthClientId ?? null);
     if (!apiKey) {
-      if (!current) return { kind: "error", message: "Paste a Linear API key." };
-      if (!sameClient || oauthClientSecret) return { kind: "error", message: "Paste the API key again to change the OAuth client." };
+      if (!current) return { kind: "error", message: "Paste a Linear API key.", field: "apiKey" };
+      if (!sameClient || oauthClientSecret) return { kind: "error", message: "Paste the API key again to change the OAuth client.", field: "apiKey" };
       await patchSourceConnection(tx, "linear", null, { config: { defaultRepo: defaultRepo?.data ?? null } });
       return { kind: "saved" };
     }
     const clientSecret = oauthClientId ? (oauthClientSecret ?? (sameClient ? (current?.inbound.oauthClientSecret ?? null) : null)) : null;
-    if (oauthClientId && !clientSecret) return { kind: "error", message: "Paste the OAuth client secret that goes with the client id." };
+    if (oauthClientId && !clientSecret) return { kind: "error", message: "Paste the OAuth client secret that goes with the client id.", field: "oauthClientSecret" };
     if (!(await recordSourceSaved(tx, "linear", owner.actor, requestId.data))) return { kind: "saved" };
     const config = current?.config;
     const { updatedAt } = await saveSourceCandidate(

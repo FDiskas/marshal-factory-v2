@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { globToRegExp } from "./globs";
-import { buildScript, buildStepOf, canonicalRecipe, logExcerpt, missingEnv, missingSecretsStep, parseCheckResults, parseRecipe, recipeEgress, SETUP_EXCERPT_MAX, redactSecrets, SecretValue, secretsFile, setupExcerpt, setupSecretNames } from "./recipe";
+import { buildScript, buildStepOf, canonicalRecipe, logExcerpt, missingEnv, missingSecretsStep, parseCheckResults, parseRecipe, recipeEgress, SETUP_EXCERPT_MAX, redactSecrets, reservedEnvName, SecretValue, secretsFile, setupExcerpt, setupSecretNames } from "./recipe";
 
 const valid = { system: ["libvips-dev"], runtimes: { node: "22", bun: "1.4.4" }, setup: ["bun install --frozen-lockfile"], checks: { test: "bun test", lint: "bun run lint" } };
 const parsed = parseRecipe(JSON.stringify(valid));
@@ -225,4 +225,13 @@ test("a NUL inside a token cannot split it past the setup excerpt's redaction", 
   const excerpt = setupExcerpt(`using ${token.slice(0, 8)}\u0000${token.slice(8)}\nAPI_TOKEN=sec\u0000ret-value`, { setup: ["true"], checks: {}, env: [{ name: "API_TOKEN", purpose: "", required: true }] });
   expect(excerpt).not.toContain(token);
   expect(excerpt).not.toContain("secret-value");
+});
+
+describe("reservedEnvName", () => {
+  test.each(["PATH", "path", "HOME", "LD_PRELOAD", "FACTORY_INGEST_SECRET"])("%s is reserved", (name) => {
+    expect(reservedEnvName(name)).toBe(true);
+  });
+  test.each(["GITHUB_TOKEN", "NPM_TOKEN", "DATABASE_URL", "PATHS"])("%s is free", (name) => {
+    expect(reservedEnvName(name)).toBe(false);
+  });
 });

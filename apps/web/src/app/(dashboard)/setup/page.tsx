@@ -1,9 +1,10 @@
-import { type SetupStep, setupRemaining } from "@factory/core";
+import { nextSetupStep, type SetupStep, setupRemaining } from "@factory/core";
 import { CheckIcon } from "lucide-react";
 import Link from "next/link";
 import { SettingsSection } from "@/components/kit/settings";
 import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { requireCan } from "../../../principal";
 import { setupSteps } from "../../../setup-steps";
@@ -13,7 +14,7 @@ export const metadata = pageTitle("Setup");
 
 export const dynamic = "force-dynamic";
 
-function StepMark({ step, index }: { step: SetupStep; index: number }) {
+function StepMark({ step, index, next }: { step: SetupStep; index: number; next: boolean }) {
   if (step.state === "done") {
     return (
       <span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-success/12 text-success-foreground">
@@ -21,28 +22,49 @@ function StepMark({ step, index }: { step: SetupStep; index: number }) {
       </span>
     );
   }
-  return <span className="flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] text-muted-foreground tabular-nums">{index + 1}</span>;
+  return (
+    <span className={cn("flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] tabular-nums", next ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground")}>{index + 1}</span>
+  );
 }
 
-function StepList({ steps, offset = 0 }: { steps: readonly SetupStep[]; offset?: number }) {
+/** A done step links back to its page by its title. A step left carries a button that names its action, the primary one on the next step. */
+function StepList({ steps, next, offset = 0 }: { steps: readonly SetupStep[]; next: SetupStep | null; offset?: number }) {
   return (
     <ol className="divide-y overflow-hidden rounded-xl border bg-card">
-      {steps.map((step, index) => (
-        <li key={step.id} data-step={step.id} data-state={step.state} data-optional={step.optional || undefined} className="flex items-start gap-3 px-4 py-3.5 text-sm">
-          <StepMark step={step} index={offset + index} />
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            {step.href ? (
-              <Link href={step.href} className={cn("-my-0.5 inline-flex min-h-6 w-fit items-center font-medium underline-offset-4 hover:underline", step.state === "done" && "text-muted-foreground")}>
-                {step.title}
-              </Link>
-            ) : (
-              <span className={cn("font-medium", step.state === "done" && "text-muted-foreground")}>{step.title}</span>
-            )}
-            {step.detail ? <span className="text-pretty text-muted-foreground text-xs">{step.detail}</span> : null}
-          </div>
-          {step.state === "done" ? <Badge variant="success">Done</Badge> : step.optional ? <Badge variant="secondary">Optional</Badge> : <Badge variant="outline">To do</Badge>}
-        </li>
-      ))}
+      {steps.map((step, index) => {
+        const isNext = step.id === next?.id;
+        return (
+          <li
+            key={step.id}
+            data-step={step.id}
+            data-state={step.state}
+            data-next={isNext || undefined}
+            data-optional={step.optional || undefined}
+            aria-current={isNext ? "step" : undefined}
+            className={cn("flex items-center gap-3 px-4 py-3 text-sm", isNext && "bg-primary/4")}
+          >
+            <StepMark step={step} index={offset + index} next={isNext} />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {step.state === "done" && step.href ? (
+                <Link href={step.href} className="-my-0.5 inline-flex min-h-6 w-fit items-center text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+                  {step.title}
+                </Link>
+              ) : (
+                <span className={cn("font-medium", step.state === "done" && "text-muted-foreground")}>{step.title}</span>
+              )}
+              {step.detail ? <span className="text-pretty text-muted-foreground text-xs">{step.detail}</span> : null}
+            </div>
+            {step.phase ? <Badge variant={step.phase === "failed" ? "error" : "outline"}>{step.phase === "failed" ? "Failed" : "Checking"}</Badge> : null}
+            {step.state === "done" ? (
+              <Badge variant="success">Done</Badge>
+            ) : step.href && step.action ? (
+              <Button size="sm" variant={isNext ? "default" : "outline"} className="press shrink-0" render={<Link href={step.href} />}>
+                {step.action}
+              </Button>
+            ) : null}
+          </li>
+        );
+      })}
     </ol>
   );
 }
@@ -51,6 +73,7 @@ export default async function SetupPage() {
   await requireCan("change_settings");
   const steps = await setupSteps();
   const remaining = setupRemaining(steps);
+  const next = nextSetupStep(steps);
   const required = steps.filter((step) => !step.optional);
   const optional = steps.filter((step) => step.optional);
   const done = required.length - remaining;
@@ -59,7 +82,7 @@ export default async function SetupPage() {
       <header className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
           <p className="text-pretty text-muted-foreground text-sm" data-setup-remaining={remaining}>
-            {remaining === 0 ? "Every step is done. The factory is ready for work." : `Follow the steps in order. ${remaining} ${remaining === 1 ? "step is" : "steps are"} left.`}
+            {remaining === 0 ? "Every step is done. The factory is ready for work." : `${remaining} ${remaining === 1 ? "step" : "steps"} left. Next: ${next?.title.toLowerCase() ?? ""}.`}
           </p>
           <span className="shrink-0 font-semibold text-sm tabular-nums tracking-tight">
             {done} of {required.length}
@@ -70,10 +93,10 @@ export default async function SetupPage() {
         </div>
       </header>
       <SettingsSection title="Required">
-        <StepList steps={required} />
+        <StepList steps={required} next={next} />
       </SettingsSection>
       <SettingsSection title="Optional" description="Sources beyond GitHub. They never count toward the steps left.">
-        <StepList steps={optional} offset={required.length} />
+        <StepList steps={optional} next={null} offset={required.length} />
       </SettingsSection>
     </Page>
   );

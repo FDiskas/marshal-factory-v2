@@ -1,4 +1,4 @@
-import type { SetupStep } from "@factory/core";
+import { nextSetupStep, type SetupStep } from "@factory/core";
 
 export type StarterIcon = "bug" | "test" | "feature" | "upgrade";
 
@@ -26,13 +26,8 @@ export function dayPartAt(hour: number): DayPart {
   return "evening";
 }
 
-export type SetupNudge = { title: string; href: string; done: number; total: number };
-
-/** The first required setup step left, for Home's setup line. None when the step left is filing a job, which Home itself is for. */
-export function setupNudge(steps: readonly SetupStep[]): SetupNudge | null {
-  const required = steps.filter((step) => !step.optional);
-  const left = required.filter((step) => step.state === "todo");
-  const next = left[0];
-  if (!next?.href || next.href === "/") return null;
-  return { title: next.title, href: next.href, done: required.length - left.length, total: required.length };
-}
+/** The setup step Home's line points at: the one /setup marks next, except filing the first job, which the composer itself is for. */
+export const homeSetupStep = (steps: readonly SetupStep[]): SetupStep | null => {
+  const next = nextSetupStep(steps);
+  return next?.href && next.id !== "first_job" ? next : null;
+};

@@ -1,7 +1,8 @@
 import { $ } from "bun";
-import { existsSync, realpathSync } from "node:fs";
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type Dashboard, openDashboard } from "../scripts/drive";
+import { freshSeat } from "../scripts/fresh-state";
 
 const TURN_BUDGET_MS = 600_000;
 const REPO_ROOT = join(import.meta.dir, "../../../..");
@@ -51,6 +52,7 @@ async function removeOnMembersPage(owner: Dashboard, login: string, button: "Rem
   await owner.capture(step, "main");
 }
 
+await freshSeat("hubot");
 const owner = await openDashboard("members");
 const failures: string[] = [];
 const expect = (ok: boolean, what: string, fact: Record<string, unknown> = {}) => {
@@ -83,6 +85,9 @@ try {
   expect(ownerLinks.every((count) => count === 0), "hubot's header shows no owner links", { ownerLinks });
   expect((await header.innerText()).includes("hubot"), "the header names hubot");
   await page.getByRole("textbox", { name: "Task" }).fill(task);
+  // Earlier checks may leave several repositories enabled, and then the composer asks which one.
+  const repoChoice = page.getByRole("radiogroup", { name: "Repository" }).getByRole("radio");
+  if ((await repoChoice.count()) > 1) await repoChoice.first().click();
   await member.capture("03-hubot-home", "body");
   await page.getByRole("button", { name: "Start job" }).click();
   await page.waitForURL(/\/jobs\/[^/]+$/);
@@ -139,6 +144,8 @@ try {
   const relink = await (async () => {
     const row = await seatRow(owner, "hubot");
     await row.getByRole("button", { name: "New link" }).click();
+    expect((await owner.page.getByRole("alertdialog").innerText()).includes("stops working"), "New link asks first, since the old link stops working");
+    await owner.page.getByRole("alertdialog").getByRole("button", { name: "New link" }).click();
     const value = await owner.page.getByTestId("invite-link").inputValue();
     await owner.capture("10-owner-new-link", "main");
     return value;
@@ -172,5 +179,5 @@ try {
   await member?.close();
   await visitor?.close();
   await owner.close();
-  if (existsSync(join(RUN_DIR, "hubot.json"))) await $`rm -f ${join(RUN_DIR, "hubot.json")} ${join(RUN_DIR, "hubot-again.json")} ${join(RUN_DIR, "hubot-revoked.json")}`.quiet();
+  await freshSeat("hubot");
 }
