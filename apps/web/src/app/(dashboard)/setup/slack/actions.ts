@@ -1,7 +1,7 @@
 "use server";
 
 import { connectSlackKey } from "@factory/core";
-import { recordSourceSaved, saveSourceConnection, sourceConfig, updateSourceConfig } from "@factory/db";
+import { patchSourceConnection, recordSourceSaved, saveSourceConnection, sourceConfig, updateSourceConfig } from "@factory/db";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireCan } from "../../../../principal";
@@ -11,7 +11,8 @@ import { forgetSigningSecret } from "../../../../slack/signing-secret";
 const SLACK_SETUP_PATH = "/setup/slack";
 
 export type SlackField = "botToken" | "signingSecret" | "clientId" | "clientSecret" | "notify" | "channel";
-type Refusal = { kind: "error"; message: string; field?: SlackField };
+/** `fields` holds every refused input's message, so one submit shows them all. */
+type Refusal = { kind: "error"; message: string; field?: SlackField; fields?: Partial<Record<SlackField, string>> };
 /** `checking`: saved, and connectSlack is asking Slack about the token. `not_started`: saved, but the check never started. */
 export type SlackFormState = { kind: "idle" } | { kind: "checking" } | { kind: "not_started" } | { kind: "repeated" } | Refusal;
 export type DestinationState = { kind: "idle" } | { kind: "saved" } | Refusal;
@@ -32,9 +33,18 @@ const Credentials = z.object({
 
 const field = (form: FormData, name: string) => String(form.get(name) ?? "");
 const destinationOf = (form: FormData) => Destination.safeParse({ notify: field(form, "notify"), channel: field(form, "channel") });
-const refusalOf = (error: z.ZodError): Refusal => {
-  const issue = error.issues[0];
-  return { kind: "error", message: issue?.message ?? "Those values are not valid.", field: issue?.path[0] as SlackField | undefined };
+const refusalOf = (...errors: (z.ZodError | undefined)[]): Refusal => {
+  const issues = errors.flatMap((error) => error?.issues ?? []);
+  const fields: Partial<Record<SlackField, string>> = {};
+  for (const issue of issues) fields[issue.path[0] as SlackField] ??= issue.message;
+  const count = Object.keys(fields).length;
+  const first = issues[0];
+  return {
+    kind: "error",
+    message: count > 1 ? `Nothing was saved: ${count} fields need a fix.` : (first?.message ?? "Those values are not valid."),
+    field: first?.path[0] as SlackField | undefined,
+    fields,
+  };
 };
 
 export async function saveSlack(_previous: SlackFormState, form: FormData): Promise<SlackFormState> {
@@ -42,9 +52,8 @@ export async function saveSlack(_previous: SlackFormState, form: FormData): Prom
   const requestId = z.uuid().safeParse(form.get("requestId"));
   if (!requestId.success) return { kind: "error", message: "The form is incomplete. Reload the page and save again. Nothing was saved." };
   const credentials = Credentials.safeParse({ botToken: field(form, "botToken"), signingSecret: field(form, "signingSecret"), clientId: field(form, "clientId"), clientSecret: field(form, "clientSecret") });
-  if (!credentials.success) return refusalOf(credentials.error);
   const notify = destinationOf(form);
-  if (!notify.success) return refusalOf(notify.error);
+  if (!credentials.success || !notify.success) return refusalOf(credentials.error, notify.error);
   const database = db().db;
   const known = (await sourceConfig(database, "slack"))?.config;
   const { botToken, signingSecret, clientId, clientSecret } = credentials.data;
@@ -79,6 +88,9 @@ export async function saveSlack(_previous: SlackFormState, form: FormData): Prom
     await (await tasks()).start("connectSlack", [{ savedAt: updatedAt.toISOString() }], connectSlackKey(updatedAt));
   } catch (error) {
     console.error(JSON.stringify({ level: "warn", component: "web", msg: "connectSlack did not start", error: String(error) }));
+    // No check is running, so the connection must not read Checking until a check that never comes. A late start still wins: its result patches the same save.
+    await patchSourceConnection(database, "slack", updatedAt, { state: "failed", detail: "The check did not start: Render could not be reached. Save again in a minute." });
+    revalidatePath(SLACK_SETUP_PATH);
     return { kind: "not_started" };
   }
   return { kind: "checking" };

@@ -23,7 +23,7 @@ try {
   await page.goto("/");
   await page.getByRole("link", { name: "Repositories" }).click();
   await page.waitForURL(/\/repos$/);
-  await page.getByRole("heading", { level: 1, name: "Repositories" }).waitFor();
+  await page.getByRole("heading", { level: 1, name: "Where the factory works" }).waitFor();
   const available = page.getByRole("list", { name: "Repositories available to add" });
   const registered = page.getByRole("list", { name: "Registered repositories" });
   await available.getByRole("listitem", { name: added }).waitFor();

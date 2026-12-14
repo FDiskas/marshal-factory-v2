@@ -5,6 +5,7 @@ import { notFound } from "next/navigation";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { jobTabOf } from "@/components/job/job-tab";
 import { PrunedJobSummary } from "@/components/job/pruned-job";
+import { NOT_FOUND_TITLE } from "@/components/not-found-copy";
 import { Page } from "@/components/shell/page";
 import { pageTitle } from "@/lib/page-title";
 import { loadJobView } from "../../../../live/job-view";
@@ -20,7 +21,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   await requirePrincipal();
   const job = JobId.safeParse(decodeURIComponent((await params).id));
   const title = job.success ? ((await jobTitle(db().db, job.data)) ?? (await loadPrunedJob(db().db, job.data))?.title) : null;
-  return pageTitle(title ?? "Job", "Jobs");
+  return title ? pageTitle(title, "Jobs") : pageTitle(NOT_FOUND_TITLE);
 }
 
 export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {

@@ -42,17 +42,20 @@ function SignIn({ provider, label, login, now }: { provider: LoginProviderId; la
       </div>
       {ended ? (
         <p role="status" className="text-destructive-foreground text-xs">
-          {ended.state === "expired" ? "The last sign-in expired." : "The last sign-in failed."} {ended.error}
+          {ended.state === "expired" ? "The last sign-in expired." : "The last sign-in failed:"} {ended.error}
         </p>
       ) : null}
     </div>
   );
 }
 
+/** The factory's server key runs jobs as well as a saved credential does, so it reads as on. */
 function toneOf(spec: HarnessSpec, connection: ConnectionInfo | null): ConnectionTone {
-  if (connection) return "on";
-  return spec.serverKey ? "partial" : "off";
+  return connection || spec.serverKey ? "on" : "off";
 }
+
+/** Two letters, since three of the harnesses start with C. */
+const MARK: Record<ProviderId, string> = { claude: "Cl", codex: "Cx", cursor: "Cu", grok: "Gk" };
 
 function statusOf(spec: HarnessSpec, connection: ConnectionInfo | null) {
   if (connection) {
@@ -73,20 +76,22 @@ export function ProviderCard({ spec, provider, connection, login, now }: { spec:
       aria-labelledby={titleId}
       data-harness={provider}
       data-connected={connection ? connection.method : "none"}
-      header={<ConnectionHeader heading="h2" id={titleId} label={spec.label} tone={toneOf(spec, connection)} status={statusOf(spec, connection)} />}
+      header={<ConnectionHeader heading="h2" id={titleId} label={spec.label} mark={MARK[provider]} tone={toneOf(spec, connection)} status={statusOf(spec, connection)} />}
       footer={
         connection ? (
           <>
             Saved <LocalTime iso={connection.updatedAt.toISOString()} />
           </>
+        ) : spec.serverKey ? (
+          "No credential saved, so jobs use the server key"
         ) : (
           "No credential saved"
         )
       }
       footerAction={connection ? <DisconnectButton provider={provider} label={spec.label} /> : undefined}
     >
-      {spec.signIn === "setup_token" ? <CredentialForm kind="setup_token" provider={provider} label={spec.label} replacing={replacing} /> : null}
       <CredentialForm kind="api_key" provider={provider} label={spec.label} replacing={replacing} />
+      {spec.signIn === "setup_token" ? <CredentialForm kind="setup_token" provider={provider} label={spec.label} replacing={replacing} /> : null}
       {spec.signIn === "device" && isLoginProviderId(provider) ? <SignIn provider={provider} label={spec.label} login={login} now={now} /> : null}
       {spec.signIn ? (
         <p data-subscription-terms className="-mt-2 text-pretty text-muted-foreground text-xs">

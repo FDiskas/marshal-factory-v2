@@ -149,7 +149,8 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
           </SettingsRow>
         </SettingsRows>
       </SettingsSection>
-      <div data-save-bar={pending ? "saving" : dirty ? "dirty" : "clean"} className="sticky bottom-12 z-10 flex min-h-12 items-center gap-2 rounded-xl border bg-popover py-2 ps-4 pe-2 shadow-lg/5">
+      {/* On a short viewport, as at 200% zoom, a pinned bar would cover the field being edited, so it stays in the flow. */}
+      <div data-save-bar={pending ? "saving" : dirty ? "dirty" : "clean"} className="bottom-12 z-10 flex min-h-12 [@media(min-height:40rem)]:sticky items-center gap-2 rounded-xl border bg-popover py-2 ps-4 pe-2 shadow-lg/5">
         <p id={STATUS_ID} role="status" className={cn("min-w-0 flex-1 text-pretty text-sm", status.tone)}>
           {status.text}
         </p>

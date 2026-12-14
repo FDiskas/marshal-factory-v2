@@ -1,8 +1,8 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { FormError } from "@/components/form-error";
-import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
+import { FieldMessage, refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -38,27 +38,29 @@ export function SlackCredentialsForm({ connected, clientId, notify }: { connecte
   useFocusRefused(formRef, state);
   const errorId = `${id}-error`;
   const invalid = (field: string) => refusalProps(state, field, errorId);
+  const message = (field: string) => <FieldMessage state={state} field={field} messageId={errorId} />;
   return (
     <form ref={formRef} {...form} aria-label="Slack credentials" className="flex flex-col">
       <input type="hidden" name="requestId" value={requestId} />
       <div className="flex flex-col gap-5 p-4">
-        <Secret name="botToken" label="Bot User OAuth Token" placeholder="xoxb-…" invalid={invalid("botToken")} />
-        <Secret name="signingSecret" label="Signing Secret" invalid={invalid("signingSecret")} />
+        <Secret name="botToken" label="Bot User OAuth Token" placeholder="xoxb-…" invalid={invalid("botToken")} message={message("botToken")} />
+        <Secret name="signingSecret" label="Signing Secret" invalid={invalid("signingSecret")} message={message("signingSecret")} />
         <Field>
           <FieldLabel htmlFor="clientId">Client ID</FieldLabel>
           <Input id="clientId" name="clientId" required autoComplete="off" placeholder="1234567890.1234567890" defaultValue={clientId} {...invalid("clientId")} />
+          {message("clientId")}
         </Field>
-        <Secret name="clientSecret" label="Client Secret" invalid={invalid("clientSecret")} />
+        <Secret name="clientSecret" label="Client Secret" invalid={invalid("clientSecret")} message={message("clientSecret")} />
         {notify ? (
           <>
             <input type="hidden" name="notify" value={notify.kind} />
             <input type="hidden" name="channel" value={notify.kind === "channel" ? notify.id : ""} />
           </>
         ) : (
-          <DestinationFields notify={{ kind: "owner_dm" }} invalid={invalid} />
+          <DestinationFields notify={{ kind: "owner_dm" }} invalid={invalid} message={message} />
         )}
       </div>
-      <SaveRow pending={pending} errorId={errorId} error={state.kind === "error" ? state.message : null} status={SAVED[state.kind] ?? null} label={connected ? "Save and check again" : "Connect Slack"} />
+      <SaveRow pending={pending} errorId={errorId} error={rowError(state)} status={SAVED[state.kind] ?? null} label={connected ? "Save and check again" : "Connect Slack"} />
     </form>
   );
 }
@@ -72,17 +74,24 @@ export function SlackDestinationForm({ notify }: { notify: Notify }) {
   return (
     <form ref={formRef} {...form} aria-label="Slack notifications" className="flex flex-col">
       <div className="flex flex-col gap-5 p-4">
-        <DestinationFields notify={notify} invalid={(field) => refusalProps(state, field, errorId)} />
+        <DestinationFields notify={notify} invalid={(field) => refusalProps(state, field, errorId)} message={(field) => <FieldMessage state={state} field={field} messageId={errorId} />} />
       </div>
       <SaveRow
         pending={pending}
         errorId={errorId}
-        error={state.kind === "error" ? state.message : null}
+        error={rowError(state)}
         status={state.kind === "saved" ? "Saved. Notifications go there from the next one on." : null}
         label="Save destination"
       />
     </form>
   );
+}
+
+/** The save row's line for a refusal: the message itself, or only "Nothing was saved." when the fields already show theirs. */
+function rowError(state: SlackFormState | DestinationState): string | null {
+  if (state.kind !== "error") return null;
+  const count = Object.keys(state.fields ?? {}).length;
+  return count === 1 ? "Nothing was saved." : state.message;
 }
 
 /** The one save pattern of the setup cards: status on the left, the primary button on the right, in the card's footer. */
@@ -106,16 +115,17 @@ function SaveRow({ pending, error, errorId, status, label }: { pending: boolean;
   );
 }
 
-function Secret({ name, label, placeholder, invalid }: { name: string; label: string; placeholder?: string; invalid: ReturnType<typeof refusalProps> }) {
+function Secret({ name, label, placeholder, invalid, message }: { name: string; label: string; placeholder?: string; invalid: ReturnType<typeof refusalProps>; message: ReactNode }) {
   return (
     <Field>
       <FieldLabel htmlFor={name}>{label}</FieldLabel>
       <Input id={name} name={name} type="password" required autoComplete="off" spellCheck={false} placeholder={placeholder} {...invalid} />
+      {message}
     </Field>
   );
 }
 
-function DestinationFields({ notify, invalid }: { notify: Notify; invalid: (field: string) => ReturnType<typeof refusalProps> }) {
+function DestinationFields({ notify, invalid, message }: { notify: Notify; invalid: (field: string) => ReturnType<typeof refusalProps>; message: (field: string) => ReactNode }) {
   const [kind, setKind] = useState(notify.kind);
   return (
     <>
@@ -131,6 +141,7 @@ function DestinationFields({ notify, invalid }: { notify: Notify; invalid: (fiel
         <Field>
           <FieldLabel htmlFor="channel">Channel ID</FieldLabel>
           <Input id="channel" name="channel" required autoComplete="off" spellCheck={false} placeholder="C0123ABCDEF" defaultValue={notify.kind === "channel" ? notify.id : ""} className="font-mono" {...invalid("channel")} />
+          {message("channel")}
         </Field>
       ) : (
         <input type="hidden" name="channel" value="" />

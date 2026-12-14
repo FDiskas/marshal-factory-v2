@@ -18,13 +18,17 @@ const RESULTS = {
   secret_saved: (repo: string, name: string) => `${name} saved for ${repo}. Jobs that start from now on get it; its value is not shown again.`,
   secret_deleted: (repo: string, name: string) => `${name} deleted from ${repo}.`,
   secret_not_found: (repo: string, name: string) => `${repo} has no secret ${name}, so nothing changed.`,
-  secret_not_in_recipe: (repo: string, name: string) => `${repo}'s recipe does not list ${name}, so setup would never get it. Nothing was saved.`,
-  secret_bad_name: (repo: string) => `A secret's name takes letters, digits and underscores, and does not start with a digit. Nothing was saved for ${repo}.`,
-  secret_reserved_name: (repo: string, name: string) => `${name} is set by setup's shell or the factory, so a secret under it would break setup. Pick another name. Nothing was saved for ${repo}.`,
-  secret_long_name: (repo: string) => `A secret's name is at most ${NEW_SECRET_NAME_MAX} characters. Nothing was saved for ${repo}.`,
-  secret_bad_value: (repo: string) => `A secret's value must be one line of at most 16 384 characters. Nothing was saved for ${repo}.`,
 } as const satisfies Record<string, (repo: string, name: string) => string>;
 export type RepoResult = keyof typeof RESULTS;
+
+/** Why a secret was not saved. The form shows it under the field it names and keeps what the owner typed. */
+export const SECRET_REFUSALS = {
+  not_in_recipe: (repo: string, name: string) => `${repo}'s recipe does not list ${name}, so setup would never get it. Nothing was saved.`,
+  bad_name: () => "A secret's name takes letters, digits and underscores, and does not start with a digit. Nothing was saved.",
+  reserved_name: (_repo: string, name: string) => `${name} is set by setup's shell or the factory, so a secret under it would break setup. Pick another name. Nothing was saved.`,
+  long_name: () => `A secret's name is at most ${NEW_SECRET_NAME_MAX} characters. Nothing was saved.`,
+  bad_value: () => "A secret's value must be one line of at most 16 384 characters. Nothing was saved.",
+} as const satisfies Record<string, (repo: string, name: string) => string>;
 
 /** Names a secret by its name only: its value never reaches a URL. */
 export const resultPath = (result: RepoResult, repo: RepoFullName, secret?: string) =>

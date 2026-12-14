@@ -64,7 +64,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
               </div>
               <ul aria-label="Passkeys">
                 {passkeys.map((passkey) => {
-                  const name = passkey.name || "Unnamed passkey";
+                  const name = passkey.name || "Passkey";
                   const added = new Date(passkey.createdAt).toISOString();
                   return (
                     <li key={passkey.id} data-passkey={passkey.id} className="flex items-center gap-3 border-t px-4 py-3 first:border-t-0 sm:grid sm:grid-cols-[minmax(0,1fr)_7.5rem_5.5rem] sm:gap-4">
@@ -84,12 +84,12 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                         <ConfirmButton
                           action={removePasskey}
                           fields={{ id: passkey.id }}
-                          title={`Remove ${name}?`}
+                          title={passkey.name ? `Remove ${passkey.name}?` : "Remove this passkey?"}
                           body={passkeys.length === 1 ? "It stops signing you in at once. With no passkey left, you can only sign in with GitHub." : "It stops signing you in at once. Your other passkeys keep working."}
                           confirm="Remove"
                           variant="ghost"
                           size="sm"
-                          aria-label={`Remove ${passkey.name || "unnamed passkey"}`}
+                          aria-label={`Remove ${passkey.name || "passkey"}`}
                         >
                           Remove
                         </ConfirmButton>
@@ -103,7 +103,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
           <AddPasskeyForm />
         </div>
       </SettingsSection>
-      {(rows.length > 0 || notice) && <LinkedAccounts rows={rows} notice={notice} />}
+      <LinkedAccounts rows={rows} notice={notice} owner={me.role === "owner"} />
     </>
   );
 }

@@ -109,7 +109,7 @@ try {
 
   await page.goto("/settings/members");
   await page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
   const link = await page.getByTestId("invite-link").inputValue();
   const joined = await signIn("hubot", HUBOT_STATE, new URL(link).pathname.split("/").at(-1) ?? "");
   expect(joined.ok, "hubot joins as a member through an invite", { output: joined.output });
@@ -125,11 +125,11 @@ try {
   expect((await settingsRow()) === "claude|-|3|0.158", "the check puts the defaults back for later checks");
 
   await page.goto("/settings/members");
-  const seat = page.getByRole("region", { name: "Members" }).locator('li[data-login="hubot"]');
+  const seat = page.getByRole("region", { name: "People with access" }).locator('li[data-login="hubot"]');
   await seat.getByRole("button", { name: "Actions for hubot" }).click();
   await page.getByRole("menuitem", { name: "Remove" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
-  await page.getByRole("region", { name: "Members" }).locator('li[data-login="hubot"][data-state="removed"]').waitFor();
+  await page.getByRole("region", { name: "People with access" }).locator('li[data-login="hubot"][data-state="removed"]').waitFor();
 
   const rebuild = await $`${db} rebuild-check`.nothrow().quiet();
   await Bun.write(join(owner.evidence, "rebuild-check.txt"), `${rebuild.stdout}${rebuild.stderr}`);

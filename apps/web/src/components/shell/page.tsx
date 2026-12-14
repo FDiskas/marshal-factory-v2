@@ -25,10 +25,11 @@ type PageProps = Heading & {
   children: ReactNode;
 };
 
+/** The bands pin only on a viewport tall enough to keep most of it for content, so 200% zoom on a laptop still shows the page. */
 export function Page({ title, crumb, parent, actions, trail, summary, width = "3xl", center = false, bleed = false, children }: PageProps) {
   return (
     <>
-      <header className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
+      <header className="top-0 z-10 flex h-11 [@media(min-height:32rem)]:sticky shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
         <NavButton />
         <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-sm md:ps-0">
           {parent ? (
@@ -60,7 +61,7 @@ export function Page({ title, crumb, parent, actions, trail, summary, width = "3
           </main>
         </div>
       )}
-      <footer className="sticky bottom-0 z-10 flex h-10 shrink-0 items-center gap-3 border-t bg-background px-4 text-xs text-muted-foreground">
+      <footer className="bottom-0 z-10 flex h-10 [@media(min-height:32rem)]:sticky shrink-0 items-center gap-3 border-t bg-background px-4 text-xs text-muted-foreground">
         {summary ? <span className="min-w-0 truncate tabular-nums">{summary}</span> : null}
         <span className="ms-auto flex items-center gap-4">
           <LiveStatus />

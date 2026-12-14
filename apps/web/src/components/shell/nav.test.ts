@@ -38,6 +38,13 @@ describe("activeHref", () => {
     expect(activeHref(owner, pathname)).toBe(href);
   });
 
+  test("once Setup leaves the nav, its pages light Settings, which links to the optional steps", () => {
+    const done = navFor("owner", true);
+    expect(activeHref(done, "/setup")).toBe("/settings");
+    expect(activeHref(done, "/setup/slack")).toBe("/settings");
+    expect(activeHref(done, "/setupx")).toBeNull();
+  });
+
   test("Home lights only on /, and a path with a shared prefix lights nothing", () => {
     expect(activeHref(owner, "/settingsx")).toBeNull();
     expect(activeHref(owner, "/jobsx")).toBeNull();

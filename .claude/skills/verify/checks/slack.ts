@@ -44,7 +44,8 @@ try {
   await page.getByRole("button", { name: "Connect Slack" }).click();
   const savedStatus = (await page.getByRole("form", { name: "Slack credentials" }).locator("[role=status]:not(svg)").innerText()).trim();
   const saved = await slackRow();
-  expect(saved?.state === "connecting" && savedStatus.startsWith("Saved"), "Connect Slack saves the connection as connecting, and says so in place", { savedStatus });
+  // connectSlack is not registered on the local workflow server, so the start fails and the save reads Failed instead of Checking for good.
+  expect(saved?.state === "failed" && (saved.detail ?? "").includes("did not start") && savedStatus.startsWith("Saved"), "Connect Slack saves the connection, and a check that cannot start reads failed, not checking", { savedStatus, state: saved?.state });
   expect(!JSON.stringify(saved).includes(slack.botToken) && !JSON.stringify(saved).includes(slack.signingSecret), "the row holds no secret in the clear");
   await capture("03-setup-slack-saved");
   const savedFact = (await database.db.select({ payload: schema.events.payload }).from(schema.events).where(eq(schema.events.stream, "source:slack")))[0]?.payload;

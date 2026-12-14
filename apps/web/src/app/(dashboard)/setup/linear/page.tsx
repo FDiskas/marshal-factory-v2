@@ -2,6 +2,7 @@ import { listRepos, recentDeliveries, sourceConfig } from "@factory/db";
 import { LinearCheckAgain, LinearForm } from "@/components/setup/linear-form";
 import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
+import { CopyButton } from "@/components/kit/copy-button";
 import { LiveRefresh } from "@/components/kit/live-refresh";
 import { authConfig } from "../../../../auth";
 import { requireCan } from "../../../../principal";
@@ -25,10 +26,11 @@ export default async function LinearSetup() {
   const [info, repos, deliveries] = await Promise.all([sourceConfig(db().db, "linear"), listRepos(db().db), recentDeliveries(db().db, "linear", 10)]);
   const base = authConfig(process.env).baseURL;
   const state = info ? STATE[info.state] : null;
+  const callback = new URL("/account/link/linear/callback", base).toString();
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
-      title="Linear"
+      crumb="Linear"
       actions={
         state ? (
           <Badge variant={state.variant} data-linear-state={info?.state}>
@@ -41,6 +43,7 @@ export default async function LinearSetup() {
         )
       }
     >
+      <h1 className="sr-only">Linear</h1>
       <LiveRefresh active={info?.state === "connecting"} />
       <header className="flex flex-col gap-1">
         <p className="text-sm text-muted-foreground">
@@ -72,9 +75,11 @@ export default async function LinearSetup() {
       <LinearForm saved={info !== null} repos={repos.filter((r) => r.enabled).map((r) => r.fullName)} defaultRepo={info?.config.defaultRepo ?? null} oauthClientId={info?.config.oauthClientId ?? null} />
       <section className="flex flex-col gap-2 text-sm">
         <h2 className="font-medium">Linking accounts</h2>
-        <p className="text-muted-foreground">
-          To let members link their Linear account, create an OAuth application in Linear's API settings with the callback URL <code>{new URL("/account/link/linear/callback", base).toString()}</code>, then paste its client id and secret above.
-        </p>
+        <p className="text-pretty text-muted-foreground">To let members link their Linear account, create an OAuth application in Linear&apos;s API settings with this callback URL, then paste its client id and secret above.</p>
+        <div className="flex min-w-0 items-center gap-2">
+          <code className="min-w-0 flex-1 break-all rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-xs">{callback}</code>
+          <CopyButton text={callback} label="Copy the callback URL" className="shrink-0" />
+        </div>
       </section>
       <section className="flex flex-col gap-2 text-sm">
         <h2 className="font-medium">Recent deliveries</h2>

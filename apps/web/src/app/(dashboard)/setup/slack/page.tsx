@@ -4,6 +4,7 @@ import { SLACK_PATHS, slackManifest } from "@factory/sources";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ConnectionCard, ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
+import { CopyButton } from "@/components/kit/copy-button";
 import { LiveRefresh } from "@/components/kit/live-refresh";
 import { LocalTime } from "@/components/local-time";
 import { SlackCredentialsForm, SlackDestinationForm } from "@/components/setup/slack-forms";
@@ -40,13 +41,14 @@ export default async function SlackSetup() {
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
-      title="Slack"
+      crumb="Slack"
       actions={
         <Badge variant={state.variant} data-slack-badge={connection?.state ?? "none"}>
           {state.label}
         </Badge>
       }
     >
+      <h1 className="sr-only">Slack</h1>
       <LiveRefresh active={connection?.state === "connecting"} />
       <p className="text-pretty text-muted-foreground text-sm">
         File jobs with <code className="font-mono text-[13px]">/factory</code> or a message&apos;s <em>Send to factory</em>, and get questions, reviews and failures as messages you can act on.
@@ -63,9 +65,12 @@ export default async function SlackSetup() {
         <pre data-manifest className="max-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs">
           {manifest}
         </pre>
-        <a className={`${link} inline-flex min-h-6 w-fit items-center text-sm`} href="/setup/slack/manifest" download="factory-slack-manifest.json">
-          Download the manifest
-        </a>
+        <div className="flex flex-wrap items-center gap-3">
+          <CopyButton text={manifest} label="Copy the manifest" />
+          <a className={`${link} inline-flex min-h-6 w-fit items-center text-sm`} href="/setup/slack/manifest" download="factory-slack-manifest.json">
+            Download the manifest
+          </a>
+        </div>
       </Step>
       <Step
         n={2}
