@@ -5,7 +5,7 @@ import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, ty
 import { AttemptNumber, type JobId, type RepoFullName, type SandboxId, type TurnId } from "./ids";
 import { type Autonomy, BUGBOT_WAIT_MS, CHECKS_TIMEOUT_MS, decideMerge, DEFAULT_NO_CI_GRACE_MS, MERGE_METHOD, type MergeInput, type MergeMethod, type MergeVerdict, refusedReason } from "./merge-decision";
 import { purposeOf } from "./onboarding";
-import { clipText, type FailedCheck, fingerprintOf, hashOf, type PrObservation, type PrSnapshot } from "./pr-view";
+import { clipText, type FailedCheck, fingerprintOf, hashOf, type PrObservation, type PrSnapshot, type RequiredAtHead } from "./pr-view";
 import { factoryEventId, type Stage, type StoredCause } from "./stages";
 import type { RunStatus } from "./dispatch";
 import { type AttemptBrief, type CiEvidence, composeStartPrompt, composeTurnPrompt, EVIDENCE_MAX, type ReviewEvidence, reviewEvidenceOf, type TurnOrigin } from "./prompts";
@@ -48,9 +48,10 @@ export const MERGEABILITY_POLL = { everyMs: 5_000, rereads: 3, thenMs: 60_000 } 
 
 /**
  * GitHub requests one reactor run may make (the perf budget), and the most a full read of a PR costs: the installation
- * lookup, the pull, check runs, statuses, reviews, one page of files and the rules. A pull re-read costs one.
+ * lookup, the pull, check runs, statuses, reviews, one page of files, and the base's rulesets and branch for its required
+ * checks. A pull re-read costs one.
  */
-export const GITHUB_READS = { perRun: 8, fullObserve: 7, ciEvidence: 1 + 2 * EVIDENCE_MAX.checks, reviewEvidence: 1, branchPr: 1 } as const;
+export const GITHUB_READS = { perRun: 8, fullObserve: 8, ciEvidence: 1 + 2 * EVIDENCE_MAX.checks, reviewEvidence: 1, branchPr: 1 } as const;
 
 export const MERGE_REVERT_POLL = { reads: 3, everyMs: 5_000 } as const;
 export const MERGE_REVERT_FILE_PAGES = 1;
@@ -130,6 +131,8 @@ export interface PrView {
   head: string;
   headSeenAt: ReadonlyMap<string, Date>;
   observed: { fingerprint: string; state: PrSnapshot["state"]; author: string } | null;
+  /** The newest required checks an observation recorded. */
+  required: RequiredAtHead | null;
   assessments: ReadonlyMap<string, MergeAssessment | null>;
 }
 
@@ -635,7 +638,8 @@ export const ciPollMs = (p: Pick<JobProgress, "webhooks">, now: Date): number =>
 
 /**
  * How long after a head is first seen a pending verdict changes with no new GitHub event, so no webhook would wake the
- * job: a head with no check yet counts as having no CI, checks still running time out, and Bugbot's wait ends.
+ * job: the grace ends (a head with no check yet counts as having no CI, and passed checks with none required settle into
+ * success), checks still running time out, and Bugbot's wait ends.
  */
 function pendingDeadlinesMs(p: Pick<JobProgress, "policy">, read: PrObservation): number[] {
   const checks = read.checks.kind === "read" ? read.checks.value : null;

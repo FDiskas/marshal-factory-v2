@@ -1,4 +1,4 @@
-import { type BranchPr, type CheckRunFact, clipText, type ReviewComment, type CommitStatuses, PR_FILE_STATUSES, type PrSnapshot, type Readable, type ReadGrant, type RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
+import { type BranchPr, type CheckRunFact, clipText, type ReviewComment, type CommitStatuses, NAMES_MAX, PR_FILE_STATUSES, type RequiredChecks, type PrSnapshot, type Readable, type ReadGrant, type RepoFullName, SNAPSHOT_LIMITS } from "@factory/core";
 import { z } from "zod";
 import { type AppCredentials, type Grant, gitHubApp, GrantMissing } from "./app";
 import { type CloseAnswer, type CloseHooks, closePull } from "./close";
@@ -31,7 +31,8 @@ export interface PrReader {
   openPullOf(repo: RepoFullName, branch: string): Promise<BranchPr | null>;
   /** One page of each list; `runsTotal` and `statuses.totalCount` say whether there are more. */
   checks(repo: RepoFullName, sha: string): Promise<Readable<{ runs: CheckRunFact[]; runsTotal: number; statuses: CommitStatuses }>>;
-  requiredChecks(repo: RepoFullName, branch: string): Promise<string[]>;
+  /** The branch's required checks from its rulesets and its classic protection; `unreadable` when GitHub refuses either read. */
+  requiredChecks(repo: RepoFullName, branch: string): Promise<RequiredChecks>;
   reviews(repo: RepoFullName, number: number): Promise<Review[]>;
   /** The first SNAPSHOT_LIMITS.files changed files; the pull's changedFiles says whether there are more. */
   files(repo: RepoFullName, number: number): Promise<PrSnapshot["files"]>;
@@ -89,6 +90,13 @@ const Pull = z.object({
 const Listed = z.array(z.object({ number: z.number().int().positive(), html_url: z.string(), head: z.object({ sha: z.string() }), user: z.object({ login: z.string() }) }));
 const CheckRuns = z.object({ total_count: z.number(), check_runs: z.array(z.object({ id: z.number(), name: z.string(), status: z.string(), conclusion: z.string().nullable() })) });
 const Statuses = z.object({ total_count: z.number(), statuses: z.array(z.object({ context: z.string(), state: z.string() })) });
+/** GitHub shows classic protection's required checks to any reader of the branch; the protection endpoints need Administration read. */
+const Branch = z.object({
+  protected: z.boolean(),
+  protection: z
+    .object({ required_status_checks: z.object({ contexts: z.array(z.string()).default([]), checks: z.array(z.object({ context: z.string() })).default([]) }).nullish() })
+    .nullish(),
+});
 const Rules = z.array(z.object({ type: z.string(), parameters: z.object({ required_status_checks: z.array(z.object({ context: z.string() })).optional() }).optional() }));
 const Reviews = z.array(
   z.object({ id: z.number(), user: z.object({ login: z.string(), type: z.string() }).nullable(), state: z.string(), body: z.string().nullable(), submitted_at: z.string().nullish() }),
@@ -230,13 +238,28 @@ export function prReader(credentials: AppCredentials, fetchFn: Fetch = fetch, re
         return { runs: checkRuns, runsTotal: runs.total_count, statuses: { totalCount: statuses.total_count, statuses: statuses.statuses.map((st) => ({ ...st, context: label(st.context) })) } };
       }),
     async requiredChecks(repo, branch) {
+      const path = encodeURIComponent(branch);
+      const rulesets = async () => {
+        try {
+          const rules = await get(repo, "prRead", `/rules/branches/${path}`, Rules);
+          return rules.filter((r) => r.type === "required_status_checks").flatMap((r) => (r.parameters?.required_status_checks ?? []).map((c) => c.context));
+        } catch (error) {
+          if (error instanceof GitHubError && error.status === 403 && NO_RULES_PLAN.test(error.message)) return [];
+          throw error;
+        }
+      };
+      const classic = async () => {
+        const { protected: isProtected, protection } = await get(repo, "prRead", `/branches/${path}`, Branch);
+        const required = isProtected ? protection?.required_status_checks : null;
+        return required ? [...required.contexts, ...required.checks.map((c) => c.context)] : [];
+      };
       try {
-        const rules = await get(repo, "prRead", `/rules/branches/${encodeURIComponent(branch)}`, Rules);
-        const checks = rules.filter((r) => r.type === "required_status_checks").flatMap((r) => r.parameters?.required_status_checks ?? []);
-        return [...new Set(checks.map((c) => label(c.context)))];
+        const [fromRules, fromClassic] = await Promise.all([rulesets(), classic()]);
+        return { kind: "read", names: [...new Set([...fromRules, ...fromClassic].map(label))].slice(0, NAMES_MAX) };
       } catch (error) {
-        if (error instanceof GitHubError && error.status === 403 && NO_RULES_PLAN.test(error.message)) return [];
-        throw error;
+        const refused = error instanceof GrantMissing || (error instanceof GitHubError && (error.status === 403 || error.status === 404) && !error.waitExceeded);
+        if (!refused) throw error;
+        return { kind: "unreadable", detail: clipText(error.message, 500) };
       }
     },
     async reviews(repo, number) {

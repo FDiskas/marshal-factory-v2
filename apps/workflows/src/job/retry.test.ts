@@ -176,7 +176,7 @@ describeDb("Retry job through the reactor", () => {
     expect(github.pulls[0]?.state).toBe("open");
   });
 
-  test("a crash after the comment edits it and does not repeat it, and the next run closes the PR and opens attempt 2", async () => {
+  test("a crash after the comment edits it and does not repeat it, and the replay closes the PR and opens attempt 2", async () => {
     const { c, github, deps } = await stoppedWithPr();
     expect(await retry(c)).toMatchObject({ ok: true });
     const crashing = { ...deps, crash: (point: string) => (point === "after-close-comment" ? Promise.reject(new Crashed(point)) : undefined) };
@@ -185,6 +185,9 @@ describeDb("Retry job through the reactor", () => {
     expect(github.pulls[0]?.state).toBe("open");
 
     const replay = { ...deps, clock: () => new Date(Date.now() + 10 * 60_000) };
+    // Past the no-CI grace the replay's full read also reads the base's required checks, which spends the run's
+    // budget, so the close waits one more run.
+    expect(await advanceJob(replay, { job: c.job })).toMatchObject({ waiting: "effect" });
     await advanceJob(replay, { job: c.job });
     expect(superseded(github, c), "found by its marker and edited").toHaveLength(1);
     expect(github.pulls[0]?.state).toBe("closed");

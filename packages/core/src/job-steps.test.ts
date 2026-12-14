@@ -451,7 +451,7 @@ describe("settling from the PR", () => {
     const now = after(JOB_LIMITS.freshHeadMs + 60_000);
     const hinted = (at: Date) => ({ ...atPr, wake: { ...atPr.wake, hintedAt: at } });
     expect(decided(hinted(after(-1)), read(passed), now), "a hint the read already saw changes nothing").toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.quietPrPollMs), on: "owner" });
-    expect(nextJobStep(hinted(after(1)), read(passed, { githubGets: 1 }), now)).toEqual({ kind: "observe_pr", number: 7, only: null });
+    expect(nextJobStep(hinted(after(1)), read(passed, { githubGets: GITHUB_READS.perRun - GITHUB_READS.fullObserve }), now)).toEqual({ kind: "observe_pr", number: 7, only: null });
     expect(nextJobStep(hinted(after(1)), read(passed, { githubGets: GITHUB_READS.fullObserve }), now), "the quiet hour becomes a minute").toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.busyPrPollMs), on: "pr" });
   });
 

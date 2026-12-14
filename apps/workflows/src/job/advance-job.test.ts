@@ -534,6 +534,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test("an open PR's checks reach the jobs row as CI runs and passes, each change recorded once, within the read budget", async () => {
     const { c, github, deps: d, logs } = await withPr();
+    github.rules = { required: ["test"] };
     github.checkRuns.set(HEAD, [{ id: 3, name: "test", status: "in_progress", conclusion: null, app: "github-actions" }]);
     expect(await advanceJob(d, { job: c.job })).toMatchObject({ waiting: "ci" });
     expect((await jobRow(c))?.checks).toEqual({ kind: "read", value: { kind: "pending", names: ["test"] } });
@@ -569,7 +570,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test.each([
     ["a fresh head", 0, 2],
-    ["a head past the no-CI grace, which also reads the rules", JOB_LIMITS.freshHeadMs, 1],
+    ["a head past the no-CI grace, which also reads the rulesets and the branch", JOB_LIMITS.freshHeadMs, 0],
   ] as const)("a PR with nothing reported and mergeability GitHub never computes stays within 8 GETs per run: %s", async (_case, aheadMs, rereads) => {
     const { c, github, deps: d, logs } = await withPr();
     github.pull(1).mergeable = null;

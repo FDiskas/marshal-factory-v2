@@ -43,6 +43,18 @@ export type ChecksAtHead = z.infer<typeof ChecksAtHead>;
 
 export const ReadableChecks = z.union([z.strictObject({ kind: z.literal("read"), value: ChecksAtHead }), MissingPermission]);
 
+/**
+ * The status checks the base branch requires, from its rulesets and its classic branch protection. `unreadable` when
+ * GitHub would not show either, so the factory cannot know what is required.
+ */
+export const RequiredChecks = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("read"), names: z.array(name).max(NAMES_MAX) }),
+  z.strictObject({ kind: z.literal("unreadable"), detail: z.string().max(500) }),
+]);
+export type RequiredChecks = z.infer<typeof RequiredChecks>;
+/** Required checks as read for one head against one base, so a later read of the same head need not read them again. */
+export type RequiredAtHead = { headSha: string; baseRef: string; checks: RequiredChecks };
+
 const sha = z.string().regex(/^[0-9a-f]{40}$/);
 
 /** Half the event store's 256 KB payload cap, which counts UTF-8 bytes of the JSON, not UTF-16 units. */
@@ -62,6 +74,8 @@ export const PrSnapshot = z.strictObject({
   mergedBy: name.nullable(),
   mergeable: z.enum(["mergeable", "conflicting", "unknown"]),
   checks: ReadableChecks,
+  /** The base's required checks the checks were classified against, for this head and base. Null or absent when none were read. */
+  required: RequiredChecks.nullable().optional(),
   bugbot: z.discriminatedUnion("state", [
     z.strictObject({ state: z.literal("pending") }),
     z.strictObject({ state: z.literal("reviewed") }),
@@ -114,7 +128,6 @@ export interface CommitStatuses {
 export interface CheckReport {
   runs: readonly CheckRunFact[];
   statuses: CommitStatuses;
-  required: readonly string[] | null;
 }
 
 const PASSING = new Set(["success", "neutral", "skipped"]);
@@ -122,34 +135,55 @@ const PASSING = new Set(["success", "neutral", "skipped"]);
 const BUGBOT_REVIEWED = new Set(["success", "neutral"]);
 const isBugbot = (run: CheckRunFact) => /bugbot/i.test(run.name);
 
-export const nothingReported = (report: Pick<CheckReport, "runs" | "statuses">) => report.runs.every(isBugbot) && report.statuses.totalCount === 0;
-
 export type CheckState = "pending" | "success" | "failure";
 
 /**
  * Suites never count: a foreign App's suite sits queued with no run. Statuses count only when GitHub lists some, since
  * its combined state reads pending with none.
  */
-export function checkFactsOf(report: Pick<CheckReport, "runs" | "statuses">): { name: string; runId: number | null; state: CheckState }[] {
+export function checkFactsOf(report: CheckReport): { name: string; runId: number | null; state: CheckState }[] {
   return [
     ...report.runs.filter((run) => !isBugbot(run)).map((run) => ({ name: run.name, runId: run.id, state: run.status !== "completed" ? "pending" : PASSING.has(run.conclusion ?? "") ? "success" : "failure" }) as const),
     ...(report.statuses.totalCount > 0 ? report.statuses.statuses : []).map((s) => ({ name: s.context, runId: null, state: s.state === "success" ? "success" : s.state === "pending" ? "pending" : "failure" }) as const),
   ];
 }
 
-export function classifyChecks(report: CheckReport, headSeenAt: Date, now: Date, graceMs = DEFAULT_NO_CI_GRACE_MS): ChecksAtHead {
+/**
+ * The reported checks taken as the whole set: what main's watch judges a merged commit by. A head with nothing reported
+ * is pending through the grace and has no CI after it.
+ */
+export function classifyReported(report: CheckReport, headSeenAt: Date, now: Date, graceMs = DEFAULT_NO_CI_GRACE_MS): ChecksAtHead {
   const checks = checkFactsOf(report);
   const named = (state: CheckState) => [...new Set(checks.filter((c) => c.state === state).map((c) => c.name))].slice(0, NAMES_MAX);
   const failing = checks.filter((c) => c.state === "failure");
   const failed = failing.filter((c, i) => failing.findIndex((other) => other.name === c.name) === i).slice(0, NAMES_MAX);
   if (failed.length > 0) return { kind: "failure", failed: failed.map(({ name, runId }) => ({ name, runId })) };
-  if (checks.length === 0) {
-    const required = report.required ?? [];
-    if (required.length > 0) return { kind: "pending", names: required.slice(0, NAMES_MAX) };
-    return now.getTime() - headSeenAt.getTime() >= graceMs ? { kind: "none" } : { kind: "pending", names: [] };
-  }
+  if (checks.length === 0) return now.getTime() - headSeenAt.getTime() >= graceMs ? { kind: "none" } : { kind: "pending", names: [] };
   const pending = named("pending");
   return pending.length > 0 ? { kind: "pending", names: pending } : { kind: "success", names: named("success") };
+}
+
+/** Only a head whose reported checks all passed, or that has none past the grace, is decided by what the base requires. */
+export const requiredDecides = (report: CheckReport, headSeenAt: Date, now: Date, graceMs = DEFAULT_NO_CI_GRACE_MS): boolean => {
+  const reported = classifyReported(report, headSeenAt, now, graceMs);
+  return reported.kind === "success" || reported.kind === "none";
+};
+
+/**
+ * A PR head's checks against what its base requires. A required check that has not reported is pending, never passed.
+ * With no required check, or none the factory could read (`required` unreadable or null), CI has the grace from when the
+ * head was first seen to report: a lone early pass stays pending until then, so slower CI that starts within the grace
+ * gates the merge too.
+ */
+export function classifyChecks(report: CheckReport, required: RequiredChecks | null, headSeenAt: Date, now: Date, graceMs = DEFAULT_NO_CI_GRACE_MS): ChecksAtHead {
+  const reported = classifyReported(report, headSeenAt, now, graceMs);
+  if (reported.kind === "failure") return reported;
+  const requiredNames = required?.kind === "read" ? required.names : [];
+  const seen = new Set([...report.runs.map((run) => run.name), ...(report.statuses.totalCount > 0 ? report.statuses.statuses.map((s) => s.context) : [])]);
+  const missing = requiredNames.filter((name) => !seen.has(name));
+  if (missing.length > 0) return { kind: "pending", names: [...new Set([...(reported.kind === "pending" ? reported.names : []), ...missing])].slice(0, NAMES_MAX) };
+  if (reported.kind !== "success" || requiredNames.length > 0) return reported;
+  return now.getTime() - headSeenAt.getTime() >= graceMs ? reported : { kind: "pending", names: [] };
 }
 
 export function bugbotReviewOf(runs: readonly CheckRunFact[]): PrSnapshot["bugbot"] {

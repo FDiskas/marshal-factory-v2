@@ -8,7 +8,7 @@ export type ObservePrInput = z.infer<typeof ObservePrInput>;
 
 export async function observePrOps(credentials: AppCredentials, input: ObservePrInput, fetchFn: Fetch = fetch) {
   const reader = prReader(credentials, fetchFn);
-  const observation = await observePr(reader, input.repo, input.number, { seenAt: undefined, now: () => new Date() });
+  const observation = await observePr(reader, input.repo, input.number, { seenAt: undefined, required: null, now: () => new Date() });
   const reads = reader.reads();
   const app = gitHubApp(credentials, { fetch: fetchFn });
   const grants = Object.fromEntries(

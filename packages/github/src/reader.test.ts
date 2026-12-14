@@ -46,13 +46,31 @@ test("check runs and statuses read at the head with their own grant", async () =
   expect(github.minted.at(-1)?.permissions).toEqual({ checks: "read", statuses: "read", metadata: "read" });
 });
 
-test("the rules 403 'Upgrade to GitHub Pro' reads none required, another 403 is an error", async () => {
+test("the rules 403 'Upgrade to GitHub Pro' reads none required, another 403 is unreadable", async () => {
   github.rules = { refused: RULES_PLAN_MESSAGE };
-  expect(await reader().requiredChecks(repo, "main")).toEqual([]);
+  expect(await reader().requiredChecks(repo, "main")).toEqual({ kind: "read", names: [] });
   github.rules = { refused: "Resource not accessible by integration" };
-  await expect(reader().requiredChecks(repo, "main")).rejects.toThrow("returned 403");
+  expect(await reader().requiredChecks(repo, "main")).toEqual({ kind: "unreadable", detail: expect.stringContaining("returned 403") });
   github.rules = { required: ["test", "test"] };
-  expect(await reader().requiredChecks(repo, "main")).toEqual(["test"]);
+  expect(await reader().requiredChecks(repo, "main")).toEqual({ kind: "read", names: ["test"] });
+});
+
+test("required checks join the rulesets and classic branch protection, which the rules endpoint does not list", async () => {
+  github.rules = { required: ["test"] };
+  github.protection = { contexts: ["ci/buildkite"], checks: ["test", "e2e"] };
+  expect(await reader().requiredChecks(repo, "main")).toEqual({ kind: "read", names: ["test", "ci/buildkite", "e2e"] });
+  expect(github.calls.map((c) => c.path).filter((path) => /\/(rules\/)?branches\//.test(path))).toEqual([`/repos/${repo}/rules/branches/main`, `/repos/${repo}/branches/main`]);
+  github.protection = null;
+  expect(await reader().requiredChecks(repo, "main"), "an unprotected branch requires nothing").toEqual({ kind: "read", names: ["test"] });
+});
+
+test("a branch GitHub will not show reads unreadable, and a server error still throws", async () => {
+  github.branchRefusal = { status: 403, message: "Resource not accessible by integration" };
+  expect(await reader().requiredChecks(repo, "main")).toEqual({ kind: "unreadable", detail: expect.stringContaining("returned 403") });
+  github.branchRefusal = null;
+  expect(await reader().requiredChecks(repo, "gone"), "a missing branch").toEqual({ kind: "unreadable", detail: expect.stringContaining("returned 404") });
+  github.branchRefusal = { status: 502, message: "Bad Gateway" };
+  await expect(reader().requiredChecks(repo, "main")).rejects.toThrow("returned 502");
 });
 
 test("a merged PR reads merged with its commit and who merged it, and a closed one closed", async () => {

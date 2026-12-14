@@ -1,11 +1,11 @@
-import { actorOf, type Autonomy, commentEffectId, DEFAULT_REPO_POLICY, decideMerge, JOB_LIMITS, type Effect, type MergeAssessment, mergeEffectId, mergeInputOf, NO_CI, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
+import { actorOf, type Autonomy, commentEffectId, DEFAULT_NO_CI_GRACE_MS, DEFAULT_REPO_POLICY, decideMerge, JOB_LIMITS, type Effect, type MergeAssessment, mergeEffectId, mergeInputOf, NO_CI, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
 import { type Claimed, claimJob, createDatabase, type Database, loadJobProgress, loadPrHandoff, loadTurnProgress, readStream, recordIntent, recordPrResult, recordTurnFact, schema, seedRepo, setRepoPolicy, type TurnFact } from "@factory/db";
 import { seatMember } from "@factory/db/testing";
 import { migrate } from "@factory/db/migrate";
 import { jobCommentMarker, prReader, revertMarker } from "@factory/github";
 import { describeDb, FakeGitHub, freshDatabase, NO_LIMIT, started, type Started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { advanceJob } from "./advance-job";
 import { JOB_CRASH_POINTS, noJobCrash } from "./crash";
@@ -54,6 +54,8 @@ describeDb("the merge, revert and comment effects", () => {
     github.refs.set(`${repo}#factory/pr-1`, HEAD);
     github.pulls.push({ repo, number: 1, head: "factory/pr-1", base: "main", title: "Create hello.txt", body: "", state: "open", merged: null, draft: false, mergeable: true, author: github.bot.name });
     github.checkRuns.set(HEAD, [{ id: 3, name: "test", status: "completed", conclusion: "success", app: "github-actions" }]);
+    // main requires test, so its pass is green at once instead of settling for the no-CI grace.
+    github.rules = { required: ["test"] };
     const reader = () => prReader({ appId: github.appId, privateKey: github.privateKey }, github.fetch);
     const deps: JobDeps = {
       db: pg.db,
@@ -134,9 +136,88 @@ describeDb("the merge, revert and comment effects", () => {
     }
   });
 
+  describe("the merge waits for CI that has not reported yet", () => {
+    const confident: MergeAssessment = { recommendation: "merge", interpretation: "Create hello.txt.", assumptions: [], confidence: { confident: true } };
+    const lint = { id: 4, name: "lint", status: "completed", conclusion: "success", app: "github-actions" } as const;
+    const verdictOf = async (c: Started<Claimed>, read: Awaited<ReturnType<typeof observePr>>, now: Date) => decideMerge({ ...mergeInputOf(await loadJobProgress(pg.db, c.job, NO_LIMIT), read, now), assessment: confident });
+    const wakeOf = async (c: Started<Claimed>) => {
+      const { rows } = await pg.db.execute<{ wake_at: string | Date }>(sql`select wake_at from job_wakes where job = ${c.job}`);
+      return rows[0] ? new Date(rows[0].wake_at) : null;
+    };
+    /** Runs the reactor until it waits on something other than its effects' GitHub budget, as the next runs would. */
+    const settle = async (d: JobDeps, c: Started<Claimed>) => {
+      let result = await advanceJob(d, { job: c.job });
+      for (let run = 0; run < 3 && "waiting" in result && result.waiting === "effect"; run++) result = await advanceJob(d, { job: c.job });
+      return result;
+    };
+    const branchReads = (github: FakeGitHub) => github.calls.filter((call) => /\/(rules\/)?branches\//.test(call.path)).length;
+
+    test("one fast lint pass 20 s after the head, with no required check, never merges before slower CI could report", async () => {
+      const { c, github, reader } = await withGreenPr();
+      github.rules = { required: [] };
+      github.checkRuns.set(HEAD, [lint]);
+      const seen = new Date();
+      const early = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, seen]]), now: () => new Date(seen.getTime() + 20_000) });
+      expect(early.checks, "the lone pass settles for the grace").toEqual({ kind: "read", value: { kind: "pending", names: [] } });
+      expect((await verdictOf(c, early, new Date(seen.getTime() + 20_000))).outcome, "auto autonomy and a confident agent still wait").toBe("pending");
+
+      github.statuses.set(HEAD, [{ context: "ci/buildkite", state: "failure" }]);
+      const red = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, seen]]), now: () => new Date(seen.getTime() + 90_000) });
+      expect(red.checks, "the CI that reported a minute later gates the merge").toEqual({ kind: "read", value: { kind: "failure", failed: [{ name: "ci/buildkite", runId: null }] } });
+
+      github.statuses.set(HEAD, [{ context: "ci/buildkite", state: "success" }]);
+      const settled = new Date(seen.getTime() + DEFAULT_NO_CI_GRACE_MS);
+      const green = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, seen]]), now: () => settled });
+      expect(green.checks).toEqual({ kind: "read", value: { kind: "success", names: ["lint", "ci/buildkite"] } });
+      expect((await verdictOf(c, green, settled)).outcome, "once the grace passed with every check green, it merges").toBe("merge");
+    });
+
+    test("the reactor wakes when the settle ends, not on the hour's fallback", async () => {
+      const { c, github, deps } = await withGreenPr();
+      github.rules = { required: [] };
+      github.checkRuns.set(HEAD, [lint]);
+      const seen = (await loadJobProgress(pg.db, c.job, NO_LIMIT)).pr?.headSeenAt.get(HEAD);
+      expect(await settle(deps, c)).toMatchObject({ waiting: "ci" });
+      expect((await jobFacts(c, "merge.decided")).map((e) => e.payload)).toMatchObject([{ blockers: ["Checks are still running on the latest commit."], waiting_on: ["checks"] }]);
+      expect(await wakeOf(c)).toEqual(new Date((seen?.getTime() ?? 0) + DEFAULT_NO_CI_GRACE_MS));
+    });
+
+    test("a required check only classic protection lists keeps the merge pending until it reports, read once per head", async () => {
+      const { c, github, deps, reader } = await withGreenPr();
+      github.rules = { required: [] };
+      github.protection = { contexts: ["ci/buildkite"], checks: [] };
+      github.checkRuns.set(HEAD, [lint]);
+      const later = { ...deps, clock: () => new Date(Date.now() + 30 * 60_000) };
+      expect(await settle(later, c)).toMatchObject({ waiting: "ci" });
+      expect((await jobFacts(c, "pr.observed")).at(-1)?.payload).toMatchObject({ observation: { checks: { kind: "read", value: { kind: "pending", names: ["ci/buildkite"] } }, required: { kind: "read", names: ["ci/buildkite"] } } });
+      expect(branchReads(github), "the rulesets and the branch").toBe(2);
+
+      github.statuses.set(HEAD, [{ context: "ci/buildkite", state: "success" }]);
+      expect(await settle(later, c), "the status webhook's wake reads green at once").not.toMatchObject({ waiting: "ci" });
+      expect((await jobFacts(c, "pr.observed")).at(-1)?.payload).toMatchObject({ observation: { checks: { kind: "read", value: { kind: "success", names: ["lint", "ci/buildkite"] } } } });
+      expect(branchReads(github), "the second read of the same head reuses the recorded required checks").toBe(2);
+      const read = await observePr(reader(), repo, 1, { seenAt: undefined, now: () => new Date() });
+      expect((await verdictOf(c, read, new Date())).outcome).toBe("merge");
+    });
+
+    test("protection GitHub will not show settles like a base with no required check", async () => {
+      const { c, github, reader } = await withGreenPr();
+      github.rules = { required: [] };
+      github.branchRefusal = { status: 403, message: "Resource not accessible by integration" };
+      github.checkRuns.set(HEAD, [lint]);
+      const seen = new Date();
+      const early = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, seen]]), now: () => new Date(seen.getTime() + 20_000) });
+      expect(early).toMatchObject({ checks: { kind: "read", value: { kind: "pending", names: [] } }, required: { kind: "unreadable" } });
+      const settled = new Date(seen.getTime() + DEFAULT_NO_CI_GRACE_MS);
+      const green = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, seen]]), now: () => settled });
+      expect((await verdictOf(c, green, settled)).outcome).toBe("merge");
+    });
+  });
+
   test("an owner Merge on a no-CI repo merges in the run it kicks, within 8 GETs", async () => {
     const { c, github, deps } = await withGreenPr();
     github.checkRuns.set(HEAD, []);
+    github.rules = { required: [] };
     const gets: number[] = [];
     const later = { ...deps, clock: () => new Date(Date.now() + 10 * 60_000), log: (msg: string, fields?: Record<string, unknown>) => void (msg === "github.reads" && gets.push(fields?.gets as number)) };
     await advanceJob(later, { job: c.job });
@@ -227,6 +308,7 @@ describeDb("the merge, revert and comment effects", () => {
   test("an owner merge_pr on a no-CI head at a round cap merges, and an auto merge_pr on it returns refused", async () => {
     const { c, github, deps, reader } = await withGreenPr();
     github.checkRuns.set(HEAD, []);
+    github.rules = { required: [] };
     const p = await loadJobProgress(pg.db, c.job, NO_LIMIT);
     const read = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, new Date(Date.now() - 3_600_000)]]), now: () => new Date() });
     expect(read.checks).toEqual({ kind: "read", value: { kind: "none" } });

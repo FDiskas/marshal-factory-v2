@@ -1,53 +1,111 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_NO_CI_GRACE_MS } from "./merge-decision";
-import { bugbotReviewOf, type CheckReport, classifyChecks, clipText, fingerprintOf, fitSnapshot, missingPermissionText, PrSnapshot, SNAPSHOT_LIMITS, SNAPSHOT_MAX_BYTES } from "./pr-view";
+import { bugbotReviewOf, type CheckReport, classifyChecks, clipText, type RequiredChecks, requiredDecides, fingerprintOf, fitSnapshot, missingPermissionText, PrSnapshot, SNAPSHOT_LIMITS, SNAPSHOT_MAX_BYTES } from "./pr-view";
 
 const seen = new Date("2026-11-27T10:00:00Z");
 const at = (ms: number) => new Date(seen.getTime() + ms);
 const noStatuses = { totalCount: 0, statuses: [] };
 const run = (name: string, status: string, conclusion: string | null = null, id = 1) => ({ id, name, status, conclusion });
 
+const none: RequiredChecks = { kind: "read", names: [] };
+const requires = (...names: string[]): RequiredChecks => ({ kind: "read", names });
+
 describe("classifyChecks", () => {
   test("12 empty foreign suites and zero runs read pending within the grace and none after it", () => {
     // The demo repo's head: twelve foreign Apps' suites sit queued with no run, so the check-runs list is empty.
-    const demoHead: CheckReport = { runs: [], statuses: noStatuses, required: [] };
-    expect(classifyChecks(demoHead, seen, at(DEFAULT_NO_CI_GRACE_MS - 1))).toEqual({ kind: "pending", names: [] });
-    expect(classifyChecks(demoHead, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "none" });
+    const demoHead: CheckReport = { runs: [], statuses: noStatuses };
+    expect(classifyChecks(demoHead, none, seen, at(DEFAULT_NO_CI_GRACE_MS - 1))).toEqual({ kind: "pending", names: [] });
+    expect(classifyChecks(demoHead, none, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "none" });
   });
 
   test("a base that requires a check keeps zero runs pending past the grace", () => {
-    expect(classifyChecks({ runs: [], statuses: noStatuses, required: ["test"] }, seen, at(DEFAULT_NO_CI_GRACE_MS * 10))).toEqual({ kind: "pending", names: ["test"] });
+    expect(classifyChecks({ runs: [], statuses: noStatuses }, requires("test"), seen, at(DEFAULT_NO_CI_GRACE_MS * 10))).toEqual({ kind: "pending", names: ["test"] });
+  });
+
+  test("a required check that has not reported is pending, never passed, however long the head waits", () => {
+    const lintPassed = { runs: [run("lint", "completed", "success")], statuses: noStatuses };
+    expect(classifyChecks(lintPassed, requires("lint", "ci/buildkite"), seen, at(20_000))).toEqual({ kind: "pending", names: ["ci/buildkite"] });
+    expect(classifyChecks(lintPassed, requires("lint", "ci/buildkite"), seen, at(DEFAULT_NO_CI_GRACE_MS * 10))).toEqual({ kind: "pending", names: ["ci/buildkite"] });
+    const running = { runs: [run("lint", "completed", "success"), run("e2e", "in_progress")], statuses: noStatuses };
+    expect(classifyChecks(running, requires("build"), seen, at(0)), "names what runs and what is missing").toEqual({ kind: "pending", names: ["e2e", "build"] });
+  });
+
+  test("a required commit status counts once it reports, as a check run does", () => {
+    const report = { runs: [run("lint", "completed", "success")], statuses: { totalCount: 1, statuses: [{ context: "ci/buildkite", state: "success" }] } };
+    expect(classifyChecks(report, requires("ci/buildkite"), seen, at(1_000))).toEqual({ kind: "success", names: ["lint", "ci/buildkite"] });
+  });
+
+  test("every required check passed while an optional one still runs is pending, since an optional failure blocks too", () => {
+    const report = { runs: [run("test", "completed", "success"), run("preview", "in_progress", null, 2)], statuses: noStatuses };
+    expect(classifyChecks(report, requires("test"), seen, at(1_000))).toEqual({ kind: "pending", names: ["preview"] });
+    const done = { runs: [run("test", "completed", "success"), run("preview", "completed", "success", 2)], statuses: noStatuses };
+    expect(classifyChecks(done, requires("test"), seen, at(1_000)), "once all report, the required set needs no settle").toEqual({ kind: "success", names: ["test", "preview"] });
+  });
+
+  test("with no required check a lone early pass settles for the grace from when the head was first seen", () => {
+    const lintPassed = { runs: [run("lint", "completed", "success")], statuses: noStatuses };
+    expect(classifyChecks(lintPassed, none, seen, at(20_000))).toEqual({ kind: "pending", names: [] });
+    expect(classifyChecks(lintPassed, none, seen, at(DEFAULT_NO_CI_GRACE_MS - 1))).toEqual({ kind: "pending", names: [] });
+    expect(classifyChecks(lintPassed, none, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "success", names: ["lint"] });
+    const late = { runs: [run("lint", "completed", "success"), run("buildkite", "queued", null, 2)], statuses: noStatuses };
+    expect(classifyChecks(late, none, seen, at(DEFAULT_NO_CI_GRACE_MS - 1_000)), "CI that starts within the grace gates the merge").toEqual({ kind: "pending", names: ["buildkite"] });
+  });
+
+  test("a failed required check, or any failed check, is a failure at once", () => {
+    const report = { runs: [run("lint", "completed", "success"), run("test", "completed", "failure", 3)], statuses: noStatuses };
+    expect(classifyChecks(report, requires("test", "build"), seen, at(0))).toEqual({ kind: "failure", failed: [{ name: "test", runId: 3 }] });
+    expect(classifyChecks(report, none, seen, at(0))).toEqual({ kind: "failure", failed: [{ name: "test", runId: 3 }] });
+  });
+
+  test("protection the factory could not read, or did not read, settles like a base with none required", () => {
+    const lintPassed = { runs: [run("lint", "completed", "success")], statuses: noStatuses };
+    const unreadable: RequiredChecks = { kind: "unreadable", detail: "GitHub GET /repos/o/r/branches/main returned 403" };
+    for (const required of [unreadable, null]) {
+      expect(classifyChecks(lintPassed, required, seen, at(20_000))).toEqual({ kind: "pending", names: [] });
+      expect(classifyChecks(lintPassed, required, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "success", names: ["lint"] });
+      expect(classifyChecks({ runs: [], statuses: noStatuses }, required, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "none" });
+    }
   });
 
   test("statuses with total_count 0 are ignored", () => {
     const passed = [run("test", "completed", "success")];
     // GitHub's combined status reads pending with no statuses; a phantom pending would hold a green head forever.
     const phantom = { totalCount: 0, statuses: [{ context: "default", state: "pending" }] };
-    expect(classifyChecks({ runs: passed, statuses: phantom, required: null }, seen, at(0))).toEqual({ kind: "success", names: ["test"] });
+    expect(classifyChecks({ runs: passed, statuses: phantom }, requires("test"), seen, at(0))).toEqual({ kind: "success", names: ["test"] });
+    expect(classifyChecks({ runs: passed, statuses: phantom }, requires("default"), seen, at(0)), "nor do they report a required name").toEqual({ kind: "pending", names: ["default"] });
     const real = { totalCount: 1, statuses: [{ context: "ci/legacy", state: "pending" }] };
-    expect(classifyChecks({ runs: passed, statuses: real, required: null }, seen, at(0))).toEqual({ kind: "pending", names: ["ci/legacy"] });
+    expect(classifyChecks({ runs: passed, statuses: real }, none, seen, at(0))).toEqual({ kind: "pending", names: ["ci/legacy"] });
   });
 
   test("a failed run names its check, Bugbot aside, and beats pending runs", () => {
     const report: CheckReport = {
       runs: [run("Cursor Bugbot", "completed", "failure", 9), run("lint", "in_progress", null, 2), run("test", "completed", "failure", 3), run("build", "completed", "skipped", 4)],
       statuses: { totalCount: 1, statuses: [{ context: "deploy", state: "error" }] },
-      required: null,
     };
-    expect(classifyChecks(report, seen, at(0))).toEqual({ kind: "failure", failed: [{ name: "test", runId: 3 }, { name: "deploy", runId: null }] });
+    expect(classifyChecks(report, none, seen, at(0))).toEqual({ kind: "failure", failed: [{ name: "test", runId: 3 }, { name: "deploy", runId: null }] });
   });
 
   test("a failed name listed twice is one entry, so the cap of 50 counts names, not runs", () => {
     const twice = Array.from({ length: 60 }, (_, i) => run(`t${i % 30}`, "completed", "failure", i + 1));
     const later = Array.from({ length: 30 }, (_, i) => run(`u${i}`, "completed", "failure", 100 + i));
-    const checks = classifyChecks({ runs: [...twice, ...later], statuses: noStatuses, required: null }, seen, at(0));
+    const checks = classifyChecks({ runs: [...twice, ...later], statuses: noStatuses }, none, seen, at(0));
     const names = checks.kind === "failure" ? checks.failed.map((f) => f.name) : [];
     expect(names).toEqual([...Array.from({ length: 30 }, (_, i) => `t${i}`), ...Array.from({ length: 20 }, (_, i) => `u${i}`)]);
     expect(checks.kind === "failure" && checks.failed[0], "the first run of a name is the one kept").toEqual({ name: "t0", runId: 1 });
   });
 
   test("Bugbot alone is nothing reported", () => {
-    expect(classifyChecks({ runs: [run("Cursor Bugbot", "completed", "success")], statuses: noStatuses, required: [] }, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "none" });
+    expect(classifyChecks({ runs: [run("Cursor Bugbot", "completed", "success")], statuses: noStatuses }, none, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "none" });
+  });
+});
+
+describe("requiredDecides", () => {
+  test("only an all-passed head, or one with nothing reported past the grace, needs the base's required checks", () => {
+    expect(requiredDecides({ runs: [run("lint", "completed", "success")], statuses: noStatuses }, seen, at(0))).toBe(true);
+    expect(requiredDecides({ runs: [], statuses: noStatuses }, seen, at(DEFAULT_NO_CI_GRACE_MS))).toBe(true);
+    expect(requiredDecides({ runs: [], statuses: noStatuses }, seen, at(0))).toBe(false);
+    expect(requiredDecides({ runs: [run("lint", "in_progress")], statuses: noStatuses }, seen, at(0))).toBe(false);
+    expect(requiredDecides({ runs: [run("lint", "completed", "failure")], statuses: noStatuses }, seen, at(0))).toBe(false);
   });
 });
 
