@@ -32,3 +32,12 @@ test("turns that reported neither a price nor tokens read not metered in the tot
   expect(html).toContain("Model spend not metered");
   expect(html).not.toContain("unpriced");
 });
+
+test("the folded more row keeps its turns' unpriced and not metered counts, never a bare $0.00", () => {
+  const priced = (usd: number) => line({ model: { usd, tokens, unpricedTokens: null, unmeteredTurns: 0 }, turns: 1 });
+  const codex = line({ model: { usd: null, tokens, unpricedTokens: tokens, unmeteredTurns: 0 }, turns: 1 });
+  const cursor = line({ model: { usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 1 }, turns: 1 });
+  const groups = [priced(0.4), priced(0.3), priced(0.2), priced(0.1), codex, cursor].map((l, i) => ({ id: `g${i}`, label: `Group ${i}`, line: l }));
+  const html = text(renderToString(<SpendSplitCard total={priced(1)} usdPerHour={0.5} groupings={[{ id: "repo", label: "Repository", groups }]} />));
+  expect(html).toContain("2 more unpriced + not metered");
+});

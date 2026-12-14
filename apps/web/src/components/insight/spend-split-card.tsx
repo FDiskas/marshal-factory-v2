@@ -1,6 +1,6 @@
 "use client";
 
-import { computeUsd, formatRate, knownSpendUsd, type SpendLine, totalTokens } from "@factory/core";
+import { addSpendLine, computeUsd, formatRate, knownSpendUsd, NO_SPEND_LINE, type SpendLine, totalTokens } from "@factory/core";
 import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useState } from "react";
 import { ReceiptIcon } from "lucide-react";
@@ -35,16 +35,7 @@ interface Part {
   value: number;
 }
 
-const addLines = (lines: readonly SpendLine[]): SpendLine => ({
-  model: {
-    usd: lines.some((l) => l.model.usd !== null) ? lines.reduce((sum, l) => sum + (l.model.usd ?? 0), 0) : null,
-    tokens: null,
-    unpricedTokens: null,
-    unmeteredTurns: lines.reduce((sum, l) => sum + l.model.unmeteredTurns, 0),
-  },
-  computeSeconds: lines.reduce((sum, l) => sum + l.computeSeconds, 0),
-  turns: lines.reduce((sum, l) => sum + l.turns, 0),
-});
+const addLines = (lines: readonly SpendLine[]): SpendLine => lines.reduce(addSpendLine, NO_SPEND_LINE);
 
 /** devl's split card: the period's known spend, a bar split by group, and the groups ranked under it. When nothing has a price the split falls back to turns, and the rows say so. */
 export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendLine; groupings: SpendGrouping[]; usdPerHour: number }) {

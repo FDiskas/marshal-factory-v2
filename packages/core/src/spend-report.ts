@@ -75,7 +75,8 @@ const BUCKETS: Record<SpendBucket, { startOf: (at: number) => number; shift: (st
   month: { startOf: (at) => Date.UTC(new Date(at).getUTCFullYear(), new Date(at).getUTCMonth(), 1), shift: (start, by) => Date.UTC(new Date(start).getUTCFullYear(), new Date(start).getUTCMonth() + by, 1), between: (a, b) => monthIndex(b) - monthIndex(a) },
 };
 
-const addLine = (a: SpendLine, b: SpendLine): SpendLine => ({ model: addModelSpend(a.model, b.model), computeSeconds: a.computeSeconds + b.computeSeconds, turns: a.turns + b.turns });
+/** Sums two lines and keeps what each leaves out (unpriced tokens, unmetered turns), so a sum classifies like a single line. */
+export const addSpendLine = (a: SpendLine, b: SpendLine): SpendLine => ({ model: addModelSpend(a.model, b.model), computeSeconds: a.computeSeconds + b.computeSeconds, turns: a.turns + b.turns });
 
 const lineOfTurn = (turn: SpendTurn): SpendLine => ({ model: modelSpendOf([{ metering: turn.metering, ran: true }]), computeSeconds: 0, turns: 1 });
 
@@ -94,7 +95,7 @@ function breakdown<K>({ turns, computes, lines, window, usdPerHour }: SpendInput
     const key = keyOf(subject);
     const id = idOf(key);
     const group = groups.get(id);
-    groups.set(id, { key, line: group ? addLine(group.line, line) : line });
+    groups.set(id, { key, line: group ? addSpendLine(group.line, line) : line });
   }
   const inGroup = (id: string) => (s: SpendSubject) => idOf(keyOf(s)) === id;
   return [...groups.entries()]
@@ -114,7 +115,7 @@ function seriesOf(turns: readonly SpendTurn[], computes: readonly SpendCompute[]
   for (let start = first; start < until; start = shift(start, 1)) buckets.set(start, { line: NO_SPEND_LINE, awakeMs: 0 });
   for (const turn of turns) {
     const entry = buckets.get(startOf(turn.endedAt));
-    if (entry) entry.line = addLine(entry.line, lineOfTurn(turn));
+    if (entry) entry.line = addSpendLine(entry.line, lineOfTurn(turn));
   }
   for (const window of computes.flatMap((c) => c.awake)) {
     const end = Math.min(window.to ?? until, until);
@@ -136,7 +137,7 @@ export function summarizeSpend(turns: readonly SpendTurn[], computes: readonly S
   const lines = [...turns.map((t) => ({ subject: t, line: lineOfTurn(t) })), ...awake.filter(({ line }) => line.computeSeconds > 0)];
   const input: SpendInput = { turns, computes, lines, window, usdPerHour };
   return {
-    total: lines.reduce((total, { line }) => addLine(total, line), NO_SPEND_LINE),
+    total: lines.reduce((total, { line }) => addSpendLine(total, line), NO_SPEND_LINE),
     byHarness: breakdown(input, (s) => s.harness, (h) => h).map(({ key, ...group }) => ({ harness: key, ...group })),
     byModel: breakdown(input, (s) => ({ harness: s.harness, model: s.model }), (k) => `${k.harness}\n${k.model ?? ""}`).map(({ key, ...group }) => ({ ...key, ...group })),
     byRepo: breakdown(input, (s) => s.repo, (r) => r).map(({ key, ...group }) => ({ repo: key, ...group })),
