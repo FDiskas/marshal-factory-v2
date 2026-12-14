@@ -103,7 +103,7 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
             </span>
           ) : null}
         </div>
-        <p className="text-muted-foreground text-xs">{missing ? `Model spend plus compute. Leaves out ${missing}.` : "Model spend plus the compute estimate."}</p>
+        <p className="text-muted-foreground text-xs">{missing ? `Model spend plus Render sandbox compute. Leaves out ${missing}.` : "Model spend plus the Render sandbox compute estimate."}</p>
       </div>
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y py-3 @min-[30rem]:grid-cols-4">

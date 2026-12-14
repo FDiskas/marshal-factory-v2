@@ -4,6 +4,8 @@ Companion to [prd.md](../prd.md). This document says how V2 is built. Library ch
 
 Status: living reference. Last verified against the code on 2026-12-13.
 
+The factory is built on Render. Render Sandboxes run each job's agent and snapshot the base and warm images, Render Workflows run every pipeline task, a Render Web Service hosts the dashboard, a Render Cron Job starts `reconcile` each minute, and Render Postgres holds the event log and projections (§2). The dashboard names Render where it shows this infrastructure, and its footer band carries a `Runs on Render` credit with Render's logomark (`apps/web/src/components/brand/render-logo.tsx`, from Render's brand kit).
+
 ## 1. Platform constraints that shape the design
 
 From Render's Sandboxes and Workflows docs (public beta, checked 2026-11-23):

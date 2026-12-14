@@ -401,7 +401,9 @@ function HeaderError({ message, onDismiss }: { message: string | null; onDismiss
 function Header({ job, view, status, now, liveSince, titled }: { job: string; view: JobView; status: FeedStatus; now: number; liveSince: number | null; titled: boolean }) {
   const turn = latestTurn(view);
   const total = jobModel(view);
-  const can = jobActions(actsOf(view), useMe());
+  const acts = actsOf(view);
+  const can = jobActions(acts, useMe());
+  const sandbox = acts.sandbox;
   const state = statusOf(view);
   const [error, setError] = useState<string | null>(null);
   return (
@@ -429,6 +431,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
               {turn?.credential ? ` · ${CREDENTIAL_TEXT[turn.credential]}` : null}
             </span>
             <span className="tabular-nums">Attempt {view.attempt}</span>
+            {sandbox !== "none" ? <span data-sandbox={sandbox}>{sandbox === "kept" ? "Render sandbox kept" : "Render sandbox"}</span> : null}
             {!turn && view.stage === "queued" ? (
               <WaitingForSlot />
             ) : turn && isTerminalTurn(turn.state) ? (

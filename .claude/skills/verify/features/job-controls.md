@@ -8,7 +8,7 @@ On a job page a person can stop the job, interrupt or steer the running turn, ta
 - `ctl-interrupt` ends the running turn as `interrupted`. Local.
 - `ctl-steer` sends text to the running turn. Local up to delivery: the driver receives it, and the recorded agent does not apply it.
 - `ctl-takeover` makes the person the job's driver, and `ctl-handback` returns the job to the factory. Local.
-- `ctl-command` runs one command in the attempt's checkout and streams its output. Local.
+- `ctl-command` runs one command in the attempt's checkout and streams its output. The label's hint reads `Runs in the attempt's Render sandbox, in its checkout, not as root, for up to <n> s.` Local.
 - `ctl-retry` starts attempt 2 on a fresh branch. Local up to the request: the reactor waits for attempt 1's PR request to settle first.
 - `ctl-diff`, `ctl-files` read the attempt's sandbox through the Lens. Local: the dashboard's Lens reads the local workflow server's sandbox directories. The Diff tab is a code review, covered in [Job diff and review](./job-diff.md).
 
