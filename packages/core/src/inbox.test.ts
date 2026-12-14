@@ -188,6 +188,14 @@ describe("the inbox", () => {
     for (const [label, item] of Object.entries(cases)) expect(item, label).not.toThrow();
   });
 
+  test("a fact too long for an ItemKey costs its card the inbox item and Dismiss, and never throws", () => {
+    const failed = row({ stage: "failed", stageAt: since, stageEventId: `report:${"z".repeat(2_000)}` });
+    const card = boardCard(failed, NOW);
+    expect(inboxItemOf(card, NOW)).toBeNull();
+    expect(card.acts.dismissible).toBeNull();
+    expect(inboxOf([card, withAttention({ kind: "question", id: agentQuestionId(TURN, 1), text: "?", options: [] }, { stage: "waiting" })], NOW).map((item) => item.kind)).toEqual(["question"]);
+  });
+
   test("inboxOf sorts by rank and then by age", () => {
     const at = (iso: string) => new Date(iso);
     const card = (id: string, attention: Attention, stageAt: Date) => withAttention(attention, { id: JobId.parse(`dashboard:00000000-0000-4000-8000-00000000000${id}`), stageAt });

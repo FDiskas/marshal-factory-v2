@@ -1,6 +1,9 @@
 import { type AttemptNumber, attemptBranch, factoryEventId, type JobId, PR_BODY_MAX, PR_TITLE_MAX, RepoFullName, type SandboxId, type ScreenshotClaim, type Stage, type TurnId } from "@factory/core";
-import { baseRefreshed, clip, type PrEvidence, type PrFailure, prDispatched, prFailed, prOpened, prPushing, prRequested, sandboxAttached, TITLE_MAX, turnRequested, workspacePrepared } from "@factory/events";
+import { baseRefreshed, clip, type PrEvidence, type PrFailure, prFailed, prOpened, prPushing, prRequested, sandboxAttached, TITLE_MAX, turnRequested, workspacePrepared } from "@factory/events";
 import { and, eq, sql } from "drizzle-orm";
+import { NO_PR_FOLD, prFoldWith, type PrState } from "./pr-fold";
+
+export type { PrState };
 import type { Db, Queryable } from "./pool";
 import { type LogEvent, readStream } from "./read";
 import { events, jobs } from "./schema";
@@ -43,38 +46,8 @@ export class Superseded extends Error {
 
 const requestedTurns = (facts: readonly LogEvent[]) => facts.filter((f) => f.type === turnRequested.type).map((f) => turnRequested.payload.parse(f.payload));
 
-export type PrState = "none" | "in_flight" | "failed" | "opened";
 
-/**
- * openPr starts before its pr.dispatched is recorded, so a fast run's pr.failed can precede it in the stream.
- * A failure belongs to the dispatch whose run id its key carries (pr-failed:<turn>:<run>:<reason>); one from a run
- * not yet dispatched settles the newer run it came from.
- */
-export function prStateOf(facts: readonly LogEvent[], turn: TurnId): PrState {
-  let state: PrState = "none";
-  let latest: { generation: number; runId: string } | null = null;
-  const failedRuns = new Set<string>();
-  const dispatchedRuns = new Set<string>();
-  for (const fact of facts) {
-    if (state === "opened") break;
-    if (fact.type === prOpened.type && prOpened.payload.parse(fact.payload).turn_id === turn) state = "opened";
-    else if (fact.type === prPushing.type && prPushing.payload.parse(fact.payload).turn_id === turn) state = "in_flight";
-    else if (fact.type === prFailed.type && prFailed.payload.parse(fact.payload).turn_id === turn) {
-      const parts = fact.idempotencyKey?.split(":") ?? [];
-      const run = parts.length === 4 ? parts[2] : undefined;
-      if (run) failedRuns.add(run);
-      if (!run || run === latest?.runId || !dispatchedRuns.has(run)) state = "failed";
-    } else if (fact.type === prDispatched.type) {
-      const { turn_id, generation = 1, run_id } = prDispatched.payload.parse(fact.payload);
-      if (turn_id !== turn) continue;
-      dispatchedRuns.add(run_id);
-      if (generation <= (latest?.generation ?? 0)) continue;
-      latest = { generation, runId: run_id };
-      state = failedRuns.has(run_id) ? "failed" : "in_flight";
-    }
-  }
-  return state;
-}
+export const prStateOf = (facts: readonly LogEvent[], turn: TurnId): PrState => facts.reduce((fold, fact) => prFoldWith(fold, fact, turn), NO_PR_FOLD).state;
 
 function isSuperseded(facts: readonly LogEvent[], turn: TurnId): boolean {
   const requested = requestedTurns(facts);

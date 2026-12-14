@@ -48,6 +48,7 @@ import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "./pool";
 import { type QuestionRow, questionRow } from "./question";
 import { EVENT_COLUMNS, type LogEvent } from "./read";
+import { boardFactsProjection } from "./board-facts";
 import { attempts, events, jobs, members, merges, turns } from "./schema";
 import { parseStream, turnStream } from "./streams";
 
@@ -85,7 +86,7 @@ export const ATTEMPT_RESET = {
   driverActiveAt: null,
 } as const satisfies Partial<typeof jobs.$inferInsert>;
 
-export const JOB_WIDE = ["id", "source", "key", "title", "repo", "stage", "stageAt", "stageEventId", "attempt", "task", "harness", "model", "harnessFrom", "claimedAt", "archivedAt"] as const satisfies readonly (keyof typeof jobs.$inferInsert)[];
+export const JOB_WIDE = ["id", "source", "key", "title", "repo", "stage", "stageAt", "stageEventId", "attempt", "task", "harness", "model", "harnessFrom", "claimedAt", "archivedAt", "claimTx", "turnActivityAt", "factsVersion"] as const satisfies readonly (keyof typeof jobs.$inferInsert)[];
 
 export const ofCurrentAttempt = (job: JobId, attempt: AttemptNumber) => and(eq(jobs.id, job), eq(jobs.attempt, attempt));
 
@@ -425,7 +426,10 @@ const membersProjection: Projection = {
   },
 };
 
-export const PROJECTIONS: readonly Projection[] = [jobsProjection, turnsProjection, attemptsProjection, mergesProjection, membersProjection];
+/** boardFactsProjection runs last: it folds the card facts onto the rows the others wrote for the same event. */
+export const PROJECTIONS: readonly Projection[] = [jobsProjection, turnsProjection, attemptsProjection, mergesProjection, membersProjection, boardFactsProjection];
+
+const tablesOf = (projections: readonly Projection[]) => [...new Set(projections.map((p) => p.table))];
 
 export async function project(tx: Tx, event: LogEvent, projections = PROJECTIONS): Promise<void> {
   for (const projection of projections) await projection.apply(tx, event);
@@ -436,7 +440,7 @@ export function rebuild(db: Db, projections = PROJECTIONS): Promise<number> {
   return db.transaction(async (tx) => {
     // Share mode blocks appends, so no event lands between the truncate and the end of the replay.
     await tx.execute(sql`lock table ${events} in share mode`);
-    if (projections.length) await tx.execute(sql.raw(`truncate ${projections.map((p) => `"${p.table}"`).join(", ")}`));
+    if (projections.length) await tx.execute(sql.raw(`truncate ${tablesOf(projections).map((table) => `"${table}"`).join(", ")}`));
     return replay(tx, projections);
   });
 }
@@ -461,11 +465,11 @@ export interface RebuildCheck {
   tables: { table: string; rows: number; differing: Record<string, string[]> }[];
 }
 
-const KEYED = { jobs: "id", attempts: "job, n", members: "login" } as const;
+const KEYED = { jobs: "id", attempts: "job, n", turns: "id", members: "login" } as const;
 
 /**
  * db:rebuild without touching a stored table: the replay writes temporary tables that shadow the projections for this one
- * transaction, and every stored jobs, attempts and members row is compared with its replayed row in the same snapshot. Safe against
+ * transaction, and every stored jobs, attempts, turns and members row is compared with its replayed row in the same snapshot. Safe against
  * production: it reads the log and the projections and takes no lock that blocks a writer.
  */
 export function checkRebuild(db: Db): Promise<RebuildCheck> {
@@ -477,10 +481,10 @@ export function checkRebuild(db: Db): Promise<RebuildCheck> {
       };
       const tables = Object.keys(KEYED) as (keyof typeof KEYED)[];
       const stored = await Promise.all(tables.map((table) => rowsOf("public", table)));
-      for (const { table } of PROJECTIONS) await tx.execute(sql.raw(`create temp table "${table}" (like public."${table}" including all) on commit drop`));
+      for (const table of tablesOf(PROJECTIONS)) await tx.execute(sql.raw(`create temp table "${table}" (like public."${table}" including all) on commit drop`));
       // The replay names tables unqualified, so a role or database search_path listing public first would replay into production.
       await tx.execute(sql`set local search_path = pg_temp, public`);
-      for (const { table } of PROJECTIONS) {
+      for (const table of tablesOf(PROJECTIONS)) {
         const { rows } = await tx.execute<{ schema: string }>(sql`select n.nspname as schema from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid = to_regclass(${`"${table}"`})`);
         if (!rows[0]?.schema.startsWith("pg_temp")) throw new Error(`checkRebuild: ${table} resolves to ${rows[0]?.schema ?? "nothing"}, not a temporary table`);
       }

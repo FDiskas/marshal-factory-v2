@@ -22,6 +22,7 @@ export { claimJob, type Claimed, ClaimSuperseded, checksSandboxNameOf, commandId
 export { migrationCount } from "./migrations";
 export { newestOnboardingJob, newestOnboardingJobs } from "./onboarding";
 export { createDatabase, type Database, type Db, type Queryable, type Tx } from "./pool";
+export { repairBoardFacts } from "./board-facts";
 export { checkRebuild, type Projection, ProjectionError, PROJECTIONS, rebuild } from "./projections";
 export { admitLlmCall, closeLlmAccess, type LlmAdmission, type LlmCallEnd, type LlmCallRequest, type LlmCallResult, type LlmRefusal, llmTurnRefusal, llmTurnToken, settleLlmCall, turnOfLlmToken } from "./llm";
 export { type LogEvent, readJob, readStream, streamHead } from "./read";

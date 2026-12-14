@@ -42,7 +42,7 @@ export interface JobListPage {
  * filters its period on it and the board card carries it, from this one expression, so the live list filters a card
  * exactly as a reload would. `job` names the jobs row in the surrounding query.
  */
-export const lastActivityOf = (job: SQL) => sql<Date>`greatest(${job}.stage_at, (select max(coalesce(t.ended_at, t.started_at, t.requested_at)) from turns t where t.job = ${job}.id))`;
+export const lastActivityOf = (job: SQL) => sql<Date>`greatest(${job}.stage_at, ${job}.turn_activity_at)`;
 
 const lastActivityAt = lastActivityOf(sql`"jobs"`).mapWith(jobs.stageAt);
 

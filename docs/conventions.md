@@ -84,7 +84,7 @@ The other database scripts run `packages/db/src/cli.ts` and need `DATABASE_URL`.
 |---|---|
 | `bun run db:migrate` | Applies pending migrations. |
 | `bun run db:rebuild` | Truncates the projections and replays them from the event log. |
-| `bun run db:rebuild --check` | Replays into temporary tables, prints the differences as JSON, and exits 1 if any table differs. It writes no stored table. |
+| `bun run db:rebuild --check` | Replays into temporary tables, compares `jobs`, `attempts`, `turns` and `members`, prints the differences as JSON, and exits 1 if any table differs. It writes no stored table. |
 | `bun run db:reseal` | Re-encrypts the GitHub App secrets and the connection secrets under `FACTORY_ENCRYPTION_KEY`. Run it after a key rotation, while `FACTORY_ENCRYPTION_KEY_PREVIOUS` still holds the old key. |
 
 ## Do not hand-edit generated files

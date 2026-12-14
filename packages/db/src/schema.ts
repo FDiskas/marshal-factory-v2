@@ -3,6 +3,7 @@ import type { ActorId, Autonomy, ControlReason, SlackKind, SlackMessageState, Ba
 import { CONNECTED_SOURCES, HARNESS_FROM, HARNESS_IDS, SANDBOX_USD_PER_HOUR, SEAT_STATES } from "@factory/core";
 import { CLOCK_TYPES, HUMAN_TYPES } from "@factory/events";
 import { sql } from "drizzle-orm";
+import type { PrFold } from "./pr-fold";
 import type { QuestionRow } from "./question";
 import { bigint, bigserial, boolean, check, customType, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -170,8 +171,18 @@ export const jobs = pgTable(
     harnessFrom: text("harness_from").$type<HarnessFrom>(),
     claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /** The transaction that wrote the job's job.claimed event. */
+    claimTx: xid8("claim_tx"),
+    /** The newest request, start or end of any of the job's turns. */
+    turnActivityAt: timestamp("turn_activity_at", { withTimezone: true }),
+    /** The job stream's version through which every event was folded into the card facts: a lower value than the stream's head means a build without the facts wrote the rest, and repairBoardFacts refolds it. */
+    factsVersion: integer("facts_version").notNull().default(0),
   },
-  (t) => [index("jobs_claimed").on(t.claimedAt.desc().nullsFirst(), t.id.desc().nullsFirst()), check("jobs_harness_from", sql`${t.harnessFrom} in (${HARNESS_FROM_LIST})`)],
+  (t) => [
+    index("jobs_claimed").on(t.claimedAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+    index("jobs_board").on(t.stageAt.desc().nullsFirst(), t.id).where(sql`${t.archivedAt} is null`),
+    check("jobs_harness_from", sql`${t.harnessFrom} in (${HARNESS_FROM_LIST})`),
+  ],
 );
 
 export const merges = pgTable(
@@ -209,6 +220,17 @@ export const attempts = pgTable(
     baseSha: text("base_sha"),
     sessionId: text("session_id"),
     keepUntil: timestamp("keep_until", { withTimezone: true }),
+    /** A sandbox.released named this attempt. */
+    sandboxReleased: boolean("sandbox_released").notNull().default(false),
+    /** The attempt dispatched a PR for some turn. */
+    prDispatched: boolean("pr_dispatched").notNull().default(false),
+    /** A person asked for a command in the attempt's sandbox. */
+    hasCommands: boolean("has_commands").notNull().default(false),
+    /** The step and exit code of the attempt's first failed workspace.set_up. */
+    setupStep: text("setup_step"),
+    setupExitCode: integer("setup_exit_code"),
+    /** The attempt stream's version through which every event was folded into the card facts, as jobs.facts_version is for the job stream. */
+    factsVersion: integer("facts_version").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.job, t.n] })],
 );
@@ -241,6 +263,8 @@ export const turns = pgTable(
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    /** prStateOf's fold over the turn's PR facts (pr.dispatched, pr.pushing, pr.failed, pr.opened), so the board reads the turn's PR state and failure without the log. */
+    prFold: jsonb("pr_fold").$type<PrFold>().notNull().default(sql`'{"state":"none","failure":null,"latest":null,"failedRuns":{},"dispatchedRuns":[]}'::jsonb`),
   },
   (t) => [
     unique("turns_job_attempt_n").on(t.job, t.attempt, t.n),
