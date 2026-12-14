@@ -4,7 +4,7 @@ import { computeUsd, SPEND_SERIES_MAX, type SpendBucket } from "@factory/core";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
-import { estimateUsd, formatUsd, UNPRICED } from "@/live/format";
+import { estimateUsd, formatUsd, type Missing, missingLabel } from "@/live/format";
 import { cn } from "@/lib/utils";
 import { Roll } from "./roll";
 import { useScrub } from "./scrub";
@@ -28,12 +28,15 @@ interface ChartLine {
   readout: (p: SpendPoint, usdPerHour: number) => string;
 }
 
-const noPrice = (p: SpendPoint) => p.modelUsd === null && p.unpriced;
+const noPrice = (p: SpendPoint) => p.modelUsd === null && missingLabel(p.missing) !== null;
 
 function modelReadout(p: SpendPoint) {
-  if (p.modelUsd === null) return p.unpriced ? UNPRICED : formatUsd(0);
-  return p.unpriced ? `${formatUsd(p.modelUsd)} + ${UNPRICED}` : formatUsd(p.modelUsd);
+  const missing = missingLabel(p.missing);
+  if (p.modelUsd === null) return missing ?? formatUsd(0);
+  return missing ? `${formatUsd(p.modelUsd)} + ${missing}` : formatUsd(p.modelUsd);
 }
+
+const anyMissing = (points: readonly SpendPoint[]): Missing => ({ tokens: points.some((p) => p.missing.tokens), unmetered: points.some((p) => p.missing.unmetered) });
 
 const LINES: Record<LineId, ChartLine> = {
   model: { id: "model", name: "Model spend", color: "var(--color-chart-1)", valueOf: (p) => p.modelUsd ?? 0, readout: modelReadout },
@@ -52,12 +55,13 @@ function axisUsd(v: number) {
   return v >= 0.01 ? formatUsd(v) : `$${Number(v.toPrecision(1))}`;
 }
 
-/** What the visible spend lines add up to. While the model line shows, unpriced turns are named, never folded into a bare total: `unpriced` when nothing has a price, `~$0.05 + unpriced` when only part does. */
-export function spendReadout({ modelUsd, unpriced, compute }: { modelUsd: number | null; unpriced: boolean; compute: number }, show: ReadonlySet<LineId>) {
+/** What the visible spend lines add up to. While the model line shows, left-out turns are named as `missingLabel` names them, never folded into a bare total: `unpriced` when nothing has a price, `~$0.05 + unpriced` when only part does. */
+export function spendReadout({ modelUsd, missing, compute }: { modelUsd: number | null; missing: Missing; compute: number }, show: ReadonlySet<LineId>) {
   const usd = (show.has("model") ? (modelUsd ?? 0) : 0) + (show.has("compute") ? compute : 0);
   const known = show.has("compute") && compute > 0 ? estimateUsd(usd) : formatUsd(usd);
-  if (!show.has("model") || !unpriced) return known;
-  return usd === 0 ? UNPRICED : `${known} + ${UNPRICED}`;
+  const left = missingLabel(missing);
+  if (!show.has("model") || !left) return known;
+  return usd === 0 ? left : `${known} + ${left}`;
 }
 
 const HEIGHT = 168;
@@ -89,7 +93,7 @@ function niceStep(raw: number) {
   return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 2.5 ? 2.5 : unit <= 5 ? 5 : 10) * pow;
 }
 
-/** devl's metric card over the spend series core returns: one UTC day, week or month per point. The pointer, a tap or the arrow keys scrub a bucket; an unpriced bucket reads `unpriced` and gets a hollow mark on the baseline. The hidden table carries the same numbers for screen readers. */
+/** devl's metric card over the spend series core returns: one UTC day, week or month per point. The pointer, a tap or the arrow keys scrub a bucket; a bucket with nothing priced reads `unpriced` or `not metered` and gets a hollow mark on the baseline. The hidden table carries the same numbers for screen readers. */
 export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; usdPerHour: number }) {
   const { bucket, points, firstPartial, clipped } = series;
   const reduce = useReducedMotion();
@@ -136,12 +140,12 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
 
   const sumOf = (l: ChartLine) => points.reduce((sum, p) => sum + l.valueOf(p, usdPerHour), 0);
   const filled = lines.filter((l) => shown.has(l.id)).reduce<ChartLine | null>((best, l) => (best === null || sumOf(l) > sumOf(best) ? l : best), null);
-  const readoutAt = (p: SpendPoint) => (usd ? spendReadout({ modelUsd: p.modelUsd, unpriced: p.unpriced, compute: computeUsd(p.computeSeconds, usdPerHour) }, shown) : String(p.turns));
+  const readoutAt = (p: SpendPoint) => (usd ? spendReadout({ modelUsd: p.modelUsd, missing: p.missing, compute: computeUsd(p.computeSeconds, usdPerHour) }, shown) : String(p.turns));
   const modelSum = points.some((p) => p.modelUsd !== null) ? points.reduce((s, p) => s + (p.modelUsd ?? 0), 0) : null;
   const turnSum = points.reduce((s, p) => s + p.turns, 0);
   const computeSum = points.reduce((s, p) => s + computeUsd(p.computeSeconds, usdPerHour), 0);
   const focused = active === null ? null : points[active];
-  const headline = focused ? readoutAt(focused) : usd ? spendReadout({ modelUsd: modelSum, unpriced: points.some((p) => p.unpriced), compute: computeSum }, shown) : String(turnSum);
+  const headline = focused ? readoutAt(focused) : usd ? spendReadout({ modelUsd: modelSum, missing: anyMissing(points), compute: computeSum }, shown) : String(turnSum);
   const notes = [clipped && `newest ${SPEND_SERIES_MAX} months shown`, firstPartial && `first ${text.one} partial`].filter(Boolean);
   const caption = focused ? `${text.label(focused.start)}, UTC` : `${n} ${n === 1 ? text.one : text.many}, UTC${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
   const gridValues = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
@@ -396,7 +400,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
         {unpricedMarks.length > 0 ? (
           <span className="ms-1 inline-flex items-center gap-1.5 text-muted-foreground text-xs">
             <span aria-hidden className="size-2 rounded-full border border-muted-foreground" />
-            unpriced
+            {missingLabel(anyMissing(unpricedMarks.flatMap((i) => points[i] ?? [])))}
           </span>
         ) : null}
       </div>

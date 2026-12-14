@@ -305,7 +305,7 @@ function Header({ job, view, status, now, liveSince }: { job: string; view: JobV
             <WaitingForSlot />
           ) : turn && isTerminalTurn(turn.state) ? (
             <span className={cn(turn.state === "failed" && "text-destructive-foreground")}>
-              Turn {turn.n} {turn.outcome ? turnEndText(turn.outcome, view.repo) : STATE_TEXT[turn.state].toLowerCase()}
+              {turn.outcome ? turnEndText(turn.n, turn.outcome, view.repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
             </span>
           ) : null}
           <Spend model={total} computeSeconds={jobComputeSeconds(view, now)} suffix={view.attempt > 1 && total.usd !== null ? " in total" : undefined} />

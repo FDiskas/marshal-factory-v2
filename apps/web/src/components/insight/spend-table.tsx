@@ -181,7 +181,7 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
           <h2 className="font-medium text-sm" id={headingId}>
             {title}
           </h2>
-          {rows.length > 0 ? <p className="text-muted-foreground text-xs">{byUsd ? "Trend of the model spend plus the compute estimate" : "Trend of the turns, since every turn here is unpriced"}</p> : null}
+          {rows.length > 0 ? <p className="text-muted-foreground text-xs">{byUsd ? "Trend of the model spend plus the compute estimate" : "Trend of the turns, since no turn here is priced"}</p> : null}
         </div>
         <div className="flex items-center gap-3 text-muted-foreground text-xs tabular-nums">
           {unmetered > 0 ? (

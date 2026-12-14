@@ -14,6 +14,20 @@ export const estimateUsd = (usd: number) => (usd < 0.01 ? formatUsd(usd) : `~${f
 export const UNPRICED = "unpriced";
 export const NOT_METERED = "not metered";
 
+/** What a model spend leaves out, as flags, so a sum of buckets can be classified the same way as one line. */
+export interface Missing {
+  tokens: boolean;
+  unmetered: boolean;
+}
+
+export const missingOf = (model: ModelSpend): Missing => ({ tokens: (model.usd === null ? model.tokens : model.unpricedTokens) !== null, unmetered: model.unmeteredTurns > 0 });
+
+/** The one classification of left-out turns: `unpriced` for tokens with no price, `not metered` for neither, both when both. Null when nothing is left out. */
+export function missingLabel({ tokens, unmetered }: Missing): string | null {
+  if (tokens && unmetered) return `${UNPRICED} + ${NOT_METERED}`;
+  return tokens ? UNPRICED : unmetered ? NOT_METERED : null;
+}
+
 export function formatTokens(n: number): string {
   if (n < 1000) return String(n);
   if (n < 999_950) return `${(n / 1000).toFixed(1)}k`;
@@ -65,10 +79,10 @@ export const CREDENTIAL_TEXT: Record<CredentialSource, string> = { subscription:
 
 export const computePrice = (seconds: number, usdPerHour: number): string => estimateUsd(computeUsd(seconds, usdPerHour));
 
-/** The known spend of a line: its priced model spend plus the compute estimate, marked `~` when the estimate is in it. `unpriced` when turns ran and nothing in the line has a price. */
+/** The known spend of a line: its priced model spend plus the compute estimate, marked `~` when the estimate is in it. With nothing priced and no compute, what `missingLabel` calls the turns. */
 export function spendText(line: SpendLine, usdPerHour: number): string {
   const compute = computeUsd(line.computeSeconds, usdPerHour);
-  if (line.model.usd === null && compute === 0) return line.turns > 0 ? UNPRICED : formatUsd(0);
+  if (line.model.usd === null && compute === 0) return missingLabel(missingOf(line.model)) ?? formatUsd(0);
   const usd = knownSpendUsd(line, usdPerHour);
   return compute === 0 ? formatUsd(usd) : estimateUsd(usd);
 }
@@ -110,11 +124,10 @@ export function outcomeText(outcome: TurnOutcome, repo: string | null): string {
 
 export const STATE_TEXT: Record<TurnState, string> = { pending: "Starting", running: "Running", done: "Done", cancelled: "Stopped", failed: "Failed" };
 
-/** What follows "Turn 2" once a turn ended, the same in the header and the activity: done, stopped, interrupted, or failed and why. */
-export function turnEndText(outcome: TurnOutcome, repo: string | null): string {
-  if (outcome === "done" || outcome === "cancelled" || outcome === "interrupted" || outcome === "stopped_deadline") return OUTCOME_TEXT[outcome];
-  return `failed: ${outcomeText(outcome, repo)}`;
-}
+/** The one line for an ended turn, in the job header, the activity row and the trace: "Turn 2 ended: interrupted". `reason` is `outcomeText`. */
+export const turnEndLine = (n: number, reason: string) => `Turn ${n} ended: ${reason}`;
+
+export const turnEndText = (n: number, outcome: TurnOutcome, repo: string | null) => turnEndLine(n, outcomeText(outcome, repo));
 
 /** A span of time: "<1s", "12s", "3m 12s", "2h 5m", "3d 4h". Every duration and running clock uses it. */
 export function formatDuration(ms: number): string {

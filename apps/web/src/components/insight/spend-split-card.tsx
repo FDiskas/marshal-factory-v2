@@ -6,7 +6,7 @@ import { type ReactNode, useState } from "react";
 import { ReceiptIcon } from "lucide-react";
 import { EmptyPane } from "@/components/empty-pane";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
-import { computePrice, formatTokens, formatUsd, spendText, UNPRICED, unpricedText } from "@/live/format";
+import { computePrice, formatTokens, formatUsd, missingLabel, missingOf, spendText, unpricedText } from "@/live/format";
 import { cn } from "@/lib/utils";
 import { Roll } from "./roll";
 
@@ -116,7 +116,7 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y py-3 sm:grid-cols-4">
         <TotalStat label="Model spend" title="What the harnesses priced. Codex and Cursor report no price, so their turns are unpriced and count in Tokens.">
-          {total.model.usd === null && total.turns > 0 ? UNPRICED : formatUsd(total.model.usd ?? 0)}
+          {total.model.usd === null ? (missingLabel(missingOf(total.model)) ?? formatUsd(0)) : formatUsd(total.model.usd)}
         </TotalStat>
         <TotalStat label="Compute estimate" title={`Up to ${formatRate(usdPerHour)} while a sandbox is awake, the compute rate on the Settings page. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`}>
           {computePrice(total.computeSeconds, usdPerHour)}
@@ -184,7 +184,7 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
               })}
             </ol>
           </div>
-          {!byUsd ? <p className="-mt-2 text-muted-foreground text-xs">Split by turns, since every turn in this period is unpriced.</p> : null}
+          {!byUsd ? <p className="-mt-2 text-muted-foreground text-xs">Split by turns, since no turn in this period is priced.</p> : null}
         </>
       )}
     </section>

@@ -57,8 +57,8 @@ The dashboard uses one word for each concept below. Use it in labels, pills, ban
 | Needs you | Waiting, Waiting on you, Needs answer (as a state) | the `waiting` stage, its list group, the board column, the Plan rail, the Inbox title. It takes the accent blue, and so does a question's pill. |
 | Queued, Triage, Investigating, Implementing, Verifying, PR · CI, Merged, Failed | lower-case stage ids | stage badges, board columns, the stepper, the trace |
 | Failed, then the reason | Stopped as a stage | the stage stays Failed. The reason line or chip says why: `Stopped` when a person stopped the job, `PR closed`, `Turn failed`, `Setup failed`. |
-| Turn n done, stopped, interrupted, failed: why | cancelled | the job header (`Turn 2 interrupted`) and the activity row (`Turn 2 ended: interrupted`). A turn ended by stopping the job is `stopped`; by Interrupt or a takeover, `interrupted`. |
-| unpriced | no price, nothing has a price | turns whose harness reports tokens and no price |
+| Turn n ended: done, stopped, interrupted, or the failure | cancelled, a bare `failed:` prefix | one line from `turnEndText` in the job header, the activity row and the trace (`Turn 2 ended: interrupted`, `Turn 1 ended: the agent failed`). A turn ended by stopping the job is `stopped`; by Interrupt or a takeover, `interrupted`. |
+| unpriced | no price, nothing has a price | turns whose harness reports tokens and no price. `missingLabel` in `live/format.ts` is the one classification: `unpriced`, `not metered`, or `unpriced + not metered`. |
 | not metered | unmetered | turns that reported neither a price nor tokens |
 | never | -, n/a | a time that has not happened yet |
 

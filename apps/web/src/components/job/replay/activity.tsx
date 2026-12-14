@@ -39,7 +39,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatFullTime, meteringText, outcomeText, SCREENSHOT_REJECTION_TEXT } from "../../../live/format";
+import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatFullTime, meteringText, outcomeText, SCREENSHOT_REJECTION_TEXT, turnEndLine } from "../../../live/format";
 import type { ControlPhase, TimelineItem, TurnMark } from "../../../live/timeline";
 import { useNow } from "../../../live/use-now";
 import type { Entry } from "./model";
@@ -260,7 +260,7 @@ function Turn({ entry, item }: { entry: Entry; item: Of<"turn"> }) {
       return (
         <Line entry={entry} icon={ok ? CheckIcon : halted ? SquareIcon : XIcon} tone={ok ? "success" : halted ? "muted" : "destructive"}>
           <span className={cn(!ok && !halted && "text-destructive-foreground")}>
-            Turn {item.n} ended: {mark.text}
+            {turnEndLine(item.n, mark.text)}
             <TurnSpend metering={mark.metering} />
           </span>
         </Line>

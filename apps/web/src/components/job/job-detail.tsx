@@ -34,7 +34,7 @@ function TurnStatus({ turn, repo }: { turn: TurnSummary | null; repo: string | n
   return (
     <span className={cn("flex items-center gap-1.5", turn.state === "failed" && "text-destructive-foreground")}>
       {live ? <Spinner className="size-3" /> : null}
-      Turn {turn.n} {turn.outcome ? turnEndText(turn.outcome, repo) : STATE_TEXT[turn.state].toLowerCase()}
+      {turn.outcome ? turnEndText(turn.n, turn.outcome, repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
     </span>
   );
 }

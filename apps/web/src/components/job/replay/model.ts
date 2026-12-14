@@ -1,6 +1,7 @@
 import type { Stage, TurnOutcome } from "@factory/core";
 import { type PathStage, pathStageAfter, type TimelineItem } from "../../../live/timeline";
 import { stagePath } from "../stage-stepper";
+import { turnEndLine } from "../../../live/format";
 
 export type { PathStage };
 
@@ -173,7 +174,7 @@ function markOf(item: TimelineItem): Omit<TraceMark, "key" | "at"> | null {
     case "report":
       return item.report.stage === "waiting" ? { tone: "primary", label: "Asked a question" } : { tone: "muted", label: "Stage report" };
     case "turn":
-      return item.mark.phase === "ended" && item.mark.outcome !== "done" ? { tone: item.mark.outcome === "cancelled" || item.mark.outcome === "interrupted" ? "muted" : "destructive", label: `Turn ${item.n} ${item.mark.text}` } : null;
+      return item.mark.phase === "ended" && item.mark.outcome !== "done" ? { tone: item.mark.outcome === "cancelled" || item.mark.outcome === "interrupted" ? "muted" : "destructive", label: turnEndLine(item.n, item.mark.text) } : null;
     default:
       return null;
   }
