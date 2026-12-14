@@ -1,6 +1,7 @@
 "use client";
 
 import { computeUsd, SPEND_SERIES_MAX, type SpendBucket } from "@factory/core";
+import { KEYS, pressedKey } from "@/components/palette/shortcuts";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
@@ -166,11 +167,12 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (n === 0) return;
     let next: number | null = null;
-    if (e.key === "ArrowRight") next = Math.min(n - 1, (active ?? -1) + 1);
-    else if (e.key === "ArrowLeft") next = Math.max(0, (active ?? n) - 1);
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = n - 1;
-    else if (e.key === "Escape") {
+    const key = pressedKey(KEYS.spend.inspect, e) ?? pressedKey(KEYS.spend.ends, e) ?? pressedKey(KEYS.spend.leave, e);
+    if (key === "right") next = Math.min(n - 1, (active ?? -1) + 1);
+    else if (key === "left") next = Math.max(0, (active ?? n) - 1);
+    else if (key === "home") next = 0;
+    else if (key === "end") next = n - 1;
+    else if (key === "esc") {
       scrub({ type: "clear" });
       return;
     } else return;

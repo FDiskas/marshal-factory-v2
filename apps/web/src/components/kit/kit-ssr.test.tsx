@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { KbdHint } from "./kbd-hint";
+import { KEYS } from "@/components/palette/shortcuts";
 import { SettingsRow, SettingsRows, SettingsSection, settingsHelpId } from "./settings";
 import { Stat, StatsStrip } from "./stats";
 
@@ -77,7 +78,7 @@ describe("SettingsRow", () => {
 
 describe("KbdHint", () => {
   test("renders each key, then the label", () => {
-    const html = renderToStaticMarkup(<KbdHint keys={["J", "K"]} label="move" />);
+    const html = renderToStaticMarkup(<KbdHint shortcut={KEYS.jobs.move} />);
     expect(html.match(/<kbd[^>]*data-slot="kbd"[^>]*>(J|K)<\/kbd>/g)).toHaveLength(2);
     expect(html).toMatch(/<\/kbd>move<\/span>$/);
   });

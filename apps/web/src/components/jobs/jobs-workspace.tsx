@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Board } from "@/components/board/board";
 import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
+import { KEYS, type KeyToken, pressedKey } from "@/components/palette/shortcuts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
@@ -62,7 +63,7 @@ function usePanelKeys(job: JobId | null, fullScreen: (job: JobId) => void) {
     if (job === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || isTyping(event.target) || insideLayer(event.target)) return;
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.key.toLowerCase() !== "f") return;
+      if (event.shiftKey || pressedKey(KEYS.jobs.fullScreen, event) === null) return;
       event.preventDefault();
       fullScreen(job);
     };
@@ -71,7 +72,7 @@ function usePanelKeys(job: JobId | null, fullScreen: (job: JobId) => void) {
   }, [job, fullScreen]);
 }
 
-const COLUMN_BY_KEY: Readonly<Record<string, 1 | -1>> = { h: -1, H: -1, ArrowLeft: -1, l: 1, L: 1, ArrowRight: 1 };
+const COLUMN_BY_KEY: Partial<Record<KeyToken, 1 | -1>> = { h: -1, left: -1, l: 1, right: 1 };
 
 /** H/L and Left/Right step between the board's columns, under the same guards as J/K. */
 function useColumnKeys(enabled: boolean, step: (by: 1 | -1) => void) {
@@ -83,8 +84,8 @@ function useColumnKeys(enabled: boolean, step: (by: 1 | -1) => void) {
     if (!enabled) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || isTyping(event.target) || insideLayer(event.target) || insidePanelBody(event.target)) return;
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const by = COLUMN_BY_KEY[event.key];
+      const token = event.shiftKey ? null : pressedKey(KEYS.jobs.column, event);
+      const by = token === null ? undefined : COLUMN_BY_KEY[token];
       if (by === undefined) return;
       event.preventDefault();
       if (!event.repeat) latest.current(by);

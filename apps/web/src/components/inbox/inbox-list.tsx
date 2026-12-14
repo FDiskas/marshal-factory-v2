@@ -5,6 +5,7 @@ import { AnimatePresence, LayoutGroup, motion, MotionConfig, useReducedMotion } 
 import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { insideLayer, isTyping, useListKeys } from "../kit/use-list-keys";
+import { KEYS, pressedKey } from "../palette/shortcuts";
 import { useInboxCursor, useInboxQueue } from "./inbox-keys";
 import { formatAge } from "../../live/format";
 import { KIND, reasonOf, TONE_TINT } from "./inbox-meta";
@@ -124,8 +125,8 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (isTyping(event.target) || insideLayer(event.target) || !root.current) return;
-      const key = event.key.toUpperCase();
-      if ((key === "Y" || key === "N") && pressShortcut(root.current, key)) event.preventDefault();
+      const key = pressedKey(KEYS.inbox.yes, event) ? "Y" : pressedKey(KEYS.inbox.no, event) ? "N" : null;
+      if (key !== null && pressShortcut(root.current, key)) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

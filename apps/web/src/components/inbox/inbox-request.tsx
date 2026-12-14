@@ -19,6 +19,7 @@ import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, type ControlFormState, controlJob, type DismissState, dismissItem, type MergeFormState, approveMerge, type RetryJobState, type RevertFormState, retryJob, retryRevert } from "../../jobs/actions";
 import { NO_TEXT } from "../../jobs/refusals";
 import { FAILURE_TEXT, formatAge, outcomeText } from "../../live/format";
+import { keyLabel, KEYS } from "../palette/shortcuts";
 import { KIND, reasonOf, shortcutsOf, TONE_TINT } from "./inbox-meta";
 
 const press = "transition-[scale,box-shadow,background-color] duration-150 ease-out active:scale-[0.97]";
@@ -76,7 +77,7 @@ function ActionButton({ label, k, icon, variant = "outline", pending = false, di
     <Button aria-keyshortcuts={k} className={cn(press, "max-sm:flex-1", className)} disabled={disabled || pending} form={form} onClick={onClick} type={type} variant={variant}>
       {pending ? <Spinner /> : icon}
       {label}
-      {k ? <Kbd className={cn("opacity-48 transition-opacity group-focus-within/review:opacity-100 max-sm:hidden", (variant === "default" || variant === "destructive") && "bg-current/20 text-current")}>{k}</Kbd> : null}
+      {k ? <Kbd aria-hidden className={cn("opacity-48 transition-opacity group-focus-within/review:opacity-100 max-sm:hidden", (variant === "default" || variant === "destructive") && "bg-current/20 text-current")}>{k}</Kbd> : null}
     </Button>
   );
 }
@@ -530,7 +531,7 @@ function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindP
         </motion.article>
       </div>
       <motion.div variants={footerMotion} className="flex flex-wrap group-inert/request:invisible items-start justify-end gap-1.5 border-t px-3 py-2.5">
-        {onLater ? <ActionButton className="mr-auto max-sm:flex-none" k="J" label="Later" onClick={onLater} type="button" variant="ghost" /> : null}
+        {onLater ? <ActionButton className="mr-auto max-sm:flex-none" k={keyLabel(KEYS.inbox.move.keys[0] ?? "j", "other")} label="Later" onClick={onLater} type="button" variant="ghost" /> : null}
         {actions}
       </motion.div>
     </>

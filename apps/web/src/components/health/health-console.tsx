@@ -5,6 +5,7 @@ import { CheckIcon, CircleAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
+import { KEYS, type KeyToken, pressedKey } from "@/components/palette/shortcuts";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { openingCheck } from "../../health-view";
@@ -30,8 +31,8 @@ export interface ConsoleCheck {
   fix: ReactNode;
 }
 
-const MOVE_BY_KEY: Readonly<Record<string, 1 | -1>> = { j: 1, J: 1, k: -1, K: -1 };
-const ARROW_BY_KEY: Readonly<Record<string, 1 | -1>> = { ArrowDown: 1, ArrowUp: -1 };
+const MOVE_BY_KEY: Partial<Record<KeyToken, 1 | -1>> = { j: 1, k: -1, down: 1, up: -1 };
+const ARROWS: ReadonlySet<KeyToken> = new Set(["up", "down"]);
 
 /** The checks list and the selected check's detail, after devl's status console. */
 /** `opening` names a check to open on in place of the worst one, such as Snapshots when a base build notice shows there. */
@@ -52,21 +53,22 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
       if (e.defaultPrevented || e.isComposing || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
       const inList = e.target instanceof Node && listRef.current?.contains(e.target) === true;
       if (insideLayer(e.target) && !inList) return;
-      const move = MOVE_BY_KEY[e.key];
-      if (move !== undefined) {
+      const token = pressedKey(KEYS.health.move, e);
+      if (token !== null && !ARROWS.has(token)) {
         e.preventDefault();
-        pick(selected + move);
+        pick(selected + (MOVE_BY_KEY[token] ?? 0));
         return;
       }
-      const n = Number(e.key);
-      if (Number.isInteger(n) && n >= 1 && n <= checks.length) pick(n - 1);
+      const n = pressedKey(KEYS.health.pick, e) ? Number(e.key) : 0;
+      if (n >= 1 && n <= checks.length) pick(n - 1);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
   const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const move = ARROW_BY_KEY[e.key];
+    const token = pressedKey(KEYS.health.move, e);
+    const move = token !== null && ARROWS.has(token) ? MOVE_BY_KEY[token] : undefined;
     if (move === undefined) return;
     e.preventDefault();
     pick(selected + move);

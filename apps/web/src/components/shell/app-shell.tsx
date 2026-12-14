@@ -11,6 +11,7 @@ import { signOut } from "@/app/actions";
 import { LogoTile } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
+import { KEYS, pressedKey } from "@/components/palette/shortcuts";
 import { Keys, usePalette } from "@/components/palette/palette";
 import { PaletteProvider } from "@/components/palette/palette-provider";
 import { Kbd } from "@/components/ui/kbd";
@@ -278,7 +279,7 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "[" || event.metaKey || event.ctrlKey || event.altKey || isTyping(event.target) || insideLayer(event.target)) return;
+      if (pressedKey(KEYS.anywhere.sidebar, event) === null || isTyping(event.target) || insideLayer(event.target)) return;
       setCollapsed((c) => !c);
     };
     window.addEventListener("keydown", onKeyDown);

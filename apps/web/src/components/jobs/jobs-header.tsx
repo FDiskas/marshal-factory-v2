@@ -7,6 +7,7 @@ import { useId } from "react";
 import { focusComposer } from "@/components/palette/composer";
 import { Button } from "@/components/ui/button";
 import { KbdHint } from "@/components/kit/kbd-hint";
+import { KEYS } from "@/components/palette/shortcuts";
 import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { type BoardFilter, boardColumnsOf } from "./jobs-model";
@@ -60,9 +61,9 @@ export function JobsHints({ layout, listRows, filter }: { layout: JobsLayout; li
   if (items < 2) return null;
   return (
     <span className="hidden items-center gap-4 lg:flex">
-      <KbdHint keys={["J", "K"]} label="move" />
-      {layout === "board" ? <KbdHint keys={["H", "L"]} label="column" /> : null}
-      <KbdHint keys={["Enter"]} label="open" />
+      <KbdHint shortcut={KEYS.jobs.move} />
+      {layout === "board" ? <KbdHint shortcut={KEYS.jobs.column} /> : null}
+      <KbdHint shortcut={KEYS.jobs.open} />
     </span>
   );
 }
