@@ -112,7 +112,7 @@ describe("the plan", () => {
   });
 
   test("a merged job keeps the stages it never entered skipped", () => {
-    const items = [queued(0), requested(1), report(2, "implementing"), { ...at(3), kind: "stage", from: "implementing", to: "merged", cause: "merge" } as TimelineItem];
+    const items = [queued(0), requested(1), report(2, "implementing"), { ...at(3), kind: "stage", from: "implementing", to: "merged", cause: "merged" } as TimelineItem];
     const byStage = Object.fromEntries(planOf("merged", walk(items), entriesOf(items, T0 + 5000, "queued"), T0 + 5000).map((s) => [s.stage, s.status]));
     expect(byStage).toMatchObject({ queued: "done", triage: "skipped", investigating: "skipped", implementing: "done", merged: "done" });
   });
