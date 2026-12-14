@@ -439,22 +439,36 @@
     {
       "idx": 62,
       "version": "7",
-      "when": 1797266552032,
-      "tag": "0062_reactor_failure",
+      "when": 1797266120381,
+      "tag": "0062_repo_secret_checks",
       "breakpoints": true
     },
     {
       "idx": 63,
       "version": "7",
-      "when": 1797270115071,
-      "tag": "0063_wake_kicked_at",
+      "when": 1797266123733,
+      "tag": "0063_activity_secret_checks",
       "breakpoints": true
     },
     {
       "idx": 64,
       "version": "7",
-      "when": 1797270267935,
-      "tag": "0064_slot_wanted_at",
+      "when": 1797273247370,
+      "tag": "0064_reactor_failure",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797273247877,
+      "tag": "0065_wake_kicked_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797273248418,
+      "tag": "0066_slot_wanted_at",
       "breakpoints": true
     }
   ]

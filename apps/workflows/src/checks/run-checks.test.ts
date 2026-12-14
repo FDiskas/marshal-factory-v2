@@ -1,16 +1,17 @@
 import { actorOf, type Recipe, RepoFullName, SandboxGroupId, type TaskAttempt } from "@factory/core";
-import { attemptStream, checksSandboxNameOf, claimJob, createDatabase, type Database, insertEvents, readStream, recipeHashOf, recordRecipeRead, saveRepoSecret, schema, sealingKeysFrom, seedRepo, unsealRepoSecrets } from "@factory/db";
+import { attemptStream, checksSandboxNameOf, claimJob, createDatabase, type Database, insertEvents, readStream, recipeHashOf, recordRecipeRead, saveRepoSecret, schema, sealingKeysFrom, seedRepo, setRepoSecretChecks, unsealRepoSecrets } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { sandboxReserved } from "@factory/events";
 import { baseProvision, type SandboxApi, SandboxClient } from "@factory/sandbox";
 import { describeDb, freshDatabase, GitHttpRepo, LocalSandboxApi, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
 import { seedReadyBaseSnapshot } from "../dev/seed-base-snapshot";
 import type { CloneCredential, WorkspaceSource } from "../turn/deps";
 import { ALIVE } from "../turn/ensure-sandbox";
+import { setupFiles } from "../turn/setup-workspace";
 import { type ChecksCrashPoint, type ChecksDeps, runChecks } from "./run-checks";
 
 const GROUP = SandboxGroupId.parse("sbg-local000000000000000");
@@ -25,9 +26,25 @@ const RECIPES = {
     checks: { test: "test -f README.md && test -f .setup-ran", lint: 'echo "lint saw $API_TOKEN"; exit 1' },
     env: [{ name: "API_TOKEN", purpose: "the test API", required: true }],
   },
+  // Setup and the check print the names of the secrets they were given, never a value, and the check needs API_TOKEN.
+  env: {
+    setup: ['env | cut -d= -f1 | grep -E "^(API_TOKEN|OTHER_TOKEN)$" > .setup-names || true'],
+    checks: { test: 'echo "setup had: $(tr "\\n" " " < .setup-names)"; echo "check has: $(env | cut -d= -f1 | grep -E "^(API_TOKEN|OTHER_TOKEN)$" | tr "\\n" " ")"; test -n "${API_TOKEN:-}"' },
+    env: [
+      { name: "API_TOKEN", purpose: "the test API", required: true },
+      { name: "OTHER_TOKEN", purpose: "a deploy key", required: false },
+    ],
+  },
+  // Leaves the token in the checkout, which the scan after setup must catch.
+  leaky: { setup: ['echo "$API_TOKEN" > .leaked-token'], checks: { test: "true" }, env: [{ name: "API_TOKEN", purpose: "the test API", required: true }] },
+  unused: { setup: ["true"], checks: { test: "true" }, env: [{ name: "API_TOKEN", purpose: "the test API", required: true }] },
   broken: { setup: ['echo "npm ERR! the registry said no"; exit 1'], checks: { test: "echo never ran > .test-ran" } },
   dirty: { setup: ["echo ran >> .setup-ran"], checks: { test: "echo edited >> README.md" } },
 } satisfies Record<string, Recipe>;
+
+const LEAKED_SECRET = `leak-${randomUUID().slice(0, 12)}`;
+// Committed in the repo: values of secrets this sandbox is never given, one withheld from checks and one the recipe leaves out.
+const IN_REPO = { withheld: `inrepo-${randomUUID().slice(0, 12)}`, unlisted: `inrepo-${randomUUID().slice(0, 12)}` } as const;
 
 const run = (runId: string, last = false): TaskAttempt => ({ runId, last });
 
@@ -48,7 +65,7 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
     pg = createDatabase(database.url, 4);
     api = new LocalSandboxApi();
     mkdirSync(`${api.root}/workspace`, { recursive: true });
-    origin = new GitHttpRepo("checked", { "README.md": "hello\n" });
+    origin = new GitHttpRepo("checked", { "README.md": "hello\n", "fixtures.txt": `${IN_REPO.withheld}\n${IN_REPO.unlisted}\n` });
     await seedReadyBaseSnapshot(pg, baseProvision().hash, GROUP, "snp-local");
     for (const [name, recipe] of Object.entries(RECIPES)) {
       const repo = RepoFullName.parse(`acme/checks-${name}`);
@@ -57,6 +74,12 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
     }
     await seedRepo(pg.db, RepoFullName.parse("acme/checks-none"));
     await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-mixed"), name: "API_TOKEN", value: TOKEN_SECRET, by: actorOf("owner1"), requestId: randomUUID() });
+    await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-mixed"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, true);
+    await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", value: LEAKED_SECRET, by: actorOf("owner1"), requestId: randomUUID() });
+    await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, true);
+    await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-unused"), name: "API_TOKEN", value: IN_REPO.withheld, by: actorOf("owner1"), requestId: randomUUID() });
+    await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-unused"), name: "UNLISTED_TOKEN", value: IN_REPO.unlisted, by: actorOf("owner1"), requestId: randomUUID() });
+    for (const name of ["API_TOKEN", "OTHER_TOKEN"]) await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-env"), name, value: `${name}-${randomUUID()}`, by: actorOf("owner1"), requestId: randomUUID() });
   });
   afterAll(async () => {
     api?.dispose();
@@ -108,6 +131,7 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
 
   const finished = async (ref: { job: string; attempt: number }) =>
     (await readStream(pg.db, `attempt:${ref.job}#${ref.attempt}`)).filter((e) => e.type === "checks.finished").map((e) => e.payload as Record<string, unknown> & { checks: { name: string; passed: boolean; outputTail: string; exitCode: number | null }[] });
+  const lines = (tail: string | undefined) => (tail ?? "").split("\n").map((line) => line.trimEnd());
   const alive = async (ref: { job: string; attempt: number; sha: string }) => deps().deps.sandboxes.listFirstPage({ name: checksSandboxNameOf(ref.job as never, ref.attempt as never, ref.sha), status: ALIVE });
   const filesHolding = (value: string) =>
     [...new Bun.Glob("**/*").scanSync({ cwd: api.root, dot: true, onlyFiles: true })].filter((path) => {
@@ -180,6 +204,74 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
       expect(filesHolding(origin.token), "no file holds the token").toEqual([]);
       expect(api.execs.slice(execs).filter((command) => command.includes(origin.token)), "no command carries the token").toEqual([]);
       expect(filesHolding(TOKEN_SECRET), "the secrets file is gone").toEqual([]);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "setup and checks of the agent's commit get no secret until the owner lets checks read it, then only that one, and a failed check names those it did not get",
+    async () => {
+      const withheld = await pinned("env");
+      expect(await runChecks(deps().deps, withheld, run("trn-e1"))).toMatchObject({ kind: "recorded", passed: 0, failed: 1 });
+      const [none] = (await finished(withheld))[0]?.checks ?? [];
+      expect(lines(none?.outputTail)).toContain("setup had:");
+      expect(lines(none?.outputTail)).toContain("check has:");
+      expect(none?.outputTail).toContain('The checks ran without the secrets API_TOKEN, OTHER_TOKEN. If this check needs one, turn on "Also available to recipe checks" for it on /repos.');
+
+      await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-env"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, true);
+      const given = await pinned("env");
+      expect(await runChecks(deps().deps, given, run("trn-e2"))).toMatchObject({ kind: "recorded", passed: 1, failed: 0 });
+      const [one] = (await finished(given))[0]?.checks ?? [];
+      expect(lines(one?.outputTail)).toEqual(["setup had: API_TOKEN", "check has: API_TOKEN"]);
+      expect(one?.outputTail).not.toContain("OTHER_TOKEN");
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a retry after the owner took a secret back from checks still finds what an earlier setup that had it left behind",
+    async () => {
+      const ref = await pinned("leaky");
+      const dying = deps((point) => {
+        if (point === "after-setup-launch") throw new Crash(point);
+      });
+      await expect(runChecks(dying.deps, ref, run("trn-l1"))).rejects.toBeInstanceOf(Crash);
+      await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, false);
+      expect(await runChecks(deps().deps, ref, run("trn-l1"))).toMatchObject({ kind: "recorded", passed: 0, failed: 1 });
+      const [setup] = (await finished(ref))[0]?.checks ?? [];
+      expect(setup).toMatchObject({ name: "custom", passed: false, exitCode: null });
+      expect(setup?.outputTail).toContain("setup left API_TOKEN on disk");
+      expect(setup?.outputTail).not.toContain(LEAKED_SECRET);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a name a concurrent run records while setup runs is in the scan after setup, so what that run's launch left is found",
+    async () => {
+      await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, false);
+      const ref = await pinned("leaky");
+      const name = checksSandboxNameOf(ref.job, ref.attempt, ref.sha);
+      const { deps: d } = deps(async (point) => {
+        if (point !== "after-setup-launch") return;
+        // A zombie run that still had API_TOKEN records it and its launch leaves the value, while this run waits on setup.
+        const f = setupFiles(d, name);
+        appendFileSync(f.given, "API_TOKEN\n");
+        writeFileSync(`${api.root}/workspace/${name}/.zombie-leak`, LEAKED_SECRET);
+      });
+      expect(await runChecks(d, ref, run("trn-z1"))).toMatchObject({ kind: "recorded", passed: 0, failed: 1 });
+      const [setup] = (await finished(ref))[0]?.checks ?? [];
+      expect(setup?.outputTail).toContain("setup left API_TOKEN on disk");
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a secret never given to the sandbox is not looked for, so its value in the repo does not fail setup",
+    async () => {
+      const ref = await pinned("unused");
+      expect(await runChecks(deps().deps, ref, run("trn-u1"))).toEqual({ kind: "recorded", passed: 1, failed: 0, error: null });
+      expect((await finished(ref))[0]?.checks.map((c) => [c.name, c.passed])).toEqual([["test", true]]);
     },
     TIMEOUT,
   );

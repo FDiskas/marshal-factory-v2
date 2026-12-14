@@ -1,5 +1,5 @@
 {
-  "id": "b2d990a7-aa57-4d31-b3ae-6613f4df2f3f",
+  "id": "de5c1ca0-ffa1-4751-8997-562760c0556a",
   "prevId": "3ff58f23-d3b7-46fd-8dc1-a4935860bb63",
   "version": "7",
   "dialect": "postgresql",
@@ -1129,12 +1129,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "reactor_failure": {
-          "name": "reactor_failure",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "driver": {
           "name": "driver",
           "type": "text",
@@ -2190,6 +2184,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "checks": {
+          "name": "checks",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "updated_by": {
           "name": "updated_by",

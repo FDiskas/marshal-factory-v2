@@ -2,7 +2,7 @@
 
 import { NEW_SECRET_NAME_MAX } from "@factory/core";
 import { CheckIcon } from "lucide-react";
-import { createContext, type ReactNode, use, useEffect, useId, useRef, useState } from "react";
+import { createContext, type ReactNode, startTransition, use, useEffect, useId, useRef, useState } from "react";
 import { FormError } from "@/components/form-error";
 import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
@@ -10,7 +10,7 @@ import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFoote
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { type DeleteSecretState, deleteSecret, saveSecret, type SecretState } from "../../app/(dashboard)/repos/actions";
+import { type DeleteSecretState, deleteSecret, type SecretChecksState, type SecretState, saveSecret, setSecretChecks } from "../../app/(dashboard)/repos/actions";
 
 const IDLE = { kind: "idle" } as const;
 
@@ -181,5 +181,93 @@ export function DeleteSecretButton({ repo, name }: { repo: string; name: string 
       </AlertDialog>
       {state.kind === "error" ? <FormError className="basis-full text-xs">{state.message}</FormError> : null}
     </>
+  );
+}
+
+/**
+ * Whether the recipe's checks, which run the code the agent wrote, get this secret too. Turning it on asks first, since
+ * that code can then read the value; turning it off does not. While a change runs the box shows what was asked for.
+ */
+/** `change` is the server action; a test passes a fake. */
+export function SecretChecksToggle({ repo, name, checks, change = setSecretChecks }: { repo: string; name: string; checks: boolean; change?: typeof setSecretChecks }) {
+  const id = useId();
+  const [confirming, setConfirming] = useState(false);
+  const [requested, setRequested] = useState(checks);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const { state, pending, ready, dispatch } = useFormAction<SecretChecksState>(
+    async (previous, data) => {
+      const result = await change(previous, data);
+      setRequestId(crypto.randomUUID());
+      return result;
+    },
+    IDLE,
+    kindError,
+    { typed: false },
+  );
+  const send = (on: boolean) => {
+    const data = new FormData();
+    data.set("repo", repo);
+    data.set("name", name);
+    data.set("requestId", requestId);
+    data.set("checks", String(on));
+    setRequested(on);
+    startTransition(() => dispatch(data));
+  };
+  const shown = pending ? requested : checks;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-start gap-2">
+        <input
+          id={id}
+          type="checkbox"
+          checked={shown}
+          disabled={!ready}
+          aria-busy={pending || undefined}
+          aria-label={`Also available to recipe checks for ${name} of ${repo}`}
+          aria-describedby={`${id}-help`}
+          onChange={(event) => {
+            if (pending) return;
+            if (event.currentTarget.checked) setConfirming(true);
+            else send(false);
+          }}
+          className="mt-0.5 size-4 shrink-0 accent-primary aria-busy:opacity-64"
+        />
+        <div className="flex flex-col gap-0.5 leading-snug">
+          <label htmlFor={id} className="font-medium text-xs">
+            Also available to recipe checks
+          </label>
+          <p id={`${id}-help`} className="text-pretty text-muted-foreground text-xs">
+            {shown
+              ? "Checks of the agent's commits get it too, so code the agent writes can read it."
+              : "Only setup before the agent starts gets it. Checks of the agent's commits run without it."}
+          </p>
+        </div>
+      </div>
+      {state.kind === "error" ? <FormError className="text-xs">{state.message}</FormError> : state.kind === "changed" ? <Done>{state.message}</Done> : null}
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Let recipe checks read {name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Recipe checks install and run the code the agent wrote, so that code can read {name}&apos;s value and send it anywhere the sandbox reaches, GitHub included. Turn this on only
+              for a value you would hand the agent itself, such as a test-only key.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="ghost" />}>Keep it from checks</AlertDialogClose>
+            <Button
+              type="button"
+              variant="destructive"
+              onClick={() => {
+                setConfirming(false);
+                send(true);
+              }}
+            >
+              Let checks read it
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </div>
   );
 }

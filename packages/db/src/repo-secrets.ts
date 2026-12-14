@@ -1,5 +1,5 @@
 import type { ActorId, RepoFullName } from "@factory/core";
-import { repoSecretRemoved, repoSecretSaved } from "@factory/events";
+import { repoSecretChecksChanged, repoSecretRemoved, repoSecretSaved } from "@factory/events";
 import { and, asc, eq } from "drizzle-orm";
 import type { Db, Queryable } from "./pool";
 import { recordRepoFact, wasRecorded } from "./repos";
@@ -14,12 +14,15 @@ const purposeOf = (repo: RepoFullName, name: string) => `repo-secret:${repo}:${n
 export interface RepoSecretInfo {
   repo: RepoFullName;
   name: string;
+  /** The recipe's checks of agent-written code get it too. */
+  checks: boolean;
   updatedAt: Date;
 }
 
 export interface RepoSecret {
   name: string;
   value: string;
+  checks: boolean;
 }
 
 export type RepoSecretRequest = { repo: RepoFullName; name: string; by: ActorId; requestId: string };
@@ -57,18 +60,40 @@ export async function deleteRepoSecret(db: Db, { repo, name, by, requestId }: Re
   );
 }
 
+export type RepoSecretChecksResult = "changed" | "unchanged" | "repeated" | "not_found";
+
+/**
+ * Lets the recipe's checks read the secret, or takes that back, with one `repo.secret_checks_changed` in the transaction
+ * that changes the row. A request that changes nothing writes nothing.
+ */
+export async function setRepoSecretChecks(db: Db, { repo, name, by, requestId }: RepoSecretRequest, checks: boolean): Promise<RepoSecretChecksResult> {
+  const key = `repo.secret_checks_changed:${repo}:${name}:${requestId}`;
+  return withRetries(() =>
+    db.transaction(async (tx): Promise<RepoSecretChecksResult> => {
+      const where = and(eq(repoSecrets.repo, repo), eq(repoSecrets.name, name));
+      const [current] = await tx.select({ checks: repoSecrets.checks }).from(repoSecrets).where(where).for("update");
+      if (await wasRecorded(tx, key)) return "repeated";
+      if (!current) return "not_found";
+      if (current.checks === checks) return "unchanged";
+      await tx.update(repoSecrets).set({ checks }).where(where);
+      await recordRepoFact(tx, repo, repoSecretChecksChanged, { by, request_id: requestId, name, checks }, key);
+      return "changed";
+    }),
+  );
+}
+
 /** Names and times only: no value, sealed or not, leaves this module but through `unsealRepoSecrets`. */
 export async function listRepoSecrets(db: Queryable): Promise<RepoSecretInfo[]> {
   return db
-    .select({ repo: repoSecrets.repo, name: repoSecrets.name, updatedAt: repoSecrets.updatedAt })
+    .select({ repo: repoSecrets.repo, name: repoSecrets.name, checks: repoSecrets.checks, updatedAt: repoSecrets.updatedAt })
     .from(repoSecrets)
     .orderBy(asc(repoSecrets.repo), asc(repoSecrets.name));
 }
 
 /** For the Workflow side only; lint keeps apps/web from importing it. */
 export async function unsealRepoSecrets(db: Queryable, keys: SealingKeys, repo: RepoFullName): Promise<RepoSecret[]> {
-  const rows = await db.select({ name: repoSecrets.name, sealed: repoSecrets.sealed }).from(repoSecrets).where(eq(repoSecrets.repo, repo)).orderBy(asc(repoSecrets.name));
-  return rows.map((row) => ({ name: row.name, value: unseal(keys, purposeOf(repo, row.name), row.sealed) }));
+  const rows = await db.select({ name: repoSecrets.name, sealed: repoSecrets.sealed, checks: repoSecrets.checks }).from(repoSecrets).where(eq(repoSecrets.repo, repo)).orderBy(asc(repoSecrets.name));
+  return rows.map((row) => ({ name: row.name, value: unseal(keys, purposeOf(repo, row.name), row.sealed), checks: row.checks }));
 }
 
 export async function resealRepoSecrets(db: Queryable, keys: SealingKeys): Promise<{ resealed: number; current: number }> {

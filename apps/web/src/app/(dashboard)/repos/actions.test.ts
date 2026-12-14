@@ -42,7 +42,7 @@ mock.module("../../../github/app", () => ({ storedApp: async () => app }));
 const revalidated: string[] = [];
 mock.module("next/cache", () => ({ revalidatePath: (path: string) => void revalidated.push(path) }));
 
-const { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSecret, setRepositoryEnabled } = await import("./actions");
+const { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSecret, setRepositoryEnabled, setSecretChecks } = await import("./actions");
 
 const IDLE = { kind: "idle" } as const;
 const savedNote = (name: string) => ({ kind: "saved" as const, message: `${name} saved for acme/web. Jobs that start from now on get it; its value is not shown again.` });
@@ -237,7 +237,7 @@ describeDb("the Repositories page's actions", () => {
       expect(JSON.stringify(logged)).not.toContain(VALUE);
       expect(await saved()).toEqual([["acme/web", "API_TOKEN"]]);
       expect(JSON.stringify(await database!.db.select().from(schema.repoSecrets))).not.toContain(VALUE);
-      expect(await unsealRepoSecrets(database!.db, KEYS, RepoFullName.parse("acme/web"))).toEqual([{ name: "API_TOKEN", value: VALUE }]);
+      expect(await unsealRepoSecrets(database!.db, KEYS, RepoFullName.parse("acme/web"))).toEqual([{ name: "API_TOKEN", value: VALUE, checks: false }]);
     });
 
     test("a signed-out caller saves and deletes nothing", async () => {
@@ -303,6 +303,37 @@ describeDb("the Repositories page's actions", () => {
       remove.delete("requestId");
       expect(await deleteSecret(IDLE, remove)).toEqual({ kind: "error", message: expect.stringContaining("incomplete") as string });
       expect(await saved()).toEqual([]);
+    });
+
+    test("Also available to recipe checks starts off, turns on and off with one fact and an activity row each, and refuses a secret that is not saved", async () => {
+      await added();
+      await saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: VALUE }));
+      const given = async () => (await unsealRepoSecrets(database!.db, KEYS, RepoFullName.parse("acme/web"))).map((s) => [s.name, s.checks]);
+      expect(await given(), "a saved secret is kept from checks").toEqual([["API_TOKEN", false]]);
+      const before = (await activity()).length;
+      const on = form({ repo: "acme/web", name: "API_TOKEN", checks: "true" });
+      revalidated.length = 0;
+      expect(await setSecretChecks(IDLE, on)).toEqual({ kind: "changed", checks: true, message: expect.stringContaining("Code the agent writes can read it") as string });
+      expect(revalidated).toEqual(["/repos"]);
+      expect(await setSecretChecks(IDLE, on), "a repeated press").toMatchObject({ kind: "changed", checks: true });
+      expect(await given()).toEqual([["API_TOKEN", true]]);
+      expect(await setSecretChecks(IDLE, form({ repo: "acme/web", name: "API_TOKEN", checks: "false" }))).toMatchObject({ kind: "changed", checks: false });
+      expect(await given()).toEqual([["API_TOKEN", false]]);
+      expect(await activitySince(before)).toEqual([
+        ["user:owner", "withheld_secret_from_checks", "acme/web", "API_TOKEN"],
+        ["user:owner", "exposed_secret_to_checks", "acme/web", "API_TOKEN"],
+      ]);
+      expect(await setSecretChecks(IDLE, form({ repo: "acme/web", name: "OTHER", checks: "true" }))).toEqual(notFound("OTHER"));
+      expect(await setSecretChecks(IDLE, form({ repo: "acme/web", name: "API_TOKEN", checks: "yes" }))).toEqual({ kind: "error", message: expect.stringContaining("incomplete") as string });
+      expect(await given()).toEqual([["API_TOKEN", false]]);
+    });
+
+    test("a signed-out caller changes no secret's checks", async () => {
+      await added();
+      await saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: VALUE }));
+      signedIn = null;
+      expect(await redirectOf(setSecretChecks(IDLE, form({ repo: "acme/web", name: "API_TOKEN", checks: "true" })))).toBe("/sign-in");
+      expect((await listRepoSecrets(database!.db)).map((s) => s.checks)).toEqual([false]);
     });
 
     test("Delete removes the named secret and says when there was none", async () => {

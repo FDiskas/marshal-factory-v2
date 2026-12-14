@@ -29,7 +29,7 @@ export { admitLlmCall, closeLlmAccess, type LlmAdmission, type LlmCallEnd, type 
 export { type LogEvent, readJob, readStream, streamHead } from "./read";
 export { type AddRepoResult, addRepo, disableRepos, enabledRepo, isEnabledRepo, isRegisteredRepo, jobsAwaitingMerge, listRepoPolicies, listRepos, type RepoPolicyChange, type RepoEnabledResult, type RepoPolicyResult, type RepoRequest, type RepoRow, seedRepo, setRepoEnabled, setRepoPolicy } from "./repos";
 export { listRepoRecipes, loadPinnedRecipe, loadRepoRecipe, noRecipeReadHolds, recipeHashOf, recordRecipeRead, type RepoRecipe, unreadRecipeRepos } from "./recipes";
-export { deleteRepoSecret, listRepoSecrets, type RepoSecret, type RepoSecretInfo, type RepoSecretRequest, resealRepoSecrets, saveRepoSecret, unsealRepoSecrets } from "./repo-secrets";
+export { deleteRepoSecret, listRepoSecrets, type RepoSecret, type RepoSecretChecksResult, type RepoSecretInfo, type RepoSecretRequest, resealRepoSecrets, saveRepoSecret, setRepoSecretChecks, unsealRepoSecrets } from "./repo-secrets";
 export { loadSetupFacts } from "./setup";
 export { isPruned, JobPruned, loadPrunedJob, loadRetentionCursor, type PrunedJob, pruneDeliveries, retainJob, retentionCandidates, type RetentionCursor, type RetentionOutcome, saveRetentionCursor } from "./retention";
 export { changeSettings, loadSettings, seedSettings, type SettingsChange, type SettingsResult, loadSettingsRevision } from "./settings";

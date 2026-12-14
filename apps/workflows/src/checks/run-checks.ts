@@ -15,6 +15,7 @@ import {
   SHA,
   secretsFile,
   type TaskAttempt,
+  withheldFromChecksNote,
 } from "@factory/core";
 import { type ChecksEvidence, type ChecksRef, type ChecksTarget, checksSandboxNameOf, loadChecksTarget, loadPinnedRecipe, type RepoSecret, recordChecksFact, type SetupResult } from "@factory/db";
 import { z } from "zod";
@@ -23,7 +24,7 @@ import { createFromReadySnapshot, type WarmFor } from "../snapshot-sandbox";
 import { withHosts } from "../turn/connection";
 import type { TurnDeps } from "../turn/deps";
 import { ALIVE, type CheckoutDeps, checkoutCommit, checkoutState } from "../turn/ensure-sandbox";
-import { recipeSecrets, type SetupDeps, setupFiles, setupWorkspace } from "../turn/setup-workspace";
+import { givenSecrets, recipeSecrets, type SetupDeps, setupFiles, setupWorkspace } from "../turn/setup-workspace";
 
 export const RunChecksInput = z.strictObject({ job: JobId, attempt: AttemptNumber, sha: z.string().regex(SHA) });
 export type RunChecksInput = z.infer<typeof RunChecksInput>;
@@ -44,7 +45,8 @@ const EXEC_GRACE_MS = 60_000;
 
 /**
  * The pinned recipe's checks at one head of an attempt, in a sandbox of their own: the commit is checked out fresh,
- * setup runs with the repo's secrets, then each check, and checks.finished records what they did. The commands come from
+ * setup runs, then each check, and checks.finished records what they did. The commit is the agent's code, so setup and the
+ * checks get only the secrets the owner let checks read, and a failure names the ones they did not get. The commands come from
  * the recipe pinned on main, never the PR's copy. The sandbox is named from the input, so a run that died is found again
  * by its retry, and every path that returns or throws terminates it.
  */
@@ -87,32 +89,39 @@ async function checkCommit(deps: ChecksDeps, ref: ChecksRef, target: ChecksTarge
   const checkedOut = await checkoutCommit(deps, sandboxId, { repo: target.repo, jobKey: target.key, key: name, sha: ref.sha });
   if (checkedOut.kind === "blocked") throw new Refused(`the commit could not be fetched: ${checkedOut.outcome}`);
   const startedAt = deps.clock();
-  const setup = await setupWorkspace(deps, { repo: target.repo, key: name }, sandboxId, target.recipe);
-  const secrets = recipeSecrets(recipe, await deps.repoSecrets(target.repo));
-  const values = secrets.map((s) => s.value);
-  if (!setup.ok) return { clean: true, error: null, checks: [setupCheck(recipe, setup, startedAt, deps.clock(), { envNames: plan.envNames, secrets: values })] };
+  const setup = await setupWorkspace(deps, { repo: target.repo, key: name }, sandboxId, target.recipe, "checks");
+  const saved = await deps.repoSecrets(target.repo);
+  const secrets = givenSecrets(recipe, saved, "checks");
+  const withheld = recipeSecrets(recipe, saved).filter((s) => !s.checks).map((s) => s.name);
+  // Every value is redacted, withheld ones too: a setup or check could still print one it found some other way.
+  const values = saved.map((s) => s.value);
+  const note = withheld.length > 0 ? `\n${withheldFromChecksNote(withheld)}` : "";
+  if (!setup.ok) return { clean: true, error: null, checks: [setupCheck(recipe, setup, startedAt, deps.clock(), { envNames: plan.envNames, secrets: values }, note)] };
   const before = await checkoutState(deps, sandboxId, name);
   // Setup already ran through the turn's runner, so the plan's setup is not run again as a check.
-  const checks = await runPlannedChecks({ checks: plan.checks, envNames: plan.envNames }, sandboxRunner(deps, sandboxId, name, secrets), { secrets: values, now: () => deps.clock().getTime() });
+  const checks = await runPlannedChecks({ checks: plan.checks, envNames: plan.envNames }, sandboxRunner(deps, sandboxId, name, secrets, note), { secrets: values, now: () => deps.clock().getTime() });
   const after = await checkoutState(deps, sandboxId, name);
   return { clean: before === after && after.split("\n")[0] === ref.sha, checks, error: null };
 }
 
 /** A failed setup is the evidence's one check, named custom (Setup on the page), so the head reads as failed, not missing. */
-function setupCheck(recipe: Recipe, setup: Extract<SetupResult, { ok: false }>, startedAt: Date, endedAt: Date, redact: { envNames: readonly string[]; secrets: readonly string[] }): EvidenceCheck {
+function setupCheck(recipe: Recipe, setup: Extract<SetupResult, { ok: false }>, startedAt: Date, endedAt: Date, redact: { envNames: readonly string[]; secrets: readonly string[] }, note: string): EvidenceCheck {
   return {
     name: "custom",
     command: recipe.setup.join(" && ").slice(0, 2_000),
     exitCode: setup.exitCode,
     startedAt: startedAt.toISOString(),
     durationMs: Math.max(0, endedAt.getTime() - startedAt.getTime()),
-    outputTail: outputTail(`${setup.step}\n${setup.excerpt}`, redact),
+    outputTail: outputTail(`${setup.step}\n${setup.excerpt}${note}`, redact),
     passed: false,
   };
 }
 
-/** Each check gets the secrets as setup does: written to the root-only setup directory, sourced and removed by its script. */
-function sandboxRunner(deps: ChecksDeps, sandboxId: SandboxId, key: string, secrets: readonly RepoSecret[]): CheckRunner {
+/**
+ * Each check gets the secrets as setup does: written to the root-only setup directory, sourced and removed by its script.
+ * A check that fails ends its output with `note`, which names the secrets it did not get.
+ */
+function sandboxRunner(deps: ChecksDeps, sandboxId: SandboxId, key: string, secrets: readonly RepoSecret[], note: string): CheckRunner {
   const f = setupFiles(deps, key);
   const checkout = `${deps.workspace.rootInSandbox}/${key}`;
   const passed = secrets.length > 0 ? { file: f.env, names: secrets.map((s) => s.name) } : null;
@@ -120,7 +129,8 @@ function sandboxRunner(deps: ChecksDeps, sandboxId: SandboxId, key: string, secr
     if (passed) await deps.sandboxes.writeFile(sandboxId, f.env, secretsFile(secrets));
     const script = checkScript(command, checkout, { user: deps.workspace.user, secrets: passed, limitSeconds: Math.ceil(timeoutMs / 1000) });
     const result = await deps.sandboxes.exec(sandboxId, `bash -c '${script.replaceAll("'", `'\\''`)}'`, { timeoutMs: timeoutMs + EXEC_GRACE_MS });
-    return { exitCode: CHECK_STOPPED_EXITS.includes(result.exitCode) ? null : result.exitCode, output: result.stdout + result.stderr };
+    const exitCode = CHECK_STOPPED_EXITS.includes(result.exitCode) ? null : result.exitCode;
+    return { exitCode, output: result.stdout + result.stderr + (exitCode === 0 ? "" : note) };
   };
 }
 

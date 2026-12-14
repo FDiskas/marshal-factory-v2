@@ -1,6 +1,6 @@
 {
-  "id": "080776d3-fbc2-4902-8132-b5f9bd797c7b",
-  "prevId": "b2d990a7-aa57-4d31-b3ae-6613f4df2f3f",
+  "id": "051fd0d9-6d99-4845-9e96-9a2f26d1d135",
+  "prevId": "de5c1ca0-ffa1-4751-8997-562760c0556a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -707,7 +707,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"events\".\"type\" in ('job.claimed', 'answer.recorded', 'control.requested', 'merge.approved', 'pr_retry.requested', 'revert.retry_requested', 'attempt.retry_requested', 'driver.changed', 'attention.dismissed', 'command.requested', 'member.invited', 'member.joined', 'member.removed', 'settings.changed', 'repo.policy_changed', 'repo.added', 'repo.enabled_changed', 'repo.secret_saved', 'repo.secret_removed', 'identity.linked', 'identity.unlinked', 'source.saved')",
+          "where": "\"events\".\"type\" in ('job.claimed', 'answer.recorded', 'control.requested', 'merge.approved', 'pr_retry.requested', 'revert.retry_requested', 'attempt.retry_requested', 'driver.changed', 'attention.dismissed', 'command.requested', 'member.invited', 'member.joined', 'member.removed', 'settings.changed', 'repo.policy_changed', 'repo.added', 'repo.enabled_changed', 'repo.secret_saved', 'repo.secret_removed', 'repo.secret_checks_changed', 'identity.linked', 'identity.unlinked', 'source.saved')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -959,12 +959,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "kicked_at": {
-          "name": "kicked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "version": {
           "name": "version",
           "type": "bigint",
@@ -1132,12 +1126,6 @@
         "dismissed_item": {
           "name": "dismissed_item",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reactor_failure": {
-          "name": "reactor_failure",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -2196,6 +2184,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "checks": {
+          "name": "checks",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "updated_by": {
           "name": "updated_by",

@@ -64,6 +64,8 @@ const ACTION: Record<ActivityAction, { verb: string; icon: LucideIcon }> = {
   disabled_repo: { verb: "disabled", icon: PowerOffIcon },
   saved_secret: { verb: "saved a secret of", icon: KeyRoundIcon },
   removed_secret: { verb: "removed a secret of", icon: KeyRoundIcon },
+  exposed_secret_to_checks: { verb: "let recipe checks read a secret of", icon: KeyRoundIcon },
+  withheld_secret_from_checks: { verb: "kept from recipe checks a secret of", icon: KeyRoundIcon },
   linked_account: { verb: "linked an account", icon: LinkIcon },
   unlinked_account: { verb: "disconnected an account", icon: UnlinkIcon },
   saved_source: { verb: "saved the connection to", icon: KeyRoundIcon },

@@ -1,6 +1,6 @@
 {
-  "id": "c596d8e1-3538-496f-922a-644b6b3f9e22",
-  "prevId": "080776d3-fbc2-4902-8132-b5f9bd797c7b",
+  "id": "8fbdc8aa-ecf8-49c3-ba1a-3c55953e2d63",
+  "prevId": "051fd0d9-6d99-4845-9e96-9a2f26d1d135",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -707,7 +707,7 @@
             }
           ],
           "isUnique": false,
-          "where": "\"events\".\"type\" in ('job.claimed', 'answer.recorded', 'control.requested', 'merge.approved', 'pr_retry.requested', 'revert.retry_requested', 'attempt.retry_requested', 'driver.changed', 'attention.dismissed', 'command.requested', 'member.invited', 'member.joined', 'member.removed', 'settings.changed', 'repo.policy_changed', 'repo.added', 'repo.enabled_changed', 'repo.secret_saved', 'repo.secret_removed', 'identity.linked', 'identity.unlinked', 'source.saved')",
+          "where": "\"events\".\"type\" in ('job.claimed', 'answer.recorded', 'control.requested', 'merge.approved', 'pr_retry.requested', 'revert.retry_requested', 'attempt.retry_requested', 'driver.changed', 'attention.dismissed', 'command.requested', 'member.invited', 'member.joined', 'member.removed', 'settings.changed', 'repo.policy_changed', 'repo.added', 'repo.enabled_changed', 'repo.secret_saved', 'repo.secret_removed', 'repo.secret_checks_changed', 'identity.linked', 'identity.unlinked', 'source.saved')",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -955,18 +955,6 @@
         },
         "hinted_at": {
           "name": "hinted_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kicked_at": {
-          "name": "kicked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "slot_wanted_at": {
-          "name": "slot_wanted_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -2202,6 +2190,13 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "checks": {
+          "name": "checks",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "updated_by": {
           "name": "updated_by",
