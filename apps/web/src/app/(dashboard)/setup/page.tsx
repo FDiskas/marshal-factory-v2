@@ -65,7 +65,7 @@ function StepList({ steps, next, numbered }: { steps: readonly SetupStep[]; next
               {step.state === "done" ? (
                 <Badge variant="success">Done</Badge>
               ) : step.href && step.action && !step.blocked ? (
-                <Button size="sm" variant={isNext ? "default" : "outline"} className="press shrink-0" render={<Link href={step.href} />}>
+                <Button variant={isNext ? "default" : "outline"} className="press shrink-0" render={<Link href={step.href} />}>
                   {step.action}
                 </Button>
               ) : null}

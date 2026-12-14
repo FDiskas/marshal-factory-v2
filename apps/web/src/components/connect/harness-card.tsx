@@ -35,7 +35,7 @@ function SignIn({ provider, label, login, now }: { provider: LoginProviderId; la
         </div>
         <form action={startLogin}>
           <input type="hidden" name="provider" value={provider} />
-          <Button type="submit" variant="outline" size="sm">
+          <Button type="submit" variant="outline">
             {SIGN_IN[provider]}
           </Button>
         </form>

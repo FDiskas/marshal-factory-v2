@@ -58,7 +58,7 @@ export function WebhookButton({ secretStored }: { secretStored: boolean }) {
     return (
       <form {...form}>
         {fields}
-        <Button type="submit" size="sm" className="press" disabled={pending}>
+        <Button type="submit" className="press" disabled={pending}>
           {pending ? <Spinner /> : null}
           {verb}
         </Button>
@@ -67,7 +67,7 @@ export function WebhookButton({ secretStored }: { secretStored: boolean }) {
   }
   return (
     <>
-      <Button type="button" size="sm" variant="outline" className="press" disabled={pending} onClick={() => setConfirming(true)}>
+      <Button type="button" variant="outline" className="press" disabled={pending} onClick={() => setConfirming(true)}>
         {pending ? <Spinner /> : null}
         {verb}
       </Button>

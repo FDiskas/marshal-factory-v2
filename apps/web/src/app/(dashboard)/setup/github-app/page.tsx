@@ -123,7 +123,7 @@ async function StoredApp({ app, installations }: { app: GitHubAppInfo; installat
         data-github-app-card
         header={
           <ConnectionHeader heading="h2" label={<span className="font-mono text-[13px]">{app.slug}</span>} mark="GitHub" tone={tone} status={status}>
-            <Button variant={listed && listed.length > 0 ? "outline" : "default"} size="sm" render={<a href={installUrl(app.slug)} />}>
+            <Button variant={listed && listed.length > 0 ? "outline" : "default"} render={<a href={installUrl(app.slug)} />}>
               Install on repositories
             </Button>
           </ConnectionHeader>

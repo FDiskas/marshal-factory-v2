@@ -5,12 +5,11 @@ import { cn } from "@/lib/utils";
 const present = (node: ReactNode) => node !== undefined && node !== null && node !== false;
 
 /** A settings page's h1 and the line under it. */
-/** The band names the page, as on every Configure page, so the h1 is for screen readers and the content opens on the description. */
 export function SettingsHeader({ title, description }: { title: ReactNode; description?: ReactNode }) {
   return (
     <div>
-      <h1 className="sr-only">{title}</h1>
-      {present(description) && <p className="text-pretty text-muted-foreground text-sm">{description}</p>}
+      <h1 className="text-balance font-semibold text-2xl tracking-tight">{title}</h1>
+      {present(description) && <p className="mt-1 text-pretty text-muted-foreground text-sm">{description}</p>}
     </div>
   );
 }
