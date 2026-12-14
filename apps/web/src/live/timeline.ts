@@ -125,7 +125,7 @@ export type TimelineItem = { key: string; at: string } & (
   | { kind: "checks"; sha: string; checks: EvidenceCheck[]; error: string | null }
   | { kind: "answer"; by: string; text: string }
   | { kind: "control"; control: ControlView }
-  | { kind: "notice"; turn: TurnId | null; level: "info" | "warn" | "error"; text: string; actor?: string }
+  | { kind: "notice"; turn: TurnId | null; level: "info" | "warn" | "error"; text: string; actor?: string; detail?: string }
   | ({ kind: "attempt"; n: number } & AttemptStart)
   | { kind: "driver"; how: DriverHow; by: string; driver: string | null; previous: string | null; note: string | null }
 );
@@ -367,6 +367,17 @@ export const openQuestion = (view: JobView): OpenQuestion | null => (view.stage 
 export const stopOf = (view: JobView): ControlView | null => Object.values(view.controls).find((c) => c.kind === "stop") ?? null;
 
 export const isStopping = (view: JobView): boolean => stopOf(view) !== null && view.stage !== "failed" && view.stage !== "merged";
+
+export const CANCEL_DEADLINE_TEXT = "The agent did not stop in time, so the factory ended the turn.";
+
+/**
+ * What an open Retry job waits for, said the same in the header's pill and the retry card. An attempt that asked for a
+ * PR waits on GitHub first: the reactor reads the branch's PR, and closes an open one as superseded, before attempt n + 1 starts.
+ */
+export function retryWaitOf(view: JobView): string | null {
+  if (view.stage !== "failed" || !view.retry) return null;
+  return view.pr || view.prRequest ? "Waiting on GitHub" : `Starting attempt ${view.retry.from + 1}`;
+}
 
 /** What the message box does in this state, as the reactor routes it (contract §3.1). Null: the job takes no message. */
 export type MessageRoute = "steer" | "continue" | "send_back";
@@ -735,8 +746,11 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       const t = summary(turn);
       if (t) t.tokens = driverTokens(event.payload.tokens);
       if (event.payload.stopped_by) setControl(event.payload.stopped_by, advance("applied"));
-      if (event.payload.error) notice("error", event.payload.error);
-      return;
+      const { stop, error } = event.payload;
+      if (!error) return;
+      // The driver ends a turn `stopped` only after a cancel, which a person's stop, interrupt or steer sent: an agent slow to obey it is no fault.
+      if (stop === "stopped") return add({ key, at, kind: "notice", turn, level: "info", text: CANCEL_DEADLINE_TEXT, detail: error });
+      return notice("error", error);
     }
     case "line.rejected":
       return notice("warn", `A ${event.payload.type} line was rejected (${event.payload.reason}): ${event.payload.detail}`);

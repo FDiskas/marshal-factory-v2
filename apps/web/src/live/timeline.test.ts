@@ -334,6 +334,14 @@ describe("controls", () => {
     expect(phaseOf(view, steerId)).toMatchObject({ control: { phase: "applied", appliedAs: "prompt" } });
   });
 
+  test("an agent too slow to obey a stop ends in a neutral sentence that keeps the driver's words as its detail; any other driver error stays an error", () => {
+    const finished = (stop: "stopped" | "agent_exited", error: string) => at({ type: "driver.finished", payload: { stop, stopped_by: null, tokens: { input: 0, output: 0, cache_read: 0, cache_write: 0 }, error } });
+    const notices = (view: ReturnType<typeof foldFeed>) => view.items.filter((i) => i.kind === "notice");
+    const raw = "the agent did not stop within 30 s of session/cancel";
+    expect(notices(foldFeed(EMPTY_VIEW, [...claimed(), requested(stopId, "stop"), finished("stopped", raw)]))).toMatchObject([{ level: "info", text: "The agent did not stop in time, so the factory ended the turn.", detail: raw }]);
+    expect(notices(foldFeed(EMPTY_VIEW, [...claimed(), finished("agent_exited", "agent exited (code 1)")]))).toMatchObject([{ level: "error", text: "agent exited (code 1)" }]);
+  });
+
   test("a steer its turn ended without is applied by a steer turn of its own", () => {
     const view = foldFeed(EMPTY_VIEW, [
       ...claimed(),

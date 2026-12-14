@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { type RetryJobState, retryJob } from "../../jobs/actions";
 import { NO_TEXT, retryRefusedText } from "../../jobs/refusals";
 import { FAILURE_TEXT, outcomeText } from "../../live/format";
-import { actsOf, type JobView, latestTurn, retryAnswered } from "../../live/timeline";
+import { actsOf, type JobView, latestTurn, retryAnswered, retryWaitOf } from "../../live/timeline";
 import { AgentText } from "./replay/agent-text";
 
 function failureLine(view: JobView): string {
@@ -22,18 +22,22 @@ function failureLine(view: JobView): string {
   return view.failedBy === "turn_failed" && outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(outcome, view.repo)}` : FAILURE_TEXT[view.failedBy];
 }
 
-function RetryUnderWay({ view }: { view: JobView }) {
-  const retry = view.retry!;
-  const next = retry.from + 1;
+function retryPlan(view: JobView, next: number): string {
+  const start = `starts attempt ${next} from main on a fresh branch.`;
+  if (view.pr) return `The factory closes PR #${view.pr.number} on GitHub as superseded, then ${start}`;
+  if (view.prRequest) return `The attempt asked for a PR, so the factory first reads the branch's PR on GitHub and closes an open one as superseded. Then it ${start}`;
+  return `The factory ${start}`;
+}
+
+function RetryUnderWay({ view, retry }: { view: JobView; retry: NonNullable<JobView["retry"]> }) {
   return (
     <section aria-label="Retry job" aria-live="polite" className="flex flex-col gap-2 rounded-xl border px-3.5 py-2.5 text-[13px]">
       <p className="flex items-center gap-2 font-medium">
         <Spinner className="size-3.5" />
-        Starting attempt {next}
+        {retryWaitOf(view)}
       </p>
       <p className="text-pretty text-muted-foreground">
-        <Who actor={retry.by} /> pressed Retry job.{" "}
-        {view.pr ? `The factory closes PR #${view.pr.number} as superseded, then starts attempt ${next} from main on a fresh branch.` : `The factory starts attempt ${next} from main on a fresh branch.`}
+        <Who actor={retry.by} /> pressed Retry job. {retryPlan(view, retry.from + 1)}
       </p>
       {retry.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 whitespace-pre-wrap break-words">
           <AgentText text={retry.note} />
@@ -126,5 +130,5 @@ export function RetryFormView({ job, view, state, pending, offer, action, onSubm
 /** Retry on a failed job. Its states come from the feed: an open request shows until attempt n + 1 starts or the reactor refuses it. */
 export function RetryPanel({ job, view }: { job: string; view: JobView }) {
   if (view.stage !== "failed") return null;
-  return view.retry ? <RetryUnderWay view={view} /> : <RetryForm key={view.attempt} job={job} view={view} />;
+  return view.retry ? <RetryUnderWay view={view} retry={view.retry} /> : <RetryForm key={view.attempt} job={job} view={view} />;
 }
