@@ -43,14 +43,14 @@ describe("JobTabs", () => {
     expect(jobTabOf("activity")).toBe("activity");
     expect(jobTabOf("nope")).toBe("timeline");
     render(<Page initial="activity" />);
-    expect(screen().getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Timeline", "Diff", "Files", "Command", "Activity"]);
+    expect(screen().getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Timeline", "Diff", "Files", "Command", "History"]);
     expect(screen().getByText("Activity rows")).toBeTruthy();
   });
 
   test("Command and Activity read nothing from the sandbox, and Diff reads once when opened", async () => {
     render(<Page initial="timeline" />);
     await open("Command");
-    await open("Activity");
+    await open("History");
     expect(fetched.urls).toEqual([]);
     await open("Diff");
     expect(fetched.urls).toEqual([`/api/jobs/${encodeURIComponent(JOB)}/lens/diff`]);
@@ -59,7 +59,7 @@ describe("JobTabs", () => {
   test("a command typed but not run survives a visit to another tab", async () => {
     render(<Page initial="command" />);
     fireEvent.change(screen().getByLabelText("Command draft"), { target: { value: "git status" } });
-    await open("Activity");
+    await open("History");
     await open("Command");
     expect((screen().getByLabelText("Command draft") as HTMLTextAreaElement).value).toBe("git status");
   });
@@ -67,7 +67,7 @@ describe("JobTabs", () => {
   test("activating Diff and leaving it keeps the same tab bar mounted, so focus stays on the activated tab and the bar leads every tab", async () => {
     render(<Page initial="timeline" />);
     const tablist = screen().getByRole("tablist");
-    for (const name of ["Diff", "Activity", "Command"]) {
+    for (const name of ["Diff", "History", "Command"]) {
       const tab = screen().getByRole("tab", { name });
       tab.focus();
       fireEvent.click(tab);

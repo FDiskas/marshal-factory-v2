@@ -1,11 +1,10 @@
 "use client";
 
-import { type ExternalSource, JobId, sourceRefOf } from "@factory/core";
+import { type CredentialSource, type ExternalSource, JobId, sourceRefOf } from "@factory/core";
 import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence, shortShas } from "@factory/events";
 import {
   ArrowRightIcon,
   BanIcon,
-  BracesIcon,
   CheckIcon,
   ChevronDownIcon,
   CircleDashedIcon,
@@ -39,11 +38,11 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatFullTime, meteringText, outcomeText, SCREENSHOT_REJECTION_TEXT, turnEndLine } from "../../../live/format";
+import { FAILURE_TEXT, formatDuration, formatFullTime, meteringText, outcomeText, SCREENSHOT_REJECTION_TEXT, turnEndLine } from "../../../live/format";
 import type { ControlPhase, TimelineItem, TurnMark } from "../../../live/timeline";
 import { useNow } from "../../../live/use-now";
 import type { Entry } from "./model";
-import { AgentText, commandOf } from "./agent-text";
+import { AgentText, inputSummary } from "./agent-text";
 import { ToolReceipt } from "./tool-receipt";
 
 type Of<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
@@ -127,15 +126,14 @@ function Expandable({ entry, icon: Icon, iconClass, head, aside, label, children
   );
 }
 
-/** devl's arguments box, for a prompt or a PR body. */
+/** devl's arguments box, for a prompt or a PR body: written text, with its code spans and fences drawn as code. */
 function Box({ label, children }: { label: string; children: string }) {
   return (
-    <div className="grid gap-2 rounded-lg border bg-background p-3 font-mono text-xs dark:bg-input/24">
-      <div className="flex items-center gap-1.5 text-muted-foreground">
-        <BracesIcon aria-hidden className="size-3" />
-        {label}
+    <div className="grid gap-2 rounded-lg border bg-background p-3 text-xs dark:bg-input/24">
+      <div className="text-muted-foreground">{label}</div>
+      <div className="break-words whitespace-pre-wrap text-foreground">
+        <AgentText text={children} />
       </div>
-      <pre className="max-h-80 overflow-auto break-words whitespace-pre-wrap text-foreground">{children}</pre>
     </div>
   );
 }
@@ -167,7 +165,7 @@ function Tool({ entry, item }: { entry: Entry; item: Of<"tool"> }) {
   const failed = item.status === "failed";
   const running = item.status === "running";
   const ms = entry.ms ?? (running && now !== null ? Math.max(now - Date.parse(item.at), 0) : 0);
-  const args = firstLine(item.toolKind === "execute" ? commandOf(item.input) : item.input);
+  const args = firstLine(inputSummary(item.toolKind, item.input));
   const result = firstLine(item.output);
   const added = item.diffs.reduce((n, d) => n + d.added, 0);
   const removed = item.diffs.reduce((n, d) => n + d.removed, 0);
@@ -244,7 +242,7 @@ function Turn({ entry, item }: { entry: Entry; item: Of<"turn"> }) {
       }
       return (
         <Expandable entry={entry} icon={CircleDashedIcon} iconClass="text-muted-foreground" head={<span className="block pt-px text-muted-foreground">Turn {item.n} requested</span>}>
-          <Box label="prompt">{mark.prompt}</Box>
+          <Box label="Prompt">{mark.prompt}</Box>
         </Expandable>
       );
     case "started":
@@ -252,7 +250,7 @@ function Turn({ entry, item }: { entry: Entry; item: Of<"turn"> }) {
         <Line entry={entry} icon={PlayIcon}>
           <span className="text-muted-foreground">
             Turn {item.n} started in sandbox <span className="font-mono text-[11px]">{mark.sandboxId}</span>
-            {mark.credential ? <span data-credential={mark.credential}> on {CREDENTIAL_TEXT[mark.credential].toLowerCase()}</span> : null}
+            {mark.credential ? <span data-credential={mark.credential}>, {CREDENTIAL_USE[mark.credential]}</span> : null}
           </span>
         </Line>
       );
@@ -326,12 +324,8 @@ function Screenshots({ evidence, job }: { evidence: PrEvidence; job: string }) {
   );
 }
 
-/** A detail the factory wrote in lowercase, as a sentence: a capital first letter, a full stop, and commit hashes cut to seven characters. */
-export function sentenceOf(detail: string): string {
-  const text = shortShas(detail.trim());
-  if (text === "") return text;
-  return `${text[0]!.toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
-}
+/** A failed PR's line, worded as its question words it, so the row and the question read the same. */
+export const prFailureLine = (reason: Of<"pr_failed">["reason"], detail: string): string => (detail.trim() ? `${PR_FAILURE_TEXT[reason]} (${shortShas(detail.trim())}).` : `${PR_FAILURE_TEXT[reason]}.`);
 
 const CONTROL_TEXT = { steer: "sent a message", interrupt: "interrupted the turn", stop: "stopped the job" } as const;
 
@@ -387,7 +381,11 @@ function Control({ entry, item, job }: { entry: Entry; item: Of<"control">; job:
   return (
     <Line entry={entry} icon={control.kind === "stop" ? SquareIcon : control.kind === "interrupt" ? CircleDotIcon : MessageSquareIcon} tone="muted">
       <span className="text-muted-foreground">{who}</span>
-      {control.text ? <p className="break-words whitespace-pre-wrap text-foreground">{control.text}</p> : null}
+      {control.text ? (
+        <div className="break-words whitespace-pre-wrap text-foreground">
+          <AgentText text={control.text} />
+        </div>
+      ) : null}
       <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1" aria-label="Control state">
         {phases.map((phase, i) => (
           <li key={phase} className={cn("flex items-center gap-1.5", i <= reached ? "text-foreground" : "text-faint-foreground")} aria-current={i === reached ? "step" : undefined}>
@@ -428,7 +426,10 @@ function DriverChange({ entry, item }: { entry: Entry; item: Of<"driver"> }) {
   );
 }
 
-const CAUSE_TEXT: Record<string, string> = { report: "reported by the agent", turn_failed: "the turn failed", pr_result: "set by the PR result", retry: "a new attempt" };
+/** How a turn's start names the model key it billed, in words, not as the header's short label. */
+const CREDENTIAL_USE: Record<CredentialSource, string> = { subscription: "using a Claude subscription", api_key: "using your API key", proxy: "using the factory's model key" };
+
+const CAUSE_TEXT: Record<string, string> = { report: "reported by the agent", turn_failed: "the turn failed", pr_result: "after the PR step", retry: "a new attempt", stop: FAILURE_TEXT.stop };
 
 function AttemptDivider({ item }: { item: Of<"attempt"> }) {
   const ended = item.failure === "turn_failed" && item.outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(item.outcome, null)}` : FAILURE_TEXT[item.failure];
@@ -472,7 +473,7 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
       );
     case "stage":
       return (
-        <Line entry={entry} icon={ArrowRightIcon} tone={item.to === "failed" ? "destructive" : "muted"}>
+        <Line entry={entry} icon={ArrowRightIcon} tone={item.to === "failed" && item.cause !== "stop" ? "destructive" : "muted"}>
           <span className="flex flex-wrap items-center gap-2">
             <StageBadge stage={item.to} />
             <span className="text-muted-foreground">{CAUSE_TEXT[item.cause] ?? item.cause}</span>
@@ -548,7 +549,7 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
             </span>
           }
         >
-          {item.request?.body ? <Box label="body">{item.request.body}</Box> : <p className="text-xs text-muted-foreground">The request has no body.</p>}
+          {item.request?.body ? <Box label="Body">{item.request.body}</Box> : <p className="text-xs text-muted-foreground">The request has no body.</p>}
         </Expandable>
       );
     case "pr_opened":
@@ -566,9 +567,7 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
     case "pr_failed":
       return (
         <Line entry={entry} icon={GitPullRequestIcon} tone="warning">
-          <span className="[overflow-wrap:anywhere]">
-            {PR_FAILURE_TEXT[item.reason]}. {sentenceOf(item.detail)}
-          </span>
+          <span className="[overflow-wrap:anywhere]">{prFailureLine(item.reason, item.detail)}</span>
           <span className="text-muted-foreground">{PR_FAILURE_HINTS[item.reason]}</span>
         </Line>
       );
@@ -606,7 +605,9 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
             <span className="text-muted-foreground">
               <Who actor={item.by} className="text-muted-foreground" /> answered:{" "}
             </span>
-            <span className="whitespace-pre-wrap">{item.text}</span>
+            <span className="whitespace-pre-wrap">
+              <AgentText text={item.text} />
+            </span>
           </span>
         </Line>
       );

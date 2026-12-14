@@ -2,8 +2,8 @@
 
 import { HARNESS_FROM_TEXT, harnessLabel, harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, modelLabel, parseCursor, totalTokens } from "@factory/core";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, useSpring, useTransform } from "motion/react";
-import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, FileDiffIcon, GitPullRequestIcon, HandIcon, MinusIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState, useTransition } from "react";
+import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, FileDiffIcon, GitPullRequestIcon, HandIcon, MinusIcon, SquareIcon, XIcon } from "lucide-react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { STAGE_META } from "@/components/board/stage-meta";
 import { useMe } from "@/components/me";
@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, formatDuration, formatUsd, modelSpendText, STATE_TEXT, turnEndText } from "../../../live/format";
+import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatUsd, modelSpendText, STATE_TEXT, turnEndText } from "../../../live/format";
 import { actsOf, driverOfView, idleAfterInterrupt, jobComputeSeconds, jobModel, type JobView, latestTurn, stopOf } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
 import { useNow } from "../../../live/use-now";
@@ -23,7 +23,8 @@ import type { JobTab } from "../job-tab";
 import { NextAction } from "../next-action";
 import { ActivityRow } from "./activity";
 import { AgentText } from "./agent-text";
-import { type Entry, entriesOf, type MarkTone, type PlanStep, planOf, type StepStatus, type Trace, traceOf } from "./model";
+import type { MarkKind } from "../../../live/attempt-trace";
+import { type Entry, entriesOf, type Halt, type PathStage, type PlanStep, planOf, settledStep, STARTING, type StepStatus, type Trace, traceOf } from "./model";
 import { WorkingOutLoud } from "./working-out-loud";
 
 const easeOut = [0.23, 1, 0.32, 1] as const;
@@ -94,6 +95,14 @@ function StepNode({ status, live }: { status: StepStatus; live: boolean }) {
             {reduce ? null : <motion.span animate={{ scale: [1, 1.8], opacity: [0.5, 0] }} className="absolute inset-0 rounded-full bg-primary" transition={{ duration: 1.4, repeat: Infinity, ease: "easeOut" }} />}
             <HandIcon className="relative size-3" strokeWidth={2.5} />
           </motion.span>
+        ) : status === "revisit" ? (
+          <motion.span animate={nodeShown} className={cn(solid, "bg-success/16 text-success-foreground")} exit={nodeIn} initial={nodeIn} key="revisit" transition={enter}>
+            <CheckIcon className="size-3" strokeWidth={3} />
+          </motion.span>
+        ) : status === "stopped" ? (
+          <motion.span animate={nodeShown} className={cn(solid, "bg-muted text-foreground")} exit={nodeIn} initial={nodeIn} key="stop" transition={enter}>
+            <SquareIcon className="size-2.5" fill="currentColor" strokeWidth={0} />
+          </motion.span>
         ) : status === "skipped" ? (
           <motion.span animate={nodeShown} className={cn(solid, "bg-muted text-muted-foreground")} exit={nodeIn} initial={nodeIn} key="skip" transition={enter}>
             <MinusIcon className="size-3" strokeWidth={3} />
@@ -110,7 +119,10 @@ function StepNode({ status, live }: { status: StepStatus; live: boolean }) {
   );
 }
 
-const STEP_TEXT: Record<StepStatus, string> = { done: "done", skipped: "skipped", running: "current", waiting: "needs you", failed: "failed", pending: "upcoming" };
+const STEP_TEXT: Record<StepStatus, string> = { done: "done", skipped: "skipped", running: "current", waiting: "needs you", stopped: "stopped", failed: "failed", revisit: "done earlier", pending: "upcoming" };
+
+/** Queued reads as Starting once a turn worked there, before the agent's first stage report. */
+const stepLabel = (step: PlanStep) => (step.stage === "queued" && step.ms > 0 ? STARTING : STAGE_META[step.stage].label);
 
 function stepDetail(step: PlanStep, live: boolean): string {
   const calls = step.tools > 0 ? `${step.tools} tool call${step.tools > 1 ? "s" : ""} · ${formatDuration(step.ms)}` : step.ms > 0 ? formatDuration(step.ms) : null;
@@ -119,23 +131,26 @@ function stepDetail(step: PlanStep, live: boolean): string {
       return step.calling ? `Calling ${step.calling}` : live ? "Thinking…" : (calls ?? "In progress");
     case "waiting":
       return "Needs you";
+    case "stopped":
+      return calls ? `Stopped · ${calls}` : "Stopped";
     case "failed":
       return calls ? `Failed · ${calls}` : "Failed";
     case "done":
       return calls ?? "Done";
+    case "revisit":
+      return calls ? `Done earlier · ${calls}` : "Done earlier";
     case "skipped":
       return "Skipped";
     case "pending":
-      return calls ?? "Upcoming";
+      return "Upcoming";
   }
 }
 
 function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; footer: ReactNode }) {
   const [planOpen, setPlanOpen] = useState(false);
-  const doneCount = steps.filter((s) => s.status === "done").length;
-  const counted = steps.filter((s) => s.status !== "skipped").length;
-  const settled = (s: PlanStep) => s.status === "done" || s.status === "skipped" || s.status === "pending";
-  const current = steps.findIndex((s) => !settled(s));
+  const doneCount = steps.filter(settledStep).length;
+  const notCurrent = (s: PlanStep) => settledStep(s) || s.status === "pending";
+  const current = steps.findIndex((s) => !notCurrent(s));
   const activeStep = current >= 0 ? current : Math.max(steps.findLastIndex((s) => s.status === "done"), 0);
   return (
     <>
@@ -143,11 +158,11 @@ function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; foote
         <div className="mb-2 flex items-baseline justify-between">
           <h2 className="font-medium">Plan</h2>
           <span className="text-xs text-muted-foreground tabular-nums">
-            {doneCount} of {counted}
+            {doneCount} of {steps.length}
           </span>
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-muted">
-          <motion.div animate={{ scaleX: doneCount / counted }} className="h-full origin-left rounded-full bg-success" initial={false} transition={spring} />
+          <motion.div animate={{ scaleX: doneCount / steps.length }} className="h-full origin-left rounded-full bg-success" initial={false} transition={spring} />
         </div>
       </div>
       <ol aria-label="Stages" className="flex flex-col">
@@ -156,7 +171,7 @@ function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; foote
           const collapsed = !planOpen && i !== activeStep;
           return (
             <li
-              aria-current={settled(s) ? undefined : "step"}
+              aria-current={notCurrent(s) ? undefined : "step"}
               data-state={s.status}
               className={cn("relative gap-3 pb-4 last:pb-0 @3xl:flex", collapsed ? "hidden" : "flex", !planOpen && "@max-3xl:pb-0")}
               key={s.stage}
@@ -169,8 +184,8 @@ function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; foote
               <StepNode status={s.status} live={live} />
               <div className="min-w-0 flex-1">
                 <div className={cn("font-medium transition-colors", (s.status === "pending" || s.status === "skipped") && "text-muted-foreground", s.status === "failed" && "text-destructive-foreground", s.status === "waiting" && "text-primary-text")}>
-                  {STAGE_META[s.stage].label}
-                  <span className="sr-only">, {STEP_TEXT[s.status]}</span>
+                  <span aria-hidden>{stepLabel(s)}</span>
+                  <span className="sr-only">{`${stepLabel(s)}, ${STEP_TEXT[s.status]}`}</span>
                 </div>
                 <div className="truncate text-xs text-muted-foreground tabular-nums">{stepDetail(s, live)}</div>
               </div>
@@ -197,7 +212,7 @@ function Stats({ view, computeSeconds }: { view: JobView; computeSeconds: number
   const tokens = model.tokens ? totalTokens(model.tokens) : null;
   // The header's Spend reads the same model spend with the same empty rule, so the two never disagree.
   const cost = modelSpendText(model, computeSeconds > 0 ? formatUsd(0) : undefined);
-  const toolCalls = view.items.filter((item) => item.kind === "tool").length;
+  const toolCalls = Object.values(view.trace.tools).reduce((n, calls) => n + calls, 0);
   const harness = harnessLine(view.harness);
   return (
     <dl className="grid grid-cols-3 gap-x-3 gap-y-1.5 border-t pt-3 text-xs @3xl:mt-auto @3xl:grid-cols-1">
@@ -218,25 +233,36 @@ function Stats({ view, computeSeconds }: { view: JobView; computeSeconds: number
   );
 }
 
-const MARK: Record<MarkTone, string> = { primary: "bg-primary", success: "bg-success", destructive: "bg-destructive", muted: "bg-muted-foreground/56" };
+/** One look per kind of mark: the legend names each once, so no two share a look. */
+const MARK: Record<MarkKind, { label: string; dot: string }> = {
+  question: { label: "Question", dot: "bg-primary" },
+  people: { label: "People", dot: "bg-foreground/72" },
+  report: { label: "Stage report", dot: "bg-muted-foreground/48" },
+  pr_opened: { label: "PR opened", dot: "bg-stage-pr" },
+  no_pr: { label: "No PR", dot: "bg-warning" },
+  turn_ended: { label: "Turn ended", dot: "border border-muted-foreground bg-background" },
+  failed: { label: "Failed", dot: "bg-destructive" },
+  merged: { label: "Merged", dot: "bg-success" },
+};
 
-/** What the strip's colours and dots stand for: the stages its bars show and the kinds of marks on it, each once. */
+const barLabel = (stage: PathStage) => (stage === "queued" ? STARTING : STAGE_META[stage].label);
+
+/** What the strip's colours and dots stand for: the stages its bars show and the kinds of marks on it, each once. It keeps one row, so it never pushes the page down. */
 function TraceLegend({ trace }: { trace: Trace }) {
   const stages = [...new Set(trace.bars.map((bar) => bar.stage))];
-  const marks = [...new Map(trace.marks.map((mark) => [mark.label, mark.tone])).entries()];
-  if (stages.length === 0 && marks.length === 0) return null;
+  const kinds = [...new Set(trace.marks.map((mark) => mark.kind))];
   return (
-    <ul aria-label="Legend" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+    <ul aria-label="Legend" className="flex h-4 items-center gap-x-3 overflow-hidden text-[11px] whitespace-nowrap text-muted-foreground mask-r-from-90% @md:mask-none">
       {stages.map((stage) => (
-        <li key={stage} className="flex items-center gap-1.5">
+        <li key={stage} className="flex shrink-0 items-center gap-1.5">
           <span aria-hidden className={cn("h-2 w-3 rounded-[2px]", STAGE_META[stage].dot)} />
-          {STAGE_META[stage].label}
+          {barLabel(stage)}
         </li>
       ))}
-      {marks.map(([label, tone]) => (
-        <li key={label} className="flex items-center gap-1.5">
-          <span aria-hidden className={cn("size-1.5 rounded-full", MARK[tone])} />
-          {label}
+      {kinds.map((kind) => (
+        <li key={kind} className="flex shrink-0 items-center gap-1.5">
+          <span aria-hidden className={cn("size-1.5 rounded-full", MARK[kind].dot)} />
+          {MARK[kind].label}
         </li>
       ))}
     </ul>
@@ -244,13 +270,13 @@ function TraceLegend({ trace }: { trace: Trace }) {
 }
 
 /** devl's trace strip as the attempt's turns: each turn's stretch at a stage in that stage's color, idle stretches shrunk to a gap, and what people and the factory did as dots. */
-function TraceStrip({ trace }: { trace: Trace }) {
-  const summary = trace.turns === 0 ? "No turns yet" : `${trace.turns} ${trace.turns === 1 ? "turn" : "turns"} · ${formatDuration(trace.ms)}`;
+function TraceStrip({ trace, starting }: { trace: Trace; starting: boolean }) {
+  const summary = trace.turns === 0 || (trace.turns === 1 && starting) ? "No turns yet" : `${trace.turns} ${trace.turns === 1 ? "turn" : "turns"} · ${formatDuration(trace.ms)}`;
   return (
     <div className="flex flex-col gap-1.5 border-b px-4 py-2.5">
       <div className="flex items-center gap-3">
-        <span className="hidden w-14 shrink-0 text-xs font-medium text-muted-foreground @md:block">Timeline</span>
-        <div role="img" aria-label={`Timeline of this attempt: ${summary}`} className="relative h-5 min-w-0 flex-1">
+        <span className="hidden w-14 shrink-0 text-xs font-medium text-muted-foreground @md:block">Trace</span>
+        <div role="img" aria-label={`Trace of this attempt: ${summary}`} className="relative h-5 min-w-0 flex-1">
           <div className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-border" />
           {trace.turns > 0 ? <div className="absolute inset-y-0 left-0 rounded-sm bg-foreground/[0.04] dark:bg-foreground/[0.06]" style={{ width: `${(trace.head ?? 1) * 100}%` }} /> : null}
           {trace.bars.map((bar) => (
@@ -260,18 +286,18 @@ function TraceStrip({ trace }: { trace: Trace }) {
               initial={{ opacity: 0, scaleY: 0.4 }}
               key={bar.key}
               style={{ left: `calc(${bar.from * 100}% + 1px)`, width: `max(3px, calc(${(bar.to - bar.from) * 100}% - 2px))` }}
-              title={`Turn ${bar.turn} · ${STAGE_META[bar.stage].label} · ${formatDuration(bar.ms)}`}
+              title={`Turn ${bar.turn} · ${barLabel(bar.stage)} · ${formatDuration(bar.ms)}`}
               transition={enter}
             />
           ))}
           {trace.marks.map((mark) => (
-            <span className={cn("absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background", MARK[mark.tone])} key={mark.key} style={{ left: `${mark.at * 100}%` }} title={mark.label} />
+            <span className={cn("absolute top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-background", MARK[mark.kind].dot)} key={mark.key} style={{ left: `${mark.at * 100}%` }} title={mark.title} />
           ))}
           {trace.head !== null ? <span aria-hidden className="pointer-events-none absolute inset-y-0 w-px bg-foreground/48" style={{ left: `${trace.head * 100}%` }} /> : null}
         </div>
         <span className="shrink-0 text-right font-mono text-[11px] whitespace-nowrap text-muted-foreground tabular-nums">{summary}</span>
       </div>
-      <div className="@md:ps-[4.25rem]">
+      <div className="@md:ps-[4.25rem] [@media(max-height:32rem)]:hidden">
         <TraceLegend trace={trace} />
       </div>
     </div>
@@ -281,14 +307,15 @@ function TraceStrip({ trace }: { trace: Trace }) {
 const STATUS_TEXT: Record<FeedStatus, string> = { connecting: "Connecting", live: "Live", reconnecting: "Reconnecting", signed_out: "Signed out" };
 
 /**
- * Empty and visually hidden while live: the footer already says Live, and on a settled job a second Live reads as
- * running. The live region stays mounted, so a later drop to Reconnecting is announced as a change.
+ * Visually hidden while live or first connecting: the footer already says Live, a settled job's second Live reads as
+ * running, and the first second's Connecting would only push the header down and back. The live region stays mounted,
+ * so a later drop to Reconnecting is announced as a change.
  */
 function Connection({ status }: { status: FeedStatus }) {
-  const live = status === "live";
+  const live = status === "live" || status === "connecting";
   return (
     <span className={cn("flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground", live && "sr-only")} aria-live="polite" data-feed-status={status}>
-      {live ? null : (
+      {status === "live" ? null : (
         <>
           <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/40" />
           {STATUS_TEXT[status]}
@@ -298,11 +325,20 @@ function Connection({ status }: { status: FeedStatus }) {
   );
 }
 
+/** Why the job stands still at its stage: the Plan's current step and the header's pill read the same halt. */
+function haltOf(view: JobView): Halt {
+  if (view.stage === "waiting" || idleAfterInterrupt(view)) return "waiting";
+  if (view.stage === "failed") return view.failedBy === "stop" ? "stopped" : "failed";
+  return null;
+}
+
 function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
   const turn = latestTurn(view);
   if (turn && !isTerminalTurn(turn.state) && stopOf(view) === null) return { label: `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`, tone: "info", live: true };
-  if (view.stage === "waiting" || idleAfterInterrupt(view, turn)) return { label: STAGE_META.waiting.label, tone: "primary", live: true };
-  if (view.stage === "failed") return { label: "Failed", tone: "destructive", live: false };
+  const halt = haltOf(view);
+  if (halt === "waiting") return { label: STAGE_META.waiting.label, tone: "primary", live: true };
+  if (halt === "stopped") return { label: FAILURE_TEXT.stop, tone: "muted", live: false };
+  if (halt === "failed") return { label: "Failed", tone: "destructive", live: false };
   if (view.stage === "merged") return { label: "Merged", tone: "success", live: false };
   return { label: STAGE_META[view.stage].label, tone: "muted", live: false };
 }
@@ -312,8 +348,8 @@ function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
 function liveSinceOf(view: JobView): number | null {
   const turn = latestTurn(view);
   if (!turn || isTerminalTurn(turn.state)) return null;
-  const requested = view.items.findLast((item) => item.kind === "turn" && item.turn === turn.id && item.mark.phase === "requested");
-  return requested ? Date.parse(requested.at) : null;
+  const requested = view.trace.turns.findLast((t) => t.turn === turn.id);
+  return requested ? Date.parse(requested.start) : null;
 }
 
 /** devl's run replay top bar as the job's header: the title and repository, a meta line, the status pill with the running turn's clock, and the job's own Take over and Stop. It sits above the tab bar, which stays one mounted instance across tabs. */
@@ -328,18 +364,39 @@ export function ReplayHeader({ job, view, status, readAt, titled = true }: { job
 /**
  * A meta line that wraps. Each item draws its separator in the padding before it, and the line starts that far left of
  * its clipping box, so a wrapped line never begins with a separator. A visually hidden item, such as the live
- * connection status while Live, takes no separator.
+ * connection status while Live, takes no separator. The separators have empty alt text, so a screen reader skips them.
  */
 const META =
-  "-ms-3 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·']";
+  "-ms-3 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·'_/_'']";
+
+/**
+ * The header's one error: the latest failed header action, floating under the header's actions so the header keeps
+ * its shape. A new failure replaces it.
+ */
+function HeaderError({ message, onDismiss }: { message: string | null; onDismiss: () => void }) {
+  return (
+    <div aria-live="polite" className="pointer-events-none absolute end-4 top-full z-20 mt-1.5 flex max-w-[min(22rem,calc(100%-2rem))] justify-end">
+      {message ? (
+        <p role="alert" className="pointer-events-auto flex items-start gap-2 rounded-lg border border-destructive/24 bg-popover px-3 py-2 text-xs text-destructive-foreground shadow-md/5">
+          <span className="min-w-0 text-pretty">{message}</span>
+          <button type="button" onClick={onDismiss} aria-label="Dismiss" className="-me-1 -mt-0.5 cursor-pointer rounded-sm p-0.5 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <XIcon aria-hidden className="size-3.5" />
+          </button>
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function Header({ job, view, status, now, liveSince, titled }: { job: string; view: JobView; status: FeedStatus; now: number; liveSince: number | null; titled: boolean }) {
   const turn = latestTurn(view);
   const total = jobModel(view);
   const can = jobActions(actsOf(view), useMe());
   const state = statusOf(view);
+  const [error, setError] = useState<string | null>(null);
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
+    <header className="relative flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
+      <HeaderError message={error} onDismiss={() => setError(null)} />
       {titled ? (
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border bg-card text-foreground shadow-xs/5">
           <BotIcon aria-hidden className="size-4" />
@@ -381,8 +438,9 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
           </p>
         </div>
       </div>
-      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
-        <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border bg-card ps-2 pe-2.5 text-xs font-medium whitespace-nowrap">
+      <div className="flex w-full flex-col items-start gap-2 @2xl:ms-auto @2xl:w-auto @2xl:flex-row @2xl:items-center">
+        <div className="flex items-center gap-2">
+        <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full ps-1.5 pe-2.5 text-xs font-medium whitespace-nowrap", PILL[state.tone])}>
           <LiveDot live={state.live} tone={state.tone} />
           <AnimatePresence initial={false} mode="wait">
             <motion.span animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} initial={{ opacity: 0, y: 6 }} key={state.label} transition={enter}>
@@ -390,10 +448,11 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
             </motion.span>
           </AnimatePresence>
         </span>
-        {liveSince !== null ? <time className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{formatDuration(now - liveSince)}</time> : null}
+        <time aria-hidden={liveSince === null} className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{liveSince !== null ? formatDuration(now - liveSince) : null}</time>
         {view.checks ? <ChecksPill checks={view.checks} className="hidden @2xl:flex" /> : null}
+        </div>
         <div className="flex items-start gap-2 empty:hidden">
-          {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
+          {driverOfView(view) === null ? <DriverBar job={job} view={view} onError={setError} /> : null}
           {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
         </div>
       </div>
@@ -401,7 +460,16 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
   );
 }
 
-type PrBadge = { label: string; variant: "info" | "success" | "secondary" | "error" | "warning" };
+/** A tint, no border: the pill states, it does not invite a click. */
+const PILL: Record<Tone, string> = {
+  destructive: "bg-destructive/8 text-destructive-foreground",
+  info: "bg-info/8",
+  primary: "bg-primary/8 text-primary-text",
+  success: "bg-success/8 text-success-foreground",
+  muted: "bg-muted",
+};
+
+type PrBadge = { label: string; variant: "info" | "success" | "secondary" | "outline" | "warning" };
 
 /**
  * The PR's state, read from the attempt's newest PR request and that request's own turn, both folded over every row,
@@ -412,11 +480,43 @@ export function prBadgeOf(view: JobView): PrBadge {
   if (view.merge.prState === "closed") return { label: "Closed", variant: "secondary" };
   if (view.pr) return { label: "Open", variant: "info" };
   const request = view.prRequest;
-  if (!request) return { label: "No PR yet", variant: "secondary" };
+  if (!request) return { label: "Not requested", variant: "secondary" };
   const pr = view.turns.find((t) => t.id === request.turn)?.pr;
-  if (pr?.result?.kind === "failed") return { label: "Not opened", variant: "error" };
-  if (pr && pr.dispatches > pr.failures) return { label: "Opening", variant: "warning" };
+  if (pr?.result?.kind === "failed") return { label: "No PR", variant: "warning" };
+  if (pr && pr.dispatches > pr.failures) return { label: "Opening", variant: "outline" };
   return { label: "Requested", variant: "secondary" };
+}
+
+/**
+ * A long message keeps to its first lines behind a fade, with Show all to read the rest in place: no scroll box inside
+ * the scrolling page, which a keyboard could not always reach.
+ */
+function Clamped({ children, narrow }: { children: ReactNode; narrow: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(false);
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const measure = () => setOver(el.scrollHeight > el.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    if (el.firstElementChild) observer.observe(el.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <>
+      <div ref={box} className={cn("overflow-hidden", !open && narrow, !open && over && "mask-b-from-60%")}>
+        <div>{children}</div>
+      </div>
+      {over || open ? (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="mt-1 cursor-pointer rounded-sm text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          {open ? "Show less" : "Show all"}
+        </button>
+      ) : null}
+    </>
+  );
 }
 
 /** devl's output card as what the job has produced: its PR and the agent's latest message. Below the widest layout the message keeps to a few lines. */
@@ -456,9 +556,11 @@ function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab:
       </div>
       <div className="p-4 @max-6xl:p-3">
         <h3 className="mb-2 text-xs font-medium text-muted-foreground">Latest from the agent</h3>
-        <div className="max-h-72 min-h-16 overflow-y-auto rounded-xl border p-3 text-sm/6 break-words whitespace-pre-wrap @max-6xl:max-h-32 @max-6xl:min-h-0">
+        <div className="min-h-16 rounded-xl border p-3 text-sm/6 break-words whitespace-pre-wrap @max-6xl:min-h-0">
           {text ? (
-            <AgentText text={text} />
+            <Clamped narrow="max-h-[12lh] @max-6xl:max-h-[5lh]">
+              <AgentText text={text} />
+            </Clamped>
           ) : (
             <span className="flex items-center gap-2 text-xs text-muted-foreground">
               {live ? <span aria-hidden className="size-1.5 animate-pulse rounded-full bg-info motion-reduce:animate-none" /> : null}
@@ -510,11 +612,18 @@ function workingText(view: JobView, status: FeedStatus): string | null {
 
 const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
 
+/** A group's stage, Starting for a first turn's work before its stage report, and the turn when a later one opens the group. */
+function groupLabel({ stage, item }: Entry): string {
+  const turn = item.kind === "turn" && item.mark.phase === "requested" ? item.n : null;
+  if (stage === "queued" && turn !== null) return STARTING;
+  return turn !== null && turn > 1 ? `${STAGE_META[stage].label} · Turn ${turn}` : STAGE_META[stage].label;
+}
+
 function GroupHead({ entry, first }: { entry: Entry; first: boolean }) {
   return (
     <div className={cn("flex items-center gap-2 px-2 pb-1 text-xs text-muted-foreground", first ? "pt-0" : "pt-4")}>
       <span aria-hidden className={cn("size-2 rounded-full", STAGE_META[entry.stage].dot)} />
-      <span className="truncate font-medium">{STAGE_META[entry.stage].label}</span>
+      <span className="truncate font-medium">{groupLabel(entry)}</span>
     </div>
   );
 }
@@ -538,19 +647,21 @@ export interface RunReplayProps {
  */
 export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab, readAt, details }: RunReplayProps) {
   const now = Math.max(useNow() ?? readAt, ...view.items.slice(-1).map((item) => Date.parse(item.at)));
-  const entries = useMemo(() => entriesOf(view.items, now, view.windowStage), [view.items, now, view.windowStage]);
-  const steps = useMemo(() => planOf(view.stage, view.path, entries, now), [view.stage, view.path, entries, now]);
-  const trace = useMemo(() => traceOf(entries, now), [entries, now]);
+  const entries = useMemo(() => entriesOf(view.items, now, view.windowStage, view.trace.stretches), [view.items, now, view.windowStage, view.trace.stretches]);
+  const halt = haltOf(view);
+  const steps = useMemo(() => planOf(view.stage === "merged", halt, view.path, view.trace, now), [view.stage, halt, view.path, view.trace, now]);
+  const trace = useMemo(() => traceOf(view.trace, now), [view.trace, now]);
   const working = workingText(view, status);
   const liveSince = liveSinceOf(view);
+  const activityHeading = useId();
   const computeSeconds = jobComputeSeconds(view, now);
-  const current = steps.find((s) => s.status === "running" || s.status === "waiting" || s.status === "failed");
-  const calling = view.items.findLast((item) => item.kind === "tool" && item.status === "running");
-  const step = current ? `${STAGE_META[current.stage].label}${current.calling ? ` · ${current.calling}` : ""}` : calling?.kind === "tool" ? calling.title : null;
+  const current = steps.find((s) => s.status === "running" || s.status === "waiting" || s.status === "stopped" || s.status === "failed");
+  const calling = view.trace.calling.at(-1)?.title ?? null;
+  const step = current ? `${stepLabel(current)}${current.calling ? ` · ${current.calling}` : ""}` : calling;
   return (
     <MotionConfig reducedMotion="user">
       <div className="@container relative isolate flex w-full flex-col bg-background text-sm text-foreground">
-        <TraceStrip trace={trace} />
+        <TraceStrip trace={trace} starting={latestTurn(view)?.started === false} />
         <div className="grid grid-cols-[minmax(0,1fr)] [grid-template-areas:'output'_'rail'_'activity'] @3xl:grid-cols-[17.5rem_minmax(0,1fr)] @3xl:grid-rows-[auto_1fr] @3xl:[grid-template-areas:'rail_output'_'rail_activity'] @6xl:grid-cols-[17.5rem_minmax(0,1fr)_minmax(0,26rem)] @6xl:grid-rows-1 @6xl:[grid-template-areas:'rail_activity_output']">
           <aside aria-label="Plan" className="border-b [grid-area:rail] @3xl:border-e @3xl:border-b-0">
             <div className="flex flex-col gap-4 p-4 @3xl:sticky @3xl:top-11 @3xl:h-full @3xl:max-h-[calc(100svh-5.25rem)] @3xl:overflow-y-auto">
@@ -565,10 +676,12 @@ export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab,
               {details}
             </div>
           </section>
-          <section aria-label="Run activity" className="flex min-w-0 flex-col p-4 [grid-area:activity]">
-            <h2 className="mb-2 font-medium">Activity</h2>
+          <section aria-labelledby={activityHeading} className="flex min-w-0 flex-col p-4 [grid-area:activity]">
+            <h2 id={activityHeading} className="mb-2 font-medium">
+              Activity
+            </h2>
             {view.hasOlder ? <ShowEarlier loadOlder={loadOlder} /> : null}
-            <ol className="flex flex-col" aria-label="Timeline" data-events={view.events}>
+            <ol className="flex flex-col" aria-label="Activity log" data-events={view.events}>
               {entries.map((entry, i) => (
                 <li key={entry.item.key} data-key={entry.item.key} className={arrivedLive(entry.item.key, lastInitialKey) ? "timeline-enter" : undefined}>
                   {entry.heads && entry.item.kind !== "attempt" ? <GroupHead entry={entry} first={i === 0} /> : null}

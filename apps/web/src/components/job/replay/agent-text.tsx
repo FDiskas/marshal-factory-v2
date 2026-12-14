@@ -60,5 +60,30 @@ export function commandOf(input: string): string {
   return input;
 }
 
+export interface InputField {
+  key: string;
+  value: string;
+}
+
+/** A tool's JSON object input as named fields, strings as written and anything nested as compact JSON. Any other input is null, and shows as it came. */
+export function inputFields(input: string): InputField[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(input);
+  } catch {
+    return null;
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+  const fields = Object.entries(parsed).map(([key, value]) => ({ key, value: typeof value === "string" ? value : JSON.stringify(value) }));
+  return fields.length > 0 ? fields : null;
+}
+
+/** A tool's input in one glance: a shell tool's command, an object's field values, or the input as it came. */
+export function inputSummary(toolKind: string, input: string): string {
+  if (toolKind === "execute") return commandOf(input);
+  const fields = inputFields(input);
+  return fields ? fields.map((f) => f.value).join(" · ") : input;
+}
+
 /** Text without the fence lines that wrap it, as harnesses print a command's output. */
 export const unfenced = (text: string) => text.replace(/^```[^\n]*\n/, "").replace(/\n?```\s*$/, "");

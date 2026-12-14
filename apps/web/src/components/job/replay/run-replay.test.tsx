@@ -65,15 +65,16 @@ const text = (html: string) =>
     .replace(/&gt;/g, ">")
     .replace(/&#x27;/g, "'")
     .replace(/\s+/g, " ");
-const timeline = (html: string) => html.slice(html.indexOf('aria-label="Timeline"'), html.indexOf("</ol>", html.indexOf('aria-label="Timeline"')));
+const timeline = (html: string) => html.slice(html.indexOf('aria-label="Activity log"'), html.indexOf("</ol>", html.indexOf('aria-label="Activity log"')));
+const outputOf = (html: string) => html.slice(html.indexOf('aria-label="Output"'), html.indexOf('aria-label="Activity log"'));
 const status = (html: string) => /<div role="status"[^>]*>(.*?)<\/div><\/section>/.exec(html)?.[1] ?? null;
 
 describe("the run replay", () => {
-  test("every timeline item is one row of the Timeline list, grouped under the stage it ran at", () => {
+  test("every timeline item is one row of the activity log, grouped under the stage it ran at", () => {
     const view = foldFeed(EMPTY_VIEW, finished());
     const rows = timeline(render(view));
     expect(rows.match(/<li /g)).toHaveLength(view.items.length);
-    expect(text(rows)).toMatch(/Queued .*Queued .*Turn 1 requested .*Implementing .*stage report .*Writing hello\.txt\. .*printf hi > hello\.txt/);
+    expect(text(rows)).toMatch(/Queued .*Queued .*Starting .*Turn 1 requested .*Implementing .*stage report .*Writing hello\.txt\. .*printf hi > hello\.txt/);
     expect(text(rows), "groups are named by stage, not numbered by their place on the path").not.toMatch(/\b4 Implementing/);
   });
 
@@ -91,7 +92,7 @@ describe("the run replay", () => {
   test("the plan marks the current stage and names the call the agent is in", () => {
     const html = render(foldFeed(EMPTY_VIEW, running()));
     const plan = text(html.slice(html.indexOf('aria-label="Stages"'), html.indexOf("</ol>", html.indexOf('aria-label="Stages"'))));
-    expect(plan).toMatch(/Queued , done .*Implementing , current Calling printf hi > hello\.txt .*Merged , upcoming Upcoming/);
+    expect(plan).toMatch(/Starting, done .*Implementing, current Calling printf hi > hello\.txt .*Merged, upcoming Upcoming/);
   });
 
   test("the live region holds the working header only while the feed is live and the turn runs", () => {
@@ -102,10 +103,9 @@ describe("the run replay", () => {
 
   test("the output leads with the next action, then the PR card and the agent's latest message", () => {
     const html = render(foldFeed(EMPTY_VIEW, finished()));
-    const output = html.slice(html.indexOf('aria-label="Output"'), html.indexOf('aria-label="Run activity"'));
-    expect(text(output)).toMatch(/PR .*No PR yet .*Latest from the agent .*I created hello\.txt\./);
+    expect(text(outputOf(html))).toMatch(/PR .*Not requested .*Latest from the agent .*I created hello\.txt\./);
     const live = render(foldFeed(EMPTY_VIEW, running()));
-    const liveOutput = live.slice(live.indexOf('aria-label="Output"'), live.indexOf("No PR yet", live.indexOf('aria-label="Output"')));
+    const liveOutput = live.slice(live.indexOf('aria-label="Output"'), live.indexOf("Not requested", live.indexOf('aria-label="Output"')));
     expect(liveOutput).toContain('aria-label="Controls"');
   });
 
@@ -123,11 +123,11 @@ describe("the run replay", () => {
     expect(pill).not.toContain("Queued");
   });
 
-  test("the plan counts the stages the attempt went through and marks the ones it passed over as skipped", () => {
+  test("the plan counts out of every step, the passed-over ones settled as skipped, so its total never changes", () => {
     const html = render(foldFeed(EMPTY_VIEW, running()));
     const plan = text(html.slice(html.indexOf('aria-label="Plan"'), html.indexOf("</ol>", html.indexOf('aria-label="Stages"'))));
-    expect(plan).toMatch(/1 of 5/);
-    expect(plan).toMatch(/Triage , skipped Skipped .*Investigating , skipped Skipped/);
+    expect(plan).toMatch(/3 of 7/);
+    expect(plan).toMatch(/Triage, skipped Skipped .*Investigating, skipped Skipped/);
   });
 
   test("a later turn that asked for no PR yet leaves the PR as the last request left it", () => {
@@ -137,14 +137,32 @@ describe("the run replay", () => {
       at({ type: "pr.failed", payload: { turn_id: TURN, reason: "scratch_workspace", detail: "the base exists only in the sandbox" } }),
       turn2({ type: "turn.requested", payload: { turn_id: TURN_2, n: 2, kind: "answer", prompt: "Yes", model: null } }),
     ]);
-    expect(prBadgeOf(view).label).toBe("Not opened");
+    expect(prBadgeOf(view).label).toBe("No PR");
   });
 
   test("the agent's latest message shows on every layout, and draws code spans as code", () => {
     const view = foldFeed(EMPTY_VIEW, [...running(), at({ type: "agent.message", payload: { message_id: "m1", part: 0, role: "assistant", text: "I wrote `hello.txt`." } })]);
     const html = render(view);
-    const output = html.slice(html.indexOf('aria-label="Output"'), html.indexOf('aria-label="Run activity"'));
+    const output = outputOf(html);
     expect(output).not.toMatch(/class="hidden @6xl:block"/);
     expect(output).toMatch(/<code[^>]*>hello\.txt<\/code>/);
+  });
+
+  test("a job a person stopped reads Stopped in the header and the Plan, never a red Failed", () => {
+    const view = foldFeed(EMPTY_VIEW, [
+      ...interrupted(),
+      at({ type: "job.stage_changed", payload: { from: "implementing", to: "failed", cause: "stop", move_id: "m:stop", at: new Date(T0).toISOString() } }, "job"),
+    ]);
+    const pill = text(header(view));
+    expect(pill).toContain("Stopped");
+    expect(pill).not.toMatch(/\bFailed\b/);
+    const html = render(view);
+    const plan = text(html.slice(html.indexOf('aria-label="Stages"'), html.indexOf("</ol>", html.indexOf('aria-label="Stages"'))));
+    expect(plan).toMatch(/Implementing, stopped/);
+    expect(text(html.slice(html.indexOf('aria-label="Legend"'), html.indexOf("</ul>", html.indexOf('aria-label="Legend"'))))).not.toContain("Failed");
+  });
+
+  test("the header holds a clock slot while no turn runs, so the pill and the actions keep their place", () => {
+    expect(header(foldFeed(EMPTY_VIEW, finished()))).toMatch(/<time aria-hidden="true" class="min-w-10/);
   });
 });

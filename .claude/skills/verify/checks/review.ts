@@ -32,7 +32,7 @@ try {
   await page.getByRole("button", { name: "Start job" }).click();
   await page.waitForURL(/\/jobs\/[^/]+$/);
   const job = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? "");
-  await page.getByRole("list", { name: "Timeline" }).getByText("Turn 1 started").waitFor({ timeout: 300_000 });
+  await page.getByRole("list", { name: "Activity log" }).getByText("Turn 1 started").waitFor({ timeout: 300_000 });
 
   const inSandbox = await until(async () => (await rows(`select workspace_path from attempts where job = '${job}' and workspace_path is not null`)) || null, "the attempt's workspace");
   const root = readFileSync(join(dashboard.evidence, "../../../env"), "utf8").match(/^FACTORY_LOCAL_SANDBOX_ROOT=(.+)$/m)?.[1] ?? "";

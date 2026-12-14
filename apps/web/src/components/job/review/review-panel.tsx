@@ -45,10 +45,12 @@ interface ReviewFormProps {
   close?: ReactNode;
   /** The summary box, which the popover focuses when it opens. */
   summaryRef?: RefObject<HTMLTextAreaElement | null>;
+  /** Go to the question, which the popover focuses instead while the question blocks Request changes. */
+  questionRef?: RefObject<HTMLButtonElement | null>;
 }
 
 /** The summary, the drafts and the two verdicts this job offers: Request changes, sent as one steer, and Merge. */
-export function ReviewForm({ job, drafts, gone, offer, onQuestion, onJump, onDelete, onSent, close, summaryRef }: ReviewFormProps) {
+export function ReviewForm({ job, drafts, gone, offer, onQuestion, onJump, onDelete, onSent, close, summaryRef, questionRef }: ReviewFormProps) {
   const [summary, setSummary] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const composed = composeReview(summary, drafts.filter((d) => !gone.has(d.id)));
@@ -76,6 +78,16 @@ export function ReviewForm({ job, drafts, gone, offer, onQuestion, onJump, onDel
           <h2 className="text-sm font-medium">Finish your review</h2>
           {close}
         </div>
+        {changes.kind === "question" ? (
+          <div className="flex flex-col items-start gap-2 rounded-lg border border-primary/24 bg-primary/5 px-3 py-2.5 text-xs text-pretty">
+            <p>{QUESTION_FIRST}</p>
+            {onQuestion ? (
+              <Button ref={questionRef} type="button" size="xs" variant="outline" className="press bg-background" onClick={onQuestion}>
+                Go to the question
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="action" value="message" />
         <input type="hidden" name="requestId" value={requestId} />
@@ -135,16 +147,7 @@ export function ReviewForm({ job, drafts, gone, offer, onQuestion, onJump, onDel
               )
             ) : changes.kind === "blocked" ? (
               <Reason no={changes.no} />
-            ) : changes.kind === "question" ? (
-              <p className="flex flex-wrap items-center gap-x-2 text-xs text-pretty text-muted-foreground">
-                {QUESTION_FIRST}
-                {onQuestion ? (
-                  <Button type="button" size="xs" variant="link" className="h-auto px-0" onClick={onQuestion}>
-                    Go to the question
-                  </Button>
-                ) : null}
-              </p>
-            ) : (
+            ) : changes.kind === "question" ? null : (
               <p className="text-xs text-pretty text-muted-foreground">{changes.reason}</p>
             )}
           </div>
@@ -167,8 +170,10 @@ export function ReviewForm({ job, drafts, gone, offer, onQuestion, onJump, onDel
 }
 
 /** The Review button and its popover. The form stays mounted while the popover is closed, so a half-written summary survives. */
-export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "close" | "summaryRef"> & { open: boolean; onOpen: (open: boolean) => void }) {
+export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "close" | "summaryRef" | "questionRef"> & { open: boolean; onOpen: (open: boolean) => void }) {
   const summary = useRef<HTMLTextAreaElement>(null);
+  const question = useRef<HTMLButtonElement>(null);
+  const blocked = form.offer.changes.kind === "question" && form.onQuestion !== undefined;
   return (
     <Popover open={open} onOpenChange={onOpen}>
       <PopoverTrigger render={<Button type="button" size="sm" className="press" />}>
@@ -178,10 +183,11 @@ export function ReviewPanel({ open, onOpen, ...form }: Omit<ReviewFormProps, "cl
         ) : null}
         <ChevronDownIcon className={cn("transition-transform duration-200", open && "rotate-180")} />
       </PopoverTrigger>
-      <PopoverPopup align="end" initialFocus={summary} portalProps={{ keepMounted: true }} className="w-[min(24rem,calc(100vw-2rem))] rounded-2xl">
+      <PopoverPopup align="end" initialFocus={blocked ? question : summary} portalProps={{ keepMounted: true }} className="w-[min(24rem,calc(100vw-2rem))] rounded-2xl">
         <ReviewForm
           {...form}
           summaryRef={summary}
+          questionRef={question}
           close={
             <PopoverClose render={<Button type="button" size="icon-xs" variant="ghost" aria-label="Close" />}>
               <XIcon />

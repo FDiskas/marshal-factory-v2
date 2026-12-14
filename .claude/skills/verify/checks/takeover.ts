@@ -9,7 +9,7 @@ const rows = async (query: string) => (await $`${db} rows ${query}`.text()).spli
 
 const dashboard = await openDashboard("takeover");
 const { page, note, capture } = dashboard;
-const timeline = page.getByRole("list", { name: "Timeline" });
+const timeline = page.getByRole("list", { name: "Activity log" });
 const driver = page.getByRole("region", { name: "Driver" });
 const inbox = page.getByRole("region", { name: "Inbox items" });
 const item = inbox.getByRole("listitem").filter({ hasText: task });
