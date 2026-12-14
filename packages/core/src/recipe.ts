@@ -147,6 +147,14 @@ export function missingSecretsStep(missing: readonly string[]): string {
   return step.length <= 200 ? step : `${step.slice(0, 199)}…`;
 }
 
+/**
+ * What a failed check of agent-written code says when secrets were kept from it, so a check that needed one names it
+ * instead of failing for no visible reason. No name is followed by `=` or `:`, which `scrubCredentials` would redact.
+ */
+export function withheldFromChecksNote(names: readonly string[]): string {
+  return `The checks ran without the secrets ${names.join(", ")}. If this check needs one, turn on "Also available to recipe checks" for it on /repos.`;
+}
+
 /** Values shorter than this are neither redacted from logs nor looked for on disk: too many innocent strings match them. */
 export const SECRET_MIN_LENGTH = 8;
 

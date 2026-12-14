@@ -16,7 +16,7 @@ import { RepoDisclosure, RepoDisclosureTrigger } from "@/components/repos/repo-d
 import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { RepoPolicyForm } from "@/components/repos/repo-policy-form";
-import { DeleteSecretButton, SecretForm, SecretNote, SecretNotes } from "@/components/repos/secret-form";
+import { DeleteSecretButton, SecretChecksToggle, SecretForm, SecretNote, SecretNotes } from "@/components/repos/secret-form";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
 import { addRepository, rebuildWarmSnapshot, refreshRecipe, setRepositoryEnabled } from "./actions";
@@ -281,7 +281,8 @@ function Secrets({ repo, recipe, invalid, saved }: { repo: RepoFullName; recipe:
             : invalid
               ? "The recipe is invalid, so no setup runs until it is fixed. Then setup gets the secrets saved here."
               : "No recipe yet, so no setup runs. Once one is read, setup gets the secrets saved here."}{" "}
-        Values are encrypted, never shown again, kept from the agent, and [redacted] in setup logs once {SECRET_MIN_LENGTH} or more characters long.
+        Values are encrypted, never shown again, kept from the agent, and [redacted] in setup logs once {SECRET_MIN_LENGTH} or more characters long. Recipe checks run the agent&apos;s code, so they
+        get a secret only when you turn on Also available to recipe checks for it.
       </p>
       {missing.length > 0 ? (
         <p className="text-xs text-warning-foreground">
@@ -290,10 +291,10 @@ function Secrets({ repo, recipe, invalid, saved }: { repo: RepoFullName; recipe:
       ) : null}
       <ul aria-label={`Secret names of ${repo}`} className="mt-1 flex flex-col divide-y overflow-hidden rounded-lg border bg-background empty:hidden">
         {listed.map((env) => (
-          <SecretRow key={env.name} repo={repo} name={env.name} saved={savedOf(env.name)} required={env.required} purpose={env.purpose} />
+          <SecretRow key={env.name} repo={repo} name={env.name} saved={savedOf(env.name)} required={env.required} purpose={env.purpose} inRecipe />
         ))}
         {unlisted.map((s) => (
-          <SecretRow key={s.name} repo={repo} name={s.name} saved={s} required={false} purpose={listed.length > 0 ? "Not in the recipe, so setup does not get it." : ""} />
+          <SecretRow key={s.name} repo={repo} name={s.name} saved={s} required={false} purpose={listed.length > 0 ? "Not in the recipe, so setup does not get it." : ""} inRecipe={listed.length === 0} />
         ))}
       </ul>
       <SecretNote />
@@ -303,7 +304,8 @@ function Secrets({ repo, recipe, invalid, saved }: { repo: RepoFullName; recipe:
   );
 }
 
-function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullName; name: string; saved: RepoSecretInfo | null; required: boolean; purpose: string }) {
+/** `inRecipe`: setup gets it, so checks can too; a secret the recipe leaves out reaches neither, and has no checks box. */
+function SecretRow({ repo, name, saved, required, purpose, inRecipe }: { repo: RepoFullName; name: string; saved: RepoSecretInfo | null; required: boolean; purpose: string; inRecipe: boolean }) {
   return (
     <li aria-label={name} className="flex flex-col gap-1.5 px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-2">
@@ -321,6 +323,7 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
         <SecretForm repo={repo} name={name} />
         {saved ? <DeleteSecretButton repo={repo} name={name} /> : null}
       </div>
+      {saved && inRecipe ? <SecretChecksToggle repo={repo} name={name} checks={saved.checks} /> : null}
     </li>
   );
 }

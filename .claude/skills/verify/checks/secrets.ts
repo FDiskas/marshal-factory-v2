@@ -180,18 +180,39 @@ try {
   note({ step: "no table holds either value as text; repo_secrets holds sealed v2 values", tables: tables.length });
 
   await page.goto(reposPath(repos.echoes));
+  const checksBox = secretsOf(repos.echoes).getByRole("checkbox", { name: `Also available to recipe checks for API_TOKEN of ${repos.echoes}` });
+  const checksColumn = () => rows(`select checks from repo_secrets where repo = '${repos.echoes}' and name = 'API_TOKEN'`);
+  check(!(await checksBox.isChecked()) && (await checksColumn()) === "f", "a saved secret starts kept from recipe checks");
+  await checksBox.click();
+  const ask = page.getByRole("alertdialog");
+  check((await ask.innerText()).includes("can read API_TOKEN's value"), "turning recipe checks on does not warn that the agent's code can read the value");
+  await capture("09-checks-warning", "main");
+  await ask.getByRole("button", { name: "Keep it from checks" }).click();
+  await ask.waitFor({ state: "hidden" });
+  check(!(await checksBox.isChecked()) && (await checksColumn()) === "f", "Keep it from checks changed the secret");
+  await checksBox.click();
+  await ask.getByRole("button", { name: "Let checks read it" }).click();
+  await page.getByRole("status").getByText(`Recipe checks of ${repos.echoes} that start from now on get API_TOKEN.`).waitFor();
+  check((await checksBox.isChecked()) && (await checksColumn()) === "t", "Let checks read it did not turn checks on");
+  await capture("10-checks-on", "main");
+  await checksBox.click();
+  await page.getByRole("status").getByText(`Recipe checks of ${repos.echoes} that start from now on run without API_TOKEN.`).waitFor();
+  check(!(await checksBox.isChecked()) && (await checksColumn()) === "f", "unchecking did not turn checks off");
+  note({ step: "recipe checks start without the secret; turning them on asks with the warning, turning them off does not" });
+
   await secretsOf(repos.echoes).getByRole("button", { name: `Delete API_TOKEN of ${repos.echoes}` }).click();
   check((await page.getByRole("alertdialog").innerText()).includes("never shown again"), "Delete asks first, since the value is never shown again");
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await page.getByRole("status").getByText(`API_TOKEN deleted from ${repos.echoes}.`).waitFor();
   await secretsOf(repos.echoes).getByRole("listitem", { name: "API_TOKEN" }).getByText("Missing", { exact: true }).waitFor();
-  await capture("09-secret-deleted", "main");
+  await capture("11-secret-deleted", "main");
   check((await rows(`select count(*) from repo_secrets where repo = '${repos.echoes}'`)) === "0", "the deleted secret's row remains");
   note({ step: "Delete removes the secret, and the section says it is missing again" });
 
   const owner = await rows("select 'user:' || id from users where github_login = 'octocat'");
-  const secretFacts = await rows(`select type || '|' || (payload->>'by') || '|' || (payload->>'name') from events where stream = 'repo:${repos.echoes}' and type like 'repo.secret_%' order by seq`);
-  check(secretFacts === `repo.secret_saved|${owner}|API_TOKEN\nrepo.secret_removed|${owner}|API_TOKEN`, `the repo stream of ${repos.echoes} reads:\n${secretFacts}`);
+  const secretFacts = await rows(`select type || '|' || (payload->>'by') || '|' || (payload->>'name') || coalesce('|' || (payload->>'checks'), '') from events where stream = 'repo:${repos.echoes}' and type like 'repo.secret_%' order by seq`);
+  const expected = [`repo.secret_saved|${owner}|API_TOKEN`, `repo.secret_checks_changed|${owner}|API_TOKEN|true`, `repo.secret_checks_changed|${owner}|API_TOKEN|false`, `repo.secret_removed|${owner}|API_TOKEN`];
+  check(secretFacts === expected.join("\n"), `the repo stream of ${repos.echoes} reads:\n${secretFacts}`);
   const eventHits = await Promise.all(Object.values(VALUES).map((secret) => rows(`select count(*) from events e where e::text like '%${secret}%'`)));
   await Bun.write(
     join(dashboard.evidence, "db-secret-facts.txt"),
@@ -202,9 +223,11 @@ try {
   const activity = (await page.getByRole("list", { name: "Activity" }).innerText()).split("\n");
   check(activity.some((line) => line.startsWith(`octocat saved a secret of ${repos.echoes}`)), "/activity has no row for the save");
   check(activity.some((line) => line.startsWith(`octocat removed a secret of ${repos.echoes}`)), "/activity has no row for the delete");
+  check(activity.some((line) => line.startsWith(`octocat let recipe checks read a secret of ${repos.echoes}`)), "/activity has no row for turning recipe checks on");
+  check(activity.some((line) => line.startsWith(`octocat kept from recipe checks a secret of ${repos.echoes}`)), "/activity has no row for turning recipe checks off");
   check(activity.includes("API_TOKEN"), "/activity does not name the secret");
   holdsNoValue(await page.content(), "/activity");
-  await capture("10-activity", "main");
+  await capture("12-activity", "main");
   note({ step: "save and delete each appended one fact naming the owner and the secret; no event holds a value", facts: secretFacts.split("\n") });
 
   const rebuild = await $`${db} rebuild-check`.nothrow().quiet();

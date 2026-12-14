@@ -1,5 +1,6 @@
 import {
   buildScript,
+  ENV_NAME,
   buildStepOf,
   missingEnv,
   missingSecretsStep,
@@ -39,7 +40,7 @@ const MATCHED_LINES_PER_FILE = 100;
  */
 export function setupFiles(deps: Pick<TurnDeps, "driver">, key: string) {
   const dir = `${deps.driver.root ?? FACTORY_ROOT}/setup`;
-  return { dir, script: `${dir}/${key}.sh`, log: `${dir}/${key}.log`, code: `${dir}/${key}.code`, lock: `${dir}/${key}.lock`, env: `${dir}/${key}.env`, scan: `${dir}/${key}.scan` };
+  return { dir, script: `${dir}/${key}.sh`, log: `${dir}/${key}.log`, code: `${dir}/${key}.code`, lock: `${dir}/${key}.lock`, env: `${dir}/${key}.env`, scan: `${dir}/${key}.scan`, given: `${dir}/${key}.given` };
 }
 
 type Files = ReturnType<typeof setupFiles>;
@@ -131,6 +132,34 @@ async function leftBehind(deps: SetupDeps, sandboxId: SandboxId, f: Files, check
   return { ok: false, exitCode: null, step: step.length <= 200 ? step : `${step.slice(0, 199)}…`, excerpt: excerpt.slice(0, SETUP_EXCERPT_MAX) };
 }
 
+/**
+ * The sandbox's record of every secret name a launch handed over. It lives in the sandbox, as any leftover does: a retry
+ * that reuses the sandbox finds the names an earlier launch gave, even after the owner took one back from checks, and a
+ * fresh sandbox, which holds no leftover, starts empty. Names are env names, so they are safe in the command; appending
+ * is atomic, so two runs at once lose neither's names. A name is recorded before its launch, so a crash in between can
+ * only widen the scan.
+ */
+async function recordGiven(deps: SetupDeps, sandboxId: SandboxId, f: Files, names: readonly string[]): Promise<void> {
+  if (names.length === 0) return;
+  await deps.sandboxes.execOrThrow(sandboxId, ["set -e", `printf '%s\\n' ${names.join(" ")} >> ${q(f.given)}`, `chmod 600 ${q(f.given)}`].join("\n"));
+}
+
+/** Read once setup has exited, so it holds what a concurrent or zombie run recorded while setup ran. */
+async function readGiven(deps: SetupDeps, sandboxId: SandboxId, f: Files): Promise<string[]> {
+  const union = await deps.sandboxes.execOrThrow(sandboxId, `sort -u ${q(f.given)} 2>/dev/null || true`);
+  return union.split("\n").filter((name) => ENV_NAME.test(name));
+}
+
+/**
+ * Every secret any launch in this sandbox was given, not only this one's, since a retry reuses the sandbox. The secrets
+ * are read again too, so a name a concurrent run gave from a secret saved after this run read them has its value.
+ */
+async function givenInSandbox(deps: SetupDeps, sandboxId: SandboxId, f: Files, repo: RepoFullName, saved: readonly RepoSecret[]): Promise<RepoSecret[]> {
+  const names = await readGiven(deps, sandboxId, f);
+  const values = new Map([...saved, ...(await deps.repoSecrets(repo))].map((s) => [`${s.name}\0${s.value}`, s]));
+  return [...values.values()].filter((s) => names.includes(s.name));
+}
+
 function missingSecrets(recipe: Recipe, saved: readonly RepoSecret[]): SetupResult | null {
   const missing = missingEnv(recipe, saved.map((s) => s.name));
   if (missing.length === 0) return null;
@@ -138,11 +167,20 @@ function missingSecrets(recipe: Recipe, saved: readonly RepoSecret[]): SetupResu
   return { ok: false, exitCode: null, step: missingSecretsStep(missing), excerpt: excerpt.slice(0, SETUP_EXCERPT_MAX) };
 }
 
-/** The saved secrets the recipe's commands get (core `setupSecretNames`). */
+/** The saved secrets the recipe's commands could get (core `setupSecretNames`). */
 export function recipeSecrets(recipe: Recipe, saved: readonly RepoSecret[]): RepoSecret[] {
   const names = setupSecretNames(recipe, saved.map((s) => s.name));
   return saved.filter((s) => names.includes(s.name));
 }
+
+/**
+ * Who runs the setup: a turn's setup runs before the agent starts, on code the agent has not touched; a checks run sets up
+ * the agent's commit, whose install scripts and checks are the agent's code. So checks get only the secrets the owner let
+ * them read.
+ */
+export type SetupScope = "turn" | "checks";
+
+export const givenSecrets = (recipe: Recipe, saved: readonly RepoSecret[], scope: SetupScope): RepoSecret[] => recipeSecrets(recipe, saved).filter((s) => scope === "turn" || s.checks);
 
 /** What setup needs from a run: a turn's run, or a runChecks run in a sandbox of its own. */
 export type SetupDeps = Pick<TurnDeps, "db" | "sandboxes" | "driver" | "workspace" | "repoSecrets" | "timings" | "clock"> & { crash: (point: "after-setup-launch") => void | Promise<void> };
@@ -155,22 +193,23 @@ export interface SetupTarget {
 
 /**
  * The pinned recipe's setup, detached from this run: a retried task or a zombie run launches it again and waits for the
- * same exit code, and a crash between the exec and the fact converges on the code the first launch wrote. The repo's
- * secrets reach the setup commands through a root-only file the script sources and removes; then every value is looked
- * for wherever the agent could read it.
+ * same exit code, and a crash between the exec and the fact converges on the code the first launch wrote. The secrets the
+ * scope is given reach the setup commands through a root-only file the script sources and removes; then the value of
+ * every secret any launch in this sandbox was given (`recordGiven`) is looked for wherever the agent could read it.
  */
-export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandboxId: SandboxId, pinned: RecipeHash): Promise<SetupResult> {
+export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandboxId: SandboxId, pinned: RecipeHash, scope: SetupScope = "turn"): Promise<SetupResult> {
   const recipe = await loadPinnedRecipe(deps.db, pinned);
   const saved = await deps.repoSecrets(target.repo);
   const missing = missingSecrets(recipe, saved);
   if (missing) return missing;
-  const secrets = recipeSecrets(recipe, saved);
+  const secrets = givenSecrets(recipe, saved, scope);
   const names = secrets.map((s) => s.name);
   const values = secrets.map((s) => s.value);
   const f = setupFiles(deps, target.key);
   const checkout = `${deps.workspace.rootInSandbox}/${target.key}`;
   const { setupMs } = deps.timings;
   await deps.sandboxes.execOrThrow(sandboxId, ["set -e", ...ownDir(f.dir, "0700")].join("\n"));
+  await recordGiven(deps, sandboxId, f, names);
   const draft = `${f.script}.${randomBytes(6).toString("hex")}`;
   const script = buildScript(recipe, checkout, { checks: false, user: deps.workspace.user, secrets: secrets.length > 0 ? { file: f.env, names } : null });
   await deps.sandboxes.writeFile(sandboxId, draft, script);
@@ -193,7 +232,7 @@ export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandb
     if (answer !== "running") {
       const exitCode = Number(answer);
       if (!Number.isInteger(exitCode)) throw new Error(`setup's exit code file holds ${JSON.stringify(answer.slice(0, 100))}`);
-      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, secrets)) ?? { ok: true };
+      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, await givenInSandbox(deps, sandboxId, f, target.repo, saved))) ?? { ok: true };
       const log = await deps.sandboxes.execOrThrow(sandboxId, logTail(f));
       return { ok: false, exitCode, step: buildStepOf(exitCode), excerpt: setupExcerpt(log, recipe, values) };
     }

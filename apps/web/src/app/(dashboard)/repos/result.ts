@@ -23,6 +23,8 @@ export const SECRET_RESULTS = {
   saved: (repo: string, name: string) => `${name} saved for ${repo}. Jobs that start from now on get it; its value is not shown again.`,
   deleted: (repo: string, name: string) => `${name} deleted from ${repo}. Jobs that start from now on run without it.`,
   not_found: (repo: string, name: string) => `${repo} has no secret ${name}, so nothing changed.`,
+  checks_on: (repo: string, name: string) => `Recipe checks of ${repo} that start from now on get ${name}. Code the agent writes can read it.`,
+  checks_off: (repo: string, name: string) => `Recipe checks of ${repo} that start from now on run without ${name}. Setup before the agent starts still gets it.`,
   not_registered: (repo: string) => `${repo} is not registered, so nothing was saved.`,
 } as const;
 

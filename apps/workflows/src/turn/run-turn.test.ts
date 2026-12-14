@@ -546,7 +546,8 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
           expect(result.outcome).toBe("done");
           expect(await setupRuns(s)).toHaveLength(1);
           const { dir, key } = await setupDirOf(s);
-          expect(readdirSync(dir).filter((file) => file.startsWith(`${key}.`) && !/\.(sh|log|code|lock)$/.test(file)), "only the script, log, code and lock stay").toEqual([]);
+          expect(readdirSync(dir).filter((file) => file.startsWith(`${key}.`) && !/\.(sh|log|code|lock|given)$/.test(file)), "only the script, log, code, lock and the given names stay").toEqual([]);
+          expect(new Set(readFileSync(`${dir}/${key}.given`, "utf8").trim().split("\n")), "the names setup was given, never a value").toEqual(new Set(["API_TOKEN"]));
         },
         TIMEOUT,
       );

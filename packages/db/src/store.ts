@@ -32,6 +32,7 @@ import {
   identityUnlinked,
   sourceSaved,
   repoSecretRemoved,
+  repoSecretChecksChanged,
   mergeApproved,
   prDispatched,
   prFailed,
@@ -128,6 +129,7 @@ export const OWNERS: ReadonlyMap<string, string> = new Map([
   [identityUnlinked.type, "unlinkIdentity"],
   [sourceSaved.type, "recordSourceSaved"],
   [repoSecretRemoved.type, "deleteRepoSecret"],
+  [repoSecretChecksChanged.type, "setRepoSecretChecks"],
   [jobArchived.type, "retainJob"],
 ]);
 
