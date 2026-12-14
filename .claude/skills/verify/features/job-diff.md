@@ -2,7 +2,7 @@
 
 The Diff tab on a job page reads the attempt's work tree against its base through the Lens and shows it as a code review. The owner walks the changed files in a tree, marks each one viewed, and comments on lines. The comments stay as drafts in the browser until the owner sends them, with a summary, as one `Request changes` message. That message is the same steer the job page's message box sends. When the merge is offered, the review also holds `Merge`.
 
-The screen is a port of devl's code review (`https://devl.dev/r/code-review.json`). On the Diff tab the job page drops its 3xl column and the review takes the full width. The job header, next action and details make way for the review header: the job's title and PR number, a meta line (stage, turn, repository, `against <base>`), a recipe checks pill, `Take over` and `Stop job` when they apply, and `Review`. The tab bar sits under it. A sticky `Files changed` toolbar follows, with the file count, `+`/`−`, the viewed meter, the draft count, read time, `Refresh` and `Split`/`Unified`. Under it the tree is a sticky full-height column on the left, with key hints at its foot, and the files fill the rest.
+The screen is a port of devl's code review (`https://devl.dev/r/code-review.json`). The review takes the full width under the job's one header and the tab bar, which stay where they are on every tab. A sticky `Files changed` toolbar follows, with the file count, `+`/`−` (a zero count stays muted), the viewed meter, the draft count, `against <base>`, read time, `Refresh`, `Split`/`Unified` and `Review`. Under it the tree is a sticky full-height column on the left, with key hints at its foot, and the files fill the rest.
 
 ## Sub-features
 
@@ -43,7 +43,7 @@ Steps:
 
 - The popover is a portal outside `main`. Capture `body` while it is open.
 - A form posts line breaks as CRLF. `controlJob` turns them back into LF before it checks the 4,000-character limit, so the stored text matches the composed text.
-- On a job waiting on its question, `Request changes` is disabled with `The job is waiting on its question. Answer it first.` The local factory parks every job at `waiting` after turn 1, so send the review while turn 1 runs.
+- On a job waiting on its question, `Request changes` (an outline button, since it destroys nothing) is disabled with `The job is waiting on its question. Answer it first.` and `Go to the question`, which opens the Timeline tab and focuses the answer box. The local factory parks every job at `waiting` after turn 1, so send the review while turn 1 runs.
 - A steer during a running turn starts no new turn. A follow-up turn from `Request changes` needs the `continue` or `send_back` route (a turn that ended on a job not waiting), which the local factory does not reach.
 - Drafts are keyed by job and base. A new attempt has a new base and starts with none.
 - To see modified files with several hunks and word marks, give the job a base with files. A scratch workspace keeps its `HEAD` as the next attempt's base. Write the base files into attempt 1's workspace and `git commit` them there, stop the job, `Retry job`, and write the changed files into attempt 2's workspace once `attempts.base_sha` is set for `n = 2`. Attempt 2's `base_sha` is then your commit.

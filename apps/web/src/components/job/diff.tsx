@@ -10,23 +10,21 @@ import { actsOf, type JobView } from "../../live/timeline";
 import { isLoading, LensSkeleton, ProblemNotice, ReadAt, RefreshButton, onScreen } from "./lens-view";
 import { CodeReview } from "./review/code-review";
 import { reviewOfferOf } from "./review/offer";
-import { type HeaderSlot, ReviewHeader, type ReviewHeading, ReviewToolbar } from "./review/review-header";
+import { ReviewBase, ReviewToolbar } from "./review/review-toolbar";
 
 interface DiffTabProps {
   job: string;
   view: JobView;
-  /** The review header's account of the job. Without one it names the job's title, PR and checks. */
-  heading?: ReviewHeading;
-  headerSlot?: HeaderSlot;
+  /** Moves to the open question, which Request changes waits on. */
+  onQuestion?: () => void;
 }
 
-export function DiffTab({ job, view, heading, headerSlot }: DiffTabProps) {
+export function DiffTab({ job, view, onQuestion }: DiffTabProps) {
   const [presses, refresh] = useRefresh();
   const read = useLensRead<DiffView>(lensUrl(job, { kind: "diff" }), presses);
   const answer = onScreen(read);
   const loading = isLoading(read);
   const offer = reviewOfferOf(view, jobActions(actsOf(view), useMe()));
-  const head = heading ?? { title: view.title, pr: view.pr, meta: null, checks: view.checks, actions: null };
   const tools = (
     <>
       <span className="hidden @3xl:inline">
@@ -36,15 +34,17 @@ export function DiffTab({ job, view, heading, headerSlot }: DiffTabProps) {
     </>
   );
   if (answer?.ok && (answer.value.files.length > 0 || answer.value.omitted > 0)) {
-    return <CodeReview key={`${job}@${answer.value.base}`} job={job} diff={answer.value} offer={offer} heading={head} headerSlot={headerSlot} tools={tools} className={cn(loading && "opacity-60 transition-opacity")} />;
+    return <CodeReview key={`${job}@${answer.value.base}`} job={job} diff={answer.value} offer={offer} onQuestion={onQuestion} tools={tools} className={cn(loading && "opacity-60 transition-opacity")} />;
   }
   return (
     <div className="@container flex min-w-0 flex-col text-sm">
-      <ReviewHeader heading={head} base={answer?.ok ? answer.value.base : undefined} slot={headerSlot} />
       <ReviewToolbar>
         <span className="font-medium">Files changed</span>
         <span className="hidden truncate text-xs text-muted-foreground @lg:inline">The work tree against the attempt&apos;s base</span>
-        <span className="ms-auto flex items-center gap-3">{tools}</span>
+        <span className="ms-auto flex items-center gap-3">
+          {answer?.ok ? <ReviewBase base={answer.value.base} /> : null}
+          {tools}
+        </span>
       </ReviewToolbar>
       <div className="p-3 @3xl:p-4">
         {answer === null ? (

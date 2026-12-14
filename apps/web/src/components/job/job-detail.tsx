@@ -1,130 +1,20 @@
 "use client";
 
-import { HARNESS_FROM_TEXT, harnessLine, isTerminalTurn, jobActions } from "@factory/core";
-import { GitPullRequestIcon } from "lucide-react";
-import { JobControls, StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
+import { jobActions } from "@factory/core";
+import { useCallback } from "react";
+import { JobControls } from "@/app/(dashboard)/jobs/[id]/controls";
 import { JobActivity } from "@/components/activity/job-activity";
 import { useMe } from "@/components/me";
-import { Spend } from "@/components/spend";
-import { StageBadge } from "@/components/stage-badge";
-import { Spinner } from "@/components/ui/spinner";
-import { WaitingForSlot } from "@/components/waiting-for-slot";
-import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, STATE_TEXT, turnEndText } from "../../live/format";
-import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, type MessageRoute, messageRoute, type TurnSummary } from "../../live/timeline";
+import { actsOf, type JobView, type MessageRoute, messageRoute } from "../../live/timeline";
 import type { FeedStatus } from "../../live/use-event-source";
-import { useNow } from "../../live/use-now";
 import { Attempts } from "./attempts";
 import { ChecksPanel } from "./checks";
 import { CommandBox } from "./command-box";
 import { DetailRow } from "./detail-row";
-import { DriverBar } from "./driver-bar";
 import type { JobTab } from "./job-tab";
 import { controlsApply, focusOf, NextAction } from "./next-action";
 import { ReplayHeader, RunReplay } from "./replay/run-replay";
-import { StageStepper } from "./stage-stepper";
-import type { ReviewHeading } from "./review/review-header";
 import { JobTabs } from "./tabs";
-
-const STATUS_TEXT: Record<FeedStatus, string> = { connecting: "Connecting", live: "Live", reconnecting: "Reconnecting", signed_out: "Signed out" };
-
-function TurnStatus({ turn, repo }: { turn: TurnSummary | null; repo: string | null }) {
-  if (!turn) return null;
-  const live = !isTerminalTurn(turn.state);
-  return (
-    <span className={cn("flex items-center gap-1.5", turn.state === "failed" && "text-destructive-foreground")}>
-      {live ? <Spinner className="size-3" /> : null}
-      {turn.outcome ? turnEndText(turn.n, turn.outcome, repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
-    </span>
-  );
-}
-
-/**
- * Empty and visually hidden while live: the footer already says Live, and on a settled job a second Live reads as
- * running. The live region stays mounted, so a later drop to Reconnecting is announced as a change.
- */
-function Connection({ status }: { status: FeedStatus }) {
-  const live = status === "live";
-  return (
-    <span className={cn("flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground", live && "sr-only")} aria-live="polite" data-feed-status={status}>
-      {live ? null : (
-        <>
-          <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/40" />
-          {STATUS_TEXT[status]}
-        </>
-      )}
-    </span>
-  );
-}
-
-function JobHeader({ job, view, status, readAt }: { job: string; view: JobView; status: FeedStatus; readAt: number }) {
-  const turn = latestTurn(view);
-  const now = useNow() ?? readAt;
-  const total = jobModel(view);
-  const can = jobActions(actsOf(view), useMe());
-  const free = driverOfView(view) === null;
-  return (
-    <header className="flex flex-col gap-3">
-      <div className="flex flex-col gap-3 @lg:flex-row @lg:items-start">
-        <h1 className="min-w-0 flex-1 text-lg font-semibold tracking-tight text-balance break-words">{view.title}</h1>
-        <div className="flex shrink-0 flex-wrap items-start gap-2">
-          {free ? <DriverBar job={job} view={view} /> : null}
-          {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
-        </div>
-      </div>
-      <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [&>*+*]:before:me-2 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
-        <span className="flex items-center">
-          <StageBadge stage={view.stage} />
-        </span>
-        <span className="tabular-nums">Attempt {view.attempt}</span>
-        {!turn && view.stage === "queued" ? <WaitingForSlot /> : turn ? <TurnStatus turn={turn} repo={view.repo} /> : null}
-        <span className="text-foreground" data-credential={turn?.credential ?? undefined}>
-          {harnessLine(view.harness)}
-          {view.harnessFrom ? ` · ${HARNESS_FROM_TEXT[view.harnessFrom]}` : null}
-          {turn?.credential ? ` · ${CREDENTIAL_TEXT[turn.credential]}` : null}
-        </span>
-        <Spend model={total} computeSeconds={jobComputeSeconds(view, now)} suffix={view.attempt > 1 && total.usd !== null ? " in total" : undefined} />
-        {view.repo ? <span className="min-w-0 truncate font-mono">{view.repo}</span> : null}
-        {view.pr ? (
-          <a href={view.pr.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline">
-            <GitPullRequestIcon aria-hidden className="size-3.5" />
-            PR #{view.pr.number}
-          </a>
-        ) : null}
-        <span className="ms-auto before:content-none!">
-          <Connection status={status} />
-        </span>
-      </p>
-      <div className="min-w-0 overflow-hidden">
-        <StageStepper stage={view.stage} items={view.items} />
-      </div>
-    </header>
-  );
-}
-
-/** The Diff tab's header: the job's title, PR and checks, the stage and turn, the repository, and the job's own Take over and Stop. */
-function useDiffHeading(job: string, view: JobView): ReviewHeading {
-  const can = jobActions(actsOf(view), useMe());
-  const turn = latestTurn(view);
-  return {
-    title: view.title,
-    pr: view.pr,
-    checks: view.checks,
-    meta: (
-      <>
-        <StageBadge stage={view.stage} />
-        {turn ? <TurnStatus turn={turn} repo={view.repo} /> : null}
-        {view.repo ? <span className="min-w-0 truncate rounded-md bg-muted px-1.5 py-0.5 font-mono text-foreground">{view.repo}</span> : null}
-      </>
-    ),
-    actions: (
-      <>
-        {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
-        {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
-      </>
-    ),
-  };
-}
 
 const MESSAGE_SUMMARY: Record<MessageRoute, string> = { steer: "Steer the running turn", continue: "Start a new turn", send_back: "Send back to Implementing" };
 
@@ -154,6 +44,9 @@ function Details({ job, view, readAt }: { job: string; view: JobView; readAt: nu
   );
 }
 
+/** The answer box of the open question on the shown tab, which the Diff tab's review sends a person to. */
+export const ANSWER_FIELD = "data-question-answer";
+
 export interface JobDetailProps {
   job: string;
   view: JobView;
@@ -163,28 +56,26 @@ export interface JobDetailProps {
   tab: JobTab;
   onTab: (tab: JobTab) => void;
   readAt: number;
+  /** False where the host already names the job, as the side panel's heading does. */
+  titled?: boolean;
 }
 
-/** A job's header, its one next action, its details and its tabs. The Timeline and Diff tabs take the whole width with a header of their own above the tab bar. It sizes to its container, so a page or a side panel can hold it. */
-export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, onTab, readAt }: JobDetailProps) {
-  const diffHeading = useDiffHeading(job, view);
-  const wide = tab === "diff" || tab === "timeline";
+/** A job's one header, its tab bar right under it, and the tabs. It sizes to its container, so a page or a side panel can hold it. */
+export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, onTab, readAt, titled = true }: JobDetailProps) {
+  const toQuestion = useCallback(() => {
+    onTab("timeline");
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[role="tabpanel"]:not([hidden]) [${ANSWER_FIELD}]`)?.focus());
+  }, [onTab]);
   return (
-    <div className={cn("@container flex min-w-0 flex-col", wide ? null : "gap-4")}>
-      {tab === "timeline" ? <ReplayHeader job={job} view={view} status={status} readAt={readAt} /> : null}
-      {wide ? null : (
-        <>
-          <JobHeader job={job} view={view} status={status} readAt={readAt} />
-          <NextAction job={job} view={view} />
-          <Details job={job} view={view} readAt={readAt} />
-        </>
-      )}
+    <div className="@container flex min-w-0 flex-col">
+      <ReplayHeader job={job} view={view} status={status} readAt={readAt} titled={titled} />
       <JobTabs
-        diffHeading={diffHeading}
         job={job}
         view={view}
         tab={tab}
         onTab={onTab}
+        onQuestion={toQuestion}
+        lead={<NextAction job={job} view={view} />}
         timeline={<RunReplay job={job} view={view} status={status} lastInitialKey={lastInitialKey} loadOlder={loadOlder} onTab={onTab} readAt={readAt} details={<Details job={job} view={view} readAt={readAt} />} />}
         command={<CommandBox job={job} view={view} />}
         activity={<JobActivity activity={view.activity} />}

@@ -35,7 +35,8 @@ try {
   note({ step: "taken over", driver: (await rows(`select driver from jobs where id = '${job}'`))[0] });
 
   await page.getByRole("tab", { name: "Command" }).click();
-  const panel = page.getByRole("tabpanel", { name: "Command" });
+  // The tab leads with the job's next action (here the open question), so the command box is the Command region inside it.
+  const panel = page.getByRole("tabpanel", { name: "Command" }).getByRole("region", { name: "Command" });
   await panel.getByRole("textbox").fill("git log --oneline -1 && echo verify-command-ran");
   await panel.getByRole("button", { name: "Run" }).click();
   await panel.getByRole("list", { name: "Commands of this attempt" }).getByText("Exit 0").waitFor({ timeout: 120_000 });

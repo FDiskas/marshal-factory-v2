@@ -18,7 +18,7 @@ import { useJobFeed } from "../../live/use-job-feed";
 export function JobPanelFeed({ job, initial, readAt }: { job: string; initial: JobView; readAt: number }) {
   const { view, status, lastInitialKey, loadOlder } = useJobFeed(job, initial);
   const [tab, setTab] = useState<JobTab>("timeline");
-  return <JobDetail job={job} view={view} status={status} lastInitialKey={lastInitialKey} loadOlder={loadOlder} tab={tab} onTab={setTab} readAt={readAt} />;
+  return <JobDetail job={job} view={view} status={status} lastInitialKey={lastInitialKey} loadOlder={loadOlder} tab={tab} onTab={setTab} readAt={readAt} titled={false} />;
 }
 
 export function PanelMessage({ children }: { children: ReactNode }) {
@@ -50,6 +50,8 @@ export function useDesktop(): boolean {
 interface PanelProps {
   job: string;
   jobKey: string | null;
+  /** The job's title, which heads the panel. Null when the list does not hold the job. */
+  jobTitle: string | null;
   /** The server's render of a job: `job`'s own, or the one before it, dimmed, while `job` loads. Null before the first. */
   content: ReactNode;
   pending: boolean;
@@ -58,21 +60,23 @@ interface PanelProps {
   focusKey: number;
 }
 
-const HEADING_CLASS = "-mx-1.5 shrink-0 rounded-md px-1.5 py-0.5 font-mono text-xs font-normal text-muted-foreground focus-ring";
+const HEADING_CLASS = "-mx-1.5 min-w-0 truncate rounded-md px-1.5 py-0.5 text-sm font-medium focus-ring";
 
-function Toolbar({ job, jobKey, onClose, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "onClose"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
+function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "jobTitle" | "onClose"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
+  const title = jobTitle ?? jobKey ?? "Job";
   return (
-    <div className="flex h-10 shrink-0 items-center gap-1 border-b ps-4 pe-2">
+    <div className="flex h-10 shrink-0 items-center gap-2 border-b ps-4 pe-2">
       {sheet ? (
-        <SheetTitle ref={heading} tabIndex={-1} className={HEADING_CLASS}>
-          {jobKey ?? "Job"}
+        <SheetTitle ref={heading} tabIndex={-1} className={HEADING_CLASS} title={title}>
+          {title}
         </SheetTitle>
       ) : (
-        <h2 ref={heading} tabIndex={-1} className={HEADING_CLASS}>
-          {jobKey ?? "Job"}
+        <h2 ref={heading} tabIndex={-1} className={HEADING_CLASS} title={title}>
+          {title}
         </h2>
       )}
-      <Button variant="ghost" size="sm" className="ms-auto" render={<Link href={jobPath(job)} />}>
+      {jobTitle && jobKey ? <span className="shrink-0 font-mono text-xs text-muted-foreground">{jobKey}</span> : null}
+      <Button variant="ghost" size="sm" className="ms-auto shrink-0" render={<Link href={jobPath(job)} />}>
         <Maximize2Icon aria-hidden />
         Full screen
         {sheet ? null : <Kbd className="ms-1">F</Kbd>}
@@ -102,7 +106,7 @@ function Body({ content, pending }: Pick<PanelProps, "content" | "pending">) {
   );
 }
 
-export function JobPanel({ job, jobKey, content, pending, onClose, focusKey }: PanelProps) {
+export function JobPanel({ job, jobKey, jobTitle, content, pending, onClose, focusKey }: PanelProps) {
   const desktop = useDesktop();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -113,7 +117,7 @@ export function JobPanel({ job, jobKey, content, pending, onClose, focusKey }: P
       <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
         {/* The sheet places focus itself after it opens, which would undo the effect above, so a keyboard open makes the heading its initial focus. */}
         <SheetPopup side="right" showCloseButton={false} className="w-full max-w-xl" initialFocus={focusKey > 0 ? heading : undefined}>
-          <Toolbar job={job} jobKey={jobKey} onClose={onClose} heading={heading} sheet />
+          <Toolbar job={job} jobKey={jobKey} jobTitle={jobTitle} onClose={onClose} heading={heading} sheet />
           <Body content={content} pending={pending} />
         </SheetPopup>
       </Sheet>
@@ -121,7 +125,7 @@ export function JobPanel({ job, jobKey, content, pending, onClose, focusKey }: P
   }
   return (
     <aside aria-label="Job" data-panel={job} className="flex min-h-0 min-w-0 flex-col border-s bg-background">
-      <Toolbar job={job} jobKey={jobKey} onClose={onClose} heading={heading} sheet={false} />
+      <Toolbar job={job} jobKey={jobKey} jobTitle={jobTitle} onClose={onClose} heading={heading} sheet={false} />
       <Body content={content} pending={pending} />
     </aside>
   );

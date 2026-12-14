@@ -65,7 +65,7 @@ describe("the Command box", () => {
     expect(text(html)).toContain("A turn is running. Interrupt it first.");
   });
 
-  test("a running command shows a spinner and its text, streams its output, and holds the box", () => {
+  test("a running command shows a spinner and its text, streams its output, and holds the box without repeating the Driver strip's notice", () => {
     const html = render(foldFeed(EMPTY_VIEW, [...base(), requested(C1, "bun test"), started(C1), output(C1, 1, "bun test v1.3\n"), output(C1, 2, "error: boom\n", "err")]));
     expect(text(html)).toContain("Running");
     expect(html).toContain('role="status"');
@@ -73,7 +73,7 @@ describe("the Command box", () => {
     expect(text(html)).toContain("Sandbox output, untrusted");
     expect(text(html)).toContain("bun test v1.3\nerror: boom\n");
     expect(disabledInput(html)).toBe(true);
-    expect(text(html)).toContain("A command is still running.");
+    expect(text(html)).not.toContain("A command is still running.");
   });
 
   test("each ended state reads as what happened: the exit code, a timeout at 120 s, a lost run, a refusal, and a cut output", () => {

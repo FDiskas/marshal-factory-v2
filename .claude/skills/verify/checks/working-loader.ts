@@ -24,6 +24,8 @@ try {
     }
     return frames.size;
   };
+  // The page opens at the top and follows the tail only for a reader who scrolled there, so go to the working header first.
+  await region.scrollIntoViewIfNeeded();
   const visibleFrames = await sample();
   if (visibleFrames < 2) throw new Error(`the clock did not tick on screen (${visibleFrames} distinct frame)`);
 

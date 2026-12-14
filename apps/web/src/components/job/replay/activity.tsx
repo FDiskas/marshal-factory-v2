@@ -43,6 +43,7 @@ import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatFullTime, metering
 import type { ControlPhase, TimelineItem, TurnMark } from "../../../live/timeline";
 import { useNow } from "../../../live/use-now";
 import type { Entry } from "./model";
+import { AgentText, commandOf } from "./agent-text";
 import { ToolReceipt } from "./tool-receipt";
 
 type Of<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
@@ -94,7 +95,7 @@ function Line({ entry, icon: Icon, tone = "muted", children }: { entry: Entry; i
 }
 
 /** devl's tool row: a button over the row that opens its details below it. */
-function Expandable({ entry, icon: Icon, iconClass, head, aside, children }: { entry: Entry; icon: LucideIcon; iconClass: string; head: ReactNode; aside?: ReactNode; children: ReactNode }) {
+function Expandable({ entry, icon: Icon, iconClass, head, aside, label, children }: { entry: Entry; icon: LucideIcon; iconClass: string; head: ReactNode; aside?: ReactNode; label?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   return (
@@ -102,6 +103,7 @@ function Expandable({ entry, icon: Icon, iconClass, head, aside, children }: { e
       <button
         aria-controls={panelId}
         aria-expanded={open}
+        aria-label={label}
         className="grid w-full cursor-pointer grid-cols-[3.25rem_1rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-lg px-2 py-2 text-left text-xs outline-none transition-colors duration-150 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setOpen((o) => !o)}
         type="button"
@@ -157,28 +159,32 @@ function Waterfall({ start, ms, total, tone, live: running }: { start: number; m
 /** The first line worth a glance: not blank and not a code fence. */
 const firstLine = (text: string | null) => text?.split("\n").find((line) => line.trim() !== "" && !line.trim().startsWith("```"))?.trim() ?? null;
 
+const TOOL_STATE: Record<Of<"tool">["status"], string> = { running: "running", completed: "completed", failed: "failed", interrupted: "interrupted" };
+
 function Tool({ entry, item }: { entry: Entry; item: Of<"tool"> }) {
   const now = useNow();
   const meta = TOOL[item.toolKind] ?? OTHER_TOOL;
   const failed = item.status === "failed";
   const running = item.status === "running";
   const ms = entry.ms ?? (running && now !== null ? Math.max(now - Date.parse(item.at), 0) : 0);
-  const args = firstLine(item.input);
+  const args = firstLine(item.toolKind === "execute" ? commandOf(item.input) : item.input);
   const result = firstLine(item.output);
   const added = item.diffs.reduce((n, d) => n + d.added, 0);
   const removed = item.diffs.reduce((n, d) => n + d.removed, 0);
+  const took = entry.ms === null || running ? "" : `, ${formatDuration(entry.ms)}`;
   return (
     <Expandable
       entry={entry}
       icon={meta.icon}
       iconClass={failed ? "text-destructive-foreground" : meta.text}
+      label={`${item.title}, ${TOOL_STATE[item.status]}${took}. Details`}
       head={
         <>
           <span className="flex items-center gap-2">
             <span className={cn("truncate font-mono text-xs font-medium", failed && "text-destructive-foreground")}>{item.title}</span>
             {item.diffs.length > 0 ? (
               <span className="shrink-0 font-mono text-[11px] tabular-nums">
-                <span className="text-success-foreground">+{added}</span> <span className="text-destructive-foreground">−{removed}</span>
+                <span className={added > 0 ? "text-success-foreground" : "text-muted-foreground"}>+{added}</span> <span className={removed > 0 ? "text-destructive-foreground" : "text-muted-foreground"}>−{removed}</span>
               </span>
             ) : null}
           </span>
@@ -189,9 +195,9 @@ function Tool({ entry, item }: { entry: Entry; item: Of<"tool"> }) {
       aside={
         <>
           <span className="hidden @md:block">
-            <Waterfall live={running} ms={ms} start={entry.offset} tone={failed ? "bg-destructive" : meta.bar} total={entry.span} />
+            <Waterfall live={running} ms={ms} start={entry.offset} tone={failed ? "bg-destructive" : item.status === "interrupted" ? "bg-muted-foreground/48" : meta.bar} total={entry.span} />
           </span>
-          <span className="flex w-14 items-center justify-end gap-1 text-xs text-muted-foreground tabular-nums">
+          <span className="flex w-16 items-center justify-end gap-1 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
             {running ? (
               <span className="flex items-center gap-1.5">
                 <span className="size-1.5 animate-pulse rounded-full bg-info motion-reduce:animate-none" />
@@ -202,6 +208,8 @@ function Tool({ entry, item }: { entry: Entry; item: Of<"tool"> }) {
                 <TriangleAlertIcon aria-hidden className="size-3" />
                 failed
               </span>
+            ) : item.status === "interrupted" ? (
+              <span>interrupted</span>
             ) : (
               <span>{entry.ms === null ? "done" : formatDuration(entry.ms)}</span>
             )}
@@ -318,6 +326,13 @@ function Screenshots({ evidence, job }: { evidence: PrEvidence; job: string }) {
   );
 }
 
+/** A detail the factory wrote in lowercase, as a sentence: a capital first letter, a full stop, and commit hashes cut to seven characters. */
+export function sentenceOf(detail: string): string {
+  const text = shortShas(detail.trim());
+  if (text === "") return text;
+  return `${text[0]!.toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
+}
+
 const CONTROL_TEXT = { steer: "sent a message", interrupt: "interrupted the turn", stop: "stopped the job" } as const;
 
 const PHASE_TEXT: Record<ControlPhase, string> = {
@@ -370,7 +385,7 @@ function Control({ entry, item, job }: { entry: Entry; item: Of<"control">; job:
       </>
     );
   return (
-    <Line entry={entry} icon={control.kind === "stop" ? SquareIcon : control.kind === "interrupt" ? CircleDotIcon : MessageSquareIcon} tone={control.phase === "applied" ? "success" : SETTLED.has(control.phase) ? "muted" : "primary"}>
+    <Line entry={entry} icon={control.kind === "stop" ? SquareIcon : control.kind === "interrupt" ? CircleDotIcon : MessageSquareIcon} tone="muted">
       <span className="text-muted-foreground">{who}</span>
       {control.text ? <p className="break-words whitespace-pre-wrap text-foreground">{control.text}</p> : null}
       <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1" aria-label="Control state">
@@ -406,7 +421,7 @@ function DriverChange({ entry, item }: { entry: Entry; item: Of<"driver"> }) {
       <>{who} handed back. The factory picks the job up from here.</>
     );
   return (
-    <Line entry={entry} icon={item.driver !== null ? HandIcon : UndoDotIcon} tone="primary">
+    <Line entry={entry} icon={item.driver !== null ? HandIcon : UndoDotIcon}>
       <span className="text-muted-foreground">{text}</span>
       {item.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 break-words whitespace-pre-wrap text-foreground">{item.note}</blockquote> : null}
     </Line>
@@ -477,7 +492,9 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
     case "message":
       return (
         <Line entry={entry} icon={item.role === "thought" ? SparklesIcon : MessageSquareIcon}>
-          <p className={cn("text-pretty whitespace-pre-wrap italic", item.role === "thought" ? "text-muted-foreground" : "text-foreground")}>{item.text}</p>
+          <div className={cn("text-pretty break-words whitespace-pre-wrap", item.role === "thought" ? "text-muted-foreground italic" : "text-foreground")}>
+            <AgentText text={item.text} />
+          </div>
           {item.clipped ? <p className="text-muted-foreground">The rest of this message is not shown.</p> : null}
         </Line>
       );
@@ -548,9 +565,9 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
       );
     case "pr_failed":
       return (
-        <Line entry={entry} icon={GitPullRequestIcon} tone="destructive">
-          <span className="text-destructive-foreground">
-            {PR_FAILURE_TEXT[item.reason]}. {shortShas(item.detail)}
+        <Line entry={entry} icon={GitPullRequestIcon} tone="warning">
+          <span className="[overflow-wrap:anywhere]">
+            {PR_FAILURE_TEXT[item.reason]}. {sentenceOf(item.detail)}
           </span>
           <span className="text-muted-foreground">{PR_FAILURE_HINTS[item.reason]}</span>
         </Line>
@@ -584,7 +601,7 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
     }
     case "answer":
       return (
-        <Line entry={entry} icon={CheckIcon} tone="success">
+        <Line entry={entry} icon={MessageSquareIcon}>
           <span>
             <span className="text-muted-foreground">
               <Who actor={item.by} className="text-muted-foreground" /> answered:{" "}

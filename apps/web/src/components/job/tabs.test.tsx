@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { ActorId } from "@factory/core";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 import { MeProvider } from "@/components/me";
 import { EMPTY_VIEW } from "../../live/timeline";
 import { type JobTab, jobTabOf } from "./job-tab";
@@ -14,7 +14,7 @@ const { act, fireEvent, render, within } = await import("@testing-library/react"
 const screen = () => within(document.body);
 const settle = () => act(async () => {});
 
-function Page({ initial }: { initial: JobTab }) {
+function Page({ initial, lead }: { initial: JobTab; lead?: ReactNode }) {
   const [tab, setTab] = useState(initial);
   return (
     <MeProvider me={{ actor: ActorId.parse("user:me"), role: "owner" }}>
@@ -26,6 +26,7 @@ function Page({ initial }: { initial: JobTab }) {
       timeline={<ol aria-label="Timeline" />}
       command={<textarea aria-label="Command draft" />}
       activity={<p>Activity rows</p>}
+      lead={lead}
     />
     </MeProvider>
   );
@@ -63,19 +64,25 @@ describe("JobTabs", () => {
     expect((screen().getByLabelText("Command draft") as HTMLTextAreaElement).value).toBe("git status");
   });
 
-  test("activating Diff and leaving it keeps the same tab bar mounted, so focus stays on the activated tab, with the review header above it", async () => {
+  test("activating Diff and leaving it keeps the same tab bar mounted, so focus stays on the activated tab and the bar leads every tab", async () => {
     render(<Page initial="timeline" />);
     const tablist = screen().getByRole("tablist");
-    for (const name of ["Diff", "Activity"]) {
+    for (const name of ["Diff", "Activity", "Command"]) {
       const tab = screen().getByRole("tab", { name });
       tab.focus();
       fireEvent.click(tab);
       await settle();
       expect(screen().getByRole("tablist")).toBe(tablist);
       expect(document.activeElement).toBe(tab);
+      expect(tablist.compareDocumentPosition(screen().getByRole("tabpanel")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(screen().queryByRole("heading", { level: 1 }), "the job's one header lives above the tabs, not inside a tab").toBeNull();
     }
-    await open("Diff");
-    const heading = screen().getByRole("heading", { level: 1 });
-    expect(heading.compareDocumentPosition(tablist) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  test("the next action leads the Files, Command and Activity tabs", async () => {
+    render(<Page initial="activity" lead={<p>Next action</p>} />);
+    expect(screen().getByText("Next action")).toBeTruthy();
+    await open("Command");
+    expect(within(screen().getByRole("tabpanel")).getByText("Next action")).toBeTruthy();
   });
 });
