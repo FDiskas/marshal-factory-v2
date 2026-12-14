@@ -1,7 +1,5 @@
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { migrate as applyMigrations } from "drizzle-orm/node-postgres/migrator";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -56,7 +54,7 @@ describeDb("migrations one deploy at a time", () => {
       for (const [index, entry] of journal.entries.entries()) {
         copyFileSync(join(source, `${entry.tag}.sql`), join(staged, `${entry.tag}.sql`));
         writeFileSync(join(staged, "meta", "_journal.json"), JSON.stringify({ ...journal, entries: journal.entries.slice(0, index + 1) }));
-        await applyMigrations(drizzle({ client }), { migrationsFolder: staged }).catch((error: unknown) => {
+        await migrate(database.url, { migrationsFolder: staged }).catch((error: unknown) => {
           throw new Error(`${entry.tag} fails on a database at the migration before it`, { cause: error });
         });
       }
@@ -81,7 +79,7 @@ describeDb("migrations one deploy at a time", () => {
     try {
       const lease = journal.entries.findIndex((entry) => entry.tag === "0014_base_snapshot_lease");
       stage(journal.entries.slice(0, lease));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const hash = "a".repeat(64);
       await client.query(
         `insert into base_snapshots (id, provision_hash, sandbox_group_id) values ('base_00000000-0000-0000-0000-000000000001', $1, 'sbg-1'), ('base_00000000-0000-0000-0000-000000000002', $1, 'sbg-1'), ('base_00000000-0000-0000-0000-000000000003', $1, null)`,
@@ -89,7 +87,7 @@ describeDb("migrations one deploy at a time", () => {
       );
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
 
       const { rows } = await client.query("select status, error from base_snapshots order by id");
       expect(rows).toEqual([1, 2, 3].map(() => ({ status: "failed", error: expect.stringContaining("abandoned at migration 0014") })));
@@ -113,7 +111,7 @@ describeDb("migrations one deploy at a time", () => {
     await client.connect();
     try {
       stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0016_jobs_question")));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const event = (stream: string, version: number, job: string, type: string, payload: unknown) =>
         client.query("insert into events (stream, stream_version, job, type, version, source, payload) values ($1, $2, $3, $4, 1, 'test', $5)", [stream, version, job, type, payload]);
       async function waitingJob(name: string, moveId: string, before: (job: string) => Promise<unknown>) {
@@ -137,7 +135,7 @@ describeDb("migrations one deploy at a time", () => {
       }
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const questions = async () => Object.fromEntries((await client.query("select id, question from jobs order by id")).rows.map((r) => [r.id, r.question]));
       const backfilled = await questions();
 
@@ -182,13 +180,13 @@ describeDb("migrations one deploy at a time", () => {
     };
     try {
       stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0031_repos")));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       await claim("one", "acme/web");
       await claim("two", "acme/web");
       await claim("three", "acme/api");
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const registered = async () => (await client.query("select full_name, enabled, autonomy from repos order by full_name")).rows;
       expect(await registered()).toEqual([
         { full_name: "acme/api", enabled: true, autonomy: "auto" },
@@ -228,7 +226,7 @@ describeDb("migrations one deploy at a time", () => {
     await client.connect();
     try {
       stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0044_jobs_claimed_at")));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       await client.query("insert into repos (full_name) values ('acme/web')");
       const claims = { "dashboard:old": "2026-11-01T09:00:00.123456Z", "dashboard:new": "2026-12-07T17:30:00.456789Z" };
       for (const [job, at] of Object.entries(claims)) {
@@ -238,7 +236,7 @@ describeDb("migrations one deploy at a time", () => {
       }
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const claimed = async () => Object.fromEntries((await client.query("select id, to_char(claimed_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') as at from jobs order by id")).rows.map((r) => [r.id, r.at]));
       const backfilled = await claimed();
       expect(backfilled, "the projection keeps a JavaScript Date's milliseconds, so the backfill drops the microseconds").toEqual({ "dashboard:old": "2026-11-01T09:00:00.123000Z", "dashboard:new": "2026-12-07T17:30:00.456000Z" });
@@ -257,7 +255,7 @@ describeDb("migrations one deploy at a time", () => {
     }
   });
 
-  test("0060 backfills each job's pr_mergeable from its current attempt's last pr.observed, exactly as db:rebuild sets it", async () => {
+  test("0061 backfills each job's pr_mergeable from its current attempt's last pr.observed, exactly as db:rebuild sets it", async () => {
     const database = await freshDatabase({});
     const source = fileURLToPath(new URL("../drizzle", import.meta.url));
     const staged = mkdtempSync(join(tmpdir(), "factory-migrations-"));
@@ -269,8 +267,8 @@ describeDb("migrations one deploy at a time", () => {
     const client = new pg.Client({ connectionString: database.url });
     await client.connect();
     try {
-      stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0060_pr_mergeable_backfill")));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0061_pr_mergeable_backfill")));
+      await migrate(database.url, { migrationsFolder: staged });
       await client.query("insert into repos (full_name) values ('acme/web')");
       const observed = (attempt: number, mergeable: string) => ({
         attempt,
@@ -303,7 +301,7 @@ describeDb("migrations one deploy at a time", () => {
       }
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const mergeable = async () => Object.fromEntries((await client.query("select id, pr_mergeable from jobs order by id")).rows.map((r) => [r.id, r.pr_mergeable]));
       const backfilled = await mergeable();
       expect(backfilled, "a late observation of an earlier attempt changes nothing").toEqual({ "dashboard:conflicting": "conflicting", "dashboard:retried": "unknown", "dashboard:unseen": null });
@@ -335,7 +333,7 @@ describeDb("migrations one deploy at a time", () => {
     await client.connect();
     try {
       stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0058_scratch_question_text")));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       await client.query("insert into repos (full_name) values ('acme/web')");
       const sha = "0123456789abcdef0123456789abcdef01234567";
       const failures = { scratch: { reason: "scratch_workspace", detail: `the base ${sha} exists only in the sandbox` }, files: { reason: "no_changes", detail: "nothing staged" } } as const;
@@ -359,7 +357,7 @@ describeDb("migrations one deploy at a time", () => {
       }
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const questions = async () => Object.fromEntries((await client.query("select id, question from jobs order by id")).rows.map((r) => [r.id, r.question]));
       const migrated = await questions();
       expect(migrated["dashboard:scratch"].text).toBe(prFailureQuestion("scratch_workspace", failures.scratch.detail));
@@ -393,7 +391,7 @@ describeDb("migrations one deploy at a time", () => {
     await client.connect();
     try {
       stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0060_board_facts")));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       await client.query("insert into repos (full_name) values ('acme/web')");
       const busy = "dashboard:busy";
       const quiet = "dashboard:quiet";
@@ -430,7 +428,7 @@ describeDb("migrations one deploy at a time", () => {
       await client.query("insert into turns (id, job, attempt, n, kind, prompt, state, requested_at) values ($1, $2, 1, 2, 'steer', 'more', 'pending', $3)", [t2, busy, at(14)]);
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const migrated = createDatabase(database.url, 1);
       try {
         expect(await drainBoardFacts(migrated.db), "db:migrate refolds the attempt whose PR facts 0060 flagged").toEqual({ repaired: 1, busy: 0, left: 0 });
@@ -482,7 +480,7 @@ describeDb("migrations one deploy at a time", () => {
     await client.connect();
     try {
       stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0043_turns_tokens")));
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const job = "dashboard:tokens";
       let attemptVersion = 1;
       const event = (stream: string, version: number, type: string, payload: unknown) =>
@@ -501,7 +499,7 @@ describeDb("migrations one deploy at a time", () => {
       }
 
       stage(journal.entries);
-      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await migrate(database.url, { migrationsFolder: staged });
       const tokens = async () => (await client.query("select id, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens from turns order by id")).rows;
       const backfilled = await tokens();
       expect(backfilled).toEqual([

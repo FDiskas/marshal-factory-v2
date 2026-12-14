@@ -17,10 +17,11 @@ export interface MigrateOptions {
 }
 
 /**
- * Applies pending drizzle-kit migrations, each in its own transaction, in drizzle's bookkeeping table. A session lock keeps
- * two processes starting at once from both applying them. Every statement waits at most `lockTimeoutMs` for a lock, so a
+ * Applies pending drizzle-kit migrations and records them in drizzle's bookkeeping table. A session lock keeps two
+ * processes starting at once from both applying them. Every statement waits at most `lockTimeoutMs` for a lock, so a
  * migration queued behind a long reader never queues every write behind itself; the run then retries with backoff.
- * A migration that uses CONCURRENTLY runs statement by statement outside a transaction, as Postgres requires.
+ * Consecutive migrations share one transaction, as drizzle's own migrator does. A migration that uses CONCURRENTLY runs
+ * statement by statement outside a transaction, as Postgres requires, and ends the transaction before it.
  */
 export async function migrate(connectionString: string, { migrationsFolder = MIGRATIONS, lockTimeoutMs = 5_000, attempts = 5, backoffMs = 1_000 }: MigrateOptions = {}): Promise<void> {
   const migrations = readMigrationFiles({ migrationsFolder });
@@ -44,20 +45,32 @@ export async function migrate(connectionString: string, { migrationsFolder = MIG
   }
 }
 
+const usesConcurrently = (migration: MigrationMeta) => migration.sql.some((statement) => /\bconcurrently\b/i.test(statement));
+
+async function record(client: pg.Client, migration: MigrationMeta): Promise<void> {
+  for (const statement of migration.sql) await client.query(statement);
+  await client.query("insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)", [migration.hash, migration.folderMillis]);
+}
+
 async function applyPending(client: pg.Client, migrations: MigrationMeta[]): Promise<void> {
   await client.query("create schema if not exists drizzle");
   await client.query("create table if not exists drizzle.__drizzle_migrations (id serial primary key, hash text not null, created_at bigint)");
   const { rows } = await client.query<{ created_at: string }>("select created_at from drizzle.__drizzle_migrations order by created_at desc limit 1");
   const newest = rows[0] ? Number(rows[0].created_at) : -Infinity;
-  for (const migration of migrations.filter((m) => m.folderMillis > newest)) {
-    const inTransaction = !migration.sql.some((statement) => /\bconcurrently\b/i.test(statement));
-    if (inTransaction) await client.query("begin");
+  const pending = migrations.filter((m) => m.folderMillis > newest);
+  while (pending.length > 0) {
+    const concurrent = pending.findIndex(usesConcurrently);
+    if (concurrent === 0) {
+      await record(client, pending.shift()!);
+      continue;
+    }
+    const run = pending.splice(0, concurrent === -1 ? pending.length : concurrent);
+    await client.query("begin");
     try {
-      for (const statement of migration.sql) await client.query(statement);
-      await client.query("insert into drizzle.__drizzle_migrations (hash, created_at) values ($1, $2)", [migration.hash, migration.folderMillis]);
-      if (inTransaction) await client.query("commit");
+      for (const migration of run) await record(client, migration);
+      await client.query("commit");
     } catch (error) {
-      if (inTransaction) await client.query("rollback");
+      await client.query("rollback");
       throw error;
     }
   }
