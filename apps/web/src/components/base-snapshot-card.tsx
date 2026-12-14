@@ -48,8 +48,8 @@ export function BaseSnapshotCard({ overview, notice }: { overview: BaseSnapshotO
         <span className="text-muted-foreground">Base sandbox snapshot</span>
         {shown.badge}
         {shown.state === "building" ? <AsciiSweep className="text-[11px]" /> : null}
-        {shown.description ? <span className="min-w-0 text-muted-foreground/72">{shown.description}</span> : null}
-        {shown.state === "ready" ? null : <span className="min-w-0 text-muted-foreground/72">{NEEDED}</span>}
+        {shown.description ? <span className="min-w-0 text-faint-foreground">{shown.description}</span> : null}
+        {shown.state === "ready" ? null : <span className="min-w-0 text-faint-foreground">{NEEDED}</span>}
         {notice ? (
           <span role="status" className="text-muted-foreground">
             {NOTICE[notice]}

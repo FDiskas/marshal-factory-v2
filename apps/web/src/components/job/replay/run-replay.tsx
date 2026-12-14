@@ -41,9 +41,10 @@ const toneBg: Record<Tone, string> = {
 };
 
 function LiveDot({ tone, live }: { tone: Tone; live: boolean }) {
+  const reduce = useReducedMotion();
   return (
     <span aria-hidden className="relative inline-flex size-4 shrink-0 items-center justify-center">
-      {live && (
+      {live && !reduce && (
         <motion.span
           animate={{ scale: [1, 2.2], opacity: [0.45, 0] }}
           className={cn("absolute size-2 rounded-full", toneBg[tone])}
@@ -72,6 +73,7 @@ const nodeShown = { opacity: 1, scale: 1 };
 
 /** `live`: a turn is under way, so the current step spins. Without one it holds still, as nothing is happening there. */
 function StepNode({ status, live }: { status: StepStatus; live: boolean }) {
+  const reduce = useReducedMotion();
   const solid = "flex size-5 items-center justify-center rounded-full";
   return (
     <span className="relative z-10 flex size-5 shrink-0 items-center justify-center bg-background">
@@ -89,7 +91,7 @@ function StepNode({ status, live }: { status: StepStatus; live: boolean }) {
           </motion.span>
         ) : status === "waiting" ? (
           <motion.span animate={nodeShown} className={cn(solid, "relative bg-primary text-primary-foreground")} exit={nodeIn} initial={nodeIn} key="wait" transition={enter}>
-            <motion.span animate={{ scale: [1, 1.8], opacity: [0.5, 0] }} className="absolute inset-0 rounded-full bg-primary" transition={{ duration: 1.4, repeat: Infinity, ease: "easeOut" }} />
+            {reduce ? null : <motion.span animate={{ scale: [1, 1.8], opacity: [0.5, 0] }} className="absolute inset-0 rounded-full bg-primary" transition={{ duration: 1.4, repeat: Infinity, ease: "easeOut" }} />}
             <HandIcon className="relative size-3" strokeWidth={2.5} />
           </motion.span>
         ) : status === "skipped" ? (
@@ -166,7 +168,7 @@ function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; foote
               )}
               <StepNode status={s.status} live={live} />
               <div className="min-w-0 flex-1">
-                <div className={cn("font-medium transition-colors", (s.status === "pending" || s.status === "skipped") && "text-muted-foreground", s.status === "failed" && "text-destructive-foreground", s.status === "waiting" && "text-primary")}>
+                <div className={cn("font-medium transition-colors", (s.status === "pending" || s.status === "skipped") && "text-muted-foreground", s.status === "failed" && "text-destructive-foreground", s.status === "waiting" && "text-primary-text")}>
                   {STAGE_META[s.stage].label}
                   <span className="sr-only">, {STEP_TEXT[s.status]}</span>
                 </div>
@@ -278,11 +280,20 @@ function TraceStrip({ trace }: { trace: Trace }) {
 
 const STATUS_TEXT: Record<FeedStatus, string> = { connecting: "Connecting", live: "Live", reconnecting: "Reconnecting", signed_out: "Signed out" };
 
+/**
+ * Empty and visually hidden while live: the footer already says Live, and on a settled job a second Live reads as
+ * running. The live region stays mounted, so a later drop to Reconnecting is announced as a change.
+ */
 function Connection({ status }: { status: FeedStatus }) {
+  const live = status === "live";
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-      <span className={cn("size-1.5 rounded-full transition-colors", status === "live" ? "bg-success" : "bg-muted-foreground/40")} />
-      {STATUS_TEXT[status]}
+    <span className={cn("flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground", live && "sr-only")} aria-live="polite" data-feed-status={status}>
+      {live ? null : (
+        <>
+          <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/40" />
+          {STATUS_TEXT[status]}
+        </>
+      )}
     </span>
   );
 }
@@ -316,10 +327,11 @@ export function ReplayHeader({ job, view, status, readAt, titled = true }: { job
 
 /**
  * A meta line that wraps. Each item draws its separator in the padding before it, and the line starts that far left of
- * its clipping box, so a wrapped line never begins with a separator.
+ * its clipping box, so a wrapped line never begins with a separator. A visually hidden item, such as the live
+ * connection status while Live, takes no separator.
  */
 const META =
-  "-ms-3 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-muted-foreground [&>*]:relative [&>*]:ps-3 [&>*]:before:absolute [&>*]:before:start-1 [&>*]:before:text-muted-foreground/50 [&>*]:before:content-['·']";
+  "-ms-3 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·']";
 
 function Header({ job, view, status, now, liveSince, titled }: { job: string; view: JobView; status: FeedStatus; now: number; liveSince: number | null; titled: boolean }) {
   const turn = latestTurn(view);
@@ -417,7 +429,7 @@ function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab:
     return () => clearTimeout(t);
   }, [copied]);
   return (
-    <div className="rounded-2xl border bg-card">
+    <div className="rounded-xl border bg-card">
       <div className="flex items-center gap-3 border-b p-4 @max-6xl:px-3 @max-6xl:py-2.5">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-stage-pr/12 text-stage-pr @max-6xl:size-7">
           <GitPullRequestIcon aria-hidden className="size-4" />

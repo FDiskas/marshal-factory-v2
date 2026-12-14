@@ -11,6 +11,9 @@ import { type SearchParams, spendViewOf } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
 import { formatRange } from "../../../live/format";
 import { db } from "../../../services";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Spend");
 
 export const dynamic = "force-dynamic";
 

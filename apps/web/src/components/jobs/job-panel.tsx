@@ -60,7 +60,7 @@ interface PanelProps {
   focusKey: number;
 }
 
-const HEADING_CLASS = "min-w-0 truncate rounded-sm text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const HEADING_CLASS = "-mx-1.5 min-w-0 truncate rounded-md px-1.5 py-0.5 text-sm font-medium focus-ring";
 
 function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "jobTitle" | "onClose"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
   const title = jobTitle ?? jobKey ?? "Job";

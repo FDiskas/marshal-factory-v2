@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardFooter } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -14,16 +15,20 @@ const STATUS: Partial<Record<LinearFormState["kind"], string>> = { checking: "Sa
 
 export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved: boolean; repos: readonly string[]; defaultRepo: string | null; oauthClientId: string | null }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(async (previous: LinearFormState, form: FormData) => {
-    try {
-      return await saveLinear(previous, form);
-    } finally {
-      setRequestId(crypto.randomUUID());
-    }
-  }, { kind: "idle" });
+  const { state, pending, form } = useFormAction(
+    async (previous: LinearFormState, data: FormData) => {
+      try {
+        return await saveLinear(previous, data);
+      } finally {
+        setRequestId(crypto.randomUUID());
+      }
+    },
+    { kind: "idle" },
+    kindError,
+  );
   return (
-    <Card>
-      <form action={action} aria-label="Linear connection" className="flex flex-col gap-6">
+    <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
+      <form {...form} aria-label="Linear connection" className="flex flex-col gap-6">
         <CardPanel>
           <input type="hidden" name="requestId" value={requestId} />
           <div className="flex w-full flex-col gap-5">
@@ -75,9 +80,9 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
 }
 
 export function LinearCheckAgain() {
-  const [state, action, pending] = useActionState(checkLinearAgain, { kind: "idle" });
+  const { state, pending, form: checkForm } = useFormAction(checkLinearAgain, { kind: "idle" }, kindError);
   return (
-    <form action={action} aria-label="Check the Linear connection again" className="flex items-center gap-3">
+    <form {...checkForm} aria-label="Check the Linear connection again" className="flex items-center gap-3">
       <Button type="submit" variant="outline" size="sm" disabled={pending}>
         {pending ? <Spinner /> : null}
         Check again

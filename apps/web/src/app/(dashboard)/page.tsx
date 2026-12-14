@@ -10,6 +10,9 @@ import { EmptyPane } from "@/components/empty-pane";
 import { requirePrincipal } from "../../principal";
 import { db } from "../../services";
 import { NewJobForm } from "./new-job-form";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Home");
 
 export const dynamic = "force-dynamic";
 

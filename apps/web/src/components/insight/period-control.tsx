@@ -17,12 +17,12 @@ export function PeriodControl({ path, choice, from, to }: { path: string; choice
   return (
     <SegmentedControl size="sm" aria-label="Period" render={<nav />}>
       {(Object.keys(PERIOD_PRESETS) as PeriodPreset[]).map((preset) => (
-        <SegmentedControlItem key={preset} aria-current={choice === preset ? "page" : undefined} title={PERIOD_PRESETS[preset].label} className="text-xs tabular-nums sm:text-xs" render={<Link href={`${path}?period=${preset}`} scroll={false} />}>
+        <SegmentedControlItem key={preset} aria-current={choice === preset ? "page" : undefined} title={PERIOD_PRESETS[preset].label} className="text-muted-foreground text-xs tabular-nums hover:text-foreground sm:text-xs" render={<Link href={`${path}?period=${preset}`} scroll={false} />}>
           {SHORT[preset]}
         </SegmentedControlItem>
       ))}
       <Popover>
-        <PopoverTrigger aria-current={choice === "custom" ? "page" : undefined} className="text-xs sm:text-xs" render={<SegmentedControlItem />}>
+        <PopoverTrigger aria-current={choice === "custom" ? "page" : undefined} className="text-muted-foreground text-xs hover:text-foreground sm:text-xs" render={<SegmentedControlItem />}>
           <CalendarIcon aria-hidden className="size-3.5 sm:size-3.5" />
           Custom
         </PopoverTrigger>

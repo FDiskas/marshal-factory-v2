@@ -42,7 +42,9 @@ IDENTITY_PORT=$(free_port)
 LINEAR_PORT=$(free_port)
 
 PG=factory-verify-$RUN_ID
-docker run -d --rm --name "$PG" --label factory-verify="$RUN_ID" --label factory-verify.root="$REPO_ROOT" -e POSTGRES_PASSWORD=verify -p 127.0.0.1::5432 postgres:17 >/dev/null
+# render workflows dev ignores idempotency keys, so a kick Render would dedupe runs again here, each run in its own
+# process with its own pool. About 50 jobs reach the default 100 connections.
+docker run -d --rm --name "$PG" --label factory-verify="$RUN_ID" --label factory-verify.root="$REPO_ROOT" -e POSTGRES_PASSWORD=verify -p 127.0.0.1::5432 postgres:17 -c max_connections=400 >/dev/null
 PG_PORT=$(docker port "$PG" 5432/tcp | head -1 | awk -F: '{print $NF}')
 
 cat >"$RUN_DIR/env" <<EOF

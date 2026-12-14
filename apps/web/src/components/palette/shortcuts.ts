@@ -6,6 +6,8 @@ export type KeyToken = "mod" | "shift" | "enter" | "esc" | "up" | "down" | "j" |
 export interface Shortcut {
   label: string;
   keys: readonly KeyToken[];
+  /** Another key that does the same, shown on the same row. */
+  or?: readonly KeyToken[];
 }
 
 export interface ShortcutGroup {
@@ -34,8 +36,7 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: "Home",
     shortcuts: [
-      { label: "Focus the task box", keys: ["/"] },
-      { label: "Focus the task box", keys: ["c"] },
+      { label: "Focus the task box", keys: ["/"], or: ["c"] },
       { label: "Start the job", keys: ["enter"] },
       { label: "New line in the task", keys: ["shift", "enter"] },
     ],

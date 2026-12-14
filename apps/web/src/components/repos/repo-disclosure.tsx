@@ -29,7 +29,7 @@ export function RepoDisclosure({ repo, fallbackOpen, header, children }: { repo:
         const updated = withRepoOpen(new URLSearchParams(window.location.search), fallbackOpen, repo, next);
         window.history.replaceState(window.history.state, "", `${window.location.pathname}?${updated.toString()}`);
       }}
-      render={<section className="relative w-full overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-xs/5" />}
+      render={<section className="relative w-full overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs/5" />}
       data-repo-card={repo}
       data-expanded={open ? "" : undefined}
     >

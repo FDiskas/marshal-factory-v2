@@ -2,8 +2,9 @@
 
 import { COMMAND_LIMITS, type JobActions, jobActions } from "@factory/core";
 import { CornerDownLeftIcon, ShieldAlertIcon, TerminalIcon } from "lucide-react";
-import { type KeyboardEvent, useActionState, useLayoutEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import { useActorName, Who } from "@/components/activity/actor-names";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { LocalTime } from "@/components/local-time";
 import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
@@ -143,6 +144,7 @@ interface CommandBoxViewProps {
   state: CommandFormState;
   pending: boolean;
   action: (form: FormData) => void;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   requestId: string;
   text: string;
   onText: (text: string) => void;
@@ -154,14 +156,14 @@ const submitOnEnter = (event: KeyboardEvent<HTMLTextAreaElement>) => {
   event.currentTarget.form?.requestSubmit();
 };
 
-export function CommandBoxView({ job, view, offer, state, pending, action, requestId, text, onText }: CommandBoxViewProps) {
+export function CommandBoxView({ job, view, offer, state, pending, action, onSubmit, requestId, text, onText }: CommandBoxViewProps) {
   const waiting = pending || (state.kind === "recorded" && !view.commands.some((c) => c.requestId === state.requestId));
   const blocked = offer !== true || waiting;
   const driver = useActorName(offer !== true ? (offer.by ?? "") : "");
   const runs = view.commands.toReversed();
   return (
     <section aria-label="Command" className="flex flex-col gap-3 rounded-lg border px-3 py-3 text-sm">
-      <form action={action} className="flex flex-col gap-2">
+      <form action={action} onSubmit={onSubmit} className="flex flex-col gap-2">
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="requestId" value={requestId} />
         <label htmlFor="command-text" className="flex flex-wrap items-baseline justify-between gap-x-2 font-medium">
@@ -217,14 +219,18 @@ export function CommandBoxView({ job, view, offer, state, pending, action, reque
 export function CommandBox({ job, view }: { job: string; view: JobView }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [text, setText] = useState("");
-  const [state, action, pending] = useActionState(async (previous: CommandFormState, form: FormData) => {
-    const next = await runCommand(previous, form);
-    if (next.kind === "recorded") {
-      setRequestId(crypto.randomUUID());
-      setText("");
-    }
-    return next;
-  }, { kind: "idle" });
+  const { state, pending, form } = useFormAction(
+    async (previous: CommandFormState, data: FormData) => {
+      const next = await runCommand(previous, data);
+      if (next.kind === "recorded") {
+        setRequestId(crypto.randomUUID());
+        setText("");
+      }
+      return next;
+    },
+    { kind: "idle" },
+    kindError,
+  );
   const offer = jobActions(actsOf(view), useMe()).runCommand;
-  return <CommandBoxView job={job} view={view} offer={offer} state={state} pending={pending} action={action} requestId={requestId} text={text} onText={setText} />;
+  return <CommandBoxView job={job} view={view} offer={offer} state={state} pending={pending} action={form.action} onSubmit={form.onSubmit} requestId={requestId} text={text} onText={setText} />;
 }

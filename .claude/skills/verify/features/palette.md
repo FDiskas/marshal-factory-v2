@@ -20,7 +20,7 @@ Anyone signed in presses ⌘K (Ctrl+K off a Mac), or chooses `Search` under the 
 
 Preconditions: baseline from the README, plus at least one job (`seed.sh` or `checks/new-job.ts`). `bun .claude/skills/verify/checks/palette.ts` runs every local sub-feature except Sign out and the member list, and captures light, dark and 390 px screenshots.
 
-- **Open.** `page.keyboard.press("ControlOrMeta+k")`, or `getByRole("banner").getByRole("button", { name: "Search" })`. Below `md`, open `Open navigation` first and use the `Search` button in that dialog.
+- **Open.** `page.keyboard.press("ControlOrMeta+k")`, or `getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Search" })`. Below `md`, open `Open navigation` first and use the `Search` button in that dialog.
 - **Palette.** `getByRole("dialog", { name: "Command palette" })` holds `getByRole("combobox", { name: "Search pages, jobs and actions" })`. Each result is an `option`. A job option's name is `<title>, <key>, <stage label>`, a settings section's is `Settings: <section>`, and the rest are their labels. Group labels carry `data-slot="command-group-label"`. No match shows `Nothing matches "<query>".`
 - **Sheet.** `page.keyboard.press("?")` with focus outside a field, then `getByRole("dialog", { name: "Keyboard shortcuts" })`. Each key combination is an `img` named in words, such as `Command K` or `Control K`.
 - **Database.** Nothing to read. The palette only navigates and runs actions that have their own checks.

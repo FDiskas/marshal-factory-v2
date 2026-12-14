@@ -57,21 +57,21 @@ export function JobTabs({ job, view, tab, onTab, timeline, command, activity, le
           })}
         </TabsList>
       </div>
-      <TabsPanel value="timeline" keepMounted>
+      <TabsPanel className="focus-ring-inset rounded-md" value="timeline" keepMounted>
         {timeline}
       </TabsPanel>
-      <TabsPanel value="diff">{tab === "diff" ? <DiffTab job={job} view={view} onQuestion={onQuestion} /> : null}</TabsPanel>
-      <TabsPanel value="files">
+      <TabsPanel className="focus-ring-inset rounded-md" value="diff">{tab === "diff" ? <DiffTab job={job} view={view} onQuestion={onQuestion} /> : null}</TabsPanel>
+      <TabsPanel className="focus-ring-inset rounded-md" value="files">
         {tab === "files" ? (
           <Column lead={lead}>
             <FilesTab job={job} />
           </Column>
         ) : null}
       </TabsPanel>
-      <TabsPanel value="command" keepMounted>
+      <TabsPanel className="focus-ring-inset rounded-md" value="command" keepMounted>
         <Column lead={tab === "command" ? lead : null}>{command}</Column>
       </TabsPanel>
-      <TabsPanel value="activity">
+      <TabsPanel className="focus-ring-inset rounded-md" value="activity">
         <Column lead={lead}>{activity}</Column>
       </TabsPanel>
     </Tabs>

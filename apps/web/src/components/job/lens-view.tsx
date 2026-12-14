@@ -60,7 +60,7 @@ export function ProblemNotice({
         <p className="text-sm font-medium">{text.title}</p>
         <p className="text-xs text-muted-foreground">{text.body}</p>
         {text.showPr && pr ? <p className="text-xs text-muted-foreground">Its PR holds what was pushed.</p> : null}
-        {text.tone === "destructive" && detail ? <p className="font-mono text-[11px] break-words text-muted-foreground/80">{detail}</p> : null}
+        {text.tone === "destructive" && detail ? <p className="font-mono text-[11px] break-words text-faint-foreground">{detail}</p> : null}
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {text.showPr && pr ? (
@@ -100,7 +100,7 @@ export const UNTRUSTED = "Sandbox output, untrusted";
 /** The visible label of a region that holds sandbox output. The region itself carries the name for assistive tech. */
 export function UntrustedNote({ className }: { className?: string }) {
   return (
-    <p aria-hidden className={cn("flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-muted-foreground/80 uppercase", className)}>
+    <p aria-hidden className={cn("flex items-center gap-1.5 text-[11px] font-medium tracking-wide text-faint-foreground uppercase", className)}>
       <ShieldAlertIcon className="size-3" />
       {UNTRUSTED}
     </p>

@@ -29,7 +29,7 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useId, useState, useSyncExternalStore } from "react";
 import { Who } from "@/components/activity/actor-names";
 import { CheckList, checksTitle } from "@/components/job/checks";
@@ -68,7 +68,7 @@ const TONE: Record<Tone, string> = {
   success: "text-success-foreground",
   warning: "text-warning-foreground",
   destructive: "text-destructive-foreground",
-  primary: "text-primary",
+  primary: "text-primary-text",
 };
 
 const noSubscription = () => () => {};
@@ -140,7 +140,9 @@ function Box({ label, children }: { label: string; children: string }) {
   );
 }
 
-function Waterfall({ start, ms, total, tone, live }: { start: number; ms: number; total: number; tone: string; live: boolean }) {
+function Waterfall({ start, ms, total, tone, live: running }: { start: number; ms: number; total: number; tone: string; live: boolean }) {
+  const reduce = useReducedMotion();
+  const live = running && !reduce;
   return (
     <span aria-hidden className="relative block h-1.5 w-28 overflow-hidden rounded-full bg-muted">
       <motion.span
@@ -388,7 +390,7 @@ function Control({ entry, item, job }: { entry: Entry; item: Of<"control">; job:
       {control.text ? <p className="break-words whitespace-pre-wrap text-foreground">{control.text}</p> : null}
       <ol className="flex flex-wrap items-center gap-x-1.5 gap-y-1" aria-label="Control state">
         {phases.map((phase, i) => (
-          <li key={phase} className={cn("flex items-center gap-1.5", i <= reached ? "text-foreground" : "text-muted-foreground/60")} aria-current={i === reached ? "step" : undefined}>
+          <li key={phase} className={cn("flex items-center gap-1.5", i <= reached ? "text-foreground" : "text-faint-foreground")} aria-current={i === reached ? "step" : undefined}>
             {i > 0 ? <ArrowRightIcon aria-hidden className="size-3 text-muted-foreground/60" /> : null}
             {phaseText(control, phase)}
           </li>

@@ -15,10 +15,11 @@ export function placeholderRange(text: string): [number, number] | null {
   return start === -1 || end === -1 ? null : [start, end + 1];
 }
 
-export type DayPart = "morning" | "afternoon" | "evening";
+export type DayPart = "night" | "morning" | "afternoon" | "evening";
 
 export function dayPartAt(hour: number): DayPart {
-  if (hour >= 5 && hour < 12) return "morning";
-  if (hour >= 12 && hour < 18) return "afternoon";
+  if (hour < 5) return "night";
+  if (hour < 12) return "morning";
+  if (hour < 18) return "afternoon";
   return "evening";
 }
