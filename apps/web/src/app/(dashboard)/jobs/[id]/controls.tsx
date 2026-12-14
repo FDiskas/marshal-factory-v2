@@ -1,6 +1,6 @@
 "use client";
 
-import { ANSWER_TEXT_MAX, answerText, type CardQuestion, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
+import { ANSWER_TEXT_MAX, answerText, type CardQuestion, type QuestionId, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
 import { PR_FAILURE_HINTS } from "@factory/events";
 import { CircleDotIcon, GitMergeIcon, MessageCircleQuestionIcon, RotateCcwIcon, SendIcon, SquareIcon, Undo2Icon } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
@@ -95,31 +95,42 @@ function toastUnsentAnswer(question: string, text: string) {
   });
 }
 
+/** What the page knows as the card leaves: the question open now, and the answers recorded so far with their request ids. */
+export interface QuestionPage {
+  open: string | null;
+  answers: JobView["answers"];
+}
+
 /**
- * When the card leaves because its question closed, and it still holds text this tab's answer did not record, it says
- * so. `openQuestion` holds the question open now; a card that leaves while its question stays open, as on a tab
- * switch or leaving the page, says nothing.
+ * When the card leaves because its question closed, and it still holds text, it says the text was not sent, unless the
+ * answer that closed the question carries this card's own request id. That decides by identity, so an answer of ours
+ * that closes the question before its action returns never reads as someone else's. A card that leaves while its
+ * question stays open, as on a tab switch or leaving the page, says nothing.
  */
-function useUnsentAnswerNotice(question: string, text: string, recorded: boolean, openQuestion: RefObject<string | null> | undefined) {
-  const unsent = useRef("");
+function useUnsentAnswerNotice(question: string, text: string, submitted: string | null, page: RefObject<QuestionPage> | undefined) {
+  const latest = useRef({ text, submitted });
   useEffect(() => {
-    unsent.current = recorded ? "" : text;
-  }, [text, recorded]);
+    latest.current = { text, submitted };
+  }, [text, submitted]);
   useEffect(
     () => () => {
-      if (openQuestion && openQuestion.current !== question && unsent.current.trim() !== "") toastUnsentAnswer(question, unsent.current);
+      if (!page || page.current.open === question) return;
+      const closer = page.current.answers[question as QuestionId]?.requestId ?? null;
+      const ours = closer !== null && closer === latest.current.submitted;
+      if (!ours && latest.current.text.trim() !== "") toastUnsentAnswer(question, latest.current.text);
     },
-    [question, openQuestion],
+    [question, page],
   );
 }
 
-/** `openQuestion`: the question the page shows as open now, which tells the card whether it left because its question closed. */
-export function QuestionCard({ job, question, answered, blocked = null, openQuestion }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null; openQuestion?: RefObject<string | null> }) {
+/** `page`: what the page knows as the card leaves, which tells it whether its question closed and by whose answer. */
+export function QuestionCard({ job, question, answered, blocked = null, page }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null; page?: RefObject<QuestionPage> }) {
   const [requestId] = useState(() => crypto.randomUUID());
   const { state, pending, form: answerForm } = useFormAction(answerQuestion, { kind: "idle" }, kindError);
   const [text, setText] = useState("");
+  const [submitted, setSubmitted] = useState<string | null>(null);
   const recorded = state.kind === "recorded";
-  useUnsentAnswerNotice(question.id, text, recorded, openQuestion);
+  useUnsentAnswerNotice(question.id, text, submitted, page);
   useEffect(() => {
     if (recorded) setText("");
   }, [recorded]);
@@ -132,7 +143,7 @@ export function QuestionCard({ job, question, answered, blocked = null, openQues
         <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary-text" />
         <span className="min-w-0 break-words whitespace-pre-wrap">{question.text}</span>
       </p>
-      <form {...answerForm} className="flex flex-col gap-3">
+      <form {...answerForm} onSubmitCapture={() => setSubmitted(requestId)} className="flex flex-col gap-3">
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="question" value={question.id} />
         <input type="hidden" name="requestId" value={requestId} />

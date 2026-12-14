@@ -8,9 +8,18 @@ import type { AnswerState } from "../../jobs/actions";
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-// The answer action answers what each test sets; the action itself is covered by the server action tests.
-let answer: AnswerState = { kind: "recorded" };
-mock.module("../../jobs/actions", () => ({ ...actions, answerQuestion: async () => answer }));
+// The answer action answers what each test sets, or holds until released; the action itself is covered by the server action tests.
+let answer: AnswerState | "held" = { kind: "recorded" };
+let release = () => {};
+mock.module("../../jobs/actions", () => ({
+  ...actions,
+  answerQuestion: () => {
+    if (answer !== "held") return Promise.resolve(answer);
+    const { promise, resolve } = Promise.withResolvers<AnswerState>();
+    release = () => resolve({ kind: "recorded" });
+    return promise;
+  },
+}));
 
 const copied: string[] = [];
 Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void copied.push(text) }, configurable: true });
@@ -31,14 +40,18 @@ const asked = new Map<string, ToastAsk>();
   const { id = String(asked.size), title = "", actionProps } = event.options;
   asked.set(id, { title, action: actionProps?.children ?? "", copy: () => actionProps?.onClick?.() });
 });
-const { EMPTY_VIEW, foldFeed } = await import("../../live/timeline");
+const { EMPTY_VIEW, foldFeed, openQuestion } = await import("../../live/timeline");
 
 beforeEach(() => {
   answer = { kind: "recorded" };
   copied.length = 0;
   asked.clear();
 });
-afterEach(() => cleanup());
+// React entangles every pending action, so a held answer is released before the next test.
+afterEach(async () => {
+  await act(async () => release());
+  cleanup();
+});
 afterAll(() => GlobalRegistrator.unregister());
 
 const ME = ActorId.parse("user:me");
@@ -61,11 +74,21 @@ function views() {
   const moved = at({ type: "job.stage_changed", payload: { from: "queued", to: "waiting", cause: "report", move_id: reportMoveId(TURN, asked.streamVersion), at: new Date().toISOString() } }, "job");
   const ended = at({ type: "turn.ended", payload: { turn_id: TURN, outcome: "done", last_seq: 4, cost_usd: null } });
   const waiting = foldFeed(EMPTY_VIEW, [claimed, requested, started, asked, moved, ended]);
-  const resumed = foldFeed(waiting, [at({ type: "job.stage_changed", payload: { from: "waiting", to: "queued", cause: "resume", move_id: "resume:1", at: new Date().toISOString() } }, "job")]);
-  return { waiting, resumed };
+  return waiting;
 }
 
-const { waiting, resumed } = views();
+const waiting = views();
+const OTHER_TAB = "6f1c1c7e-1b9a-4d0e-9d5e-2f0c4f3e9a12";
+
+/** The job after the answer with this request id closed the question and its turn was queued. */
+const closedBy = (requestId: string) =>
+  foldFeed(waiting, [
+    at({ type: "answer.recorded", payload: { question_id: openQuestion(waiting)!.id, option: null, text: "Use the README", by: "user:me", request_id: requestId } }, "job"),
+    at({ type: "job.stage_changed", payload: { from: "waiting", to: "queued", cause: "resume", move_id: `resume:${requestId}`, at: new Date().toISOString() } }, "job"),
+  ]);
+const resumed = closedBy(OTHER_TAB);
+/** The request id this card sends its answer with. */
+const ourRequestId = (box: HTMLTextAreaElement) => box.closest("form")!.querySelector<HTMLInputElement>('input[name="requestId"]')!.value;
 
 function Page({ view, panels = 1 }: { view: typeof waiting; panels?: number }) {
   return (
@@ -107,10 +130,33 @@ test("an answer typed here when the question is answered elsewhere gets one toas
 test("an answer this tab recorded closes the question with no toast", async () => {
   const page = render(<Page view={waiting} />);
   await typeAnswer(answerBoxes()[0]!, "Use README.md");
+  const ours = ourRequestId(answerBoxes()[0]!);
   await submit(answerBoxes()[0]!);
-  page.rerender(<Page view={resumed} />);
+  page.rerender(<Page view={closedBy(ours)} />);
   await settle();
   expect(toasts()).toEqual([]);
+});
+
+test("our own answer that closes the question before its action returns gets no toast", async () => {
+  answer = "held";
+  const page = render(<Page view={waiting} />);
+  await typeAnswer(answerBoxes()[0]!, "Use README.md");
+  const ours = ourRequestId(answerBoxes()[0]!);
+  await submit(answerBoxes()[0]!);
+  expect(answerBoxes()[0]!.value, "the text stays while the submit is in flight").toBe("Use README.md");
+  page.rerender(<Page view={closedBy(ours)} />);
+  await settle();
+  expect(toasts()).toEqual([]);
+});
+
+test("another tab's answer while ours is still in flight gets the toast", async () => {
+  answer = "held";
+  const page = render(<Page view={waiting} />);
+  await typeAnswer(answerBoxes()[0]!, "Use README.md");
+  await submit(answerBoxes()[0]!);
+  page.rerender(<Page view={closedBy(OTHER_TAB)} />);
+  await settle();
+  expect(toasts()).toEqual([TOAST, "Copy answer"]);
 });
 
 test("a submit that failed keeps the text, and the question closing then gets the toast", async () => {

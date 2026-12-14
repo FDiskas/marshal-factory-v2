@@ -231,7 +231,8 @@ const NO_SANDBOX: SandboxFacts = { attached: false, prepared: false, released: f
 
 export type OpenQuestion = Omit<Question, "askedAt">;
 
-export type GivenAnswer = Omit<Answer, "questionId">;
+/** An answer as recorded, with the request id of the intent that gave it, which tells a tab whether the answer was its own. */
+export type GivenAnswer = Omit<Answer, "questionId"> & { requestId: string | null };
 
 /** The job-wide fields and the current attempt's. attempt.started resets every field of the current attempt (contract §0). */
 export interface JobView {
@@ -587,8 +588,8 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "pr_retry.requested":
       return add({ key, at, kind: "notice", turn: event.payload.turn_id, level: "info", actor: event.payload.by, text: "asked to retry the PR." });
     case "answer.recorded": {
-      const { question_id, option, text, by } = event.payload;
-      view.answers[question_id] = { option, text, by };
+      const { question_id, option, text, by, request_id } = event.payload;
+      view.answers[question_id] = { option, text, by, requestId: request_id };
       const asked = view.question?.id === question_id ? view.question : null;
       return add({ key, at, kind: "answer", by, text: asked ? answerText(asked, { option, text }) : text });
     }
