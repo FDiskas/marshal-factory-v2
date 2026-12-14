@@ -1,4 +1,4 @@
-import { listConnections, loadSettings, settingsRevision } from "@factory/db";
+import { listConnections, loadSettingsRevision } from "@factory/db";
 import { SettingsHeader } from "@/components/kit/settings";
 import { settingsSection } from "@/components/settings/sections";
 import { SettingsForm } from "@/components/settings/settings-form";
@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 export default async function GeneralSettingsPage() {
   await requireCan("change_settings");
-  const [settings, revision, connections] = await Promise.all([loadSettings(db().db), settingsRevision(db().db), listConnections(db().db)]);
+  const [{ settings, revision }, connections] = await Promise.all([loadSettingsRevision(db().db), listConnections(db().db)]);
   const { label, description } = settingsSection("/settings");
   return (
     <>

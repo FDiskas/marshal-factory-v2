@@ -1,6 +1,6 @@
 import { type ActorId, DEFAULT_SETTINGS, settingsChanges, WorkspaceSettings } from "@factory/core";
 import { settingsChanged } from "@factory/events";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import type { Db, Queryable, Tx } from "./pool";
 import { streamHead } from "./read";
 import { events, settings } from "./schema";
@@ -14,8 +14,20 @@ export async function loadSettings(db: Queryable): Promise<WorkspaceSettings> {
   return row ? WorkspaceSettings.parse(row) : DEFAULT_SETTINGS;
 }
 
-/** The settings stream's version: a form sends back the one it loaded, so a save from a stale page is refused instead of undoing a newer one. */
-export const settingsRevision = (db: Queryable): Promise<number> => streamHead(db, SETTINGS_STREAM);
+/**
+ * The settings and the stream version they stand at, read by one statement so both come from the same snapshot. A form
+ * sends the revision back with its save, so a save from a stale page is refused instead of undoing a newer one.
+ */
+export async function loadSettingsRevision(db: Queryable): Promise<{ settings: WorkspaceSettings; revision: number }> {
+  const head = sql<number>`(select coalesce(max(${events.streamVersion}), 0)::int from ${events} where ${events.stream} = ${SETTINGS_STREAM})`;
+  const [row] = await db.select({ ...COLUMNS, revision: head }).from(settings);
+  if (!row) {
+    const [empty] = await db.select({ revision: head }).from(sql`(select 1) as one`);
+    return { settings: DEFAULT_SETTINGS, revision: empty?.revision ?? 0 };
+  }
+  const { revision, ...values } = row;
+  return { settings: WorkspaceSettings.parse(values), revision };
+}
 
 /** Writes the row only when there is none, so a later deploy never undoes the owner's changes. */
 export async function seedSettings(db: Queryable, initial: WorkspaceSettings): Promise<boolean> {
