@@ -66,9 +66,15 @@ try {
   for (let i = 0; i < 30 && !fake.calls.some((c) => c.operation === "Viewer"); i++) await page.waitForTimeout(500);
   // Locally a run carries no task run id, so its first attempt counts as its last; on Render the run is retried twice first,
   // which connect-linear.test.ts covers.
-  expect(await settle("failed", 60), "an outage on the last attempt ends in failed, so the page stops promising an answer");
-  const unreached = await page.locator("[data-linear-failure]").innerText();
-  expect(unreached.includes("Linear could not be reached"), "the page says Linear could not be reached", { unreached });
+  // The refused key above already left the state failed, so wait for this save's own reason.
+  const failureLine = page.locator("[data-linear-failure]");
+  let unreached = "";
+  for (let i = 0; i < 60 && !unreached.includes("Linear could not be reached"); i++) {
+    await page.reload();
+    unreached = (await failureLine.count()) ? await failureLine.innerText() : "";
+    if (!unreached.includes("Linear could not be reached")) await page.waitForTimeout(1_000);
+  }
+  expect((await state()) === "failed" && unreached.includes("Linear could not be reached"), "an outage on the last attempt ends in failed, saying Linear could not be reached, so the page stops promising an answer", { unreached });
   const checkAgain = page.getByRole("button", { name: "Check again" });
   expect(await checkAgain.isVisible(), "a failed connection offers Check again");
   await owner.capture("03c-linear-unreached", "main");

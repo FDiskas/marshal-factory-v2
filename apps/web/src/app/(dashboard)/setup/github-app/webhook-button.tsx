@@ -8,9 +8,7 @@ import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFoote
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { configureWebhook, type WebhookState } from "./actions";
-
-/** The button's name, which every sentence that tells the owner to press it repeats. */
-export const webhookButton = (secretStored: boolean) => (secretStored ? "Rotate the webhook secret" : "Configure webhook");
+import { webhookButton } from "./webhook-copy";
 
 type Run = ReturnType<typeof useRun>;
 

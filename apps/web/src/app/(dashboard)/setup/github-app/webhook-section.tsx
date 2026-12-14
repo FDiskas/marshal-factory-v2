@@ -4,7 +4,8 @@ import { CheckMark, Unreachable } from "@/components/setup/setup-marks";
 import type { RecentDelivery } from "@factory/db";
 import { missingEvents, REQUIRED_APP_CONFIG, webhookUrl } from "@factory/github";
 import type { HookState } from "../../../../github/hook-state";
-import { WebhookButton, webhookButton, WebhookResult, WebhookRun } from "./webhook-button";
+import { WebhookButton, WebhookResult, WebhookRun } from "./webhook-button";
+import { webhookButton } from "./webhook-copy";
 
 export interface WebhookView {
   origin: string;
