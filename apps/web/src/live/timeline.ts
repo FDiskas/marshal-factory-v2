@@ -169,6 +169,8 @@ export interface ControlView {
   phase: ControlPhase;
   /** How a steer was applied: inside its turn, or as a turn of its own after its turn ended without it. */
   appliedAs: "prompt" | "turn" | null;
+  /** The attempt's newest turn when the control was recorded: the turn an interrupt is aimed at. Null before any turn. */
+  turn: TurnId | null;
 }
 
 export type TurnPrResult = { kind: "failed"; reason: StoredPrFailure } | { kind: "opened" };
@@ -385,14 +387,13 @@ export const idleAfterInterrupt = (view: JobView, turn: TurnSummary | null = lat
 export const canInterrupt = (view: JobView): boolean => messageRoute(view) !== null && latestTurn(view)?.state === "running";
 
 /**
- * The interrupt the running turn is ending from: recorded, delivered or applied, and not received by an earlier turn.
- * Null when no turn runs, so an earlier turn's interrupt never counts.
+ * The interrupt the running turn is ending from: one recorded while this turn was the attempt's newest, not yet settled.
+ * Null when no turn runs, so an interrupt aimed at an earlier turn never counts.
  */
 export function interruptOf(view: JobView): ControlView | null {
   const turn = latestTurn(view);
   if (turn?.state !== "running" || stopOf(view) !== null) return null;
-  const ours = (id: string) => (view.received[id]?.turn ?? turn.id) === turn.id;
-  const ending = (c: ControlView) => c.kind === "interrupt" && (c.phase === "recorded" || c.phase === "delivered" || c.phase === "applied") && ours(c.id);
+  const ending = (c: ControlView) => c.kind === "interrupt" && c.turn === turn.id && (c.phase === "recorded" || c.phase === "delivered" || c.phase === "applied");
   return Object.values(view.controls).find(ending) ?? null;
 }
 
@@ -593,7 +594,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     }
     case "control.requested": {
       const { control_id, kind, text, by, reason } = event.payload;
-      const control: ControlView = { id: control_id, kind, text, by, reason, phase: "recorded", appliedAs: null };
+      const control: ControlView = { id: control_id, kind, text, by, reason, phase: "recorded", appliedAs: null, turn: latestTurn(view)?.id ?? null };
       view.controls[control_id] = control;
       return add({ key, at, kind: "control", control }, `control:${control_id}`);
     }

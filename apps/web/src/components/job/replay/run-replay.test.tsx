@@ -216,6 +216,19 @@ describe("the run replay", () => {
     expect(text(header(foldFeed(EMPTY_VIEW, running())))).toContain("Turn 1 running");
   });
 
+  test("an interrupt aimed at an earlier turn never marks a later running turn as Interrupting", () => {
+    const first = running();
+    const interrupt = at({ type: "control.requested", payload: { control_id: "ctl-old", kind: "interrupt", text: null, by: ME, reason: "owner", request_id: null } } as never, "job");
+    const ended = at({ type: "turn.ended", payload: { turn_id: TURN, outcome: "done", last_seq: 7, cost_usd: null } });
+    const later = [
+      turn2({ type: "turn.requested", payload: { turn_id: TURN_2, n: 2, kind: "start", prompt: "Again", model: null } }),
+      turn2({ type: "turn.started", payload: { turn_id: TURN_2, run_id: "trn-2", sandbox_id: "sbx-1" as never, deadline: new Date(T0).toISOString() } }),
+    ];
+    const lingering = foldFeed(EMPTY_VIEW, [...first, interrupt, ended, ...later]);
+    expect(text(header(lingering)), "left recorded, never received").not.toContain("Interrupting");
+    expect(text(header(lingering))).toContain("Turn 2 running");
+  });
+
   test("the harness line names the model as the list does, and the source moves to its hover title", () => {
     const view = foldFeed(EMPTY_VIEW, [at({ type: "job.claimed", payload: { key: "d-abc", title: "Create hello.txt", repo: RepoFullName.parse("acme/web"), harness: "claude", model: null, harness_from: "picked" } }, "job")]);
     const head = header(view);

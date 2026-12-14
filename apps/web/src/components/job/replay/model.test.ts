@@ -166,7 +166,7 @@ describe("the trace", () => {
   });
 
   test("a person's stop marks their Stop and the turn it ended, never a failure", () => {
-    const stop: TimelineItem = { ...at(20), kind: "control", control: { id: "c1", kind: "stop", text: null, by: "user:me", reason: "owner", phase: "applied", appliedAs: null } };
+    const stop: TimelineItem = { ...at(20), kind: "control", control: { id: "c1", kind: "stop", text: null, by: "user:me", reason: "owner", phase: "applied", appliedAs: null, turn: null } };
     const turnEnd: TimelineItem = { ...at(21), kind: "turn", turn: TURN, n: 1, mark: { phase: "ended", outcome: "cancelled", text: "stopped", metering } };
     const failed: TimelineItem = { ...at(22), kind: "stage", from: "implementing", to: "failed", cause: "stop" };
     const trace = traceOf(factsOf([queued(0), requested(1), report(2, "implementing"), stop, turnEnd, failed]), T0 + 30_000);
