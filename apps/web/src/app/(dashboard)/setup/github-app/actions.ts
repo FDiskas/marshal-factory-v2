@@ -1,21 +1,32 @@
 "use server";
 
-import { SETUP_PATH } from "@factory/github";
-import { redirect } from "next/navigation";
+import { type WebhookRunResult, webhookRunResult } from "@factory/db";
 import { z } from "zod";
 import { requireCan } from "../../../../principal";
-import { tasks } from "../../../../services";
+import { db, tasks } from "../../../../services";
 
-export async function configureWebhook(form: FormData): Promise<void> {
+/**
+ * `started`: the task runs for `requestId`, under which it records how it ended; `rotate` says a secret was already
+ * stored. The page stays where it is either way.
+ */
+export type WebhookState = { kind: "idle" } | { kind: "started"; rotate: boolean; requestId: string } | { kind: "error"; message: string };
+
+export async function configureWebhook(_previous: WebhookState, form: FormData): Promise<WebhookState> {
   await requireCan("change_settings");
-  const requestId = z.uuid().parse(form.get("requestId"));
-  let result: string;
+  const requestId = z.uuid().safeParse(form.get("requestId"));
+  if (!requestId.success) return { kind: "error", message: "The webhook form is incomplete. Reload the page." };
   try {
-    const { runId } = await (await tasks()).start("configureWebhook", [], `configureWebhook:${requestId}`);
-    result = `webhook_started&run=${encodeURIComponent(runId)}`;
+    await (await tasks()).start("configureWebhook", [{ requestId: requestId.data }], `configureWebhook:${requestId.data}`);
+    return { kind: "started", rotate: form.get("rotate") === "true", requestId: requestId.data };
   } catch (error) {
     console.error(JSON.stringify({ level: "warn", component: "web", msg: "configureWebhook did not start", error: String(error) }));
-    result = "webhook_not_started";
+    return { kind: "error", message: "Render could not be reached, so nothing changed. Try again in a minute." };
   }
-  redirect(`${SETUP_PATH}?result=${result}`);
+}
+
+/** How the run a press started ended, read by the press's own request id; null while it has not ended. */
+export async function webhookRunOf(requestId: string): Promise<WebhookRunResult | null> {
+  await requireCan("change_settings");
+  const id = z.uuid().safeParse(requestId);
+  return id.success ? webhookRunResult(db().db, id.data) : null;
 }

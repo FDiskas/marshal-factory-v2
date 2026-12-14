@@ -67,6 +67,11 @@ describeDb("the Settings page's action", () => {
     expect(await facts()).toHaveLength(1);
   });
 
+  test("a rate typed with a decimal comma saves as the same price", async () => {
+    expect(await saveSettings({ kind: "idle" }, formOf({ computeUsdPerHour: "0,25" }))).toEqual({ kind: "saved" });
+    expect((await loadSettings(database!.db)).computeUsdPerHour).toBe(0.25);
+  });
+
   test("a resubmit of the same request writes nothing more, and a save that changes nothing says so", async () => {
     const form = formOf({ maxRunning: "4" });
     expect(await saveSettings({ kind: "idle" }, form)).toEqual({ kind: "saved" });
@@ -83,6 +88,7 @@ describeDb("the Settings page's action", () => {
     [{ defaultHarness: "gemini" }, "Pick a harness.", "defaultHarness"],
     [{ computeUsdPerHour: "" }, "Enter a price in dollars an hour.", "computeUsdPerHour"],
     [{ computeUsdPerHour: "-0.1" }, "The compute rate cannot be negative.", "computeUsdPerHour"],
+    [{ computeUsdPerHour: "1,000.5" }, "Enter a price in dollars an hour.", "computeUsdPerHour"],
     [{ defaultHarness: "codex" }, "Codex is not connected, so jobs from issues would fail on it. Connect it under Harnesses, or pick another harness.", "defaultHarness"],
   ] as const)("refuses %p with a reason on its field and writes nothing", async (fields, message, field) => {
     expect(await saveSettings({ kind: "idle" }, formOf(fields))).toEqual({ kind: "error", message, field });

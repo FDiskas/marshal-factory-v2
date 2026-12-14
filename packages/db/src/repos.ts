@@ -1,6 +1,6 @@
 import { type ActorId, type JobId, type RepoFullName, RepoPolicy, repoPolicyChanges } from "@factory/core";
 import { type EventSpec, repoAdded, repoEnabledChanged, repoPolicyChanged } from "@factory/events";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { z } from "zod";
 import type { Db, Queryable, Tx } from "./pool";
 import { streamHead } from "./read";
@@ -20,6 +20,19 @@ const rowOf = ({ fullName, enabled, ...policy }: { fullName: RepoFullName; enabl
 
 export async function listRepos(db: Queryable): Promise<RepoRow[]> {
   return (await db.select({ fullName: repos.fullName, enabled: repos.enabled, ...POLICY }).from(repos).orderBy(asc(repos.fullName))).map(rowOf);
+}
+
+/**
+ * The stream version of the repo's newest policy change, 0 before the first. Other facts on the repo's stream, such as a
+ * saved secret, leave it alone, so only a policy save can make a policy form stale.
+ */
+const policyRevision = (repo: SQL | RepoFullName) =>
+  sql<number>`(select coalesce(max(${events.streamVersion}), 0)::int from ${events} where ${events.stream} = 'repo:' || ${repo} and ${events.type} = ${repoPolicyChanged.type})`;
+
+/** Each repo with the policy revision it stands at, read by one statement so both come from the same snapshot. A policy form sends the revision back with its save. */
+export async function listRepoPolicies(db: Queryable): Promise<(RepoRow & { revision: number })[]> {
+  const rows = await db.select({ fullName: repos.fullName, enabled: repos.enabled, ...POLICY, revision: policyRevision(sql`${repos.fullName}`) }).from(repos).orderBy(asc(repos.fullName));
+  return rows.map(({ revision, ...row }) => ({ ...rowOf(row), revision }));
 }
 
 export async function enabledRepo(db: Queryable, name: RepoFullName): Promise<RepoRow | null> {
@@ -43,8 +56,14 @@ export async function recordRepoFact<S extends z.ZodType>(tx: Tx, repo: RepoFull
   await insertEvents(tx, stream, [{ type, source: "web", payload, idempotencyKey: key }], { expectedVersion: await streamHead(tx, stream) });
 }
 
-export type RepoPolicyChange = { repo: RepoFullName; next: RepoPolicy; by: ActorId; requestId: string };
-export type RepoPolicyResult = "changed" | "unchanged" | "repeated" | "not_registered";
+/** `basedOn` is the policy revision the form loaded. Without it the save applies over whatever is current. */
+export type RepoPolicyChange = { repo: RepoFullName; next: RepoPolicy; by: ActorId; requestId: string; basedOn?: number };
+/**
+ * `stale`: the policy changed since the form loaded, so this save would undo that change. Every outcome but
+ * `not_registered` carries the policy as it stands after the call and the revision it stands at, both read under the
+ * row's lock, so a form can adopt exactly what its own save wrote.
+ */
+export type RepoPolicyResult = { kind: "changed" | "unchanged" | "repeated" | "stale"; policy: RepoPolicy; revision: number } | { kind: "not_registered" };
 
 export async function setRepoPolicy(db: Db, input: RepoPolicyChange): Promise<RepoPolicyResult> {
   const next = RepoPolicy.parse(input.next);
@@ -52,13 +71,16 @@ export async function setRepoPolicy(db: Db, input: RepoPolicyChange): Promise<Re
   return withRetries(() =>
     db.transaction(async (tx): Promise<RepoPolicyResult> => {
       const [current] = await tx.select(POLICY).from(repos).where(eq(repos.fullName, input.repo)).for("update");
-      if (!current) return "not_registered";
-      if (await wasRecorded(tx, key)) return "repeated";
+      if (!current) return { kind: "not_registered" };
+      const head = async () => (await tx.select({ revision: policyRevision(input.repo) }).from(sql`(select 1) as one`))[0]?.revision ?? 0;
+      const stands = async (kind: "unchanged" | "repeated" | "stale") => ({ kind, policy: RepoPolicy.parse(current), revision: await head() });
+      if (await wasRecorded(tx, key)) return stands("repeated");
       const changes = repoPolicyChanges(current, next);
-      if (Object.keys(changes).length === 0) return "unchanged";
+      if (Object.keys(changes).length === 0) return stands("unchanged");
+      if (input.basedOn !== undefined && (await head()) !== input.basedOn) return stands("stale");
       await recordRepoFact(tx, input.repo, repoPolicyChanged, { by: input.by, request_id: input.requestId, changes }, key);
       await tx.update(repos).set(next).where(eq(repos.fullName, input.repo));
-      return "changed";
+      return { kind: "changed", policy: next, revision: await head() };
     }),
   );
 }

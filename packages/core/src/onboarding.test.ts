@@ -125,7 +125,7 @@ describe("recipeChangeProblem", () => {
   test("a work change that writes the recipe must write a valid one, and may leave it alone or delete it", () => {
     expect(recipeChangeProblem(changed([written("src/a.ts", "a")]), work)).toBeNull();
     expect(recipeChangeProblem(changed([written("src/a.ts", "a"), written(RECIPE_PATH, valid)]), work)).toBeNull();
-    expect(recipeChangeProblem(changed([written(RECIPE_PATH, JSON.stringify({ setup: [] }))]), work)).toBe(`${RECIPE_PATH}: checks: Invalid input: expected object, received undefined`);
+    expect(recipeChangeProblem(changed([written(RECIPE_PATH, JSON.stringify({ setup: [] }))]), work)).toBe(`${RECIPE_PATH}: \`checks\` is missing; add one such as { "test": "bun test" }.`);
     expect(recipeChangeProblem(changed([{ path: RECIPE_PATH, deleted: true }]), work)).toBeNull();
   });
 

@@ -97,7 +97,7 @@ export function LoginPanel({ login, providerLabel, note }: { login: OpenLogin; p
         </span>
         <form action={cancelSignIn}>
           <input type="hidden" name="login" value={login.id} />
-          <Button type="submit" variant="outline" size="sm">
+          <Button type="submit" variant="outline">
             Cancel
           </Button>
         </form>

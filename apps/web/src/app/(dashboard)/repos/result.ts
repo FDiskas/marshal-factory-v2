@@ -1,4 +1,4 @@
-import { NEW_SECRET_NAME_MAX, RepoFullName, SecretName } from "@factory/core";
+import { NEW_SECRET_NAME_MAX, RepoFullName } from "@factory/core";
 
 export const REPOS_PATH = "/repos";
 
@@ -15,11 +15,16 @@ const RESULTS = {
   not_reachable: (repo: string) => `The GitHub App cannot reach ${repo}, so nothing changed. Install the App on it first.`,
   no_app: (repo: string) => `No GitHub App is stored, so ${repo} was not changed.`,
   unreachable: (repo: string) => `GitHub did not answer, so ${repo} was not changed. Try again in a minute.`,
-  secret_saved: (repo: string, name: string) => `${name} saved for ${repo}. Jobs that start from now on get it; its value is not shown again.`,
-  secret_deleted: (repo: string, name: string) => `${name} deleted from ${repo}.`,
-  secret_not_found: (repo: string, name: string) => `${repo} has no secret ${name}, so nothing changed.`,
-} as const satisfies Record<string, (repo: string, name: string) => string>;
+} as const satisfies Record<string, (repo: string) => string>;
 export type RepoResult = keyof typeof RESULTS;
+
+/** What a secret's save or delete did, shown in place by the form that sent it. */
+export const SECRET_RESULTS = {
+  saved: (repo: string, name: string) => `${name} saved for ${repo}. Jobs that start from now on get it; its value is not shown again.`,
+  deleted: (repo: string, name: string) => `${name} deleted from ${repo}. Jobs that start from now on run without it.`,
+  not_found: (repo: string, name: string) => `${repo} has no secret ${name}, so nothing changed.`,
+  not_registered: (repo: string) => `${repo} is not registered, so nothing was saved.`,
+} as const;
 
 /** Why a secret was not saved. The form shows it under the field it names and keeps what the owner typed. */
 export const SECRET_REFUSALS = {
@@ -30,11 +35,9 @@ export const SECRET_REFUSALS = {
   bad_value: () => "A secret's value must be one line of at most 16 384 characters. Nothing was saved.",
 } as const satisfies Record<string, (repo: string, name: string) => string>;
 
-/** Names a secret by its name only: its value never reaches a URL. */
-export const resultPath = (result: RepoResult, repo: RepoFullName, secret?: string) =>
-  `${REPOS_PATH}?result=${result}&repo=${encodeURIComponent(repo)}${secret ? `&name=${encodeURIComponent(secret)}` : ""}`;
+export const resultPath = (result: RepoResult, repo: RepoFullName) => `${REPOS_PATH}?result=${result}&repo=${encodeURIComponent(repo)}`;
 
-const DONE: ReadonlySet<RepoResult> = new Set(["added", "enabled", "disabled", "secret_saved", "secret_deleted"]);
+const DONE: ReadonlySet<RepoResult> = new Set(["added", "enabled", "disabled"]);
 const UNDER_WAY: ReadonlySet<RepoResult> = new Set(["recipe_reading", "warm_rebuilding"]);
 
 /** The notice's status tint: a refusal reads as an error, never as neutral info. */
@@ -43,9 +46,8 @@ export function noticeToneOf(result: unknown): "success" | "info" | "error" {
   return DONE.has(result as RepoResult) ? "success" : UNDER_WAY.has(result as RepoResult) ? "info" : "error";
 }
 
-export function noticeOf(result: unknown, repo: unknown, secret?: unknown): string | null {
+export function noticeOf(result: unknown, repo: unknown): string | null {
   const name = RepoFullName.safeParse(repo);
   if (typeof result !== "string" || !Object.hasOwn(RESULTS, result) || !name.success) return null;
-  const secretName = SecretName.safeParse(secret);
-  return RESULTS[result as RepoResult](name.data, secretName.success ? secretName.data : "the secret");
+  return RESULTS[result as RepoResult](name.data);
 }

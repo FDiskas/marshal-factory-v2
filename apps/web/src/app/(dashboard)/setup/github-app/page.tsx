@@ -13,7 +13,6 @@ import { type HookState, readHookState } from "../../../../github/hook-state";
 import { pageTitle } from "@/lib/page-title";
 import { CheckMark, Unreachable } from "@/components/setup/setup-marks";
 import { ConnectionCard, ConnectionHeader } from "@/components/kit/connection";
-import { LiveRefresh } from "@/components/kit/live-refresh";
 import { Page } from "@/components/shell/page";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -30,11 +29,11 @@ const RESULTS: Record<string, { text: string; tone: "success" | "info" | "error"
   missing_code: { text: "GitHub sent no code back, so nothing was saved. Start again from this page.", tone: "error" },
   code_rejected: { text: "GitHub rejected the code. It is single-use and expires after an hour. Start again from this page.", tone: "error" },
   wrong_owner: { text: "The App GitHub created belongs to another account than the signed-in owner, so nothing was saved. Delete that App on GitHub and start again from this page.", tone: "error" },
-  webhook_started: { text: "Configuring the webhook. The secret shows as stored once GitHub accepts it.", tone: "info" },
-  webhook_not_started: { text: "Configure webhook could not reach Render, so nothing changed. Try again in a minute.", tone: "error" },
 };
 
 const link = "underline underline-offset-4 hover:text-foreground";
+/** The muted footer line's link keeps the underline every other link has, and a tap target tall enough on a phone. */
+const footerLink = `${link} inline-block py-1`;
 
 export default async function GitHubAppSetup({ searchParams }: { searchParams: Promise<{ result?: string | string[] }> }) {
   const owner = await requireCan("change_settings");
@@ -44,10 +43,11 @@ export default async function GitHubAppSetup({ searchParams }: { searchParams: P
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
+      width="2xl"
       crumb="GitHub App"
       actions={
         <Badge variant={app ? "success" : "outline"} data-github-app={app ? "stored" : "none"}>
-          {app ? "Created" : "Not connected"}
+          {app ? "Connected" : "Not connected"}
         </Badge>
       }
     >
@@ -58,7 +58,7 @@ export default async function GitHubAppSetup({ searchParams }: { searchParams: P
           <AlertDescription className="text-foreground">{notice.text}</AlertDescription>
         </Alert>
       ) : null}
-      {app ? <StoredApp app={app} installations={await installationsOf()} waitingForSecret={result === "webhook_started"} /> : <CreateApp state={await newManifestState(owner.sessionId)} />}
+      {app ? <StoredApp app={app} installations={await installationsOf()} /> : <CreateApp state={await newManifestState(owner.sessionId)} />}
     </Page>
   );
 }
@@ -104,7 +104,7 @@ const origin = () => new URL(authConfig(process.env).baseURL).origin;
 
 const installedOn = (installations: Installations) => installations.map((installation) => installation.account?.login ?? `installation ${installation.id}`).join(", ");
 
-async function StoredApp({ app, installations, waitingForSecret }: { app: GitHubAppInfo; installations: InstallationCheck; waitingForSecret: boolean }) {
+async function StoredApp({ app, installations }: { app: GitHubAppInfo; installations: InstallationCheck }) {
   const secretStored = (await webhookSecret(db().db, sealingKey())) !== null;
   const webhook = {
     origin: origin(),
@@ -119,12 +119,11 @@ async function StoredApp({ app, installations, waitingForSecret }: { app: GitHub
   const status = installations.kind === "unreachable" ? "GitHub did not answer" : listed && listed.length > 0 ? `Installed on ${installedOn(listed)}` : "Not installed on any account yet";
   return (
     <>
-      <LiveRefresh active={waitingForSecret && !secretStored} />
       <ConnectionCard
         data-github-app-card
         header={
           <ConnectionHeader heading="h2" label={<span className="font-mono text-[13px]">{app.slug}</span>} mark="GitHub" tone={tone} status={status}>
-            <Button variant={listed && listed.length > 0 ? "outline" : "default"} size="sm" render={<a href={installUrl(app.slug)} />}>
+            <Button variant={listed && listed.length > 0 ? "outline" : "default"} render={<a href={installUrl(app.slug)} />}>
               Install on repositories
             </Button>
           </ConnectionHeader>
@@ -132,7 +131,7 @@ async function StoredApp({ app, installations, waitingForSecret }: { app: GitHub
         footer={
           <>
             App id <span className="font-mono tabular-nums">{app.appId}</span>, created by {app.ownerLogin}.{" "}
-            <a className={link} href={app.htmlUrl}>
+            <a className={footerLink} href={app.htmlUrl}>
               Open on GitHub
             </a>
           </>

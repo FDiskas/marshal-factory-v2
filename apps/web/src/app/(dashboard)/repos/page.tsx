@@ -1,14 +1,14 @@
 import { AUTONOMY_LABEL, HARNESS_IDS, type HarnessId, jobPath, turnCredentialSource, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
-import { listConnections, newestOnboardingJobs, listRepoRecipes, listRepos, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
+import { listConnections, newestOnboardingJobs, listRepoPolicies, listRepoRecipes, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
 import type { ReachableRepo } from "@factory/github";
 import { PlugIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
 import type { ReactNode } from "react";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { RefreshButton } from "@/components/kit/refresh-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConfirmButton } from "@/components/kit/confirm-button";
 import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
 import { LiveRefresh } from "@/components/kit/live-refresh";
 import { ScrollIntoView } from "@/components/kit/scroll-into-view";
@@ -16,10 +16,10 @@ import { RepoDisclosure, RepoDisclosureTrigger } from "@/components/repos/repo-d
 import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { RepoPolicyForm } from "@/components/repos/repo-policy-form";
-import { SecretForm } from "@/components/repos/secret-form";
+import { DeleteSecretButton, SecretForm, SecretNote, SecretNotes } from "@/components/repos/secret-form";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
-import { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, setRepositoryEnabled } from "./actions";
+import { addRepository, rebuildWarmSnapshot, refreshRecipe, setRepositoryEnabled } from "./actions";
 import { type Reach, reachableRepos, sameRepo } from "./reach";
 import { noticeOf, noticeToneOf } from "./result";
 import { Page } from "@/components/shell/page";
@@ -31,13 +31,13 @@ export const dynamic = "force-dynamic";
 
 const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
-export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[]; after?: string | string[]; since?: string | string[] }> }) {
+export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; after?: string | string[]; since?: string | string[] }> }) {
   await requireCan("change_settings");
-  const { result, repo, name, after, since } = await searchParams;
-  const notice = noticeOf(result, repo, name);
+  const { result, repo, after, since } = await searchParams;
+  const notice = noticeOf(result, repo);
   const warmOnCurrentBase = async () => warmSnapshotOverviews(db().db, (await newestBaseSnapshotOverview(db().db))?.newest ?? null);
   const [registered, recipes, secrets, warm, reach, onboarding, connections] = await Promise.all([
-    listRepos(db().db),
+    listRepoPolicies(db().db),
     listRepoRecipes(db().db),
     listRepoSecrets(db().db),
     warmOnCurrentBase(),
@@ -52,10 +52,9 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
   const inCard = notice !== null && registered.some((row) => actedOn.includes(row.fullName));
   const card = inCard ? { repo: actedOn[0] ?? "", text: notice, tone: noticeToneOf(result), reading: result === "recipe_reading" ? { after: numberParam(after), since: numberParam(since) } : null } : null;
   return (
-    <Page crumb="Repositories" width="2xl">
+    <Page title="Repositories" width="2xl">
       <div>
-        <h1 className="text-balance font-semibold text-2xl tracking-tight">Where the factory works</h1>
-        <p className="mt-1 text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
+        <p className="text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
       </div>
       {notice && !inCard ? (
         <Alert role="status" variant={noticeToneOf(result)}>
@@ -82,7 +81,7 @@ function Registered({
   acted: string[];
   connected: HarnessId[];
   notice: CardNotice | null;
-  repos: RepoRow[];
+  repos: (RepoRow & { revision: number })[];
   recipes: RepoRecipe[];
   secrets: RepoSecretInfo[];
   warm: WarmSnapshotOverview[];
@@ -151,9 +150,9 @@ function Registered({
                   >
                     <Onboarding repo={repo.fullName} read={recipe} job={onboarding.get(repo.fullName) ?? null} />
                   </Field>
-                  <WarmState repo={repo.fullName} hasRecipe={Boolean(recipe?.recipe)} overview={warm.find((w) => w.repo === repo.fullName) ?? null} />
-                  <RepoPolicyForm repo={repo.fullName} policy={repo.policy} connected={connected} />
-                  <Secrets repo={repo.fullName} recipe={recipe?.recipe?.recipe ?? null} saved={secrets.filter((s) => s.repo === repo.fullName)} />
+                  <WarmState repo={repo.fullName} hasRecipe={Boolean(recipe?.recipe)} invalid={Boolean(recipe?.error)} overview={warm.find((w) => w.repo === repo.fullName) ?? null} />
+                  <RepoPolicyForm repo={repo.fullName} policy={repo.policy} revision={repo.revision} connected={connected} />
+                  <Secrets repo={repo.fullName} recipe={recipe?.recipe?.recipe ?? null} invalid={Boolean(recipe?.error)} saved={secrets.filter((s) => s.repo === repo.fullName)} />
                 </RepoDisclosure>
               </li>
             );
@@ -264,24 +263,28 @@ function Field({ title, action, children }: { title: string; action?: ReactNode;
  * Names, purposes and times only: the page never holds a value, so none can reach the HTML. A value is typed into a
  * password field and posted once.
  */
-function Secrets({ repo, recipe, saved }: { repo: RepoFullName; recipe: Recipe | null; saved: RepoSecretInfo[] }) {
+/** `invalid`: main's recipe did not parse; `recipe` is then the last good one kept, if any. */
+function Secrets({ repo, recipe, invalid, saved }: { repo: RepoFullName; recipe: Recipe | null; invalid: boolean; saved: RepoSecretInfo[] }) {
   const listed = recipe?.env ?? [];
   const savedOf = (name: string) => saved.find((s) => s.name === name) ?? null;
   const unlisted = saved.filter((s) => !listed.some((env) => env.name === s.name));
   const missing = missingEnv(recipe ?? undefined, saved.map((s) => s.name));
   return (
     <section aria-label={`Secrets of ${repo}`} className="flex flex-col gap-1.5">
+      <SecretNotes>
       <h3 className="flex min-h-6 items-center font-medium text-sm">Secrets</h3>
       <p className="text-pretty text-muted-foreground text-xs">
         {listed.length > 0
           ? "Setup gets the secrets the recipe lists as environment variables."
           : recipe
             ? "The recipe lists no env names, so setup gets every secret saved here."
-            : "No recipe yet, so no setup runs. Once one is read, setup gets the secrets saved here."}{" "}
+            : invalid
+              ? "The recipe is invalid, so no setup runs until it is fixed. Then setup gets the secrets saved here."
+              : "No recipe yet, so no setup runs. Once one is read, setup gets the secrets saved here."}{" "}
         Values are encrypted, never shown again, kept from the agent, and [redacted] in setup logs once {SECRET_MIN_LENGTH} or more characters long.
       </p>
       {missing.length > 0 ? (
-        <p className="text-xs text-destructive-foreground">
+        <p className="text-xs text-warning-foreground">
           Missing required: {missing.join(", ")}. Jobs in this repository fail setup until each is saved.
         </p>
       ) : null}
@@ -293,13 +296,12 @@ function Secrets({ repo, recipe, saved }: { repo: RepoFullName; recipe: Recipe |
           <SecretRow key={s.name} repo={repo} name={s.name} saved={s} required={false} purpose={listed.length > 0 ? "Not in the recipe, so setup does not get it." : ""} />
         ))}
       </ul>
-      {listed.length === 0 ? <SecretForm key={savedKey(saved)} repo={repo} name={null} requestId={randomUUID()} /> : null}
+      <SecretNote />
+      {listed.length === 0 ? <SecretForm repo={repo} name={null} /> : null}
+      </SecretNotes>
     </section>
   );
 }
-
-/** Changes with every save, so the form under it remounts empty after one and keeps its input after a refusal. */
-const savedKey = (saved: readonly RepoSecretInfo[]) => saved.map((s) => `${s.name}@${s.updatedAt.getTime()}`).join(",") || "none";
 
 function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullName; name: string; saved: RepoSecretInfo | null; required: boolean; purpose: string }) {
   return (
@@ -307,7 +309,7 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium font-mono text-xs">{name}</span>
         {required ? <Badge variant="secondary">Required</Badge> : null}
-        {saved ? <Badge variant="success">Set</Badge> : required ? <Badge variant="error">Missing</Badge> : <Badge variant="outline">Not set</Badge>}
+        {saved ? <Badge variant="success">Set</Badge> : required ? <Badge variant="warning">Missing</Badge> : <Badge variant="outline">Not set</Badge>}
         {saved ? (
           <span className="text-xs text-muted-foreground">
             Updated <LocalTime iso={saved.updatedAt.toISOString()} />.
@@ -316,27 +318,17 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
       </div>
       {purpose ? <p className="text-xs text-muted-foreground">{purpose}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <SecretForm key={saved ? savedKey([saved]) : "unsaved"} repo={repo} name={name} requestId={randomUUID()} />
-        {saved ? (
-          <ConfirmButton
-            action={deleteSecret}
-            fields={{ repo, name, requestId: randomUUID() }}
-            title={`Delete ${name}?`}
-            body={`Jobs in ${repo} that start from now on run without it. Its value is never shown again, so you would need it at hand to save it back.`}
-            confirm="Delete"
-            variant="outline"
-            size="sm"
-            aria-label={`Delete ${name} of ${repo}`}
-          >
-            Delete
-          </ConfirmButton>
-        ) : null}
+        <SecretForm repo={repo} name={name} />
+        {saved ? <DeleteSecretButton repo={repo} name={name} /> : null}
       </div>
     </li>
   );
 }
 
 const shortHash = (hash: string) => hash.slice(0, 12);
+
+/** A recipe error read before errors ended as sentences still ends before the read time that follows it. */
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
 const jobLink = (job: string, label = "Open the job") => (
   <Link href={jobPath(job)} className="underline underline-offset-4">
@@ -368,7 +360,7 @@ function Onboarding({ repo, read, job }: { repo: RepoFullName; read: RepoRecipe 
       tone = "text-destructive-foreground";
       line = (
         <>
-          Recipe invalid: {state.error}{" "}
+          Recipe invalid: {sentence(state.error)}{" "}
           {state.kept ? (
             <>
               Last good recipe kept (<span className="font-mono">{shortHash(state.kept)}</span>).{" "}
@@ -438,7 +430,7 @@ const ON_BASE = "Jobs start from the base snapshot.";
  * built on an older base is shown as stale, since jobs never start from it. Jobs run setup either way, so a warm snapshot
  * only makes setup faster.
  */
-function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecipe: boolean; overview: WarmSnapshotOverview | null }) {
+function WarmState({ repo, hasRecipe, invalid, overview }: { repo: RepoFullName; hasRecipe: boolean; invalid: boolean; overview: WarmSnapshotOverview | null }) {
   const newest = overview?.newest ?? null;
   const ready = overview?.ready ?? null;
   const stale = overview?.stale ?? null;
@@ -454,7 +446,7 @@ function WarmState({ repo, hasRecipe, overview }: { repo: RepoFullName; hasRecip
   ) : null;
   const inUse = readyLine ?? staleLine ?? ON_BASE;
   const state = overview?.state ?? "none";
-  let line: ReactNode = hasRecipe ? `No warm snapshot yet. ${ON_BASE}` : `No recipe, so no warm snapshot. ${ON_BASE}`;
+  let line: ReactNode = hasRecipe ? `No warm snapshot yet. ${ON_BASE}` : invalid ? `The recipe is invalid, so no warm snapshot. ${ON_BASE}` : `No recipe, so no warm snapshot. ${ON_BASE}`;
   if (newest?.status === "building") {
     line = (
       <>
@@ -508,13 +500,18 @@ function Available({ repos, reach }: { repos: RepoRow[]; reach: Reach }) {
   }
   if (reach.kind === "unreachable") {
     return (
-      <Alert variant="error">
-        <AlertTitle>GitHub did not answer</AlertTitle>
-        <AlertDescription>
-          <p>The repositories the App can reach could not be listed, so none can be added right now. Reload to try again.</p>
-          <p className="text-muted-foreground text-xs">Details: {reach.error}</p>
-        </AlertDescription>
-      </Alert>
+      <SettingsSection title="Available to add">
+        <Alert variant="error">
+          <AlertTitle>GitHub did not answer</AlertTitle>
+          <AlertDescription>
+            <p>The repositories the App can reach could not be listed, so none can be added right now.</p>
+            <p className="text-muted-foreground text-xs">Details: {reach.error}</p>
+          </AlertDescription>
+          <AlertAction>
+            <RefreshButton />
+          </AlertAction>
+        </Alert>
+      </SettingsSection>
     );
   }
   const addable = reach.repos.filter((candidate) => !repos.some((repo) => sameRepo(repo.fullName, candidate.fullName)));

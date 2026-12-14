@@ -14,7 +14,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { FormError } from "@/components/form-error";
 import { useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,7 +47,8 @@ export function InviteLinks({ children }: { children: ReactNode }) {
 /** The result together with what it was sent for, so a refusal can clear once the field or the seat moves on. A failed request knows neither, so `login` is null and its error stays. */
 type Sent<S> = { result: S; login: string | null; version: string | null };
 
-function useInvite(onInvited?: () => void) {
+/** `typed`: the invite field holds a typed login, which a failure keeps; New link and Invite again hold nothing typed. */
+function useInvite({ onInvited, typed }: { onInvited?: () => void; typed: boolean }) {
   const { show } = use(FreshLinks);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const { state, pending, form } = useFormAction(
@@ -63,6 +63,7 @@ function useInvite(onInvited?: () => void) {
     },
     { result: { kind: "idle" }, login: "", version: null },
     (message) => ({ result: { kind: "error" as const, message }, login: null, version: null }),
+    { typed },
   );
   return { requestId, sent: state, form, pending };
 }
@@ -71,12 +72,21 @@ function useInvite(onInvited?: () => void) {
 function StaleNotice({ message }: { message: string }) {
   const router = useRouter();
   return (
-    <div role="alert" className="flex basis-full items-center gap-3 rounded-lg bg-destructive/8 py-1.5 ps-3 pe-1.5 text-destructive-foreground text-xs">
+    <div role="alert" className="col-span-full flex basis-full items-center gap-3 rounded-lg bg-destructive/8 py-1.5 ps-3 pe-1.5 text-destructive-foreground text-xs">
       <span className="min-w-0 flex-1 text-pretty">{message}</span>
       <Button type="button" size="xs" variant="outline" className={press} onClick={() => router.refresh()}>
         Reload
       </Button>
     </div>
+  );
+}
+
+/** A failed row action, tinted like the stale notice, across the row's full width under its buttons. */
+function RowError({ message }: { message: string }) {
+  return (
+    <p role="alert" className="col-span-full basis-full text-pretty rounded-lg bg-destructive/8 px-3 py-1.5 text-destructive-foreground text-xs">
+      {message}
+    </p>
   );
 }
 
@@ -124,7 +134,7 @@ export function InviteForm() {
   const id = useId();
   const [login, setLogin] = useState("");
   // The link shows in the new invite's row. Clearing the field means a second click cannot re-invite the login and void it.
-  const { requestId, sent, form, pending } = useInvite(() => setLogin(""));
+  const { requestId, sent, form, pending } = useInvite({ onInvited: () => setLogin(""), typed: true });
   // A refusal is about the login that was sent: editing the field clears it.
   const error = sent.result.kind === "error" && (sent.login === null || sent.login === login) ? sent.result.message : null;
   return (
@@ -166,8 +176,9 @@ export function InviteForm() {
  */
 export function InviteActions({ login, version, removed }: { login: string; version: number; removed: boolean }) {
   const { links } = use(FreshLinks);
-  const { requestId, sent, form, pending } = useInvite();
+  const { requestId, sent, form, pending } = useInvite({ typed: false });
   const [confirming, setConfirming] = useState(false);
+  const [revoking, setRevoking] = useState(false);
   const link = links[login];
   const result = sent.login === null || sent.version === String(version) ? sent.result : { kind: "idle" as const };
   const verb = removed ? "Invite again" : "New link";
@@ -178,8 +189,14 @@ export function InviteActions({ login, version, removed }: { login: string; vers
           {pending ? <Spinner /> : null}
           {verb}
         </Button>
-        {removed ? null : <RevokeButton login={login} version={version} />}
+        {removed ? null : (
+          <Button className={press} onClick={() => setRevoking(true)} size="sm" variant="outline">
+            Revoke
+          </Button>
+        )}
       </div>
+      {/* Outside the button group, so its result takes the row's full width below and the buttons keep their place. */}
+      {removed ? null : <RemoveDialog login={login} version={version} state="invited" open={revoking} onOpenChange={setRevoking} />}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogHeader>
@@ -207,7 +224,7 @@ export function InviteActions({ login, version, removed }: { login: string; vers
       </AlertDialog>
       {link && !removed ? <InviteLink {...link} /> : null}
       {result.kind === "stale" ? <StaleNotice message={result.message} /> : null}
-      {result.kind === "error" ? <FormError className="basis-full text-xs">{result.message}</FormError> : null}
+      {result.kind === "error" ? <RowError message={result.message} /> : null}
     </>
   );
 }
@@ -228,6 +245,7 @@ function RemoveDialog({ login, version, state, open, onOpenChange }: { login: st
     },
     { result: { kind: "idle" }, login, version: null },
     (message) => ({ result: { kind: "error" as const, message }, login: null, version: null }),
+    { typed: false },
   );
   const result = sent.login === null || sent.version === String(version) ? sent.result : { kind: "idle" as const };
   const copy = REMOVE_COPY[state];
@@ -261,7 +279,7 @@ function RemoveDialog({ login, version, state, open, onOpenChange }: { login: st
         </AlertDialogPopup>
       </AlertDialog>
       {result.kind === "stale" ? <StaleNotice message={result.message} /> : null}
-      {result.kind === "error" ? <FormError className="basis-full text-xs">{result.message}</FormError> : null}
+      {result.kind === "error" ? <RowError message={result.message} /> : null}
     </>
   );
 }
@@ -283,18 +301,6 @@ export function MemberMenu({ login, version }: { login: string; version: number 
         </MenuPopup>
       </Menu>
       <RemoveDialog login={login} version={version} state="active" open={open} onOpenChange={setOpen} />
-    </>
-  );
-}
-
-function RevokeButton({ login, version }: { login: string; version: number }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button className={press} onClick={() => setOpen(true)} size="sm" variant="outline">
-        Revoke
-      </Button>
-      <RemoveDialog login={login} version={version} state="invited" open={open} onOpenChange={setOpen} />
     </>
   );
 }

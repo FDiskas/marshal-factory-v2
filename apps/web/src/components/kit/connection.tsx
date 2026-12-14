@@ -5,14 +5,18 @@ export type ConnectionTone = "on" | "partial" | "off" | "failed";
 
 const DOT: Record<ConnectionTone, string> = { on: "bg-success", partial: "bg-warning", off: "bg-muted-foreground/40", failed: "bg-destructive" };
 
-/** The square mark at the start of a connection: the service's initial, or a short mark of up to two letters, dimmed while it is off unless `dim` says otherwise. */
-export function ConnectionMark({ label, tone, dim = tone === "off", className }: { label: string; tone: ConnectionTone; dim?: boolean; className?: string }) {
+/**
+ * The square mark at the start of a connection: the service's initial, or a short mark of up to two letters. It is solid
+ * only while connected, so the fill always means one thing, unless `dim` says otherwise. A dimmed mark keeps legible
+ * letters on a muted fill rather than fading.
+ */
+export function ConnectionMark({ label, tone, dim = tone !== "on", className }: { label: string; tone: ConnectionTone; dim?: boolean; className?: string }) {
   return (
     <span
       aria-hidden
       className={cn(
-        "flex size-10 shrink-0 items-center justify-center rounded-xl bg-foreground font-semibold text-background text-sm shadow-xs/5 transition-opacity duration-300",
-        dim && "opacity-40",
+        "flex size-10 shrink-0 items-center justify-center rounded-xl font-semibold text-sm shadow-xs/5 transition-colors duration-300",
+        dim ? "bg-muted text-muted-foreground" : "bg-foreground text-background",
         className,
       )}
     >
@@ -70,7 +74,7 @@ export function ConnectionCard({ header, children, footer, footerAction, classNa
       {children ? <div className="flex flex-col gap-5 border-t p-4">{children}</div> : null}
       {footer || footerAction ? (
         <footer className="flex min-h-14 items-center gap-3 border-t bg-muted/40 px-4 py-2">
-          <p className="min-w-0 flex-1 truncate text-muted-foreground text-xs">{footer}</p>
+          <p className="min-w-0 flex-1 text-pretty text-muted-foreground text-xs">{footer}</p>
           {footerAction}
         </footer>
       ) : null}

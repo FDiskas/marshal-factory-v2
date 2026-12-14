@@ -41,6 +41,7 @@ export default async function SlackSetup() {
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
+      width="2xl"
       crumb="Slack"
       actions={
         <Badge variant={state.variant} data-slack-badge={connection?.state ?? "none"}>
@@ -54,15 +55,21 @@ export default async function SlackSetup() {
         File jobs with <code className="font-mono text-[13px]">/factory</code> or a message&apos;s <em>Send to factory</em>, and get questions, reviews and failures as messages you can act on.
       </p>
       {connection ? <Status connection={connection} destination={destination} health={health} tone={state.tone} /> : null}
-      <Step n={1} title="Create the Slack app">
-        <p className="text-pretty text-muted-foreground text-sm">
-          On{" "}
-          <a className={link} href="https://api.slack.com/apps?new_app=1">
-            api.slack.com/apps
-          </a>
-          , choose <em>From a manifest</em>, pick the workspace and paste this. It points Slack at {new URL(SLACK_PATHS.commands, base).host}. Then click <em>Install to Workspace</em>.
-        </p>
-        <pre data-manifest className="max-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs">
+      <Step
+        n={1}
+        title="Create the Slack app"
+        description={
+          <>
+            On{" "}
+            <a className={link} href="https://api.slack.com/apps?new_app=1">
+              api.slack.com/apps
+            </a>
+            , choose <em>From a manifest</em>, pick the workspace and paste this. It points Slack at {new URL(SLACK_PATHS.commands, base).host}. Then click <em>Install to Workspace</em>.
+          </>
+        }
+      >
+        {/* Focusable, so a keyboard can scroll the manifest; the label names it for a screen reader. */}
+        <pre data-manifest tabIndex={0} aria-label="Slack app manifest" className="max-h-72 overflow-auto rounded-lg border bg-muted/40 p-3 font-mono text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {manifest}
         </pre>
         <div className="flex flex-wrap items-center gap-3">
@@ -89,31 +96,46 @@ export default async function SlackSetup() {
           <SlackDestinationForm notify={connection.config.notify} />
         </Step>
       ) : null}
-      <Step n={3} title="Everyone links their Slack account">
-        <p className="text-pretty text-muted-foreground text-sm">
-          Slack acts only as a linked factory user. Each owner or member opens{" "}
-          <Link className={link} href="/settings/account">
-            Account
-          </Link>{" "}
-          and clicks <em>Connect Slack</em>. Anyone else who runs <code className="font-mono">/factory</code> gets a link to do that first.
-        </p>
-      </Step>
+      <Step
+        n={3}
+        title="Everyone links their Slack account"
+        description={
+          <>
+            Slack acts only as a linked factory user. Each owner or member opens{" "}
+            <Link className={link} href="/settings/account">
+              Account
+            </Link>{" "}
+            and clicks <em>Connect Slack</em>. Anyone else who runs <code className="font-mono">/factory</code> gets a link to do that first.
+          </>
+        }
+      />
     </Page>
   );
 }
 
-/** One numbered setup step as a card. `flush` lets a form own the body's padding and footer. */
-function Step({ n, title, description, flush = false, children }: { n?: number; title: string; description?: ReactNode; flush?: boolean; children: ReactNode }) {
+/**
+ * One numbered setup step as a card: the number and title in the header, then the explanation and the step's content in
+ * the body, the same in every step. `flush` lets a form own the body's padding and footer under the explanation.
+ */
+function Step({ n, title, description, flush = false, children }: { n?: number; title: string; description?: ReactNode; flush?: boolean; children?: ReactNode }) {
+  const explanation = description ? <p className="text-pretty text-muted-foreground text-sm">{description}</p> : null;
   return (
     <section className="overflow-hidden rounded-xl border bg-card shadow-xs/5">
-      <header className="flex gap-3 p-4">
+      <header className="flex items-center gap-3 p-4">
         {n === undefined ? null : <span className="flex size-5 shrink-0 items-center justify-center rounded-full border text-[11px] text-muted-foreground tabular-nums">{n}</span>}
-        <div className="min-w-0">
-          <h2 className="font-medium text-sm">{title}</h2>
-          {description ? <p className="mt-0.5 text-pretty text-muted-foreground text-sm">{description}</p> : null}
-        </div>
+        <h2 className="min-w-0 font-medium text-sm">{title}</h2>
       </header>
-      {flush ? <div className="border-t">{children}</div> : <div className="flex flex-col gap-3 border-t p-4">{children}</div>}
+      {flush ? (
+        <div className="border-t">
+          {explanation ? <div className="px-4 pt-4">{explanation}</div> : null}
+          {children}
+        </div>
+      ) : (
+        <div className="flex flex-col gap-3 border-t p-4">
+          {explanation}
+          {children}
+        </div>
+      )}
     </section>
   );
 }

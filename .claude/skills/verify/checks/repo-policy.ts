@@ -47,15 +47,25 @@ async function save(owner: Dashboard, values: { autonomy?: string; maxRunning?: 
   const outcome = form.locator("[role=status]:not(svg), [role=alert]").filter({ hasNotText: /^(Saving…|Unsaved changes)$/ }).first();
   await outcome.waitFor();
   page.off("request", listen);
+  const focused = await page.evaluate("document.activeElement?.getAttribute('aria-label')");
+  if (focused !== `Save policy of ${repo}`) throw new Error(`a policy save dropped focus from its Save button to ${String(focused)}`);
   return { outcome: await outcome.innerText(), post };
 }
 
-/** Sends the page's own action post again from `who`'s browser context, with a new request id and another autonomy. */
-const replay = (who: Dashboard, post: ActionPost, autonomy: string) =>
-  who.page.request.post(new URL("/repos", who.base).toString(), {
+/** The policy revision a page loaded now would send: the stream version of the newest policy change. */
+const policyRevision = async () => rows(`select coalesce(max(stream_version), 0) from events where stream = 'repo:${repo}' and type = 'repo.policy_changed'`);
+
+/** Sends the page's own action post again from `who`'s browser context, with a new request id, the current revision and another autonomy. */
+const replay = async (who: Dashboard, post: ActionPost, autonomy: string) => {
+  const revision = await policyRevision();
+  return who.page.request.post(new URL("/repos", who.base).toString(), {
     headers: { "next-action": post.action, "content-type": post.contentType, accept: "text/x-component" },
-    data: post.body.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/, randomUUID()).replace(/"trial"|\btrial\b/, autonomy),
+    data: post.body
+      .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/, randomUUID())
+      .replace(/"trial"|\btrial\b/, autonomy)
+      .replace(/(revision"\r\n\r\n)\d+/, `$1${revision}`),
   });
+};
 
 const served = await serveFakeGitHub({ [repo]: { installation: 7 } });
 await freshSeat("hubot");
@@ -106,6 +116,25 @@ try {
   await form.getByRole("button", { name: "Learn more" }).click();
   const bugbotHelp = await form.getByText(/If Bugbot never reviews a PR/).innerText();
   expect(bugbotHelp.includes("hands it to you 10 minutes after its latest commit"), "the toggle's help says a PR Bugbot never reviews is handed over after 10 minutes", { bugbotHelp });
+
+  const tabB = await page.context().newPage();
+  await tabB.goto(new URL(reposPath(repo), owner.base).toString());
+  const inA = await save(owner, { autonomy: "auto" });
+  expect(inA.outcome === "Saved.", "tab A saves a new autonomy", { outcome: inA.outcome });
+  const formB = tabB.locator(POLICY_FORM);
+  await formB.getByRole("spinbutton", { name: "Max running jobs" }).fill("9");
+  await formB.getByRole("button", { name: `Save policy of ${repo}` }).click();
+  const staleAlert = formB.getByRole("alert");
+  await staleAlert.waitFor();
+  const staleText = await staleAlert.innerText();
+  expect(staleText.includes("changed in another tab"), "tab B, which still shows the old autonomy, is refused as stale", { staleText });
+  await tabB.screenshot({ path: join(owner.evidence, "02c-policy-stale.png") });
+  expect((await policyRow()).startsWith("auto|1|"), "the stale save wrote nothing, so tab A's autonomy stands", { row: await policyRow() });
+  await formB.getByRole("button", { name: "Reload" }).click();
+  await staleAlert.waitFor({ state: "detached" });
+  const reloaded = [await formB.getByRole("combobox", { name: "Autonomy" }).inputValue(), await formB.getByRole("spinbutton", { name: "Max running jobs" }).inputValue()];
+  expect(Bun.deepEquals(reloaded, ["auto", "1"]), "Reload shows the policy as it now is in place of the refused edits", { reloaded });
+  await tabB.close();
 
   const presetFor = async () => {
     await page.goto("/");

@@ -384,6 +384,21 @@ export const githubApp = pgTable(
   (t) => [check("github_app_one_row", sql`${t.singleton}`)],
 );
 
+/**
+ * How each Configure webhook press ended, keyed by the press's request id, so the setup page reads its own run's result
+ * instead of guessing from the stored secret. `outcome` is configured, no_hook or failed; `detail` says why for the last two.
+ */
+export const webhookRuns = pgTable(
+  "webhook_runs",
+  {
+    requestId: text("request_id").primaryKey(),
+    outcome: text("outcome").notNull(),
+    detail: text("detail"),
+    finishedAt: timestamp("finished_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [check("webhook_runs_outcome", sql`${t.outcome} in ('configured', 'no_hook', 'failed')`), index("webhook_runs_finished_at").on(t.finishedAt)],
+);
+
 export const connections = pgTable(
   "connections",
   {

@@ -10,6 +10,10 @@ const recipe = parsed.recipe;
 describe("parseRecipe", () => {
   test("refuses what is not a recipe, naming why", () => {
     expect(parseRecipe("{")).toEqual({ ok: false, error: ".factory/setup.json is not valid JSON." });
+    const { checks: _checks, ...noChecks } = valid;
+    expect(parseRecipe(JSON.stringify(noChecks)), "a missing field says so and shows an example").toEqual({ ok: false, error: '.factory/setup.json: `checks` is missing; add one such as { "test": "bun test" }.' });
+    expect(parseRecipe(JSON.stringify({ ...valid, extra: 1 }))).toEqual({ ok: false, error: ".factory/setup.json: `extra` is not a recipe field; remove it." });
+    expect(parseRecipe(JSON.stringify({ ...valid, setup: "bun install" }))).toEqual({ ok: false, error: ".factory/setup.json: `setup` should be an array." });
     expect(parseRecipe(JSON.stringify({ ...valid, services: ["postgres"] }))).toMatchObject({ ok: false, error: expect.stringMatching(/services, which the factory does not run yet/) });
   });
 

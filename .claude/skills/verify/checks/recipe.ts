@@ -56,7 +56,7 @@ try {
 
   const broken = served.github.pushAsHuman(repo, "main", { [RECIPE_PATH]: "{ not json" });
   await page.getByRole("button", { name: `Refresh recipe of ${repo}` }).click();
-  await page.getByRole("status").getByText(`Reading the recipe on ${repo}'s main.`).waitFor();
+  await page.getByRole("status").getByText("Reading the recipe on main.").waitFor();
   await capture("03-refresh-started", "main");
   await reloadUntil(page, row, `Recipe invalid: ${RECIPE_PATH} is not valid JSON.`);
   await row.getByText(`Last good recipe kept (${short}).`).waitFor();
@@ -84,7 +84,7 @@ try {
       (await $`${db} sql ${`select hash, recipe from recipes where hash in ('${hash}', '${fixedHash}')`}`.text()),
   );
   await page.getByRole("button", { name: `Disable ${repo}` }).click();
-  await row.getByText("Disabled").waitFor();
+  await row.getByText("Disabled", { exact: true }).waitFor();
   note({ step: "disabled the repo so the New job form keeps one default for later checks" });
   console.log(JSON.stringify({ ok: true, evidence: dashboard.evidence }));
 } finally {

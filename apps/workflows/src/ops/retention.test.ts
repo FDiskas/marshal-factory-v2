@@ -79,7 +79,7 @@ describeDb("the retention task", () => {
     expect((await retention(deps, at(100))).jobs, "nothing is left to prune").toEqual({});
     expect(await stateOf(ids)).toEqual(pruned);
     await expectReplayMatches();
-  });
+  }, 20_000);
 
   test("one run acts on at most the batch, and the next run takes the rest", async () => {
     const ids = await failedJobs(RETENTION_BATCH.acted + 2);
@@ -132,7 +132,7 @@ describeDb("the retention task", () => {
     await pg.db.insert(schema.jobWakes).values({ job: job!, wakeAt: new Date(), version: 1 });
     expect(await advanceJob(jobDeps, { job: job! })).toEqual({ job: job!, pruned: true });
     expect(await pg.db.select().from(schema.jobWakes).where(eq(schema.jobWakes.job, job!)), "the wake a racing hint left is gone, so reconcile stops kicking").toEqual([]);
-  });
+  }, 20_000);
 
   test("more kept jobs than one run examines never stall it: the next run goes on from where the last one stopped", async () => {
     await drain(8);

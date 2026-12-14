@@ -1,14 +1,12 @@
 "use client";
 
 import { type ReactNode, useId, useRef, useState } from "react";
-import { FormError } from "@/components/form-error";
 import { FieldMessage, refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
-import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
-import { Spinner } from "@/components/ui/spinner";
+import { rowError, SaveRow } from "@/components/setup/save-row";
 import { changeSlackDestination, type DestinationState, saveSlack, type SlackFormState } from "../../app/(dashboard)/setup/slack/actions";
 
 type Notify = { kind: "owner_dm" } | { kind: "channel"; id: string };
@@ -82,36 +80,9 @@ export function SlackDestinationForm({ notify }: { notify: Notify }) {
         error={rowError(state)}
         status={state.kind === "saved" ? "Saved. Notifications go there from the next one on." : null}
         label="Save destination"
+        quiet
       />
     </form>
-  );
-}
-
-/** The save row's line for a refusal: the message itself, or only "Nothing was saved." when the fields already show theirs. */
-function rowError(state: SlackFormState | DestinationState): string | null {
-  if (state.kind !== "error") return null;
-  const count = Object.keys(state.fields ?? {}).length;
-  return count === 1 ? "Nothing was saved." : state.message;
-}
-
-/** The one save pattern of the setup cards: status on the left, the primary button on the right, in the card's footer. */
-function SaveRow({ pending, error, errorId, status, label }: { pending: boolean; error: string | null; errorId: string; status: string | null; label: string }) {
-  return (
-    <div className="flex min-h-14 flex-wrap items-center justify-end gap-3 border-t bg-muted/40 px-4 py-2">
-      {error ? (
-        <FormError id={errorId} className="me-auto min-w-0 flex-1 basis-60 text-pretty">
-          {error}
-        </FormError>
-      ) : status && !pending ? (
-        <p role="status" className="me-auto min-w-0 flex-1 basis-60 text-pretty text-muted-foreground text-sm">
-          {status}
-        </p>
-      ) : null}
-      <Button type="submit" disabled={pending}>
-        {pending ? <Spinner /> : null}
-        {label}
-      </Button>
-    </div>
   );
 }
 

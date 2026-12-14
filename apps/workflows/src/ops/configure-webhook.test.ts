@@ -1,8 +1,8 @@
-import { createDatabase, type Database, saveGitHubApp, schema, sealingKeysFrom, webhookSecret } from "@factory/db";
+import { createDatabase, type Database, saveGitHubApp, schema, sealingKeysFrom, webhookRunResult, webhookSecret } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, FakeGitHub, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { configureWebhook } from "./configure-webhook";
 
 const keys = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: randomBytes(32).toString("base64") });
@@ -88,5 +88,26 @@ describeDb("configureWebhook", () => {
     github.hookConfig = null;
     expect(await configureWebhook(deps)).toMatchObject({ kind: "no_hook" });
     expect(await webhookSecret(pg.db, keys)).toBe(working);
+  });
+
+  test("each press records how its own run ended, under its request id: configured, no hook, or failed with the reason", async () => {
+    const github = new FakeGitHub();
+    await pg.db.delete(schema.githubApp);
+    await saveGitHubApp(pg.db, keys, { appId: Number(github.appId), slug: github.slug, htmlUrl: "https://github.com/apps/x", ownerLogin: "ski043", clientId: "Iv1.x" }, { clientSecret: "c", webhookSecret: null, privateKey: github.privateKey });
+    const deps = { db: pg.db, keys, publicUrl: "https://factory-web.onrender.com", fetch: github.fetch };
+    const [missing, configured, failed, unseen] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+
+    await configureWebhook(deps, { requestId: missing });
+    expect(await webhookRunResult(pg.db, missing)).toEqual({ outcome: "no_hook", detail: expect.stringContaining("The App has no webhook yet") as string });
+
+    github.hookConfig = { url: "https://factory-web.onrender.com/api/github/webhook", content_type: "json", secret: null, insecure_ssl: "0" };
+    await configureWebhook(deps, { requestId: configured });
+    expect(await webhookRunResult(pg.db, configured)).toEqual({ outcome: "configured" });
+
+    github.hookFailures.push(502);
+    await expect(configureWebhook(deps, { requestId: failed })).rejects.toThrow(/502/);
+    expect(await webhookRunResult(pg.db, failed)).toEqual({ outcome: "failed", detail: expect.stringContaining("502") as string });
+    expect(await webhookRunResult(pg.db, configured), "a later press leaves an earlier one's result alone").toEqual({ outcome: "configured" });
+    expect(await webhookRunResult(pg.db, unseen), "a press with no result yet reads as none").toBeNull();
   });
 });

@@ -17,7 +17,7 @@ import { disconnect } from "../../app/(dashboard)/settings/harnesses/actions";
 export function DisconnectButton({ provider, label }: { provider: ProviderId; label: string }) {
   return (
     <AlertDialog>
-      <AlertDialogTrigger render={<Button variant="destructive-outline" size="sm" />}>Disconnect</AlertDialogTrigger>
+      <AlertDialogTrigger render={<Button variant="destructive-outline" />}>Disconnect</AlertDialogTrigger>
       <AlertDialogPopup>
         <AlertDialogHeader>
           <AlertDialogTitle>Disconnect {label}?</AlertDialogTitle>

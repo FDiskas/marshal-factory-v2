@@ -30,6 +30,7 @@ export default async function LinearSetup() {
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
+      width="2xl"
       crumb="Linear"
       actions={
         state ? (
@@ -75,7 +76,7 @@ export default async function LinearSetup() {
       <LinearForm saved={info !== null} repos={repos.filter((r) => r.enabled).map((r) => r.fullName)} defaultRepo={info?.config.defaultRepo ?? null} oauthClientId={info?.config.oauthClientId ?? null} />
       <section className="flex flex-col gap-2 text-sm">
         <h2 className="font-medium">Linking accounts</h2>
-        <p className="text-pretty text-muted-foreground">To let members link their Linear account, create an OAuth application in Linear&apos;s API settings with this callback URL, then paste its client id and secret above.</p>
+        <p className="text-pretty text-muted-foreground">To let members link their Linear account, create an OAuth application in Linear&apos;s API settings with this callback URL, then paste its client ID and secret above.</p>
         <div className="flex min-w-0 items-center gap-2">
           <code className="min-w-0 flex-1 break-all rounded-md border bg-muted/40 px-2.5 py-1.5 font-mono text-xs">{callback}</code>
           <CopyButton text={callback} label="Copy the callback URL" className="shrink-0" />

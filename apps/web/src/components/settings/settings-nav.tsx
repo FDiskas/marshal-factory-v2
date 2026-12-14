@@ -85,7 +85,7 @@ export function SettingsShell({ role, children }: { role: Role; children: ReactN
             </div>
           </nav>
         ) : null}
-        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10 px-4 pt-8 pb-24 sm:px-6 lg:px-10 lg:pt-10">{children}</div>
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10 px-4 pt-8 pb-24 lg:px-10 lg:pt-10">{children}</div>
       </div>
     </div>
   );

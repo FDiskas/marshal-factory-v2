@@ -21,12 +21,13 @@ const INTEGRATIONS: readonly { id: string; label: string; summary: string; href:
 
 type Status = "connected" | "partial" | "checking" | "failed" | "none";
 
-const TONE: Record<Status, { tone: ConnectionTone; label: string }> = {
-  connected: { tone: "on", label: "Connected" },
-  partial: { tone: "partial", label: "Incomplete" },
-  checking: { tone: "partial", label: "Checking" },
-  failed: { tone: "failed", label: "Failed" },
-  none: { tone: "off", label: "Not connected" },
+/** `action` names what the row's button does: a saved connection is fixed or finished, not set up from scratch. */
+const TONE: Record<Status, { tone: ConnectionTone; label: string; action: string }> = {
+  connected: { tone: "on", label: "Connected", action: "Manage" },
+  partial: { tone: "partial", label: "Incomplete", action: "Finish" },
+  checking: { tone: "partial", label: "Checking", action: "Open" },
+  failed: { tone: "failed", label: "Failed", action: "Fix" },
+  none: { tone: "off", label: "Not connected", action: "Set up" },
 };
 
 /** Reads the same setup steps as /setup, so the two pages never disagree about a connection. */
@@ -61,7 +62,7 @@ export default async function IntegrationsPage() {
                   }
                 >
                   <Button variant="outline" size="sm" render={<Link href={integration.href} aria-label={`Open ${integration.label} setup`} />}>
-                    {status === "connected" ? "Manage" : "Set up"}
+                    {TONE[status].action}
                   </Button>
                 </ConnectionHeader>
               </li>

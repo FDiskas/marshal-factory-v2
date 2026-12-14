@@ -65,7 +65,7 @@ function StepList({ steps, next, numbered }: { steps: readonly SetupStep[]; next
               {step.state === "done" ? (
                 <Badge variant="success">Done</Badge>
               ) : step.href && step.action && !step.blocked ? (
-                <Button size="sm" variant={isNext ? "default" : "outline"} className="press shrink-0" render={<Link href={step.href} />}>
+                <Button variant={isNext ? "default" : "outline"} className="press shrink-0" render={<Link href={step.href} />}>
                   {step.action}
                 </Button>
               ) : null}
@@ -86,7 +86,7 @@ export default async function SetupPage() {
   const optional = steps.filter((step) => step.optional);
   const done = required.length - remaining;
   return (
-    <Page crumb="Setup">
+    <Page crumb="Setup" width="2xl">
       <h1 className="sr-only">Setup</h1>
       <header className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
@@ -98,7 +98,7 @@ export default async function SetupPage() {
           </span>
         </div>
         <div aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-(--ease-out)" style={{ width: `${Math.round((done / required.length) * 100)}%` }} />
+          <div className="h-full rounded-full bg-muted-foreground transition-[width] duration-500 ease-(--ease-out) motion-reduce:transition-none" style={{ width: `${Math.round((done / required.length) * 100)}%` }} />
         </div>
       </header>
       <SettingsSection title="Required">
