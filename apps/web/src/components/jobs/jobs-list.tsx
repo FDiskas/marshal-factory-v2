@@ -60,7 +60,7 @@ function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
       >
         <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-primary", selected ? "block" : "hidden group-data-active/issue:block")} />
         <span className="hidden w-20 shrink-0 font-mono text-muted-foreground text-xs @md:block">{row.key}</span>
-        <stage.icon role="img" aria-label={stage.label} className={cn("size-3.5 shrink-0", stage.tone, row.live && "animate-pulse motion-reduce:animate-none")} />
+        <stage.icon role="img" aria-label={stage.label} className={cn("size-3.5 shrink-0", row.stopped ? "text-muted-foreground" : stage.tone, row.live && "animate-pulse motion-reduce:animate-none")} />
         <span data-title className="min-w-0 flex-1 truncate text-[13px]">
           {row.title}
         </span>
@@ -75,7 +75,9 @@ function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
 }
 
 function Group({ group, rows, count, collapsed, onToggle, now, nav }: RowGroup & { collapsed: boolean; onToggle: () => void; now: number; nav: JobsNav }) {
-  const { icon: Icon, tone } = GROUP_ICON[group];
+  const { icon: Icon, tone: groupTone } = GROUP_ICON[group];
+  // A person's stop is no error, so a Failed group that holds only stopped jobs drops the red.
+  const tone = group === "failed" && rows.length > 0 && rows.length === count && rows.every((row) => row.stopped) ? "text-muted-foreground" : groupTone;
   const label = STAGE_GROUPS[group].label;
   return (
     <section data-group={group}>

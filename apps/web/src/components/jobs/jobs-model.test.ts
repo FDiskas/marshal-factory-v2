@@ -119,6 +119,13 @@ describe("the live first page", () => {
     expect(listRowOf(job, card({ id: job.id, lastActivityAt: later })).lastActivityAt).toEqual(later);
   });
 
+  test("a failed row is marked stopped only when a person stopped it", () => {
+    const job = listed("failed");
+    expect(listRowOf(job, card({ id: job.id, stage: "failed", stageCause: "stop" })).stopped).toBe(true);
+    expect(listRowOf(job, card({ id: job.id, stage: "failed", stageCause: "turn_failed" })).stopped).toBe(false);
+    expect(listRowOf(job, undefined).stopped).toBe(false);
+  });
+
   test("a job on the board takes its live stage and moves group; a card that leaves the board keeps its last stage", () => {
     const job = listed("implementing");
     const answered = card({ id: job.id, stage: "waiting", title: job.title });

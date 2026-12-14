@@ -30,7 +30,8 @@ export function insidePanelBody(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-panel-body]") !== null;
 }
 
-const DESKTOP = "(min-width: 48rem)";
+/** Narrower than this, a panel beside the list leaves too little room for its title, tabs and close button, so it opens as a sheet. */
+const DESKTOP = "(min-width: 64rem)";
 
 function subscribeDesktop(onChange: () => void) {
   const query = window.matchMedia(DESKTOP);
@@ -38,7 +39,7 @@ function subscribeDesktop(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-/** The server renders the side panel; a narrow screen swaps it for a sheet once the client knows its width. */
+/** The server renders the side panel; a screen below 64rem swaps it for a sheet once the client knows its width. */
 export function useDesktop(): boolean {
   return useSyncExternalStore(
     subscribeDesktop,
