@@ -125,6 +125,7 @@ describeDb("the Phase 3 crash suite", () => {
     github.refs.set(`${repo}#factory/pr-1`, HEAD);
     github.pulls.push({ repo, number: 1, head: "factory/pr-1", base: "main", title: "Create hello.txt", body: "", state: "open", merged: null, draft: false, mergeable: true, author: github.bot.name });
     github.checkRuns.set(HEAD, [{ id: 3, name: "test", status: "completed", conclusion: "success", app: "github-actions" }]);
+    github.rules = { required: ["test"] };
     const render = fakeRender();
     const deps = jobDeps(github, render);
     await advanceJob(deps, { job: c.job });

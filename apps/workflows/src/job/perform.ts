@@ -203,7 +203,7 @@ async function observe(deps: JobDeps, p: JobProgress, step: Extract<JobStep, { k
   if (!reader) return { ...reads, prUnreadable: { reason: "no GitHub App is set up", retryMs: JOB_LIMITS.quietPrPollMs } };
   try {
     const reread = step.only !== null && reads.pr !== null;
-    const pr = reread && reads.pr ? await rereadPull(reader, p.job.repo, reads.pr, deps.clock) : await observePr(reader, p.job.repo, step.number, { seenAt: p.pr?.headSeenAt, now: deps.clock });
+    const pr = reread && reads.pr ? await rereadPull(reader, p.job.repo, reads.pr, deps.clock) : await observePr(reader, p.job.repo, step.number, { seenAt: p.pr?.headSeenAt, required: p.pr?.required, now: deps.clock });
     const githubGets = reader.reads().gets;
     deps.log("reactor observed the PR", { job: p.job.id, number: step.number, only: step.only, githubGets, ...(pr ? { state: pr.state, headSha: pr.headSha, mergeable: pr.mergeable, checks: pr.checks } : { headMoved: true }) });
     return { ...reads, pr, githubGets, unknownRereads: reads.unknownRereads + (step.only ? 1 : 0), prReadAt: reread ? reads.prReadAt : (pr?.at ?? null) };

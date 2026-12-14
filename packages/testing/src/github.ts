@@ -129,6 +129,10 @@ export class FakeGitHub {
   readonly jobLogs = new Map<number, string>();
   readonly reviewComments = new Map<number, FakeReviewComment[]>();
   rules: { required: string[] } | { refused: string } = { required: [] };
+  /** Classic branch protection on every branch: `contexts` are required by name alone, `checks` by name and App. Null leaves branches unprotected. */
+  protection: { contexts: string[]; checks: string[] } | null = null;
+  /** What GET /branches/{branch} answers instead of the branch, such as a 403. */
+  branchRefusal: { status: number; message: string } | null = null;
   readonly merges: { number: number; sha: string; method: string; title: string; message: string }[] = [];
   mergeRefusal: string | null = null;
   closeRefusal: { status: number; message: string } | null = null;
@@ -880,6 +884,17 @@ export class FakeGitHub {
       const login = parts[1] ?? "";
       const role = this.collaborators.get(`${repo}#${login}`);
       return [200, { permission: role ? BASE_PERMISSION[role] : "read", role_name: role ?? "read", user: { login } }];
+    }
+    if (parts[0] === "branches" && parts.length >= 2) {
+      this.authorize(authorization, repo, "contents", "read");
+      if (this.branchRefusal) throw new Refusal(this.branchRefusal.status, this.branchRefusal.message);
+      const branch = decodeURIComponent(parts.slice(1).join("/"));
+      const sha = this.refs.get(`${repo}#${branch}`);
+      if (!sha) throw new Refusal(404, "Branch not found");
+      const required = this.protection
+        ? { enforcement_level: "everyone", contexts: [...this.protection.contexts, ...this.protection.checks], checks: [...this.protection.contexts.map((context) => ({ context, app_id: null })), ...this.protection.checks.map((context) => ({ context, app_id: 15368 }))] }
+        : { enforcement_level: "off", contexts: [], checks: [] };
+      return [200, { name: branch, commit: { sha }, protected: this.protection !== null, protection: { enabled: this.protection !== null, required_status_checks: required } }];
     }
     if (parts[0] === "rules" && parts[1] === "branches") {
       this.authorize(authorization, repo, "metadata", "read");

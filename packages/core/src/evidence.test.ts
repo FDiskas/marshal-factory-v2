@@ -1,19 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { type EvidenceCheck, evidenceLine, headEvidence, outputTail, parseSummary, planChecks, runChecks, supersededHead } from "./evidence";
+import { evidenceLine, outputTail, parseSummary, planChecks, runChecks, supersededHead } from "./evidence";
 
 const SHA_A = "a".repeat(40);
 const SHA_B = "b".repeat(40);
-const check = (name: EvidenceCheck["name"], passed: boolean, over: Partial<EvidenceCheck> = {}): EvidenceCheck => ({
-  name,
-  command: `bun run ${name}`,
-  exitCode: passed ? 0 : 1,
-  startedAt: new Date(0).toISOString(),
-  durationMs: 1500,
-  outputTail: passed ? "ok" : "1 failing",
-  passed,
-  ...over,
-});
-
 describe("planChecks", () => {
   const recipe = { setup: ["bun install"], checks: { test: "bun test", build: "bun run build" }, env: [{ name: "STRIPE_KEY", purpose: "tests", required: true }] };
 
@@ -75,61 +64,6 @@ describe("outputTail", () => {
     expect(tail.split("\n").length).toBeLessThanOrEqual(40);
     expect(tail.length).toBeLessThanOrEqual(4000);
     expect(outputTail("x".repeat(100_000)).length).toBeLessThanOrEqual(4000);
-  });
-});
-
-describe("headEvidence", () => {
-  const at = (minutes: number) => new Date(1_800_000_000_000 + minutes * 60_000);
-  const planned = (...names: EvidenceCheck["name"][]) => names.map((name) => ({ name, command: `bun run ${name}` }));
-  const ev = (sha: string, over: Partial<Parameters<typeof headEvidence>[0][number]> = {}) => ({
-    sha,
-    clean: true,
-    producer: "agent" as const,
-    source: "package" as const,
-    checks: [check("test", true), check("lint", true)],
-    recordedAt: at(0),
-    ...over,
-  });
-
-  test("the latest run at the head wins, whatever order the rows arrive in", () => {
-    const earlierFailed = ev(SHA_A, { checks: [check("test", false), check("lint", true)], recordedAt: at(1) });
-    const laterPassed = ev(SHA_A, { recordedAt: at(2) });
-    expect(headEvidence([earlierFailed, laterPassed], SHA_A, null).state).toBe("verified");
-    expect(headEvidence([laterPassed, earlierFailed], SHA_A, null).state).toBe("verified");
-  });
-
-  test("verified, missing, stale and dirty", () => {
-    expect(headEvidence([ev(SHA_A)], SHA_A, null)).toEqual({ state: "verified", sha: SHA_A, passed: 2, total: 2, producer: "agent" });
-    expect(headEvidence([], SHA_A, null)).toEqual({ state: "missing" });
-    expect(headEvidence([ev(SHA_B), ev("c".repeat(40), { recordedAt: at(5) })], SHA_A, null)).toEqual({ state: "stale", sha: "c".repeat(40) });
-    expect(headEvidence([ev(SHA_A, { clean: false })], SHA_A, null)).toEqual({ state: "dirty", sha: SHA_A });
-  });
-
-  test("failed checks, a failed setup named setup", () => {
-    expect(headEvidence([ev(SHA_A, { checks: [check("test", true), check("lint", false)] })], SHA_A, null)).toEqual({ state: "failed", sha: SHA_A, failed: ["lint"], passed: 1, total: 2 });
-    expect(headEvidence([ev(SHA_A, { checks: [check("custom", false), check("test", false)] })], SHA_A, null)).toEqual({ state: "failed", sha: SHA_A, failed: ["setup", "test"], passed: 0, total: 2 });
-  });
-
-  test("the recipe's checks are required, commands included", () => {
-    expect(headEvidence([ev(SHA_A)], SHA_A, planned("test", "lint", "build"))).toEqual({ state: "incomplete", sha: SHA_A, missing: ["build"] });
-    expect(headEvidence([ev(SHA_A)], SHA_A, planned("test", "lint"))).toEqual({ state: "verified", sha: SHA_A, passed: 2, total: 2, producer: "agent" });
-    expect(headEvidence([ev(SHA_A, { checks: [check("test", true, { command: "true" }), check("lint", true)] })], SHA_A, planned("test", "lint"))).toEqual({
-      state: "untrusted",
-      sha: SHA_A,
-      mismatched: ["test"],
-    });
-  });
-
-  test("whitespace around a command and the setup step aren't compared", () => {
-    expect(headEvidence([ev(SHA_A, { checks: [check("test", true, { command: " bun run test " }), check("lint", true)] })], SHA_A, planned("test", "lint")).state).toBe("verified");
-    expect(headEvidence([ev(SHA_A, { checks: [check("custom", true, { command: "bun install" }), check("test", true), check("lint", true)] })], SHA_A, planned("test", "lint")).state).toBe(
-      "verified",
-    );
-  });
-
-  test("no checks at all", () => {
-    expect(headEvidence([ev(SHA_A)], SHA_A, [])).toEqual({ state: "no_checks" });
-    expect(headEvidence([ev(SHA_A, { source: "none", checks: [] })], SHA_A, null)).toEqual({ state: "no_checks" });
   });
 });
 

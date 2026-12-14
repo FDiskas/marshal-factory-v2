@@ -36,6 +36,7 @@ describeDb("notes on a job's GitHub issue", () => {
 
   const github = new FakeGitHub();
   github.seedRepo(repo, { "README.md": "hi\n" });
+  github.rules = { required: ["test"] };
   /** Statuses the next label adds on an issue answer instead of applying, by issue number. */
   const labelFailures = new Map<number, number[]>();
   const fetch = async (url: string, init: RequestInit): Promise<Response> => {
