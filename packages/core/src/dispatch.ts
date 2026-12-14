@@ -60,18 +60,19 @@ export const RETRY = {
 /** Tasks a schedule runs again; a run that misses the schema leaves the next scheduled run to catch up. */
 const SCHEDULED: ReadonlySet<TaskName> = new Set(["reconcile", "pollSources", "retention", "slackSync"]);
 
-/** Long enough to cover web's build and pre-deploy migrate after the Workflow service goes live first. */
-const SCHEMA_WAIT_CAP_MS = 10 * 60_000;
 /** The wait of a task with a later attempt, and of the ops tasks a person reruns by hand. */
 export const BRIEF_SCHEMA_WAIT_MS = 30_000;
-const SCHEMA_WAIT_MARGIN_MS = 60_000;
+/** A task with no later attempt waits longer, since web's build and pre-deploy migrate can take minutes. */
+const LONE_RUN_SCHEMA_WAIT_MS = 2 * 60_000;
+/** The most of a task's timeout the wait may take, so at least three quarters remain for the work the timeout was sized for. */
+export const SCHEMA_WAIT_SHARE = 0.25;
 
 /**
- * How long a task waits for the schema its build expects. A task Render retries, or one a schedule runs again, waits briefly.
- * A task with neither has no later attempt, so it waits up to its own timeout less a margin, capped at ten minutes.
+ * How long a task waits for the schema its build expects: 30 s for a task Render retries or a schedule runs again, and
+ * 2 min for a task with neither, never more than a quarter of the task's timeout.
  */
 export const schemaWaitMs = (task: TaskName): number =>
-  RETRY[task].maxRetries > 0 || SCHEDULED.has(task) ? BRIEF_SCHEMA_WAIT_MS : Math.min(SCHEMA_WAIT_CAP_MS, TASK_TIMEOUT_SECONDS[task] * 1_000 - SCHEMA_WAIT_MARGIN_MS);
+  Math.min(RETRY[task].maxRetries > 0 || SCHEDULED.has(task) ? BRIEF_SCHEMA_WAIT_MS : LONE_RUN_SCHEMA_WAIT_MS, TASK_TIMEOUT_SECONDS[task] * 1_000 * SCHEMA_WAIT_SHARE);
 
 export interface TaskAttempt {
   runId: string;

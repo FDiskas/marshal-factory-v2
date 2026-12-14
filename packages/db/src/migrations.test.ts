@@ -320,6 +320,67 @@ describeDb("migrations one deploy at a time", () => {
     }
   });
 
+  test("0061 keeps the pr_mergeable that the old deploy projects while the backfill runs", async () => {
+    const database = await freshDatabase({});
+    const source = fileURLToPath(new URL("../drizzle", import.meta.url));
+    const staged = mkdtempSync(join(tmpdir(), "factory-migrations-"));
+    mkdirSync(join(staged, "meta"));
+    const stage = (entries: typeof journal.entries) => {
+      for (const entry of entries) copyFileSync(join(source, `${entry.tag}.sql`), join(staged, `${entry.tag}.sql`));
+      writeFileSync(join(staged, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+    };
+    const client = new pg.Client({ connectionString: database.url });
+    const oldDeploy = new pg.Client({ connectionString: database.url });
+    await client.connect();
+    await oldDeploy.connect();
+    try {
+      stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0061_pr_mergeable_backfill")));
+      await migrate(database.url, { migrationsFolder: staged });
+      const job = "dashboard:racing";
+      const observed = (mergeable: string) => ({
+        attempt: 1,
+        fingerprint: "0".repeat(16),
+        head_owned: true,
+        observation: {
+          number: 7, state: "open", draft: false, headSha: "a".repeat(40), baseRef: "main", author: "marshal-factory[bot]", mergedSha: null, mergedBy: null, mergeable,
+          checks: { kind: "read", value: { kind: "success", names: ["test"] } }, bugbot: { state: "pending" }, reviews: [], files: [], filesTruncated: false,
+        },
+      });
+      const event = (db: pg.Client, stream: string, version: number, type: string, payload: unknown) =>
+        db.query("insert into events (stream, stream_version, job, type, version, source, payload) values ($1, $2, $3, $4, 1, 'test', $5)", [stream, version, job, type, payload]);
+      await client.query("insert into repos (full_name) values ('acme/web')");
+      await event(client, `job:${job}`, 1, "job.claimed", { key: job, title: job, repo: "acme/web" });
+      await event(client, `attempt:${job}#1`, 1, "attempt.started", {});
+      await event(client, `job:${job}`, 2, "pr.observed", observed("conflicting"));
+      await client.query("insert into jobs (id, source, key, title, repo, stage, stage_at, attempt, claimed_at) values ($1, 'dashboard', $1, $1, 'acme/web', 'pr', now(), 1, now())", [job]);
+      await client.query("insert into attempts (job, n) values ($1, 1)", [job]);
+
+      await oldDeploy.query("begin");
+      await event(oldDeploy, `job:${job}`, 3, "pr.observed", observed("mergeable"));
+      await oldDeploy.query("update jobs set pr_mergeable = 'mergeable' where id = $1", [job]);
+      stage(journal.entries);
+      const migrating = migrate(database.url, { migrationsFolder: staged });
+      await Bun.sleep(1_000);
+      await oldDeploy.query("commit");
+      await migrating;
+
+      const mergeable = async () => (await client.query("select pr_mergeable from jobs where id = $1", [job])).rows[0]?.pr_mergeable;
+      expect(await mergeable(), "the backfill does not write the older observation over the newer one").toBe("mergeable");
+      const replayed = createDatabase(database.url, 1);
+      try {
+        await rebuild(replayed.db);
+      } finally {
+        await replayed.end();
+      }
+      expect(await mergeable(), "db:rebuild agrees").toBe("mergeable");
+    } finally {
+      await oldDeploy.end();
+      await client.end();
+      rmSync(staged, { recursive: true, force: true });
+      await database.drop();
+    }
+  }, 30_000);
+
   test("0058 rewrites the scratch workspace question of every waiting job to the current text, short sha included, exactly as db:rebuild sets it", async () => {
     const database = await freshDatabase({});
     const source = fileURLToPath(new URL("../drizzle", import.meta.url));

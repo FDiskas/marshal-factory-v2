@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { JobId } from "./ids";
-import { hintKick, kickKey, localWorkflowsRequested, RETRY, schemaWaitMs, TASK_TIMEOUT_SECONDS, type TaskName, WAKE_REKICK_MS, wakeKick, watchHintKick } from "./dispatch";
+import { hintKick, kickKey, localWorkflowsRequested, RETRY, SCHEMA_WAIT_SHARE, schemaWaitMs, TASK_TIMEOUT_SECONDS, type TaskName, WAKE_REKICK_MS, wakeKick, watchHintKick } from "./dispatch";
 
 describe("wakeKick", () => {
   const job = JobId.parse("dashboard:j1");
@@ -36,15 +36,15 @@ test.each([
 });
 
 describe("schemaWaitMs", () => {
-  test("a task with no retry and no schedule waits for web's migrate up to its timeout less a minute, at most ten minutes", () => {
-    expect(schemaWaitMs("runCommand")).toBe(240_000);
-    expect(schemaWaitMs("configureWebhook")).toBe(60_000);
-    expect(schemaWaitMs("connectLogin")).toBe(600_000);
-    expect(schemaWaitMs("buildWarmSnapshot")).toBe(600_000);
+  test("a task with no retry and no schedule waits up to 2 min for web's migrate, a retried or scheduled one 30 s, each at most a quarter of its timeout", () => {
+    const waits = Object.fromEntries((Object.keys(RETRY) as TaskName[]).map((task) => [task, schemaWaitMs(task) / 1_000]));
+    expect(waits).toEqual({
+      runTurn: 30, openPr: 30, advanceJob: 30, reconcile: 30, configureWebhook: 30, runCommand: 75, connectLogin: 120, syncRepo: 30, buildBaseSnapshot: 120,
+      runChecks: 30, buildWarmSnapshot: 120, ingestSource: 30, pollSources: 30, retention: 30, connectLinear: 30, connectSlack: 15, slackSync: 30,
+    });
   });
 
-  test("a retried or scheduled task waits briefly, and every wait ends before the task's timeout", () => {
-    expect([schemaWaitMs("runTurn"), schemaWaitMs("reconcile"), schemaWaitMs("slackSync")]).toEqual([30_000, 30_000, 30_000]);
-    for (const task of Object.keys(RETRY) as TaskName[]) expect(schemaWaitMs(task), task).toBeLessThan(TASK_TIMEOUT_SECONDS[task] * 1_000);
+  test("every task keeps at least three quarters of its timeout for its work after the longest wait", () => {
+    for (const task of Object.keys(RETRY) as TaskName[]) expect(TASK_TIMEOUT_SECONDS[task] * 1_000 - schemaWaitMs(task), task).toBeGreaterThanOrEqual(TASK_TIMEOUT_SECONDS[task] * 1_000 * (1 - SCHEMA_WAIT_SHARE));
   });
 });
