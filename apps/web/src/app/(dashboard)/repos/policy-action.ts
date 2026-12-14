@@ -10,8 +10,16 @@ import { harnessConnected, unconnectedDefault } from "../../../jobs/start-job";
 import { REPOS_PATH } from "./result";
 
 export type RepoPolicyField = "autonomy" | "maxRunning" | "defaultHarness" | "defaultModel" | "requireBugbot";
-/** `stale`: the policy changed in another tab since this form loaded, so this save would undo that change. `field` names the input a refusal is about. */
-export type RepoPolicyState = { kind: "idle" } | { kind: "saved" } | { kind: "unchanged" } | { kind: "stale" } | { kind: "error"; message: string; field?: RepoPolicyField };
+/**
+ * `stale`: the policy changed in another tab since this form loaded, so this save would undo that change. `saved` and
+ * `unchanged` carry the policy as it now stands and its revision, read under the save's lock, which the form adopts.
+ * `field` names the input a refusal is about.
+ */
+export type RepoPolicyState =
+  | { kind: "idle" }
+  | { kind: "saved" | "unchanged"; policy: RepoPolicy; revision: number }
+  | { kind: "stale" }
+  | { kind: "error"; message: string; field?: RepoPolicyField };
 
 const PolicyForm = z.object({ repo: RepoFullName, requestId: z.uuid(), revision: z.string().regex(/^\d+$/).transform(Number) });
 
@@ -49,11 +57,11 @@ export async function saveRepoPolicy(_previous: RepoPolicyState, form: FormData)
   const current = (await listRepos(db().db)).find((row) => row.fullName === repo)?.policy.defaultHarness ?? null;
   if (harness !== null && harness !== current && !(await harnessConnected(db().db, harness))) return { kind: "error", message: unconnectedDefault(harness), field: "defaultHarness" };
   const result = await setRepoPolicy(db().db, { repo, next: next.data, by: owner.actor, requestId, basedOn: revision });
-  if (result === "stale") return { kind: "stale" };
-  if (result === "not_registered") return { kind: "error", message: `${repo} is not registered, so nothing changed.` };
-  if (result === "unchanged") return { kind: "unchanged" };
+  if (result.kind === "not_registered") return { kind: "error", message: `${repo} is not registered, so nothing changed.` };
+  if (result.kind === "stale") return { kind: "stale" };
+  if (result.kind === "unchanged") return { kind: "unchanged", policy: result.policy, revision: result.revision };
   revalidatePath(REPOS_PATH);
   revalidatePath("/");
   await kickAffected(repo, requestId);
-  return { kind: "saved" };
+  return { kind: "saved", policy: result.policy, revision: result.revision };
 }

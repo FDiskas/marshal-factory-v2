@@ -92,7 +92,7 @@ describeDb("loadJobProgress and recordJobFact on Postgres", () => {
   test("a repo that requires Bugbot hands over a PR whose Bugbot is pending past 10 minutes with the Bugbot wait among its reasons, and leaves the owner's Merge open", async () => {
     const repo = RepoFullName.parse("acme/bugbot");
     await seedRepo(pg.db, repo);
-    const requireBugbot = (on: boolean) => setRepoPolicy(pg.db, { repo, next: { ...DEFAULT_REPO_POLICY, requireBugbot: on }, by: OWNER.actor, requestId: randomUUID() });
+    const requireBugbot = async (on: boolean) => (await setRepoPolicy(pg.db, { repo, next: { ...DEFAULT_REPO_POLICY, requireBugbot: on }, by: OWNER.actor, requestId: randomUUID() })).kind;
     expect(await requireBugbot(true)).toBe("changed");
     const c = await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: "Gate", repo, claimedBy: "owner" }, NO_LIMIT).then(started);
     await recordTurnFact(pg.db, await loadTurnProgress(pg.db, c.turn), { kind: "sandbox_reserved", name: "fx-bugbot", recipeHash: null });

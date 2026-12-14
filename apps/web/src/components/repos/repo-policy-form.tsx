@@ -43,10 +43,11 @@ const savedValues = (policy: RepoPolicy): string => JSON.stringify([policy.auton
  * follows General's save pattern: it says when it has unsaved changes, asks before they are left, and its Save turns
  * primary only then. A refusal shows once, under the field it is about.
  *
- * `revision` is the policy revision the page loaded. The form keeps the revision together with the values it shows: a
- * newer one from a refresh (a secret save, a recipe read) is taken only while there are no unsaved edits, and then the
- * fields start over from it. A save sends the kept one, so a tab that missed a change made in another tab is refused
- * instead of undoing it. Reload shows the policy as it now is, in place of the refused edits.
+ * `revision` is the policy revision the page loaded. The form keeps the revision together with the values it shows. A
+ * newer one from a refresh (a secret save, a recipe read) is taken only while there are no unsaved edits, and the form's
+ * own save adopts the policy and revision the save returns; either way the fields start over from them. A save sends the
+ * kept revision, so a tab that missed a change made in another tab is refused instead of undoing it. Reload shows the
+ * policy as it now is, in place of the refused edits.
  */
 export function RepoPolicyForm({
   repo,
@@ -71,10 +72,18 @@ export function RepoPolicyForm({
   const [autonomy, setAutonomy] = useState<Autonomy>(policy.autonomy);
   const [harness, setHarness] = useState<HarnessId | "">(policy.defaultHarness ?? "");
   const [shown, setShown] = useState(() => savedValues(policy));
+  const fill = (next: RepoPolicy, nextRevision: number) => {
+    setLoaded((current) => ({ policy: next, revision: nextRevision, fresh: current.fresh + 1 }));
+    setAutonomy(next.autonomy);
+    setHarness(next.defaultHarness ?? "");
+    setShown(savedValues(next));
+  };
   const { state: sent, pending, form } = useFormAction(
     async (previous: Sent, data: FormData): Promise<Sent> => {
       const result = await save(previous.result, data);
       setRequestId(crypto.randomUUID());
+      // The save says what it wrote and at which revision, so the fields start over from exactly that.
+      if (result.kind === "saved" || result.kind === "unchanged") fill(result.policy, result.revision);
       return { result, basedOn: Number(data.get("revision")) };
     },
     { result: { kind: "idle" }, basedOn: revision },
@@ -82,14 +91,8 @@ export function RepoPolicyForm({
   );
   const saved = savedValues(loaded.policy);
   const dirty = shown !== saved;
-  const fill = (next: RepoPolicy, nextRevision: number) => {
-    setLoaded((current) => ({ policy: next, revision: nextRevision, fresh: current.fresh + 1 }));
-    setAutonomy(next.autonomy);
-    setHarness(next.defaultHarness ?? "");
-    setShown(savedValues(next));
-  };
-  // Nothing is lost when the fields are clean or already show what the server now holds, as after this form's own save.
-  if (revision !== loaded.revision && !pending && (!dirty || shown === savedValues(policy))) fill(policy, revision);
+  // A refresh with no unsaved edits under it loses nothing, so the fields take the newer policy and its revision.
+  if (revision > loaded.revision && !pending && !dirty) fill(policy, revision);
   // A stale refusal is about the filling it was sent from; once the fields start over it no longer applies.
   const state: RepoPolicyState = sent.result.kind === "stale" && sent.basedOn !== loaded.revision ? { kind: "idle" } : sent.result;
   useFocusRefused(formRef, state);

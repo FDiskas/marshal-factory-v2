@@ -19,9 +19,12 @@ let heldSecret: { release: (state: SecretState) => void } | null = null;
 let faking = false;
 
 mock.module("next/navigation", () => ({ ...navigation, useRouter: () => (faking ? { refresh: () => {} } : navigation.useRouter()) }));
+/** Saves as the server does: the cap as a number, whatever its spelling, at the next revision. */
 const savePolicy = async (_previous: RepoPolicyState, form: FormData): Promise<RepoPolicyState> => {
   policySent.push(form);
-  return { kind: "saved" };
+  const cap = String(form.get("maxRunning") ?? "").trim();
+  const policy: RepoPolicy = { ...DEFAULT_REPO_POLICY, autonomy: form.get("autonomy") as RepoPolicy["autonomy"], maxRunning: cap === "" ? null : Number(cap) };
+  return { kind: "saved", policy, revision: Number(form.get("revision")) + 1 };
 };
 const saveSecret = (_previous: SecretState, form: FormData): Promise<SecretState> => {
   secretSent.push(form);
@@ -70,13 +73,18 @@ test("a refresh while the policy form is clean fills it from the new policy and 
   expect(policySent.map((form) => [form.get("revision"), form.get("autonomy")])).toEqual([["2", "off"]]);
 });
 
-test("after its own save the policy form takes the revision that save made", async () => {
-  const view = render(policyForm(DEFAULT_REPO_POLICY, 1));
-  await act(async () => fireEvent.input(maxRunning(), { target: { value: "9" } }));
+test("after its own save the policy form adopts the revision and policy the save returned, so a cap typed as 03 saves twice without a stale refusal", async () => {
+  render(policyForm(DEFAULT_REPO_POLICY, 1));
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "03" } }));
   await submitPolicy();
-  view.rerender(policyForm({ ...DEFAULT_REPO_POLICY, maxRunning: 9 }, 2));
+  expect(maxRunning().value, "the field shows the saved cap").toBe("3");
+  // No refresh needed: the save's own answer carries the revision it wrote.
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "04" } }));
   await submitPolicy();
-  expect(policySent.map((form) => form.get("revision"))).toEqual(["1", "2"]);
+  expect(policySent.map((form) => [form.get("revision"), form.get("maxRunning")])).toEqual([
+    ["1", "03"],
+    ["2", "04"],
+  ]);
 });
 
 test("a secret's inputs are read-only while its save runs, so nothing typed then is lost, and empty after it", async () => {

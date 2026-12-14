@@ -26,7 +26,7 @@ describeDb("per-repo caps on Postgres", () => {
     await database?.drop();
   });
 
-  const capA = (maxRunning: number | null) => setRepoPolicy(pg.db, { repo: A, next: { ...DEFAULT_REPO_POLICY, maxRunning }, by: actorOf("owner"), requestId: randomUUID() });
+  const capA = async (maxRunning: number | null) => (await setRepoPolicy(pg.db, { repo: A, next: { ...DEFAULT_REPO_POLICY, maxRunning }, by: actorOf("owner"), requestId: randomUUID() })).kind;
   const claim = (repo: RepoFullName, max: number) => claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: `Work in ${repo}`, repo, claimedBy: "owner" }, max);
   const requestStart = (c: Claimed, max: number) =>
     pg.db.transaction((tx) => requestTurn(tx, { job: { id: c.job }, attempt: { n: c.attempt, version: 1 } }, { kind: "start", cause: { kind: "start" }, prompt: "Start", model: null, resume: "previous" }, max));
@@ -55,7 +55,7 @@ describeDb("per-repo caps on Postgres", () => {
     const [C, D] = [RepoFullName.parse("acme/capped-too"), RepoFullName.parse("acme/open-too")] as const;
     await seedRepo(pg.db, C);
     await seedRepo(pg.db, D);
-    const capC = (maxRunning: number | null) => setRepoPolicy(pg.db, { repo: C, next: { ...DEFAULT_REPO_POLICY, maxRunning }, by: actorOf("owner"), requestId: randomUUID() });
+    const capC = async (maxRunning: number | null) => (await setRepoPolicy(pg.db, { repo: C, next: { ...DEFAULT_REPO_POLICY, maxRunning }, by: actorOf("owner"), requestId: randomUUID() })).kind;
     expect(await capC(1)).toBe("changed");
     expect((await claim(C, NO_LIMIT)).turn, "repo C's one slot").not.toBeNull();
     const older = await claim(C, NO_LIMIT);

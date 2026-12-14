@@ -72,14 +72,14 @@ describeDb("the Repositories page's policy action", () => {
   });
 
   test("the owner's save asks for change_settings, writes the row and one fact, and kicks the job a raised cap frees", async () => {
-    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ maxRunning: "1" }))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ maxRunning: "1" }))).toMatchObject({ kind: "saved" });
     const first = await claimJob(database!.db, { source: "dashboard", externalId: randomUUID(), task: "Take the slot", repo: REPO, claimedBy: "owner" }, 50);
     const held = await claimJob(database!.db, { source: "dashboard", externalId: randomUUID(), task: "Wait for repo A", repo: REPO, claimedBy: "owner" }, 50);
     expect([first.turn === null, held.turn === null]).toEqual([false, true]);
 
     await saveConnection(database!.db, sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") }), "codex", { method: "api_key", apiKey: "sk-test-p3-000000000000" }, actorOf("owner1"));
     const next = { autonomy: "trial", maxRunning: "2", defaultHarness: "codex", defaultModel: "gpt-6.2-sol", requireBugbot: "on" };
-    expect(await saveRepoPolicy({ kind: "idle" }, await formOf(next))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf(next))).toMatchObject({ kind: "saved" });
     expect(asked).toEqual(["change_settings", "change_settings"]);
     expect(await policy()).toEqual({ autonomy: "trial", maxRunning: 2, defaultHarness: "codex", defaultModel: "gpt-6.2-sol", requireBugbot: true });
     expect(await facts()).toHaveLength(2);
@@ -87,18 +87,18 @@ describeDb("the Repositories page's policy action", () => {
   });
 
   test("a checked Bugbot toggle requires the review, and an unchecked one, which the form leaves out, lifts it", async () => {
-    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ requireBugbot: "on" }))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ requireBugbot: "on" }))).toMatchObject({ kind: "saved" });
     expect((await policy())?.requireBugbot).toBe(true);
-    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({}))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({}))).toMatchObject({ kind: "saved" });
     expect(await policy()).toEqual(DEFAULT_REPO_POLICY);
     expect((await facts()).map((row) => (row.payload as { changes: unknown }).changes)).toEqual([{ require_bugbot: { from: false, to: true } }, { require_bugbot: { from: true, to: false } }]);
   });
 
   test("a resubmit of the same request writes nothing more, and a save that changes nothing says so", async () => {
     const form = await formOf({ autonomy: "off" });
-    expect(await saveRepoPolicy({ kind: "idle" }, form)).toEqual({ kind: "saved" });
-    expect(await saveRepoPolicy({ kind: "idle" }, form)).toEqual({ kind: "saved" });
-    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off" }))).toEqual({ kind: "unchanged" });
+    expect(await saveRepoPolicy({ kind: "idle" }, form)).toMatchObject({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, form)).toMatchObject({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off" }))).toMatchObject({ kind: "unchanged" });
     expect(await facts()).toHaveLength(1);
   });
 
@@ -117,12 +117,20 @@ describeDb("the Repositories page's policy action", () => {
 
   test("a save from a tab that missed another tab's policy change is refused as stale and writes nothing", async () => {
     const tabB = await loaded();
-    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off" })), "tab A turns auto-merge off").toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off" })), "tab A turns auto-merge off").toMatchObject({ kind: "saved" });
     expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "auto", maxRunning: "9", revision: tabB })), "tab B still shows Auto").toEqual({ kind: "stale" });
     expect(await policy()).toEqual({ ...DEFAULT_REPO_POLICY, autonomy: "off" });
     expect(await facts()).toHaveLength(1);
-    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off", maxRunning: "9" })), "after a reload tab B's save applies").toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off", maxRunning: "9" })), "after a reload tab B's save applies").toMatchObject({ kind: "saved" });
     expect(await policy()).toEqual({ ...DEFAULT_REPO_POLICY, autonomy: "off", maxRunning: 9 });
+  });
+
+  test("a save returns the policy and revision it wrote, so a cap typed as \" 3\" or \"03\" saves, and the next save based on that revision is not stale", async () => {
+    const first = await saveRepoPolicy({ kind: "idle" }, await formOf({ maxRunning: " 3" }));
+    expect(first).toEqual({ kind: "saved", policy: { ...DEFAULT_REPO_POLICY, maxRunning: 3 }, revision: 1 });
+    const next = await formOf({ maxRunning: "04" });
+    next.set("revision", String(first.kind === "saved" ? first.revision : -1));
+    expect(await saveRepoPolicy({ kind: "idle" }, next)).toEqual({ kind: "saved", policy: { ...DEFAULT_REPO_POLICY, maxRunning: 4 }, revision: 2 });
   });
 
   test("a form without the revision it loaded is refused as incomplete", async () => {
