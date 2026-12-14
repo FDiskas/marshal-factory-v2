@@ -2,7 +2,7 @@ import { gitHubApp } from "@factory/github";
 import { FakeGitHub } from "@factory/testing";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { WebhookSection, type WebhookView } from "../app/setup/github-app/webhook-section";
+import { WebhookSection, type WebhookView } from "../app/(dashboard)/setup/github-app/webhook-section";
 import { type HookState, readHookState } from "./hook-state";
 
 const ORIGIN = "https://factory-web.onrender.com";

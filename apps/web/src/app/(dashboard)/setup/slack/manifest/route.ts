@@ -1,6 +1,6 @@
 import { slackManifest } from "@factory/sources";
-import { authConfig } from "../../../../auth";
-import { requireCan } from "../../../../principal";
+import { authConfig } from "../../../../../auth";
+import { requireCan } from "../../../../../principal";
 
 export async function GET(): Promise<Response> {
   await requireCan("change_settings");

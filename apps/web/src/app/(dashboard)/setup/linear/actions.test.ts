@@ -63,4 +63,10 @@ describeDb("the Linear setup page's save action", () => {
     expect(await saveLinear({ kind: "idle" }, formOf({ apiKey: "lin_api_stale" }))).toEqual({ kind: "error", message: "The form is incomplete. Reload the page." });
     expect(await facts()).toEqual(before);
   });
+
+  test.each(["short", "lin_api_", "xoxb-not-linear-0000"])("a key %p that is not shaped like a Linear key is refused on its field and saves nothing", async (apiKey) => {
+    const before = await facts();
+    expect(await saveLinear({ kind: "idle" }, formOf({ apiKey, requestId: crypto.randomUUID() }))).toMatchObject({ kind: "error", field: "apiKey" });
+    expect(await facts()).toEqual(before);
+  });
 });

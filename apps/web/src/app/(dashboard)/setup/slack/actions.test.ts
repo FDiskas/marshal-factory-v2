@@ -4,16 +4,17 @@ import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import * as services from "../../../services";
+import * as services from "../../../../services";
 
 let database: Database | undefined;
 const started: string[] = [];
 const KEYS = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "n".repeat(32) });
 
-mock.module("../../../principal", () => ({
+mock.module("../../../../principal", () => ({
   requireCan: async () => ({ id: "owner1", actor: actorOf("owner1"), login: "octocat", role: "owner", sessionId: "s1" }),
 }));
-mock.module("../../../services", () => ({
+mock.module("next/cache", () => ({ revalidatePath: () => {} }));
+mock.module("../../../../services", () => ({
   ...services,
   db: () => {
     if (!database) throw new Error("the action reached the database");
@@ -26,7 +27,6 @@ mock.module("../../../services", () => ({
 const { changeSlackDestination, saveSlack } = await import("./actions");
 
 const CREDENTIALS = { botToken: "xoxb-fake-bot-token-0002", signingSecret: "a".repeat(32), clientId: "123.456", clientSecret: "b".repeat(32), notify: "owner_dm", channel: "" };
-const redirectOf = (run: Promise<unknown>) => run.then(() => "", (thrown: { digest?: string }) => thrown.digest ?? "");
 
 describeDb("the Slack setup page's destination action", () => {
   let pg: TestDatabase;
@@ -57,8 +57,7 @@ describeDb("the Slack setup page's destination action", () => {
     const form = new FormData();
     form.set("notify", "owner_dm");
     form.set("channel", "");
-    const error = (await changeSlackDestination(form).catch((thrown: unknown) => thrown)) as { digest?: string };
-    expect(error.digest).toContain("result=destination_saved");
+    expect(await changeSlackDestination({ kind: "idle" }, form)).toEqual({ kind: "saved" });
     expect((await sourceConfig(database!.db, "slack"))?.config).toMatchObject({ notifyProblem: null, notifyFailures: 0 });
   });
 
@@ -71,10 +70,10 @@ describeDb("the Slack setup page's destination action", () => {
     };
     const older = formOf({ requestId: crypto.randomUUID() });
     const newer = formOf({ requestId: crypto.randomUUID(), botToken: "xoxb-fake-bot-token-0003" });
-    expect(await redirectOf(saveSlack(older))).toContain("result=connecting");
-    expect(await redirectOf(saveSlack(newer))).toContain("result=connecting");
+    expect(await saveSlack({ kind: "idle" }, older)).toEqual({ kind: "checking" });
+    expect(await saveSlack({ kind: "idle" }, newer)).toEqual({ kind: "checking" });
     const starts = started.length;
-    expect(await redirectOf(saveSlack(older)), "the older form again").toContain("result=repeated");
+    expect(await saveSlack({ kind: "idle" }, older), "the older form again").toEqual({ kind: "repeated" });
     expect(started, "a repeat starts no check").toHaveLength(starts);
     expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken, "the newer token stays").toBe("xoxb-fake-bot-token-0003");
     const saved = await facts();
@@ -83,8 +82,23 @@ describeDb("the Slack setup page's destination action", () => {
     const [entry] = (await listActivity(database!.db, { limit: 1 })).entries;
     expect(entry).toMatchObject({ actor: actorOf("owner1"), action: "saved_source", subject: { kind: "source", source: "slack" } });
 
-    expect(await redirectOf(saveSlack(formOf({ botToken: "xoxb-fake-bot-token-0004" }))), "a form with no request id saves nothing").toContain("result=stale_form");
+    expect(await saveSlack({ kind: "idle" }, formOf({ botToken: "xoxb-fake-bot-token-0004" })), "a form with no request id saves nothing").toMatchObject({ kind: "error" });
     expect(await facts()).toHaveLength(2);
     expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken).toBe("xoxb-fake-bot-token-0003");
+  });
+
+  test.each([
+    [{ botToken: "xoxp-user-token-000000" }, "botToken"],
+    [{ signingSecret: "short" }, "signingSecret"],
+    [{ clientId: "abc" }, "clientId"],
+    [{ clientSecret: "x".repeat(32) }, "clientSecret"],
+    [{ notify: "channel", channel: "" }, "channel"],
+    [{ notify: "channel", channel: "general" }, "channel"],
+  ] as const)("a refused save names the field %p is about and saves nothing", async (fields, refused) => {
+    const before = await database!.db.select().from(schema.events).where(eq(schema.events.stream, "source:slack"));
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ ...CREDENTIALS, requestId: crypto.randomUUID(), ...fields })) form.set(name, value);
+    expect(await saveSlack({ kind: "idle" }, form)).toMatchObject({ kind: "error", field: refused });
+    expect(await database!.db.select().from(schema.events).where(eq(schema.events.stream, "source:slack"))).toHaveLength(before.length);
   });
 });

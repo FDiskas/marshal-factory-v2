@@ -3,8 +3,8 @@
 import { SETUP_PATH } from "@factory/github";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { requireCan } from "../../../principal";
-import { tasks } from "../../../services";
+import { requireCan } from "../../../../principal";
+import { tasks } from "../../../../services";
 
 export async function configureWebhook(form: FormData): Promise<void> {
   await requireCan("change_settings");

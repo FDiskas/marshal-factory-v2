@@ -1,11 +1,11 @@
 import { saveGitHubApp, storedGitHubApp } from "@factory/db";
 import { convertManifest, SETUP_PATH } from "@factory/github";
 import { type NextRequest, NextResponse } from "next/server";
-import { authConfig } from "../../../../auth";
-import { completeManifest, MANIFEST_STATE_FLOW } from "../../../../github-app";
-import { acceptState } from "../../../../oauth-state";
-import { requireCan } from "../../../../principal";
-import { db, sealingKey } from "../../../../services";
+import { authConfig } from "../../../../../auth";
+import { completeManifest, MANIFEST_STATE_FLOW } from "../../../../../github-app";
+import { acceptState } from "../../../../../oauth-state";
+import { requireCan } from "../../../../../principal";
+import { db, sealingKey } from "../../../../../services";
 
 export const dynamic = "force-dynamic";
 

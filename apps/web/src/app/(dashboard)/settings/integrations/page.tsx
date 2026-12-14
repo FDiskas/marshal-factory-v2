@@ -19,18 +19,22 @@ const INTEGRATIONS: readonly { id: string; label: string; summary: string; href:
   { id: "slack", label: "Slack", summary: "File jobs and answer questions from Slack.", href: "/setup/slack", steps: ["slack"] },
 ];
 
-type Status = "connected" | "partial" | "none";
+type Status = "connected" | "partial" | "checking" | "failed" | "none";
 
 const TONE: Record<Status, { tone: ConnectionTone; label: string }> = {
   connected: { tone: "on", label: "Connected" },
   partial: { tone: "partial", label: "Incomplete" },
+  checking: { tone: "partial", label: "Checking" },
+  failed: { tone: "failed", label: "Failed" },
   none: { tone: "off", label: "Not connected" },
 };
 
+/** Reads the same setup steps as /setup, so the two pages never disagree about a connection. */
 function progressOf(steps: readonly SetupStep[], ids: readonly SetupStepId[]): { status: Status; open: SetupStep | null } {
   const owned = steps.filter((step) => ids.includes(step.id));
   const open = owned.find((step) => step.state === "todo") ?? null;
-  return { status: open === null ? "connected" : owned.some((step) => step.state === "done") ? "partial" : "none", open };
+  if (open === null) return { status: "connected", open };
+  return { status: open.phase ?? (owned.some((step) => step.state === "done") ? "partial" : "none"), open };
 }
 
 export default async function IntegrationsPage() {
@@ -52,7 +56,7 @@ export default async function IntegrationsPage() {
                   tone={TONE[status].tone}
                   status={
                     <>
-                      <span className="text-foreground">{TONE[status].label}</span> · {open?.detail?.replace(/^Optional\. /, "") ?? integration.summary}
+                      <span className="text-foreground">{TONE[status].label}</span> · {open?.phase ? open.detail : integration.summary}
                     </>
                   }
                 >
