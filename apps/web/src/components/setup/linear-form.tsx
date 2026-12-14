@@ -2,9 +2,9 @@
 
 import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardPanel, CardFooter } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
+import { rowError, SaveRow } from "@/components/setup/save-row";
 import { FieldMessage, refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Input } from "@/components/ui/input";
@@ -32,11 +32,10 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
   useFocusRefused(formRef, state);
   const invalid = (field: string, help?: string) => refusalProps(state, field, "linear-error", help);
   return (
-    <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
+    <section className="overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs/5">
       <form ref={formRef} {...form} aria-label="Linear connection" className="flex flex-col">
-        <CardPanel>
           <input type="hidden" name="requestId" value={requestId} />
-          <div className="flex w-full flex-col gap-5">
+          <div className="flex w-full flex-col gap-5 p-4">
             <Field>
               <FieldLabel htmlFor="apiKey">API key</FieldLabel>
               <Input id="apiKey" {...invalid("apiKey")} name="apiKey" type="password" autoComplete="off" required={!saved} placeholder={saved ? "Stored. Paste a new key to replace it." : "lin_api_…"} />
@@ -46,47 +45,31 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
             <Field>
               <FieldLabel htmlFor="defaultRepo">Default repository</FieldLabel>
               <NativeSelect id="defaultRepo" {...invalid("defaultRepo")} name="defaultRepo" className="w-full" defaultValue={defaultRepo ?? ""}>
-                <NativeSelectOption value="">None: refuse issues with no Repository label</NativeSelectOption>
+                <NativeSelectOption value="">None (refuse unlabeled issues)</NativeSelectOption>
                 {repos.map((repo) => (
                   <NativeSelectOption key={repo} value={repo}>
                     {repo}
                   </NativeSelectOption>
                 ))}
               </NativeSelect>
-              <FieldDescription>Where an issue runs when it has no label from the Repository group.</FieldDescription>
+              <FieldDescription>Where an issue runs when it has no label from the Repository group. With None, such an issue is refused.</FieldDescription>
               <FieldMessage state={state} field="defaultRepo" messageId="linear-error" />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="oauthClientId">OAuth client id</FieldLabel>
+                <FieldLabel htmlFor="oauthClientId">OAuth client ID</FieldLabel>
                 <Input id="oauthClientId" {...invalid("oauthClientId")} name="oauthClientId" autoComplete="off" defaultValue={oauthClientId ?? ""} />
               </Field>
               <Field>
                 <FieldLabel htmlFor="oauthClientSecret">OAuth client secret</FieldLabel>
-                <Input id="oauthClientSecret" {...invalid("oauthClientSecret")} name="oauthClientSecret" type="password" autoComplete="off" placeholder={saved ? "Stored when set. Paste to replace it." : ""} />
+                <Input id="oauthClientSecret" {...invalid("oauthClientSecret")} name="oauthClientSecret" type="password" autoComplete="off" placeholder={oauthClientId ? "Stored. Paste a new secret to replace it." : ""} />
               </Field>
             </div>
-            <p className="text-muted-foreground text-xs">Optional. A Linear OAuth app lets members link their Linear account on their account page, so their actions show their name.</p>
+            <p className="-mt-3 text-muted-foreground text-xs">Optional. A Linear OAuth app lets members link their Linear account on their account page, so their actions show their name.</p>
           </div>
-        </CardPanel>
-        <CardFooter className="justify-end gap-3">
-          {state.kind === "error" ? (
-            <FormError id="linear-error" className="mr-auto">
-              {Object.keys(state.fields ?? {}).length === 1 ? "Nothing was saved." : state.message}
-            </FormError>
-          ) : null}
-          {STATUS[state.kind] ? (
-            <span role="status" className="text-sm text-muted-foreground">
-              {STATUS[state.kind]}
-            </span>
-          ) : null}
-          <Button type="submit" disabled={pending}>
-            {pending ? <Spinner /> : null}
-            {saved ? "Save" : "Connect Linear"}
-          </Button>
-        </CardFooter>
+        <SaveRow pending={pending} errorId="linear-error" error={rowError(state)} status={STATUS[state.kind] ?? null} label={saved ? "Save" : "Connect Linear"} />
       </form>
-    </Card>
+    </section>
   );
 }
 
