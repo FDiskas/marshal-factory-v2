@@ -622,11 +622,12 @@ function workingText(view: JobView, status: FeedStatus): string | null {
 
 const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
 
-/** A group's stage, Starting for Queued once the attempt's first turn was requested, and the turn when a later one opens the group. */
-function groupLabel({ stage, item }: Entry, firstTurnAt: string | undefined): string {
-  if (stage === "queued" && firstTurnAt !== undefined && Date.parse(item.at) >= Date.parse(firstTurnAt)) return STARTING;
+/** A group's stage with the turn when a later turn opens it, else Starting for Queued once the attempt's first turn was requested. */
+export function groupLabel({ stage, item }: Entry, firstTurnAt: string | undefined): string {
   const turn = item.kind === "turn" && item.mark.phase === "requested" ? item.n : null;
-  return turn !== null && turn > 1 ? `${STAGE_META[stage].label} · Turn ${turn}` : STAGE_META[stage].label;
+  if (turn !== null && turn > 1) return `${STAGE_META[stage].label} · Turn ${turn}`;
+  if (stage === "queued" && firstTurnAt !== undefined && Date.parse(item.at) >= Date.parse(firstTurnAt)) return STARTING;
+  return STAGE_META[stage].label;
 }
 
 function GroupHead({ entry, first, firstTurnAt }: { entry: Entry; first: boolean; firstTurnAt: string | undefined }) {

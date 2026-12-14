@@ -7,7 +7,8 @@ import { ComputeRateProvider } from "@/components/compute-rate";
 import { MeProvider } from "@/components/me";
 import { EMPTY_VIEW, foldFeed, type JobView } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
-import { prBadgeOf, ReplayHeader, RunReplay } from "./run-replay";
+import { entriesOf } from "./model";
+import { groupLabel, prBadgeOf, ReplayHeader, RunReplay } from "./run-replay";
 
 const ME = ActorId.parse("user:me");
 const TURN = TurnId.parse("turn_a");
@@ -164,5 +165,15 @@ describe("the run replay", () => {
 
   test("the header holds a clock slot while no turn runs, so the pill and the actions keep their place", () => {
     expect(header(foldFeed(EMPTY_VIEW, finished()))).toMatch(/<time aria-hidden="true" class="min-w-10/);
+  });
+
+  test("a later turn that opens a queued group reads its number, and the first turn's reads Starting", () => {
+    const view = foldFeed(EMPTY_VIEW, [
+      ...interrupted(),
+      turn2({ type: "turn.requested", payload: { turn_id: TURN_2, n: 2, kind: "start", prompt: "Again", model: null } }),
+    ]);
+    const queuedView = { ...view, items: view.items.filter((item) => item.kind !== "report" && !(item.kind === "stage" && item.to === "implementing")) };
+    const heads = entriesOf(queuedView.items, T0 + 60_000, "queued").filter((e) => e.heads && e.item.kind === "turn");
+    expect(heads.map((e) => groupLabel(e, view.trace.turns[0]?.start))).toEqual(["Starting", "Queued · Turn 2"]);
   });
 });

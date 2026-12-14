@@ -55,7 +55,7 @@ function useDriverForm(action: typeof takeOver, typed: boolean) {
 }
 
 /** Where a header button reports its failure, so the header shows one error in its own slot instead of under each button. */
-export type ReportError = (message: string) => void;
+export type ReportError = (message: string | null) => void;
 
 function FormError({ state }: { state: DriverFormState }) {
   return state.kind === "error" ? (
@@ -69,7 +69,9 @@ function TakeOverButton({ job, offer, holder, onError }: { job: string; offer: J
   const { requestId, state, form, waiting } = useDriverForm(takeOver, false);
   const unreachable = useUnreachable();
   useEffect(() => {
-    if (onError && state.kind === "error") onError(state.message);
+    if (!onError) return;
+    onError(state.kind === "error" ? state.message : null);
+    return () => onError(null);
   }, [state, onError]);
   const fields = (
     <>

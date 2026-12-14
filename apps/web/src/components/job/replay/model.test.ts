@@ -358,3 +358,14 @@ describe("the plan's steps and count", () => {
     expect(steps.find((s) => s.stage === "implementing")?.status).toBe("stopped");
   });
 });
+
+describe("groups over attempts and turns", () => {
+  test("a group cut inside an earlier attempt starts at its first loaded row, never at a current-attempt stretch", () => {
+    const earlier = [tool(100, 101), tool(105, 106)];
+    const attempt: TimelineItem = { ...at(200), kind: "attempt", n: 2, by: "user:me", note: null, failure: "stop", outcome: null, pr: null };
+    const current = [attempt, requested(201, TURN_2, 1), report(205, "implementing")];
+    const entries = entriesOf([...earlier, ...current], T0 + 300_000, "implementing", factsOf(current).stretches);
+    expect(entries.slice(0, 2).map((e) => e.offset)).toEqual([0, 5000]);
+    expect(entries[2]).toMatchObject({ heads: true, offset: 0 });
+  });
+});

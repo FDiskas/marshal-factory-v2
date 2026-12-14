@@ -35,6 +35,7 @@ export function entriesOf(items: readonly TimelineItem[], now: number, windowSta
     const heads = i === 0 || startsGroup(stage, next, item);
     stage = next;
     if (heads) {
+      // `stretches` cover only the current attempt, so a group cut inside an earlier one finds none and starts at its first loaded row.
       const cut = i === 0 && !startsGroup(windowStage, next, item) ? stretches.findLast((s) => time(s.at) <= time(item.at)) : undefined;
       start = cut?.stage === next ? time(cut.at) : time(item.at);
       head = entries.length;
