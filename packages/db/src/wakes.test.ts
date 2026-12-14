@@ -64,7 +64,7 @@ describeDb("job_wakes on Postgres", () => {
     expect(loaded.wake.version).toBe(0);
     const at = new Date("2026-11-29T10:00:00Z");
     expect(await scheduleWake(pg.db, loaded, at)).toBe("settled");
-    expect(await wakeRow(job)).toEqual({ job, wakeAt: at, hintedAt: null, kickedAt: null, version: 1 });
+    expect(await wakeRow(job)).toEqual({ job, wakeAt: at, hintedAt: null, kickedAt: null, slotWantedAt: null, version: 1 });
     expect(await scheduleWake(pg.db, loaded, null)).toBe("moved");
   });
 

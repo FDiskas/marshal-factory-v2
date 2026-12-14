@@ -79,7 +79,7 @@ async function advance(deps: JobDeps, input: AdvanceInput, at: { step: string })
       slept += ms;
       continue;
     }
-    if ((await scheduleWake(deps.db, progress, step.until)) === "settled") return { job: input.job, waiting: step.on, steps: n };
+    if ((await scheduleWake(deps.db, progress, step.until, { slot: step.on === "slot" || step.slot === true })) === "settled") return { job: input.job, waiting: step.on, steps: n };
   }
   at.step = "budget";
   const progress = await loadJobProgress(deps.db, input.job, deps.maxRunning, { keptSandboxMs: deps.keptSandboxMs });

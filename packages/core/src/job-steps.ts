@@ -310,7 +310,8 @@ export type JobStep =
   | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null; terminate: boolean }
   | { kind: "start_checks"; sha: string }
   | { kind: "record"; fact: ReactorFact }
-  | { kind: "wait"; until: Date | null; on: WaitReason; handover?: string };
+  /** `slot`: some decider waits for a slot, so the job queues for one as a follow-up whatever wait comes first. */
+  | { kind: "wait"; until: Date | null; on: WaitReason; handover?: string; slot?: true };
 
 export type ReactorFact =
   | { kind: "control_settled"; control: ControlId; result: ControlSettle }
@@ -1157,5 +1158,6 @@ export function nextJobStep(p: JobProgress, reads: RunMemory, now: Date): JobSte
     return step;
   }
   const earliest = waits.reduce<Wait | null>((min, w) => (w.until && (!min?.until || w.until < min.until) ? w : min), null);
-  return earliest ?? waits[0] ?? wait(null, hasStartedTurn(p) ? "turn" : "settled");
+  const chosen = earliest ?? waits[0] ?? wait(null, hasStartedTurn(p) ? "turn" : "settled");
+  return chosen.on !== "slot" && waits.some((w) => w.on === "slot") ? { ...chosen, slot: true } : chosen;
 }

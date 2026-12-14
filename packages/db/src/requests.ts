@@ -9,7 +9,7 @@ import { events, jobs, repos, turns } from "./schema";
 import { moveStage } from "./stage";
 import { insertEvents, VersionConflict } from "./store";
 import { attemptStream, turnStream } from "./streams";
-import { kickJob, wakeJob } from "./wakes";
+import { kickJob, wakeJob, wantSlot } from "./wakes";
 
 export interface TurnRequest {
   kind: TurnKind;
@@ -46,12 +46,21 @@ export async function otherLiveJobs(db: Queryable, except: JobId | null): Promis
   return (await liveJobs(db)).filter((holder) => holder.job !== except).length;
 }
 
-/** An answered job already ran in this attempt, so like any follow-up it queues ahead of every new job. */
+/**
+ * An answered job already ran in this attempt, so like any follow-up it queues ahead of every new job. A follow-up is a job
+ * between turns of its attempt whose reactor or requestTurn found no slot for its next turn (a CI fix, a conflict, a review
+ * round, a steer): `job_wakes.slot_wanted_at` holds it in the queue until a turn is requested.
+ */
 const WAITING = sql`
   select j.id as job, j.repo, j.stage_at as since, case when j.stage = 'queued' then 'new' else 'answered' end as rank from jobs j
   where (j.stage = 'queued' and j.attempt > 0 and not exists (select 1 from turns t where t.job = j.id and t.attempt = j.attempt))
      or (j.stage = 'waiting' and exists (select 1 from events e where e.idempotency_key = 'answer:' || j.id || ':' || (j.question->>'id'))
-         and not exists (select 1 from turns t where t.job = j.id and t.attempt = j.attempt and t.state in ('pending', 'running')))`;
+         and not exists (select 1 from turns t where t.job = j.id and t.attempt = j.attempt and t.state in ('pending', 'running')))
+  union all
+  select j.id as job, j.repo, w.slot_wanted_at as since, 'follow_up' as rank from job_wakes w join jobs j on j.id = w.job
+  where w.slot_wanted_at is not null and j.stage not in ('waiting', 'failed', 'merged')
+    and exists (select 1 from turns t where t.job = j.id and t.attempt = j.attempt)
+    and not exists (select 1 from turns t where t.job = j.id and t.attempt = j.attempt and t.state in ('pending', 'running'))`;
 
 export async function slotQueue(db: Queryable, max: number): Promise<SlotQueue> {
   const live = await liveJobs(db);
@@ -133,6 +142,7 @@ export async function requestTurn(tx: Tx, at: AttemptAt, request: TurnRequest, m
   if (latest && (await blocksNextTurn(latest.turn))) return { kind: "busy", turn: latest.turn };
   if ((await slotOf(tx, job, max)) === "full") {
     await wakeJob(tx, job);
+    if (latest) await wantSlot(tx, job, true);
     return { kind: "no_slot" };
   }
   if ((facts.at(-1)?.streamVersion ?? 0) !== at.attempt.version) return { kind: "conflict" };
@@ -156,6 +166,7 @@ export async function requestTurn(tx: Tx, at: AttemptAt, request: TurnRequest, m
       if (!row?.inserted) return { kind: "already", turn: turnRequested.payload.parse(row?.payload).turn_id } as const;
       if (request.move && (await moveStage(sp, job, { ...request.move, at: row.createdAt })).outcome !== "apply") throw new MoveNotApplied();
       await wakeJob(sp, job);
+      await wantSlot(sp, job, false);
       return { kind: "requested", turn, n, resume } as const;
     });
   } catch (error) {

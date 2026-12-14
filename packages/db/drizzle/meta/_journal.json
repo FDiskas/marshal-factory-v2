@@ -449,6 +449,13 @@
       "when": 1797270115071,
       "tag": "0063_wake_kicked_at",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797270267935,
+      "tag": "0064_slot_wanted_at",
+      "breakpoints": true
     }
   ]
 }

@@ -13,18 +13,27 @@ export async function dropWake(db: Queryable, job: JobId): Promise<void> {
   await db.execute(sql`delete from job_wakes where job = ${job}`);
 }
 
+/** requestTurn's answer: a refused turn queues the job for a slot, and a requested one leaves the queue. */
+export async function wantSlot(tx: Tx, job: JobId, wanted: boolean): Promise<void> {
+  await tx.execute(sql`
+    insert into job_wakes (job, wake_at, version, slot_wanted_at) values (${job}, now(), 1, case when ${wanted} then now() end)
+    on conflict (job) do update set slot_wanted_at = case when ${wanted} then coalesce(job_wakes.slot_wanted_at, now()) end`);
+}
+
 export async function hintJob(tx: Tx, job: JobId): Promise<void> {
   await tx.execute(sql`
     insert into job_wakes (job, wake_at, hinted_at, version) values (${job}, now(), now(), 1)
     on conflict (job) do update set wake_at = now(), hinted_at = now(), version = job_wakes.version + 1`);
 }
 
-export async function scheduleWake(db: Queryable, p: Pick<JobProgress, "job" | "wake">, next: Date | null): Promise<"settled" | "moved"> {
+/** `slot`: the run waits for a slot, so the job joins the slot queue (`slotQueue`) from now, or stays where it already was. */
+export async function scheduleWake(db: Queryable, p: Pick<JobProgress, "job" | "wake">, next: Date | null, { slot = false }: { slot?: boolean } = {}): Promise<"settled" | "moved"> {
   const { rows } = await db.execute(sql`
-    insert into job_wakes as w (job, wake_at, version)
-    select ${p.job.id}::text, ${next?.toISOString() ?? null}::timestamptz, ${p.wake.version + 1}::bigint
+    insert into job_wakes as w (job, wake_at, version, slot_wanted_at)
+    select ${p.job.id}::text, ${next?.toISOString() ?? null}::timestamptz, ${p.wake.version + 1}::bigint, case when ${slot} then now() end
     where (select coalesce(max(stream_version), 0) from events where stream = ${jobStream(p.job.id)}) = ${p.job.version}
-    on conflict (job) do update set wake_at = excluded.wake_at, version = excluded.version where w.version = ${p.wake.version}
+    on conflict (job) do update set wake_at = excluded.wake_at, version = excluded.version, slot_wanted_at = case when ${slot} then coalesce(w.slot_wanted_at, now()) end
+      where w.version = ${p.wake.version}
     returning job`);
   return rows.length > 0 ? "settled" : "moved";
 }

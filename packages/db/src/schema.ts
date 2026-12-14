@@ -654,6 +654,8 @@ export const jobWakes = pgTable("job_wakes", {
   hintedAt: timestamp("hinted_at", { withTimezone: true }),
   /** When reconcile last kicked the wake: a due wake kicked again and again sorts behind one never kicked. */
   kickedAt: timestamp("kicked_at", { withTimezone: true }),
+  /** Since when the job, between turns of its attempt, waits for a slot: it queues as a follow-up ahead of new jobs. */
+  slotWantedAt: timestamp("slot_wanted_at", { withTimezone: true }),
   version: bigint("version", { mode: "number" }).notNull(),
 });
 
