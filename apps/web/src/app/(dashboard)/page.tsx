@@ -3,6 +3,7 @@ import { listConnections, listRepos, loadSettings } from "@factory/db";
 import { GitBranchIcon } from "lucide-react";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
+import { RenderCredit } from "@/components/brand/render-credit";
 import { Greeting } from "@/components/home/greeting";
 import { homeSetupStep } from "@/components/home/home-model";
 import { NeedsYouLink } from "@/components/home/needs-you-link";
@@ -32,7 +33,10 @@ export default async function Home() {
     <Page title="Home" width="2xl" center actions={<NeedsYouLink />}>
       <section aria-label="New job" className="flex flex-col">
         {enabled.length > 0 ? (
-          <NewJobForm submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
+          <>
+            <NewJobForm submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
+            <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground/72">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>
+          </>
         ) : (
           <>
             <Greeting login={me.login} />

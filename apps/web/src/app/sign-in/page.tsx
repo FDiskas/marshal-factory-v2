@@ -1,4 +1,5 @@
 import { GitHubMark } from "@/components/brand/github-mark";
+import { RenderCredit } from "@/components/brand/render-credit";
 import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
 import { Button } from "@/components/ui/button";
 import { returnPath } from "@/lib/return-path";
@@ -24,6 +25,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
         <PasskeySignIn next={next} />
       </div>
       <p className="text-xs text-faint-foreground">Only the owner and invited members can sign in.</p>
+      <RenderCredit className="self-start text-xs text-faint-foreground">Powered by Render</RenderCredit>
     </StandalonePage>
   );
 }

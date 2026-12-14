@@ -264,7 +264,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     {
       id: "reconcile",
       title: "Reconcile",
-      description: "The once-a-minute task that kicks due jobs, builds snapshots and sweeps sandboxes.",
+      description: "A Render Workflows task, started each minute by a Render Cron Job. It kicks due jobs, builds snapshots and sweeps sandboxes.",
       ...health.reconcile,
       reading: tickSummary(r.tick?.steps ?? null),
       updated: whenOr(r.tick?.at, now),
@@ -274,7 +274,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     {
       id: "snapshots",
       title: "Snapshots",
-      description: "The base image every sandbox starts from, and each repo's warm snapshot.",
+      description: "The base image, a Render sandbox snapshot every sandbox starts from, and each repo's warm snapshot.",
       ...health.snapshots,
       reading: `Base: ${BASE[r.base].toLowerCase()}${r.warm.length > 0 ? ` · ${warmReady} of ${plural(r.warm.length, "repo")} warm` : ""}`,
       updated: whenOr(newestBase?.finishedAt ?? newestBase?.startedAt, now),

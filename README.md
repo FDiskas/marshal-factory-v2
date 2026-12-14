@@ -1,5 +1,7 @@
 # Software Factory V2
 
+**Built on [Render](https://render.com).** Render Sandboxes run every agent, Render Workflows run the pipeline, a Render Web Service hosts the dashboard, a Render Cron Job keeps jobs moving, and Render Postgres holds all state. One Blueprint (`render.yaml`) creates all of it.
+
 Software Factory V2 runs coding agents on your team's tickets and turns each ticket into a pull request. Each job runs in its own Render Sandbox. You watch it live in a dashboard, answer the agent's questions, steer it, or take it over. One team deploys one factory on its own Render account.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ski043/marshal-factory-v2)
