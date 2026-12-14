@@ -1,7 +1,7 @@
 "use server";
 
 import { actorOf, NEW_SECRET_NAME_MAX, RepoFullName, reservedEnvName, SecretName, SecretValue, syncRepoKey, warmRebuildKey } from "@factory/core";
-import { addRepo, deleteRepoSecret, isRegisteredRepo, loadRepoRecipe, loadWarmTarget, saveRepoSecret, setRepoEnabled } from "@factory/db";
+import { addRepo, deleteRepoSecret, isRegisteredRepo, listRepoSecrets, loadRepoRecipe, loadWarmTarget, saveRepoSecret, setRepoEnabled } from "@factory/db";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireCan } from "../../../principal";
@@ -48,8 +48,10 @@ export async function refreshRecipe(form: FormData): Promise<void> {
   if (!parsed.success) redirect(REPOS_PATH);
   const { repo, requestId } = parsed.data;
   if (!(await isRegisteredRepo(db().db, repo))) redirect(resultPath("not_registered", repo));
+  // The card counts the read as landed once a read newer than the one recorded now is, whatever the clocks say.
+  const after = (await loadRepoRecipe(db().db, repo))?.readAt.getTime() ?? 0;
   if (!(await startRecipeRead(repo, requestId))) redirect(resultPath("recipe_not_started", repo));
-  redirect(`${resultPath("recipe_reading", repo)}&since=${Date.now()}`);
+  redirect(`${resultPath("recipe_reading", repo)}&after=${after}&since=${Date.now()}`);
 }
 
 /** Starts a build of the repo's warm snapshot from its last recipe read, even over a ready one or past three failures. */
@@ -80,8 +82,10 @@ export async function saveSecret(form: FormData): Promise<void> {
   if (!repo.success || !requestId.success) redirect(REPOS_PATH);
   const name = SecretName.safeParse(form.get("name"));
   if (!name.success) redirect(resultPath("secret_bad_name", repo.data));
-  if (reservedEnvName(name.data)) redirect(resultPath("secret_reserved_name", repo.data, name.data));
-  if (name.data.length > NEW_SECRET_NAME_MAX) redirect(resultPath("secret_long_name", repo.data));
+  // The rules for a name apply to new secrets only: one saved before them can still be updated, and deleted.
+  const known = (await listRepoSecrets(db().db)).some((secret) => secret.repo === repo.data && secret.name === name.data);
+  if (!known && reservedEnvName(name.data)) redirect(resultPath("secret_reserved_name", repo.data, name.data));
+  if (!known && name.data.length > NEW_SECRET_NAME_MAX) redirect(resultPath("secret_long_name", repo.data));
   const value = SecretValue.safeParse(form.get("value"));
   if (!value.success) redirect(resultPath("secret_bad_value", repo.data, name.data));
   if (!(await isRegisteredRepo(db().db, repo.data))) redirect(resultPath("not_registered", repo.data));

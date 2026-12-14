@@ -1,5 +1,5 @@
-import { RepoFullName, type TaskName, type TaskStarter } from "@factory/core";
-import { createDatabase, type Database, listActivity, listRepos, listRepoSecrets, recordRecipeRead, schema, sealingKeysFrom, unsealRepoSecrets } from "@factory/db";
+import { actorOf, RepoFullName, type TaskName, type TaskStarter } from "@factory/core";
+import { createDatabase, type Database, listActivity, listRepos, listRepoSecrets, recordRecipeRead, saveRepoSecret, schema, sealingKeysFrom, unsealRepoSecrets } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { type GitHubApp, gitHubApp } from "@factory/github";
 import { describeDb, FakeGitHub, freshDatabase, type TestDatabase } from "@factory/testing";
@@ -110,7 +110,7 @@ describeDb("the Repositories page's actions", () => {
     expect(starts).toEqual([]);
     await redirectOf(addRepository(form({ repo: "acme/web" })));
     starts = [];
-    expect(await redirectOf(refreshRecipe(form({ repo: "acme/web", requestId: "0e0d5b8a-3c2f-4e1d-8a7b-6c5d4e3f2a1b" })))).toMatch(/^\/repos\?result=recipe_reading&repo=acme%2Fweb&since=\d+$/);
+    expect(await redirectOf(refreshRecipe(form({ repo: "acme/web", requestId: "0e0d5b8a-3c2f-4e1d-8a7b-6c5d4e3f2a1b" })))).toMatch(/^\/repos\?result=recipe_reading&repo=acme%2Fweb&after=\d+&since=\d+$/);
     expect(starts.map((s) => s.key)).toEqual(["syncRepo:acme/web:request:0e0d5b8a-3c2f-4e1d-8a7b-6c5d4e3f2a1b"]);
     expect(await redirectOf(refreshRecipe(form({ repo: "acme/web", requestId: "not-a-uuid" })))).toBe("/repos");
     startRefusal = new Error("Render 503");
@@ -257,6 +257,17 @@ describeDb("the Repositories page's actions", () => {
       expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "OTHER", value: VALUE })))).toBe("/repos?result=secret_not_in_recipe&repo=acme%2Fweb&name=OTHER");
       expect(await saved()).toEqual([]);
       expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })))).toBe("/repos?result=secret_saved&repo=acme%2Fweb&name=API_TOKEN");
+    });
+
+    test("a secret saved before the name rules can still be updated and deleted", async () => {
+      await added();
+      const legacy = `A${"B".repeat(99)}`;
+      await saveRepoSecret(database!.db, KEYS, { repo: RepoFullName.parse("acme/web"), name: legacy, value: VALUE, by: actorOf("owner1"), requestId: randomUUID() });
+      await saveRepoSecret(database!.db, KEYS, { repo: RepoFullName.parse("acme/web"), name: "PATH", value: VALUE, by: actorOf("owner1"), requestId: randomUUID() });
+      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: legacy, value: `${VALUE}2` })))).toBe(`/repos?result=secret_saved&repo=acme%2Fweb&name=${legacy}`);
+      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "PATH", value: `${VALUE}2` })))).toBe("/repos?result=secret_saved&repo=acme%2Fweb&name=PATH");
+      expect(await redirectOf(deleteSecret(form({ repo: "acme/web", name: legacy })))).toBe(`/repos?result=secret_deleted&repo=acme%2Fweb&name=${legacy}`);
+      expect(await saved()).toEqual([["acme/web", "PATH"]]);
     });
 
     test("Save and Delete each leave an activity row naming the owner, the repo and the secret, and no event holds the value", async () => {
