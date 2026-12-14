@@ -3,6 +3,7 @@ import { DELIVERY_JOBS_MAX, deliveryRecorded } from "@factory/events";
 import type { Delivery, HintTargets } from "@factory/github";
 import type { z } from "zod";
 import { sql } from "drizzle-orm";
+import { markFirstDelivery } from "./github-app";
 import type { Db, Queryable } from "./pool";
 import { disableRepos } from "./repos";
 import { append } from "./store";
@@ -54,6 +55,7 @@ export async function recordDelivery(
     const verdict = verdictOf(d, jobs, sourceVerdict);
     const payload = { event: d.name, verdict, jobs, ms: Math.max(0, clock().getTime() - receivedAt.getTime()), ...(d.reviewState ? { review_state: d.reviewState } : {}) };
     if ((await recordSourceDelivery(tx, "github", id, payload)).duplicate) return { duplicate: true, jobs: [], watched: [] };
+    await markFirstDelivery(tx);
     for (const job of jobs) await hintJob(tx, job);
     // Only a first delivery disables: a late redelivery must not undo an owner who re-added access and enabled the repo since.
     await disableRepos(tx, d.lostRepos);

@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Queryable } from "./pool";
 import { githubApp, webhookRuns } from "./schema";
@@ -13,6 +13,8 @@ export interface GitHubAppInfo {
   ownerLogin: string;
   clientId: string;
   createdAt: Date;
+  /** Null until the App's first signed delivery. */
+  firstDeliveryAt: Date | null;
 }
 
 export interface GitHubAppSecrets {
@@ -30,11 +32,12 @@ const info = (row: typeof githubApp.$inferSelect): GitHubAppInfo => ({
   ownerLogin: row.ownerLogin,
   clientId: row.clientId,
   createdAt: row.createdAt,
+  firstDeliveryAt: row.firstDeliveryAt,
 });
 
 export type SavedGitHubApp = { kind: "saved"; app: GitHubAppInfo } | { kind: "already_stored"; app: GitHubAppInfo };
 
-export async function saveGitHubApp(db: Queryable, keys: SealingKeys, app: Omit<GitHubAppInfo, "createdAt">, secrets: GitHubAppSecrets): Promise<SavedGitHubApp> {
+export async function saveGitHubApp(db: Queryable, keys: SealingKeys, app: Omit<GitHubAppInfo, "createdAt" | "firstDeliveryAt">, secrets: GitHubAppSecrets): Promise<SavedGitHubApp> {
   const [inserted] = await db
     .insert(githubApp)
     .values({ ...app, secrets: seal(keys, PURPOSE, JSON.stringify(secrets)) })
@@ -108,7 +111,12 @@ export async function rotateWebhookSecret<T>(db: Db, keys: SealingKeys, secret: 
   });
 }
 
-/** How one Configure webhook press ended. */
+/** Stamps the stored App's first signed delivery. Every later delivery, a retry of this one and Reset webhook leave it as it is. */
+export async function markFirstDelivery(db: Queryable): Promise<void> {
+  await db.update(githubApp).set({ firstDeliveryAt: sql`now()` }).where(isNull(githubApp.firstDeliveryAt));
+}
+
+/** How one Reset webhook press ended. */
 export type WebhookRunResult = { outcome: "configured" } | { outcome: "no_hook"; detail: string } | { outcome: "failed"; detail: string };
 
 /**

@@ -114,6 +114,7 @@ async function StoredApp({ app, installations }: { app: GitHubAppInfo; installat
     secretStored,
     events: installations.kind === "listed" ? installations.app.events : null,
     hook: installations.kind === "listed" ? installations.hook : ({ kind: "unknown", error: installations.error } as const),
+    firstDeliveryAt: app.firstDeliveryAt,
     deliveries: await recentDeliveries(db().db, "github", 10),
   };
   const listed = installations.kind === "listed" ? installations.installations : null;

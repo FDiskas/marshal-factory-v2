@@ -34,7 +34,7 @@ function expectStates(step: string, actual: Record<string, string>, expected: Re
   if (JSON.stringify(actual) !== JSON.stringify(expected)) throw new Error(`${step}: expected ${JSON.stringify(expected)}, page shows ${JSON.stringify(actual)}`);
 }
 
-const FRESH = { sign_in: "done", passkey: "todo", github_app: "todo", install_app: "todo", provider: "done", base_snapshot: "todo", repo: "done", first_job: "todo", linear: "todo", slack: "todo" } as const;
+const FRESH = { sign_in: "done", passkey: "todo", backup_key: "todo", github_app: "todo", install_app: "todo", provider: "done", base_snapshot: "todo", repo: "done", first_job: "todo", linear: "todo", slack: "todo" } as const;
 
 try {
   await page.goto("/");
@@ -68,9 +68,26 @@ try {
   const passkeyRows = Number((await database.db.execute<{ count: number }>(sql`select count(*) as count from passkeys`)).rows[0]?.count);
   if (passkeyRows !== 1) throw new Error(`expected one passkey row after adding one, found ${passkeyRows}`);
   await capture("02b-account-passkey-added", "main");
-  const started = { ...FRESH, passkey: "done" } as const;
-  expectStates("passkey added", await statesOnSetup(), started);
+  expectStates("passkey added", await statesOnSetup(), { ...FRESH, passkey: "done" });
   await capture("02c-setup-passkey-done");
+
+  const keyStep = page.locator("li[data-next]");
+  if ((await keyStep.getAttribute("data-step")) !== "backup_key") throw new Error(`the next step is ${await keyStep.getAttribute("data-step")}, not backup_key`);
+  await keyStep.getByRole("link", { name: "Back up key" }).click();
+  await page.waitForURL((url) => url.pathname === "/setup/encryption-key");
+  await page.locator('[data-key-backup="none"]').waitFor();
+  const keyPage = await page.locator("main").innerText();
+  if (!keyPage.includes("factory-shared") || keyPage.includes(env.FACTORY_ENCRYPTION_KEY ?? "no key in the run env")) throw new Error("the key page must name factory-shared and never show the key");
+  await capture("02d-key-not-backed-up", "main");
+  await page.getByRole("button", { name: "I've saved it" }).click();
+  await page.locator('[data-key-backup="confirmed"]').waitFor();
+  await capture("02e-key-backed-up", "main");
+  const confirmations = (await database.db.execute<{ stream: string; payload: unknown }>(sql`select stream, payload from events where type = 'key_backup.confirmed'`)).rows;
+  if (confirmations.length !== 1 || JSON.stringify(confirmations[0]?.payload).includes(env.FACTORY_ENCRYPTION_KEY ?? "no key in the run env")) throw new Error(`expected one key_backup.confirmed without the key, found ${JSON.stringify(confirmations)}`);
+  note({ step: "key backup confirmed through the page", events: confirmations });
+  const started = { ...FRESH, passkey: "done", backup_key: "done" } as const;
+  expectStates("key backed up", await statesOnSetup(), started);
+  await capture("02f-setup-key-done");
 
   await database.db.insert(schema.baseSnapshots).values({
     id: BaseSnapshotBuildId.parse(`base_${randomUUID()}`),

@@ -104,10 +104,8 @@ You need a Render account with a payment method, a GitHub account that can insta
 1. **Create a GitHub OAuth app** for sign-in at [GitHub developer settings](https://github.com/settings/applications/new), with placeholder URLs for now. Copy its client ID and a new client secret.
 2. **Create a Render API key** in [Render account settings](https://dashboard.render.com/u/settings#api-keys).
 3. **Click [Deploy to Render](https://render.com/deploy?repo=https://github.com/ski043/marshal-factory-v2)** and fill in the values below. Wait until `factory-web` is **Live**.
-4. **Point the OAuth app at your dashboard.** Set its homepage URL to the `factory-web` URL and its callback URL to that URL plus `/api/auth/callback/github`.
-5. **Sign in and open Setup.** The `/setup` page walks you through the rest and ticks each step off: a passkey, the GitHub App, a harness, the base snapshot and your first repository.
-6. **Tick Active on the GitHub App's webhook.** No API can set this box, so it is your one click on GitHub. Setup links straight to it.
-7. **Back up `FACTORY_ENCRYPTION_KEY`** from the `factory-shared` environment group into a password manager.
+4. **Point the OAuth app at your dashboard.** Open the `factory-web` URL. Until you first sign in, its sign-in page shows the exact Homepage URL and Authorization callback URL with copy buttons and a link to [GitHub developer settings](https://github.com/settings/developers). Paste both into the OAuth app and save.
+5. **Sign in and open Setup.** The `/setup` page walks you through the rest and ticks each step off: a passkey, backing up the encryption key, the GitHub App, a harness, the base snapshot and your first repository.
 
 | Variable | Value |
 |---|---|
@@ -131,9 +129,9 @@ Signing in through the GitHub App instead would not remove this step. The App is
 
 1. Open the dashboard URL and sign in with GitHub as the owner.
 2. Open **Settings › Account** and click **Add passkey**. A passkey signs you in when GitHub is unavailable.
-3. Open **Setup › GitHub App**. Click **Create GitHub App** and confirm on GitHub.
-4. On the same page, click **Install on repositories** and pick the repositories the factory may work on. Then click **Configure webhook**.
-5. On GitHub, open the App's settings and tick **Active** under **Webhook**, then save. The GitHub App page lists it under **Remaining steps on GitHub** with a link.
+3. Open **Setup › Encryption key**. Copy the `FACTORY_ENCRYPTION_KEY` value from the `factory-shared` environment group in Render into a password manager, then click **I've saved it**. Until you do, Render holds the only copy, and every sealed credential depends on it. The factory never shows the key.
+4. Open **Setup › GitHub App**. Click **Create GitHub App** and confirm on GitHub. GitHub creates the App with its webhook already pointed at the factory and a secret the factory stores, so there is nothing to configure.
+5. On the same page, click **Install on repositories** and pick the repositories the factory may work on. The **Webhook** card reads **Waiting for the first delivery** until GitHub sends one, on the install or the next push or pull request, and then **Working**. If none ever arrives, check that **Active** is ticked under **Webhook** in the App's settings, then click **Reset webhook**.
 6. Open **Settings › Harnesses** and connect at least one harness with an API key or a subscription sign-in. Claude Code runs on `ANTHROPIC_API_KEY` and needs no step here. To run it on your own login instead, run `claude setup-token` on your machine and paste the token on this page. A saved Claude key or token wins over `ANTHROPIC_API_KEY`.
 7. Open **Health** and wait until **Snapshots** shows the base Render sandbox snapshot as **Ready**. The factory starts the build by itself within a minute of the first deploy. If it fails three times in a row, read the error in the Snapshots detail and click **Build again**.
 8. Open **Repositories** and click **Add** next to a repository the GitHub App is installed on. Or set `FACTORY_DEMO_REPO` to `owner/name` on `factory-web` in Render, and Render redeploys the service and registers the repository.

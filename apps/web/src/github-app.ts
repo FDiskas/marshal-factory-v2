@@ -9,7 +9,7 @@ export type ManifestOutcome = SavedGitHubApp | { kind: "refused"; reason: "bad_s
 export interface ManifestDeps {
   stored(): Promise<GitHubAppInfo | null>;
   convert(code: string): Promise<AppRegistration>;
-  save(app: Omit<GitHubAppInfo, "createdAt">, secrets: GitHubAppSecrets): Promise<SavedGitHubApp>;
+  save(app: Omit<GitHubAppInfo, "createdAt" | "firstDeliveryAt">, secrets: GitHubAppSecrets): Promise<SavedGitHubApp>;
 }
 
 export async function completeManifest(deps: ManifestDeps, input: { code: string | null; stateValid: boolean; owner: string }): Promise<ManifestOutcome> {

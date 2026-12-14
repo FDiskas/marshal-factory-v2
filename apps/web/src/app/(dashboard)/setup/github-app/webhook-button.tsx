@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import type { WebhookRunResult } from "@factory/db";
 import { configureWebhook, type WebhookState, webhookRunOf } from "./actions";
-import { WEBHOOK_WAIT_MS, webhookButton, webhookRunNote } from "./webhook-copy";
+import { WEBHOOK_BUTTON, WEBHOOK_WAIT_MS, webhookRunNote } from "./webhook-copy";
 
 type Run = ReturnType<typeof useRun>;
 
@@ -42,13 +42,12 @@ const useRunContext = () => {
 };
 
 /**
- * The first press configures at once. A rotate breaks GitHub's signed deliveries until GitHub holds the new secret, so it
- * asks first.
+ * A repair. Only an App that holds no secret needs it, and there it resets at once. With a secret stored, a reset breaks
+ * GitHub's signed deliveries until GitHub holds the new one, so it asks first.
  */
 export function WebhookButton({ secretStored }: { secretStored: boolean }) {
   const { form, pending, requestId } = useRunContext();
   const [confirming, setConfirming] = useState(false);
-  const verb = webhookButton(secretStored);
   const fields = (
     <>
       <input type="hidden" name="requestId" value={requestId} />
@@ -61,7 +60,7 @@ export function WebhookButton({ secretStored }: { secretStored: boolean }) {
         {fields}
         <Button type="submit" className="press" disabled={pending}>
           {pending ? <Spinner /> : null}
-          {verb}
+          {WEBHOOK_BUTTON}
         </Button>
       </form>
     );
@@ -70,13 +69,13 @@ export function WebhookButton({ secretStored }: { secretStored: boolean }) {
     <>
       <Button type="button" variant="outline" className="press" disabled={pending} onClick={() => setConfirming(true)}>
         {pending ? <Spinner /> : null}
-        {verb}
+        {WEBHOOK_BUTTON}
       </Button>
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>Rotate the webhook secret?</AlertDialogTitle>
-            <AlertDialogDescription>The factory seals a new secret and hands it to GitHub. Until GitHub holds it, deliveries fail their signature check. The factory polls GitHub either way, so no work is lost.</AlertDialogDescription>
+            <AlertDialogTitle>Reset the webhook?</AlertDialogTitle>
+            <AlertDialogDescription>The factory seals a new secret, hands it to GitHub and points the App&apos;s webhook at this factory. Until GitHub holds the new secret, deliveries fail their signature check. The factory polls GitHub either way, so no work is lost.</AlertDialogDescription>
           </AlertDialogHeader>
           <form
             {...form}
@@ -87,8 +86,8 @@ export function WebhookButton({ secretStored }: { secretStored: boolean }) {
           >
             {fields}
             <AlertDialogFooter>
-              <AlertDialogClose render={<Button variant="ghost" />}>Keep the secret</AlertDialogClose>
-              <Button type="submit">Rotate</Button>
+              <AlertDialogClose render={<Button variant="ghost" />}>Keep the webhook</AlertDialogClose>
+              <Button type="submit">Reset</Button>
             </AlertDialogFooter>
           </form>
         </AlertDialogPopup>

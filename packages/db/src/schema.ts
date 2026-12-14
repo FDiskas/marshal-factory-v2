@@ -408,12 +408,17 @@ export const githubApp = pgTable(
     clientId: text("client_id").notNull(),
     secrets: text("secrets").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * The App's first signed delivery: the setup page's proof that the webhook has worked. Retention
+     * prunes `delivery.recorded` events, so the log alone cannot tell a quiet factory from one GitHub never reached.
+     */
+    firstDeliveryAt: timestamp("first_delivery_at", { withTimezone: true }),
   },
   (t) => [check("github_app_one_row", sql`${t.singleton}`)],
 );
 
 /**
- * How each Configure webhook press ended, keyed by the press's request id, so the setup page reads its own run's result
+ * How each Reset webhook press ended, keyed by the press's request id, so the setup page reads its own run's result
  * instead of guessing from the stored secret. `outcome` is configured, no_hook or failed; `detail` says why for the last two.
  */
 export const webhookRuns = pgTable(

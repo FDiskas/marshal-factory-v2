@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { baseSnapshotPhase, nextSetupStep, type SetupFacts, setupChecklist, setupRemaining } from "./setup";
 
-const FRESH: SetupFacts = { passkey: false, gitHubApp: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linear: "none", slack: "none" };
-const FINISHED: SetupFacts = { passkey: true, gitHubApp: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linear: "connected", slack: "connected" };
+const FRESH: SetupFacts = { passkey: false, keyBackedUp: false, gitHubApp: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linear: "none", slack: "none" };
+const FINISHED: SetupFacts = { passkey: true, keyBackedUp: true, gitHubApp: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linear: "connected", slack: "connected" };
 
 const stateOf = (facts: SetupFacts) => Object.fromEntries(setupChecklist(facts).map((step) => [step.id, step.state]));
 
@@ -11,6 +11,7 @@ describe("setupChecklist", () => {
     expect(setupChecklist(FRESH).map(({ id, href }) => [id, href])).toEqual([
       ["sign_in", undefined],
       ["passkey", "/settings/account"],
+      ["backup_key", "/setup/encryption-key"],
       ["github_app", "/setup/github-app"],
       ["install_app", "/setup/github-app"],
       ["provider", "/settings/harnesses"],
@@ -26,6 +27,7 @@ describe("setupChecklist", () => {
     expect(stateOf(FRESH)).toEqual({
       sign_in: "done",
       passkey: "todo",
+      backup_key: "todo",
       github_app: "todo",
       install_app: "todo",
       provider: "todo",
@@ -35,7 +37,7 @@ describe("setupChecklist", () => {
       linear: "todo",
       slack: "todo",
     });
-    expect(setupRemaining(setupChecklist(FRESH)), "the optional Slack step is not left").toBe(7);
+    expect(setupRemaining(setupChecklist(FRESH)), "the optional Slack step is not left").toBe(8);
   });
 
   test("Connect Linear is optional: it never counts toward the steps left, and is done once Linear is connected", () => {
@@ -58,7 +60,8 @@ describe("setupChecklist", () => {
 
   test("the next step is the first required one left, never an optional one", () => {
     expect(nextSetupStep(setupChecklist(FRESH))?.id).toBe("passkey");
-    expect(nextSetupStep(setupChecklist({ ...FRESH, passkey: true }))).toMatchObject({ id: "github_app", action: "Create GitHub App", href: "/setup/github-app" });
+    expect(nextSetupStep(setupChecklist({ ...FRESH, passkey: true }))).toMatchObject({ id: "backup_key", action: "Back up key", href: "/setup/encryption-key" });
+    expect(nextSetupStep(setupChecklist({ ...FRESH, passkey: true, keyBackedUp: true }))).toMatchObject({ id: "github_app", action: "Create GitHub App", href: "/setup/github-app" });
     expect(nextSetupStep(setupChecklist({ ...FINISHED, linear: "none", slack: "none" }))).toBeNull();
   });
 
@@ -81,11 +84,20 @@ describe("setupChecklist", () => {
     expect(step({ ...FRESH, passkey: true })).toEqual({ id: "passkey", title: "Add a passkey", href: "/settings/account", action: "Add passkey", state: "done" });
   });
 
-  test("the webhook step is done once the stored App has a webhook secret", () => {
+  test("the install step never asks the owner to configure the webhook, and is done once the stored App has a webhook secret", () => {
     const step = (facts: SetupFacts) => setupChecklist(facts).find((s) => s.id === "install_app");
     expect(step({ ...FRESH, webhookSecret: true })).toMatchObject({ state: "todo", detail: "Create the GitHub App first.", blocked: true });
-    expect(step({ ...FRESH, gitHubApp: true })).toMatchObject({ state: "todo", detail: expect.stringContaining("configure the webhook") });
-    expect(step({ ...FRESH, gitHubApp: true, webhookSecret: true })).toEqual({ id: "install_app", title: "Install the App and configure the webhook", href: "/setup/github-app", action: "Install App", state: "done" });
+    expect(step({ ...FRESH, gitHubApp: true })).toMatchObject({ state: "todo", detail: "Pick the repositories the factory may work on." });
+    expect(JSON.stringify(setupChecklist({ ...FRESH, gitHubApp: true }))).not.toMatch(/webhook/i);
+    expect(step({ ...FRESH, gitHubApp: true, webhookSecret: true })).toEqual({ id: "install_app", title: "Install the App on repositories", href: "/setup/github-app", action: "Install App", state: "done" });
+  });
+
+  test("the encryption key step is required and done once the owner confirms the backup", () => {
+    const step = (facts: SetupFacts) => setupChecklist(facts).find((s) => s.id === "backup_key");
+    expect(step(FRESH)).toMatchObject({ state: "todo", href: "/setup/encryption-key", action: "Back up key", detail: expect.stringContaining("only copy") });
+    expect(step(FRESH)?.optional).toBeUndefined();
+    expect(step({ ...FRESH, keyBackedUp: true })).toEqual({ id: "backup_key", title: "Back up the encryption key", href: "/setup/encryption-key", action: "Back up key", state: "done" });
+    expect(setupRemaining(setupChecklist({ ...FINISHED, keyBackedUp: false }))).toBe(1);
   });
 
   test.each([

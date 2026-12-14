@@ -11,7 +11,7 @@ export const webhookUrl = (publicUrl: string) => new URL(WEBHOOK_PATH, publicUrl
 
 /** What the operator does first on an App created without a webhook: no API creates the hook. */
 export const noHookStep = (slug: string, publicUrl: string) =>
-  `The App has no webhook yet. In the App's settings (https://github.com/settings/apps/${encodeURIComponent(slug)}) set the Webhook URL to ${webhookUrl(publicUrl)}, tick Active, save, then press Configure webhook again.`;
+  `The App has no webhook yet. In the App's settings (https://github.com/settings/apps/${encodeURIComponent(slug)}) set the Webhook URL to ${webhookUrl(publicUrl)}, tick Active, save, then press Reset webhook on the GitHub App setup page.`;
 
 export function appManifest(baseUrl: string, suffix: string) {
   const origin = new URL(baseUrl).origin;

@@ -24,7 +24,7 @@ export async function handleGitHubWebhook(request: Request, deps: WebhookDeps): 
   if (!body) return new Response("payload too large", { status: 413 });
   const secret = await deps.secret();
   if (!secret) {
-    say("webhook secret not configured; press Configure webhook on /setup/github-app", {});
+    say("webhook secret not configured; press Reset webhook on /setup/github-app", {});
     return new Response("webhook secret not configured", { status: 503 });
   }
   const parsed = parseDelivery(request.headers, body, secret);

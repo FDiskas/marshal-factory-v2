@@ -36,6 +36,7 @@ import {
   repoSecretChecksChanged,
   identityLinked,
   identityUnlinked,
+  keyBackupConfirmed,
   sourceSaved,
   commandRequested,
   commandStarted,
@@ -157,6 +158,7 @@ export const FACTORY_SPECS = [
   repoSecretChecksChanged,
   identityLinked,
   identityUnlinked,
+  keyBackupConfirmed,
   sourceSaved,
 ] as const;
 

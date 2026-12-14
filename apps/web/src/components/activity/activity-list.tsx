@@ -58,6 +58,7 @@ const ACTION: Record<ActivityAction, { verb: string; icon: LucideIcon }> = {
   joined: { verb: "joined the team", icon: UserCheckIcon },
   removed: { verb: "removed", icon: UserMinusIcon },
   changed_settings: { verb: "changed the", icon: SlidersHorizontalIcon },
+  confirmed_key_backup: { verb: "confirmed the encryption key is backed up", icon: KeyRoundIcon },
   changed_repo_policy: { verb: "changed the policy of", icon: SlidersHorizontalIcon },
   added_repo: { verb: "added", icon: FolderPlusIcon },
   enabled_repo: { verb: "enabled", icon: PowerIcon },
