@@ -253,14 +253,13 @@ export function prReader(credentials: AppCredentials, fetchFn: Fetch = fetch, re
         const required = isProtected ? protection?.required_status_checks : null;
         return required ? [...required.contexts, ...required.checks.map((c) => c.context)] : [];
       };
-      try {
-        const [fromRules, fromClassic] = await Promise.all([rulesets(), classic()]);
-        return { kind: "read", names: [...new Set([...fromRules, ...fromClassic].map(label))].slice(0, NAMES_MAX) };
-      } catch (error) {
-        const refused = error instanceof GrantMissing || (error instanceof GitHubError && (error.status === 403 || error.status === 404) && !error.waitExceeded);
-        if (!refused) throw error;
-        return { kind: "unreadable", detail: clipText(error.message, 500) };
-      }
+      const refused = (error: unknown): error is Error => error instanceof GrantMissing || (error instanceof GitHubError && (error.status === 403 || error.status === 404) && !error.waitExceeded);
+      const reads = await Promise.allSettled([rulesets(), classic()]);
+      // An outage on either read throws, so a refusal on the other never hides it and nothing unreadable is recorded for the head.
+      for (const read of reads) if (read.status === "rejected" && !refused(read.reason)) throw read.reason;
+      const read = reads.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      if (read.length === 0) return { kind: "unreadable", detail: clipText(reads.map((r) => (r.status === "rejected" ? (r.reason as Error).message : "")).join("; "), 500) };
+      return { kind: "read", names: [...new Set(read.flat().map(label))].slice(0, NAMES_MAX) };
     },
     async reviews(repo, number) {
       const reviews = await get(repo, "prRead", `/pulls/${number}/reviews?per_page=${PAGE}`, Reviews);

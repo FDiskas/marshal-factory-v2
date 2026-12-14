@@ -404,7 +404,7 @@ export function decideRetry(p: JobProgress, reads: RunMemory, now: Date): JobSte
   if (reads.prUnreadable) return wait(later(now, reads.prUnreadable.retryMs), "pr");
   let read: PullHead | null;
   if (p.pr) {
-    read = currentRead(p, reads);
+    read = currentRead(p, reads, now);
     if (!read || read.number !== p.pr.number) return null;
   } else {
     if (!reads.branchPr) return affordableGets(reads, GITHUB_READS.branchPr) ? { kind: "find_pr", branch: p.job.branch } : wait(later(now, JOB_LIMITS.busyPrPollMs), "pr");
@@ -570,9 +570,26 @@ export const snapshotOf = ({ at: _, ...snapshot }: PrObservation): PrSnapshot =>
 
 const canReread = (reads: RunMemory) => reads.unknownRereads < MERGEABILITY_POLL.rereads && reads.githubGets < GITHUB_READS.perRun;
 
-/** A hint after the run's full read makes it stale; a mergeability re-read refreshes only the pull, so it never counts as newer. */
-const currentRead = (p: JobProgress, reads: RunMemory): PrObservation | null =>
-  reads.pr && !(p.wake.hintedAt && (reads.prReadAt ?? reads.pr.at) < p.wake.hintedAt) ? reads.pr : null;
+/**
+ * When the no-CI grace turns a head's checks from pending to none or, once passed checks have settled, to success: only a
+ * head with no check yet and checks that all passed read pending with no names. Null for any other checks.
+ */
+const graceEndsAt = (p: Pick<JobProgress, "pr">, read: PrObservation): Date | null =>
+  read.checks.kind === "read" && read.checks.value.kind === "pending" && read.checks.value.names.length === 0
+    ? new Date((p.pr?.headSeenAt.get(read.headSha) ?? read.at).getTime() + DEFAULT_NO_CI_GRACE_MS)
+    : null;
+
+/**
+ * A hint after the run's full read makes it stale, and so does the grace ending after it, since the checks were classified
+ * before. A mergeability re-read refreshes only the pull, so it never counts as newer.
+ */
+const currentRead = (p: JobProgress, reads: RunMemory, now: Date): PrObservation | null => {
+  if (!reads.pr) return null;
+  const readAt = reads.prReadAt ?? reads.pr.at;
+  const graceEnds = graceEndsAt(p, reads.pr);
+  const stale = (p.wake.hintedAt && readAt < p.wake.hintedAt) || (graceEnds && readAt < graceEnds && graceEnds <= now);
+  return stale ? null : reads.pr;
+};
 
 const mergeabilityDue = (p: JobProgress, pr: PrObservation, reads: RunMemory, now: Date) =>
   p.job.stage === "pr" && pr.state === "open" && pr.mergeable === "unknown" && canReread(reads) && now.getTime() >= pr.at.getTime() + MERGEABILITY_POLL.everyMs;
@@ -586,7 +603,7 @@ export function decideSettle(p: JobProgress, reads: RunMemory, now: Date): JobSt
   // The wake at the window's end still reads once, so a merge in its last hour is seen.
   const poll = (ms: number) => (now.getTime() >= watchEnd ? null : wait(new Date(Math.min(watchEnd, now.getTime() + ms)), "pr"));
   if (reads.prUnreadable) return poll(reads.prUnreadable.retryMs);
-  const read = currentRead(p, reads);
+  const read = currentRead(p, reads, now);
   if (!read || read.number !== pr.number) {
     // A head that moved under a re-read needs a full read the run's budget may no longer cover.
     return reads.githubGets + GITHUB_READS.fullObserve <= GITHUB_READS.perRun ? { kind: "observe_pr", number: pr.number, only: null } : poll(JOB_LIMITS.busyPrPollMs);
@@ -599,18 +616,18 @@ export function decideSettle(p: JobProgress, reads: RunMemory, now: Date): JobSt
   return p.job.stage === "pr" ? null : poll(JOB_LIMITS.quietPrPollMs);
 }
 
-function prToDecide(p: JobProgress, reads: RunMemory): { pr: PrView; read: PrObservation } | null {
-  const read = currentRead(p, reads);
+function prToDecide(p: JobProgress, reads: RunMemory, now: Date): { pr: PrView; read: PrObservation } | null {
+  const read = currentRead(p, reads, now);
   return p.job.stage !== "pr" || !p.pr || !read || read.state !== "open" || p.live || p.intents.stop ? null : { pr: p.pr, read };
 }
 
 export function decidePr(p: JobProgress, reads: RunMemory, now: Date): JobStep | null {
-  const at = prToDecide(p, reads);
+  const at = prToDecide(p, reads, now);
   return at && (decideLoops(p, at.read, reads, now) ?? verdictAt(p, at, reads, now));
 }
 
 export function decideVerdict(p: JobProgress, reads: RunMemory, now: Date): JobStep | null {
-  const at = prToDecide(p, reads);
+  const at = prToDecide(p, reads, now);
   return at && verdictAt(p, at, reads, now);
 }
 
@@ -620,11 +637,13 @@ function decideLoops(p: JobProgress, read: PrObservation, reads: RunMemory, now:
 }
 
 function verdictAt(p: JobProgress, { pr, read }: { pr: PrView; read: PrObservation }, reads: RunMemory, now: Date): JobStep {
-  if (read.mergeable === "unknown" && canReread(reads)) return wait(new Date(read.at.getTime() + MERGEABILITY_POLL.everyMs), "mergeability");
+  const graceEnds = graceEndsAt(p, read)?.getTime() ?? Infinity;
+  const mergeabilityWait = (at: number) => wait(new Date(graceEnds > now.getTime() ? Math.min(at, graceEnds) : at), "mergeability");
+  if (read.mergeable === "unknown" && canReread(reads)) return mergeabilityWait(read.at.getTime() + MERGEABILITY_POLL.everyMs);
   const verdict = decideMerge(mergeInputOf(p, read, now));
   const fingerprint = hashOf({ headSha: read.headSha, ...verdict });
   if (p.decision?.fingerprint !== fingerprint) return { kind: "record", fact: { kind: "merge_decided", headSha: read.headSha, verdict, fingerprint } };
-  if (read.mergeable === "unknown") return wait(later(now, MERGEABILITY_POLL.thenMs), "mergeability");
+  if (read.mergeable === "unknown") return mergeabilityWait(now.getTime() + MERGEABILITY_POLL.thenMs);
   const seenAt = pr.headSeenAt.get(read.headSha) ?? read.at;
   if (verdict.outcome === "pending" || (p.attempt.ownedHeads.has(read.headSha) && read.checks.kind === "read" && read.checks.value.kind === "pending")) return wait(ciWakeAt(p, read, seenAt, now), "ci");
   const quiet = wait(later(now, now.getTime() - seenAt.getTime() < JOB_LIMITS.freshHeadMs ? ciPollMs(p, now) : JOB_LIMITS.quietPrPollMs), "owner");
@@ -710,7 +729,7 @@ const OWN_DECIDER: ReadonlySet<Effect["op"]> = new Set(["close_pr", "source_note
 
 function effectStep(p: JobProgress, reads: RunMemory, now: Date, scope: EffectScope): JobStep | null {
   const waits: Wait[] = [];
-  const read = currentRead(p, reads);
+  const read = currentRead(p, reads, now);
   const affordable = (op: Effect["op"]) => affordableGets(reads, EFFECT_GETS[op]);
   const perform = (effect: Effect, attempt: number, fresh: boolean): JobStep | null => {
     if (!affordable(effect.op)) {

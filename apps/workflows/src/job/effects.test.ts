@@ -1,5 +1,5 @@
 import { actorOf, type Autonomy, commentEffectId, DEFAULT_NO_CI_GRACE_MS, DEFAULT_REPO_POLICY, decideMerge, JOB_LIMITS, type Effect, type MergeAssessment, mergeEffectId, mergeInputOf, NO_CI, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
-import { type Claimed, claimJob, createDatabase, type Database, loadJobProgress, loadPrHandoff, loadTurnProgress, readStream, recordIntent, recordPrResult, recordTurnFact, schema, seedRepo, setRepoPolicy, type TurnFact } from "@factory/db";
+import { appendTurnLines, type Claimed, claimJob, createDatabase, type Database, loadJobProgress, loadPrHandoff, loadTurnProgress, readStream, recordIntent, recordPrResult, recordTurnFact, schema, seedRepo, setRepoPolicy, type TurnFact } from "@factory/db";
 import { seatMember } from "@factory/db/testing";
 import { migrate } from "@factory/db/migrate";
 import { jobCommentMarker, prReader, revertMarker } from "@factory/github";
@@ -45,10 +45,18 @@ describeDb("the merge, revert and comment effects", () => {
     { kind: "pr_dispatched", requestSeq: null, runId: "trn-pr-1", generation: 1 },
   ];
 
-  async function withGreenPr() {
+  /** With `assessment`, the turn asks for the PR with it, as the agent's pr.requested does. */
+  async function withGreenPr({ assessment }: { assessment?: MergeAssessment } = {}) {
     const c: Started<Claimed> = await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: "Create hello.txt", repo, claimedBy: "owner" }, NO_LIMIT).then(started);
-    for (const fact of attached) expect(await recordTurnFact(pg.db, await loadTurnProgress(pg.db, c.turn), fact)).toBe("recorded");
-    await recordPrResult(pg.db, await loadPrHandoff(pg.db, { job: c.job, attempt: c.attempt, turn: c.turn, requestSeq: null }), { kind: "opened", number: 1, url: "https://github.com/acme/web/pull/1", headSha: HEAD }, "trn-pr-1");
+    const requestSeq = assessment ? 1 : null;
+    for (const fact of attached) {
+      if (fact.kind === "turn_ended" && assessment) {
+        await pg.db.transaction((tx) => appendTurnLines(tx, { job: c.job, turn: c.turn }, [{ kind: "event", seq: 1, event: { type: "pr.requested", payload: { title: "Create hello.txt", body: "", assessment } } }]));
+      }
+      const given = fact.kind === "turn_ended" ? { ...fact, lastSeq: requestSeq ?? 0 } : fact.kind === "pr_dispatched" ? { ...fact, requestSeq } : fact;
+      expect(await recordTurnFact(pg.db, await loadTurnProgress(pg.db, c.turn), given)).toBe("recorded");
+    }
+    await recordPrResult(pg.db, await loadPrHandoff(pg.db, { job: c.job, attempt: c.attempt, turn: c.turn, requestSeq }), { kind: "opened", number: 1, url: "https://github.com/acme/web/pull/1", headSha: HEAD }, "trn-pr-1");
     const github = new FakeGitHub();
     github.seedRepo(repo, { "README.md": "hi\n" });
     github.refs.set(`${repo}#factory/pr-1`, HEAD);
@@ -200,9 +208,26 @@ describeDb("the merge, revert and comment effects", () => {
       expect((await verdictOf(c, read, new Date())).outcome).toBe("merge");
     });
 
+    test("a green head whose required checks are not cached yet merges one run later, within a minute", async () => {
+      const { c, github, deps } = await withGreenPr({ assessment: confident });
+      github.rules = { required: [] };
+      github.checkRuns.set(HEAD, [lint]);
+      let now = Date.now() + DEFAULT_NO_CI_GRACE_MS;
+      const d = { ...deps, clock: () => new Date(now) };
+      expect(await advanceJob(d, { job: c.job }), "the first decisive read spends the run's budget on the base's required checks").toMatchObject({ waiting: "effect" });
+      expect((await jobFacts(c, "merge.decided")).map((e) => e.payload)).toMatchObject([{ outcome: "merge", blockers: [] }]);
+      expect(github.merges).toHaveLength(0);
+      const wake = await wakeOf(c);
+      expect(wake && wake.getTime() - now, "the merge waits one run, a minute at most").toBeLessThanOrEqual(JOB_LIMITS.busyPrPollMs);
+      now = wake?.getTime() ?? now;
+      await advanceJob(d, { job: c.job });
+      expect(github.merges, "the next run reuses the recorded required checks and merges").toHaveLength(1);
+      expect(branchReads(github), "read once for the head").toBe(2);
+    });
+
     test("protection GitHub will not show settles like a base with no required check", async () => {
       const { c, github, reader } = await withGreenPr();
-      github.rules = { required: [] };
+      github.rules = { refused: "Resource not accessible by integration" };
       github.branchRefusal = { status: 403, message: "Resource not accessible by integration" };
       github.checkRuns.set(HEAD, [lint]);
       const seen = new Date();

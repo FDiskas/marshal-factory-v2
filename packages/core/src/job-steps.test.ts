@@ -465,6 +465,38 @@ describe("settling from the PR", () => {
   });
 });
 
+describe("the no-CI grace while mergeability is unknown", () => {
+  // The head was first seen at after(0); its lone passed check settles until the grace ends.
+  const settling = (over: Partial<PrObservation> = {}) => observation({ mergeable: "unknown", checks: { kind: "read", value: { kind: "pending", names: [] } }, ...over });
+  const graceEnds = after(DEFAULT_NO_CI_GRACE_MS);
+
+  test("the mergeability wait never runs past the end of the grace", () => {
+    const o = settling({ at: after(DEFAULT_NO_CI_GRACE_MS - 30_000) });
+    const atPr = progress({ job: { stage: "pr", stageCause: "pr_result" }, pr: prView(recorded(o)) });
+    const now = after(DEFAULT_NO_CI_GRACE_MS - 20_000);
+    expect(decided(atPr, read(o, { githubGets: GITHUB_READS.perRun }), now), "rereads spent: the minute's wait is cut to the grace").toEqual({ kind: "wait", until: graceEnds, on: "mergeability" });
+    const early = settling({ at: after(0) });
+    expect(decided(progress({ job: { stage: "pr", stageCause: "pr_result" }, pr: prView(recorded(early)) }), read(early, { githubGets: GITHUB_READS.perRun }), after(10_000)), "a wait that ends first keeps its time").toEqual({
+      kind: "wait",
+      until: after(10_000 + MERGEABILITY_POLL.thenMs),
+      on: "mergeability",
+    });
+  });
+
+  test("a read classified before the grace ended is read again in full once it ends, so the checks settle", () => {
+    const o = settling({ at: after(DEFAULT_NO_CI_GRACE_MS - 5_000) });
+    const atPr = progress({ job: { stage: "pr", stageCause: "pr_result" }, pr: prView(recorded(o)) });
+    const reread = { ...o, mergeable: "mergeable" as const, at: after(DEFAULT_NO_CI_GRACE_MS + 1_000) };
+    const memory = { prReadAt: o.at, unknownRereads: 1 };
+    expect(nextJobStep(atPr, read(reread, { ...memory, githubGets: GITHUB_READS.perRun - GITHUB_READS.fullObserve }), after(DEFAULT_NO_CI_GRACE_MS + 1_000))).toEqual({ kind: "observe_pr", number: 7, only: null });
+    expect(nextJobStep(atPr, read(reread, { ...memory, githubGets: 7 }), after(DEFAULT_NO_CI_GRACE_MS + 1_000)), "over budget, the next run reads it in a minute").toEqual({
+      kind: "wait",
+      until: after(DEFAULT_NO_CI_GRACE_MS + 1_000 + JOB_LIMITS.busyPrPollMs),
+      on: "pr",
+    });
+  });
+});
+
 describe("the webhook-backed CI fallback", () => {
   const running = observation({ headSha: HEAD });
   const seen = after(0);
