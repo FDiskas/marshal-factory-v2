@@ -59,7 +59,7 @@ import type { FeedEvent } from "@factory/db";
 import { type Activity, activityOf, clip, clockEventOf, clockFactsOf, driverTokens, isRetriablePrFailure, type PrEvidence, type PrRequest, prFailureQuestion, type StageReport, type StoredPrFailure } from "@factory/events";
 import { type RetryClose, retryRefusedText, type RetryRefusal } from "../jobs/refusals";
 import { type AttemptTrace, EMPTY_TRACE, traceCallEnded, traceWith } from "./attempt-trace";
-import { outcomeText } from "./format";
+import { outcomeText, type RetryFacts } from "./format";
 
 export type TurnMark = { phase: "requested"; prompt: string } | { phase: "started"; sandboxId: string; credential: CredentialSource | null } | { phase: "resumed"; generation: number } | { phase: "ended"; outcome: TurnOutcome; text: string; metering: TurnMetering };
 
@@ -125,7 +125,7 @@ export type TimelineItem = { key: string; at: string } & (
   | { kind: "checks"; sha: string; checks: EvidenceCheck[]; error: string | null }
   | { kind: "answer"; by: string; text: string }
   | { kind: "control"; control: ControlView }
-  | { kind: "notice"; turn: TurnId | null; level: "info" | "warn" | "error"; text: string; actor?: string }
+  | { kind: "notice"; turn: TurnId | null; level: "info" | "warn" | "error"; text: string; actor?: string; detail?: string }
   | ({ kind: "attempt"; n: number } & AttemptStart)
   | { kind: "driver"; how: DriverHow; by: string; driver: string | null; previous: string | null; note: string | null }
 );
@@ -279,6 +279,8 @@ export interface JobView {
   path: PathStage[];
   /** The attempt's newest PR request, folded over every row, so it holds after its row leaves the window. */
   prRequest: PrRequestFact | null;
+  /** The current attempt recorded a pr.dispatched, the fact the board row and the reactor read for a retry. */
+  prDispatched: boolean;
   /** The current attempt's turns, stage stretches, tool calls and trace marks, folded over every row, loaded or not. */
   trace: AttemptTrace;
   /** The attempt's newest assistant message, folded over every row, so it holds after its row leaves the window. */
@@ -299,9 +301,9 @@ export interface MergeView {
 
 const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watch: null };
 
-const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null });
+const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -367,6 +369,10 @@ export const openQuestion = (view: JobView): OpenQuestion | null => (view.stage 
 export const stopOf = (view: JobView): ControlView | null => Object.values(view.controls).find((c) => c.kind === "stop") ?? null;
 
 export const isStopping = (view: JobView): boolean => stopOf(view) !== null && view.stage !== "failed" && view.stage !== "merged";
+
+export const CANCEL_DEADLINE_TEXT = "The agent did not stop in time, so the factory ended the turn.";
+
+export const retryFactsOf = (view: JobView): RetryFacts => ({ stage: view.stage, attempt: view.attempt, retrying: view.retry !== null, prDispatched: view.pr !== null || view.prDispatched });
 
 /** What the message box does in this state, as the reactor routes it (contract §3.1). Null: the job takes no message. */
 export type MessageRoute = "steer" | "continue" | "send_back";
@@ -578,6 +584,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     }
     case "pr.dispatched": {
       const { turn_id, generation = 1 } = event.payload;
+      if (feed.attempt === null || feed.attempt === view.attempt) view.prDispatched = true;
       setPr(turn_id, { dispatches: (summary(turn_id)?.pr?.dispatches ?? 0) + 1 });
       if (generation === 1) return;
       setPr(turn_id, { retrying: true });
@@ -735,8 +742,11 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       const t = summary(turn);
       if (t) t.tokens = driverTokens(event.payload.tokens);
       if (event.payload.stopped_by) setControl(event.payload.stopped_by, advance("applied"));
-      if (event.payload.error) notice("error", event.payload.error);
-      return;
+      const { stop, error } = event.payload;
+      if (!error) return;
+      // The driver ends a turn `stopped` only after a cancel, which a person's stop, interrupt or steer sent: an agent slow to obey it is no fault.
+      if (stop === "stopped") return add({ key, at, kind: "notice", turn, level: "info", text: CANCEL_DEADLINE_TEXT, detail: error });
+      return notice("error", error);
     }
     case "line.rejected":
       return notice("warn", `A ${event.payload.type} line was rejected (${event.payload.reason}): ${event.payload.detail}`);

@@ -52,6 +52,7 @@ interface Raw extends Record<string, unknown> {
   command_facts: RawCommandFact[] | null;
   sandbox_live: boolean;
   pr_pushing: boolean;
+  pr_dispatched: boolean;
   setup_step: string | null;
   setup_exit_code: number | null;
   evidence: unknown;
@@ -127,6 +128,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
         select count(*) filter (where e.type = ${prDispatched.type}) > count(*) filter (where e.type = ${prFailed.type}) and count(*) filter (where e.type = ${prOpened.type}) = 0
         from events e where e.stream = 'attempt:' || j.id || '#' || j.attempt and e.payload->>'turn_id' = t.id and e.type in (${prDispatched.type}, ${prFailed.type}, ${prOpened.type})
       ), false) as pr_pushing,
+      exists (select 1 from events e where e.stream = 'attempt:' || j.id || '#' || j.attempt and e.type = ${prDispatched.type}) as pr_dispatched,
       j.question, j.stop_requested_at is not null as stop_requested,
       coalesce(a.sandbox_id is not null and a.workspace_path is not null and not exists (
         select 1 from events r where r.stream = 'job:' || j.id and r.type = ${sandboxReleased.type} and (r.payload->>'attempt')::int = j.attempt
@@ -188,6 +190,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
     commands: r.command_facts ? commandsOf(r.command_facts.map(commandFactOf)) : NO_COMMANDS,
     sandboxLive: r.sandbox_live,
     prPushing: r.pr_pushing,
+    prDispatched: r.pr_dispatched,
     setupFailure: r.setup_step === null ? null : { step: r.setup_step, exitCode: r.setup_exit_code },
     evidence: parseSummary(r.evidence),
     prHead: r.pr_head,

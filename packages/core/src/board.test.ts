@@ -45,6 +45,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   commands: NO_COMMANDS,
   sandboxLive: true,
   prPushing: false,
+  prDispatched: false,
   setupFailure: null,
   evidence: null,
   prHead: null,
@@ -103,8 +104,8 @@ describe("the board", () => {
     expect(boardCard(row({ stage: "waiting", turn: done })).attention).toBeNull();
   });
 
-  test("the card carries no turn row, only live, attention, CI, evidence and the state jobActions reads", () => {
-    expect(Object.keys(boardCard(row())).sort()).toEqual(["acts", "attempt", "attention", "ci", "claimedAt", "claimTx", "evidence", "lastActivityAt", "id", "key", "live", "dismissedItem", "driver", "harness", "model", "pr", "repo", "spend", "stage", "stageAt", "stageCause", "stageEventId", "title"].sort());
+  test("the card carries no turn row, only live, attention, CI, evidence, whether the attempt dispatched a PR, and the state jobActions reads", () => {
+    expect(Object.keys(boardCard(row())).sort()).toEqual(["acts", "attempt", "attention", "ci", "claimedAt", "claimTx", "evidence", "lastActivityAt", "id", "key", "live", "dismissedItem", "driver", "harness", "model", "pr", "prDispatched", "repo", "spend", "stage", "stageAt", "stageCause", "stageEventId", "title"].sort());
   });
 
   test("the card carries the job's harness and model, so it words them as the job page does", () => {

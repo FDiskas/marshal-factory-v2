@@ -169,7 +169,45 @@ describe("the run replay", () => {
     expect(text(head)).toContain("Stopping");
     expect(text(head)).not.toMatch(/Implementing|Turn 1 running/);
     expect(head).toMatch(/<time aria-hidden="true"[^>]*><\/time>/);
-    expect(text(outputOf(render(view)))).toContain("the job stops and its sandbox is released");
+    expect(text(outputOf(render(view)))).toContain("Stopping. The turn ends, then the job stops.");
+    expect(text(outputOf(render(view))), "no sandbox, so none is kept").not.toContain("sandbox");
+    const withSandbox = foldFeed(EMPTY_VIEW, [
+      ...running(),
+      at({ type: "sandbox.attached", payload: { name: "factory-abc", sandbox_id: "sbx-1" as never, snapshot_id: "snp-1" as never } }),
+      at({ type: "workspace.prepared", payload: { path: "/workspace/acme-web", base_sha: "a".repeat(40), mode: "clone" } }),
+      at({ type: "control.requested", payload: { control_id: "ctl-stop", kind: "stop", text: null, by: ME, reason: "owner", request_id: null } } as never, "job"),
+    ]);
+    expect(text(outputOf(render(withSandbox))), "a stopped job is a failed one, whose sandbox the reactor keeps").toContain("Its Render sandbox is kept for 3 days.");
+  });
+
+  test("after Retry job, the pill and the retry card say the same wait: GitHub once the attempt dispatched a PR, the next attempt otherwise", () => {
+    const ended = () => [
+      at({ type: "turn.ended", payload: { turn_id: TURN, outcome: "interrupted", last_seq: 6, cost_usd: null } }),
+      at({ type: "job.stage_changed", payload: { from: "implementing", to: "failed", cause: "stop", move_id: "m:stop", at: new Date(T0).toISOString() } }, "job"),
+    ];
+    const stopped = [...running(), ...ended()];
+    const retry = () => at({ type: "attempt.retry_requested", payload: { from: 1, note: null, by: ME, request_id: crypto.randomUUID() } } as never, "job");
+    const pill = (view: JobView) => text(header(view));
+    const card = (view: JobView) => text(render(view).slice(render(view).indexOf('aria-label="Retry job"')));
+
+    const plain = foldFeed(EMPTY_VIEW, [...stopped, retry()]);
+    expect(pill(plain)).toContain("Starting attempt 2");
+    expect(pill(plain)).not.toContain("Stopped");
+    expect(card(plain)).toContain("Starting attempt 2");
+
+    const asked = foldFeed(EMPTY_VIEW, [...running(), at({ type: "pr.requested", payload: { title: "Add hello.txt", body: "" } } as never), ...ended(), at({ type: "pr.dispatched", payload: { turn_id: TURN, request_seq: null, run_id: "trn-pr" } }), retry()]);
+    expect(pill(asked)).toContain("Waiting on GitHub");
+
+    const undispatched = foldFeed(EMPTY_VIEW, [
+      ...running(),
+      at({ type: "pr.requested", payload: { title: "Add hello.txt", body: "" } } as never),
+      at({ type: "pr.failed", payload: { turn_id: TURN, reason: "not_installed", detail: "install the App" } }),
+      ...ended(),
+      retry(),
+    ]);
+    expect(pill(undispatched), "a request and a failure with no pr.dispatched, as the board row reads them").toContain("Starting attempt 2");
+    expect(card(undispatched)).toContain("Starting attempt 2");
+    expect(card(asked)).toMatch(/Waiting on GitHub .*reads the branch's PR on GitHub/);
   });
 
   test("a person's stop reads as a neutral Stopped row in the activity, never a Failed stage", () => {

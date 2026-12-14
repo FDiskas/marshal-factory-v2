@@ -111,6 +111,17 @@ describeDb("the board read", () => {
     expect(await prFailureOf(), "an earlier turn's failure").toBeNull();
   });
 
+  test("the board row says whether the current attempt dispatched a PR, which a Retry job reads GitHub for", async () => {
+    const a = await claim("Ask for a PR");
+    const stream = attemptStream(a.job, AttemptNumber.parse(1));
+    const dispatched = async () => [(await listBoard(pg.db)).find((row) => row.id === a.job)?.prDispatched, (await loadBoardRow(pg.db, a.job))?.prDispatched];
+    expect(await dispatched()).toEqual([false, false]);
+    await pg.db.transaction(async (tx) =>
+      insertEvents(tx, stream, [{ type: prDispatched, source: "factory", payload: { turn_id: a.turn, request_seq: null, run_id: "trn-1" }, idempotencyKey: `d1:${a.turn}` }], { expectedVersion: await streamHead(tx, stream) }),
+    );
+    expect(await dispatched()).toEqual([true, true]);
+  });
+
   test("a command stays unpushed on the board row after a later turn's open_failed, and is pushed by a settled empty diff", async () => {
     const a = await claim("Run the fixer");
     const stream = attemptStream(a.job, AttemptNumber.parse(1));

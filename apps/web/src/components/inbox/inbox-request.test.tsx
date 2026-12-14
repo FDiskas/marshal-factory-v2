@@ -28,6 +28,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
+  prDispatched: false,
   driver: null,
   attempt: 1,
   spend: NO_JOB_SPEND,
@@ -67,6 +68,15 @@ describe("the held_idle inbox card", () => {
     expect(held.acts.dismissible, "the server read the card before the idle time passed").toBeNull();
     const item = inboxItemOf(held, NOW)!;
     expect(row(held)).toContain(`name="item" value="${item.key}"`);
+  });
+});
+
+describe("the failed inbox card after Retry job", () => {
+  test("names the same wait as the job page: GitHub once the attempt dispatched a PR, the next attempt otherwise", () => {
+    const retrying = (over: Partial<BoardCard>) =>
+      card({ stage: "failed", stageAt: NOW, stageEventId: "evt-stop", attention: { kind: "failed", outcome: "cancelled", setup: null }, acts: { ...card().acts, stage: "failed", prState: null, retryOpen: true }, ...over });
+    expect(text(row(retrying({ prDispatched: false })))).toContain("Starting attempt 2");
+    expect(text(row(retrying({ prDispatched: true })))).toContain("Waiting on GitHub");
   });
 });
 

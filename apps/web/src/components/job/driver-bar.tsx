@@ -2,7 +2,7 @@
 
 import { type ActionState, jobActions, type JobActions, MESSAGE_TEXT_MAX } from "@factory/core";
 import { HandIcon, TerminalIcon, UndoDotIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useActorName, Who } from "@/components/activity/actor-names";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { LocalTime } from "@/components/local-time";
@@ -52,6 +52,34 @@ function useDriverForm(action: typeof takeOver, typed: boolean) {
   const [requestId] = useState(() => crypto.randomUUID());
   const { state, pending, form } = useFormAction<DriverFormState>(action, { kind: "idle" }, kindError, { typed });
   return { requestId, state, form, waiting: pending || state.kind === "recorded" };
+}
+
+type Hold = "mine" | "other" | "free";
+type FocusTarget = "hand_back" | "take_over";
+
+const holdOf = (view: JobView, me: string): Hold => {
+  const holder = driverOfView(view);
+  return holder === null ? "free" : holder.by === me ? "mine" : "other";
+};
+
+/**
+ * Taking the job, plainly or by force, and handing it back each swap the pressed button for another, which drops
+ * focus to the page. When the hold changes to yours, Hand back takes focus, and when you let it go, Take over does,
+ * if focus is lost by then. A page that opens on a hold moves nothing. Call it once per job view, in a component that
+ * lives through the swap.
+ */
+export function useHoldFocus(job: string, view: JobView) {
+  const hold = holdOf(view, useMe().actor);
+  const previous = useRef<Hold | null>(null);
+  useEffect(() => {
+    const from = previous.current;
+    previous.current = hold;
+    if (from === null || from === hold) return;
+    const target: FocusTarget | null = hold === "mine" ? "hand_back" : from === "mine" && hold === "free" ? "take_over" : null;
+    if (!target) return;
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (lost) document.querySelector<HTMLElement>(`[data-hold-focus="${target}"][data-job="${CSS.escape(job)}"]`)?.focus();
+  }, [job, hold]);
 }
 
 /** Where a header button reports its failure, so the header shows one error in its own slot instead of under each button. */
@@ -120,7 +148,7 @@ function TakeOverButton({ job, offer, holder, onError }: { job: string; offer: J
   return (
     <form {...form} className="flex flex-col items-end gap-1">
       {fields}
-      <Button type="submit" variant="outline" size="sm" disabled={offer !== true || waiting || unreachable !== null} title={unreachable ?? undefined} className="press">
+      <Button data-hold-focus="take_over" data-job={job} type="submit" variant="outline" size="sm" disabled={offer !== true || waiting || unreachable !== null} title={unreachable ?? undefined} className="press">
         {icon}
         Take over
       </Button>
@@ -133,10 +161,14 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
   const atQuestion = acts.stage === "waiting";
   const { requestId, state, form, waiting } = useDriverForm(handBack, !atQuestion);
   const notice = commandsNotice(acts);
+  const confirm = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (state.kind === "error") confirm.current?.focus();
+  }, [state]);
   return (
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
-        <AlertDialogTrigger render={<Button size="sm" variant={quiet ? "outline" : "default"} disabled={waiting} className="press" />}>
+        <AlertDialogTrigger data-hold-focus="hand_back" data-job={job} render={<Button size="sm" variant={quiet ? "outline" : "default"} disabled={waiting} className="press" />}>
           {waiting ? <Spinner /> : <UndoDotIcon />}
           Hand back
         </AlertDialogTrigger>
@@ -165,17 +197,22 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
                   <CommandsNotice text={notice} />
                 </div>
               ) : null}
+              {state.kind === "error" ? (
+                <p role="alert" className="text-sm text-destructive-foreground">
+                  {state.message}
+                </p>
+              ) : null}
             </div>
             <AlertDialogFooter>
               <AlertDialogClose render={<Button variant="outline" />}>Keep driving</AlertDialogClose>
-              <Button type="submit" disabled={waiting} className="press">
+              <Button ref={confirm} type="submit" aria-disabled={waiting} onClick={(e) => waiting && e.preventDefault()} className="press">
+                {waiting ? <Spinner /> : null}
                 Hand back
               </Button>
             </AlertDialogFooter>
           </form>
         </AlertDialogPopup>
       </AlertDialog>
-      <FormError state={state} />
     </div>
   );
 }

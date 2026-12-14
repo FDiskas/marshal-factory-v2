@@ -23,6 +23,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
+  prDispatched: false,
   driver: null,
   attempt: 1,
   spend: NO_JOB_SPEND,

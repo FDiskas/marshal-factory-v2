@@ -648,7 +648,7 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
     case "notice":
       return (
         <Line entry={entry} icon={item.level === "error" ? BanIcon : item.level === "warn" ? TriangleAlertIcon : InfoIcon} tone={item.level === "error" ? "destructive" : item.level === "warn" ? "warning" : "muted"}>
-          <span className={cn(item.level === "error" ? "text-destructive-foreground" : "text-muted-foreground")}>
+          <span title={item.detail} className={cn(item.level === "error" ? "text-destructive-foreground" : "text-muted-foreground")}>
             {item.actor ? (
               <>
                 <Who actor={item.actor} className="text-muted-foreground" />{" "}

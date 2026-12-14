@@ -15,12 +15,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { useHydrated } from "@/components/kit/use-form-action";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatUsd, modelSpendText, STATE_TEXT, turnEndText } from "../../../live/format";
-import { actsOf, driverOfView, idleAfterInterrupt, interruptOf, isStopping, jobComputeSeconds, jobModel, type JobView, latestTurn, stopOf } from "../../../live/timeline";
+import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatUsd, modelSpendText, retryWaitOf, STATE_TEXT, turnEndText } from "../../../live/format";
+import { actsOf, driverOfView, idleAfterInterrupt, interruptOf, isStopping, jobComputeSeconds, jobModel, type JobView, latestTurn, retryFactsOf, stopOf } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
 import { useNow } from "../../../live/use-now";
 import { ChecksPill } from "../checks";
-import { DriverBar } from "../driver-bar";
+import { DriverBar, useHoldFocus } from "../driver-bar";
 import type { JobTab } from "../job-tab";
 import { NextAction } from "../next-action";
 import { ActivityRow } from "./activity";
@@ -354,6 +354,8 @@ function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
   // At Queued, before the agent's first stage report, the turn's work reads Starting, as the list row and the Plan say.
   if (turn && !isTerminalTurn(turn.state) && view.stage === "queued") return { label: STARTING, tone: "info", live: true };
   if (turn && !isTerminalTurn(turn.state)) return { label: `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`, tone: "info", live: true };
+  const retrying = retryWaitOf(retryFactsOf(view));
+  if (retrying) return { label: retrying, tone: "info", live: true };
   const halt = haltOf(view);
   if (halt === "waiting") return { label: STAGE_META.waiting.label, tone: "primary", live: true };
   if (halt === "stopped") return { label: FAILURE_TEXT.stop, tone: "muted", live: false };
@@ -385,10 +387,20 @@ export function ReplayHeader({ job, view, status, readAt, titled = true }: { job
  * its clipping box, so a wrapped line never begins with a separator. A visually hidden item, such as the live
  * connection status while Live, takes no separator. A screen reader reads each separator as a comma, so the items do not run together.
  * Below the container's md width the line holds three lines from the start, so a cost or sandbox that arrives later
- * never pushes the tabs down, and it leaves out how the last turn ended, which the pill and the activity already say.
+ * never pushes the tabs down. How the last turn ended, which the pill and the activity already say, shows only from
+ * the container's 6xl width, where the line keeps to one row and that item alone truncates, so a turn's end never wraps it.
  */
 const META =
-  "-ms-3 flex min-w-0 flex-wrap content-start items-center gap-y-0.5 @max-md:min-h-[3.25rem] text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·'_/_',_']";
+  "-ms-3 flex min-w-0 flex-wrap content-start items-center gap-y-0.5 @max-md:min-h-[3.25rem] @6xl:flex-nowrap @6xl:[&>*]:shrink-0 @6xl:[&>*]:whitespace-nowrap text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·'_/_',_']";
+
+/** How the last turn ended, in the meta line only where that line has room for it: the one item that truncates. */
+function TurnEnd({ text, failed }: { text: string; failed: boolean }) {
+  return (
+    <span title={text} className={cn("hidden min-w-0 truncate @6xl:block @6xl:shrink!", failed && "text-destructive-foreground")}>
+      {text}
+    </span>
+  );
+}
 
 /**
  * The header's one error: the latest failed header action, floating under the header's actions so the header keeps
@@ -419,6 +431,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
   // A job that is over runs no turn again in this attempt, so it keeps no clock slot.
   const over = view.stage === "failed" || view.stage === "merged";
   const [error, setError] = useState<string | null>(null);
+  useHoldFocus(job, view);
   return (
     <header className="relative flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
       <HeaderError message={error} onDismiss={() => setError(null)} />
@@ -430,7 +443,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
       <div className="min-w-48 flex-1">
         {titled ? (
           <div className="flex min-w-0 items-center gap-2">
-            <PageHeading className="break-words @max-md:line-clamp-2 @md:truncate" title={view.title ?? undefined}>
+            <PageHeading className="break-words @max-6xl:line-clamp-2 @6xl:truncate" title={view.title ?? undefined}>
               {view.title}
             </PageHeading>
             {view.repo ? <span className="hidden max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 font-mono text-[11px] text-muted-foreground @md:inline" title={view.repo}>{view.repo}</span> : null}
@@ -447,9 +460,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
             {!turn && view.stage === "queued" ? (
               <WaitingForSlot />
             ) : turn && isTerminalTurn(turn.state) ? (
-              <span className={cn("@max-md:hidden", turn.state === "failed" && "text-destructive-foreground")}>
-                {turn.outcome ? turnEndText(turn.n, turn.outcome, view.repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
-              </span>
+              <TurnEnd text={turn.outcome ? turnEndText(turn.n, turn.outcome, view.repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`} failed={turn.state === "failed"} />
             ) : null}
             <Spend model={total} computeSeconds={jobComputeSeconds(view, now)} suffix={view.attempt > 1 && total.usd !== null ? " in total" : undefined} />
             {view.repo ? <span className={cn("max-w-full truncate font-mono", titled && "@md:hidden")}>{view.repo}</span> : null}
@@ -463,10 +474,10 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
           </p>
         </div>
       </div>
-      <div className="flex w-full flex-col items-start gap-2 @2xl:ms-auto @2xl:w-auto @2xl:flex-row @2xl:items-center">
-        {/* The pill and clock sit at the far end, so a header action that comes or goes never moves them. */}
-        <div className="flex items-center gap-2 @2xl:order-last">
-          {view.checks ? <ChecksPill checks={view.checks} className="hidden @2xl:flex" /> : null}
+      <div className="flex w-full flex-col items-start gap-2 @4xl:ms-auto @4xl:w-auto @4xl:flex-row @4xl:items-center">
+        {/* The pill sits at the far end with the clock's slot before it, so neither a header action that comes or goes nor an empty clock moves it. */}
+        <div className="flex items-center gap-2 @4xl:order-last">
+          {view.checks ? <ChecksPill checks={view.checks} className="hidden @4xl:flex" /> : null}
           <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full ps-1.5 pe-2.5 text-xs font-medium whitespace-nowrap", PILL[state.tone])}>
             <LiveDot live={state.live} tone={state.tone} />
             <AnimatePresence initial={false} mode="wait">
@@ -475,7 +486,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
               </motion.span>
             </AnimatePresence>
           </span>
-          {over ? null : <time aria-hidden={liveSince === null} className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{liveSince !== null ? formatDuration(now - liveSince) : null}</time>}
+          {over ? null : <time aria-hidden={liveSince === null} className="min-w-10 text-center text-xs text-muted-foreground tabular-nums @4xl:order-first @4xl:text-end">{liveSince !== null ? formatDuration(now - liveSince) : null}</time>}
         </div>
         <div className="flex items-start gap-2 empty:hidden">
           {driverOfView(view) === null ? <DriverBar job={job} view={view} onError={setError} /> : null}
