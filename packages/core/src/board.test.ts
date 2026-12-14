@@ -6,6 +6,7 @@ import { CommandId, NO_COMMANDS } from "./commands";
 import { BUGBOT_LATE, BUGBOT_WAIT_MS, decideMerge } from "./merge-decision";
 import { harnessLine } from "./harness";
 import { MAX_ATTEMPTS } from "./retry";
+import { NO_REACTOR_FAILURES } from "./reactor-failure";
 import { JobId, RepoFullName, TurnId } from "./ids";
 import { agentQuestionId } from "./questions";
 
@@ -49,6 +50,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   setupFailure: null,
   evidence: null,
   prHead: null,
+  reactorFailure: NO_REACTOR_FAILURES,
   ...over,
 });
 

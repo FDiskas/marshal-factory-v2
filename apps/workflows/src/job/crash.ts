@@ -14,3 +14,20 @@ export function jobCrashAt(spec: string): JobCrashHook {
     process.kill(process.pid, "SIGKILL");
   };
 }
+
+const CRASH = Symbol("job crash");
+
+/**
+ * A crash hook never returns in production (it SIGKILLs the process), so nothing may catch what one throws in a test: the
+ * reactor neither fails the effect nor records reactor.failed for it, as a killed process would not.
+ */
+export const crashingHook = (hook: JobCrashHook): JobCrashHook => async (point) => {
+  try {
+    await hook(point);
+  } catch (error) {
+    if (typeof error === "object" && error !== null) Object.defineProperty(error, CRASH, { value: true });
+    throw error;
+  }
+};
+
+export const isCrash = (error: unknown): boolean => typeof error === "object" && error !== null && CRASH in error;

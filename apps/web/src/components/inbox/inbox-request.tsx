@@ -60,7 +60,8 @@ function Explanation({ item }: { item: InboxItem }) {
         Taken over by {attention.by === me.actor ? "you" : <Who actor={attention.by} />}, idle since <LocalTime iso={attention.activeAt.toISOString()} className="tabular-nums" />. The factory starts nothing on its own until the job is handed back.
       </>
     );
-  } else if (item.kind === "failed") text = failedDetail(card);
+  } else if (attention?.kind === "stuck") text = attention.text;
+  else if (item.kind === "failed") text = failedDetail(card);
   else if (attention?.kind === "pr_failed") {
     const reason = StoredPrFailure.safeParse(attention.reason);
     text = reason.success ? PR_FAILURE_HINTS[reason.data] : "The PR could not be opened.";
@@ -463,6 +464,13 @@ function HeldRequest(props: KindProps) {
   );
 }
 
+function StuckRequest(props: KindProps) {
+  const { item } = props;
+  const can = useCan(item, props.at);
+  const dismiss = useDismiss(item, can.dismiss, keyOf(shortcutsOf(item, can).N, "N"));
+  return <Frame {...props} body={dismiss.body} actions={dismiss.actions} />;
+}
+
 const cardMotion = {
   enter: (dir: number) => ({ opacity: 0, y: 12 * dir, scale: 0.98 }),
   center: { opacity: 1, y: 0, scale: 1, transition: { duration: 0.28, ease: easeOut } },
@@ -576,6 +584,8 @@ export function InboxRequest({ ref, reduce = false, drafts = noDrafts, ...rest }
         <RevertRequest {...props} />
       ) : item.kind === "idle" ? (
         <IdleRequest {...props} />
+      ) : item.kind === "stuck" ? (
+        <StuckRequest {...props} />
       ) : (
         <HeldRequest {...props} />
       )}

@@ -6,6 +6,7 @@ import { JobControls, type QuestionPage, MergePanel, PrControls, QuestionCard } 
 import { useMe } from "@/components/me";
 import { actsOf, canInterrupt, driverOfView, isStopping, type JobView, latestTurn, messageRoute, openQuestion } from "../../live/timeline";
 import { DriverBar } from "./driver-bar";
+import { ReactorFailureLine, shownFailures } from "./reactor-failure-line";
 import { RetryPanel } from "./retry-form";
 
 /** The one thing the job page leads with, most urgent first. */
@@ -27,7 +28,7 @@ export function focusOf(view: JobView, can: JobActions): Focus | null {
   return null;
 }
 
-/** The hold strip when someone drives the job, then the panel of its focus. */
+/** The factory's failure line when it keeps failing on the job, the hold strip when someone drives it, then the panel of its focus. */
 export function NextAction({ job, view }: { job: string; view: JobView }) {
   const can = jobActions(actsOf(view), useMe());
   const focus = focusOf(view, can);
@@ -38,9 +39,13 @@ export function NextAction({ job, view }: { job: string; view: JobView }) {
     page.current = { open: questionId, answers: view.answers };
   }, [questionId, view.answers]);
   const held = driverOfView(view) !== null;
-  if (!held && focus === null) return null;
+  const failures = shownFailures(view.reactorFailure);
+  if (!held && focus === null && failures.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
+      {failures.map((failure) => (
+        <ReactorFailureLine key={failure.retryAt ? "running" : "gave-up"} failure={failure} />
+      ))}
       {held ? <DriverBar job={job} view={view} /> : null}
       <FocusPanel job={job} view={view} focus={focus} can={can} page={page} />
     </div>

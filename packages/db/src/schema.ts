@@ -5,6 +5,7 @@ import { CLOCK_TYPES, HUMAN_TYPES } from "@factory/events";
 import { sql } from "drizzle-orm";
 import type { PrFold } from "./pr-fold";
 import type { QuestionRow } from "./question";
+import type { ReactorFailureRow } from "./reactor-failures";
 import { bigint, bigserial, boolean, check, customType, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 /** The human types as a SQL literal list. The partial index and listActivity share it, so the planner can prove the index covers the query. */
@@ -165,6 +166,7 @@ export const jobs = pgTable(
     merging: text("merging"),
     retry: jsonb("retry").$type<RetryRow>(),
     dismissedItem: text("dismissed_item").$type<ItemKey>(),
+    reactorFailure: jsonb("reactor_failure").$type<ReactorFailureRow>(),
     driver: text("driver"),
     driverSince: timestamp("driver_since", { withTimezone: true }),
     driverActiveAt: timestamp("driver_active_at", { withTimezone: true }),
@@ -652,6 +654,10 @@ export const jobWakes = pgTable("job_wakes", {
   job: text("job").primaryKey(),
   wakeAt: timestamp("wake_at", { withTimezone: true }),
   hintedAt: timestamp("hinted_at", { withTimezone: true }),
+  /** When reconcile last kicked the wake: a due wake kicked again and again sorts behind one never kicked. */
+  kickedAt: timestamp("kicked_at", { withTimezone: true }),
+  /** Since when the job, between turns of its attempt, waits for a slot: it queues as a follow-up ahead of new jobs. */
+  slotWantedAt: timestamp("slot_wanted_at", { withTimezone: true }),
   version: bigint("version", { mode: "number" }).notNull(),
 });
 

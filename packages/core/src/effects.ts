@@ -167,7 +167,10 @@ export function effectBackoff(attempt: number, now: Date): Date | null {
   return new Date(now.getTime() + Math.min(EFFECT_RETRY.maxMs, EFFECT_RETRY.firstMs * EFFECT_RETRY.factor ** (attempt - 1)));
 }
 
-export type EffectNext = { kind: "perform"; attempt: number; fresh: boolean } | { kind: "wait"; until: Date } | { kind: "settled" };
+/** `give_up`: the run holding the effect's last attempt was lost past its lease, so the effect fails for good instead of a seventh try. */
+export type EffectNext = { kind: "perform"; attempt: number; fresh: boolean } | { kind: "wait"; until: Date } | { kind: "settled" } | { kind: "give_up"; attempt: number; error: string };
+
+export const lostRunError = (runId: string, attempt: number) => `The run ${runId} that held attempt ${attempt} was lost before it recorded an end.`;
 
 export function nextEffectAttempt(s: EffectState, runId: string, now: Date): EffectNext {
   switch (s.state) {
@@ -175,7 +178,8 @@ export function nextEffectAttempt(s: EffectState, runId: string, now: Date): Eff
       return { kind: "perform", attempt: 1, fresh: true };
     case "in_flight":
       if (s.runId === runId) return { kind: "perform", attempt: s.attempt, fresh: false };
-      return now >= s.leaseUntil ? { kind: "perform", attempt: s.attempt + 1, fresh: true } : { kind: "wait", until: s.leaseUntil };
+      if (now < s.leaseUntil) return { kind: "wait", until: s.leaseUntil };
+      return s.attempt >= EFFECT_RETRY.attempts ? { kind: "give_up", attempt: s.attempt, error: lostRunError(s.runId, s.attempt) } : { kind: "perform", attempt: s.attempt + 1, fresh: true };
     case "retry":
       return now >= s.nextAt ? { kind: "perform", attempt: s.attempt + 1, fresh: true } : { kind: "wait", until: s.nextAt };
     case "done":

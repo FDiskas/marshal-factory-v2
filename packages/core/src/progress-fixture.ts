@@ -32,6 +32,7 @@ export type Over = {
   commands?: JobProgress["commands"];
   checks?: Partial<JobProgress["checks"]>;
   webhooks?: JobProgress["webhooks"];
+  reactorFailure?: JobProgress["reactorFailure"];
 };
 
 export function progress(over: Over = {}): JobProgress {
@@ -39,7 +40,7 @@ export function progress(over: Over = {}): JobProgress {
   return {
     job: { id: JobId.parse("dashboard:j1"), key: "d-j1", repo: RepoFullName.parse("ski043/marshal-factory-demo"), task: "Create hello.txt", branch: "factory/d-j1", stage: "implementing", stageAt, stageCause: "report", stageEventId: null, version: 4, ...over.job },
     wake: { version: 2, hintedAt: null },
-    attempt: { n: AttemptNumber.parse(1), version: 9, sandbox: { state: "attached", name: "fx-a", sandboxId, credential: null }, released: false, retryRecord: null, ownedHeads: new Set([HEAD]), ...over.attempt, turns },
+    attempt: { n: AttemptNumber.parse(1), version: 9, sandbox: { state: "attached", name: "fx-a", sandboxId, credential: null }, released: false, releaseRequested: false, retryRecord: null, ownedHeads: new Set([HEAD]), ...over.attempt, turns },
     retry: over.retry ?? null,
     live: turns.find((t) => t.state === "pending" || t.state === "running") ?? null,
     question: over.question ?? null,
@@ -56,6 +57,7 @@ export function progress(over: Over = {}): JobProgress {
     commands: over.commands ?? NO_COMMANDS,
     checks: { planned: false, started: new Map(), finished: new Set(), ...over.checks },
     webhooks: over.webhooks ?? { lastDeliveryAt: stageAt },
+    reactorFailure: over.reactorFailure ?? null,
   };
 }
 

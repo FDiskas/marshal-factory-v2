@@ -463,7 +463,7 @@ describeDb("advanceJob against Postgres", () => {
     await driverLines(c, [{ kind: "event", seq: 1, event: { type: "control.received", payload: { control_id: steerId, control: "steer" } } }]);
     await record(c.turn, [{ kind: "turn_ended", outcome: "interrupted", lastSeq: 1, costUsd: null }]);
     expect(await advanceJob(d, { job: c.job })).toMatchObject({ waiting: "turn" });
-    const turns = await pg.db.select({ n: schema.turns.n, kind: schema.turns.kind, prompt: schema.turns.prompt }).from(schema.turns).where(eq(schema.turns.job, c.job));
+    const turns = await pg.db.select({ n: schema.turns.n, kind: schema.turns.kind, prompt: schema.turns.prompt }).from(schema.turns).where(eq(schema.turns.job, c.job)).orderBy(schema.turns.n);
     expect(turns.map((t) => [t.n, t.kind])).toEqual([
       [1, "start"],
       [2, "steer"],

@@ -15,7 +15,7 @@ export type CommandFact =
   | { kind: "turn_requested"; turn: TurnId }
   | { kind: "pr_settled"; turn: TurnId; failure: string | null }
   | { kind: "command_requested"; id: CommandId; text: string; by: string }
-  | { kind: "command_started"; id: CommandId; runId: string }
+  | { kind: "command_started"; id: CommandId; runId: string; at?: Date }
   | { kind: "command_ended"; id: CommandId; outcome: CommandOutcome; exitCode: number | null };
 
 export interface EndedCommand {
@@ -31,6 +31,8 @@ export interface OpenCommand {
   text: string;
   by: string;
   runId: string | null;
+  /** When command.started was recorded; null before it, or when the reader does not carry it. */
+  startedAt?: Date | null;
 }
 
 export interface CommandsView {
@@ -58,7 +60,7 @@ export function commandsOf(facts: readonly CommandFact[]): CommandsView {
         return;
       case "command_started": {
         const asked = requested.get(fact.id);
-        if (asked) requested.set(fact.id, { ...asked, runId: fact.runId });
+        if (asked) requested.set(fact.id, { ...asked, runId: fact.runId, ...(fact.at ? { startedAt: fact.at } : {}) });
         return;
       }
       case "command_ended": {
@@ -75,6 +77,13 @@ export function commandsOf(facts: readonly CommandFact[]): CommandsView {
     unpushed: ended.filter((e) => !pushed(e.at)).map((e) => e.command),
   };
 }
+
+/**
+ * A command whose run ended without its end, and whose stop-command keeps failing, is ended lost this long after it
+ * started, and its sandbox is terminated so whatever survived the stop dies with it. runCommand's run lasts at most 5
+ * minutes, so this leaves the reactor's backoff about 15 minutes of stop attempts.
+ */
+export const COMMAND_STOP_DEADLINE_MS = 20 * 60_000;
 
 /** How long a reactor run waits before it asks Render whether a running command's run is alive. */
 export const COMMAND_POLL_MS = 15_000;

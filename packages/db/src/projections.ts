@@ -1,5 +1,5 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/db/projections.ts@21ce196
-import { agentQuestionId, supersededHead, type AttemptNumber, attemptOfMergeId, canTurnTransition, endsHold, mergeEffectId, type LoopRounds, NO_ROUNDS, factoryQuestionId, JobId, OUTCOMES, reportPlace, sourceOf, summarize, TurnId, type TurnState } from "@factory/core";
+import { foldReactorFailure, agentQuestionId, supersededHead, type AttemptNumber, attemptOfMergeId, canTurnTransition, endsHold, mergeEffectId, type LoopRounds, NO_ROUNDS, factoryQuestionId, JobId, OUTCOMES, reportPlace, sourceOf, summarize, TurnId, type TurnState } from "@factory/core";
 import {
   agentUsage,
   driverFinished,
@@ -32,6 +32,8 @@ import {
   prFailureQuestion,
   prObserved,
   prOpened,
+  reactorFailed,
+  reactorRecovered,
   revertRetryRequested,
   watchEnded,
   sandboxAttached,
@@ -47,6 +49,7 @@ import {
 import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "./pool";
 import { type QuestionRow, questionRow } from "./question";
+import { reactorFailureOfPayload, reactorFailureRow, reactorFailuresOf } from "./reactor-failures";
 import { EVENT_COLUMNS, type LogEvent } from "./read";
 import { boardFactsProjection } from "./board-facts";
 import { attempts, events, jobs, members, merges, turns } from "./schema";
@@ -81,6 +84,7 @@ export const ATTEMPT_RESET = {
   merging: null,
   retry: null,
   dismissedItem: null,
+  reactorFailure: null,
   driver: null,
   driverSince: null,
   driverActiveAt: null,
@@ -248,6 +252,17 @@ const jobsProjection: Projection = {
       case attentionDismissed.type: {
         const { attempt, item_key } = attentionDismissed.payload.parse(event.payload);
         await tx.update(jobs).set({ dismissedItem: item_key }).where(ofCurrentAttempt(JobId.parse(event.job), attempt));
+        return;
+      }
+      case reactorFailed.type:
+      case reactorRecovered.type: {
+        const job = JobId.parse(event.job);
+        const failed = event.type === reactorFailed.type ? reactorFailed.payload.parse(event.payload) : null;
+        const attempt = failed?.attempt ?? reactorRecovered.payload.parse(event.payload).attempt;
+        const [row] = await tx.select({ failures: jobs.reactorFailure }).from(jobs).where(ofCurrentAttempt(job, attempt)).for("update");
+        if (!row) return;
+        const change = failed ? ({ kind: "failed", failure: reactorFailureOfPayload(failed, event.createdAt) } as const) : ({ kind: "recovered" } as const);
+        await tx.update(jobs).set({ reactorFailure: reactorFailureRow(foldReactorFailure(reactorFailuresOf(row.failures), change)) }).where(ofCurrentAttempt(job, attempt));
         return;
       }
       case attemptRetryRefused.type: {

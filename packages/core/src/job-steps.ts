@@ -1,10 +1,11 @@
 import type { MergeAssessment } from "./assessment";
-import { COMMAND_POLL_MS, type CommandId, type CommandsView, type OpenCommand } from "./commands";
+import { COMMAND_POLL_MS, COMMAND_STOP_DEADLINE_MS, type CommandId, type CommandsView, type OpenCommand } from "./commands";
 import type { ControlId, ControlKind } from "./controls";
 import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectOf, type EffectView, isOpenEffect, mergedByFactory, mergeEffectId, nextEffectAttempt, NOTE_LIMITS, noteEffectId, revertEffectId, revertMergeEffectId, type SourceNote } from "./effects";
 import { AttemptNumber, type JobId, type RepoFullName, type SandboxId, type TurnId } from "./ids";
 import { type Autonomy, BUGBOT_WAIT_MS, CHECKS_TIMEOUT_MS, decideMerge, DEFAULT_NO_CI_GRACE_MS, MERGE_METHOD, type MergeInput, type MergeMethod, type MergeVerdict, refusedReason } from "./merge-decision";
 import { purposeOf } from "./onboarding";
+import type { ReactorFailure } from "./reactor-failure";
 import { clipText, type FailedCheck, fingerprintOf, hashOf, type PrObservation, type PrSnapshot, type RequiredAtHead } from "./pr-view";
 import { factoryEventId, type Stage, type StoredCause } from "./stages";
 import type { RunStatus } from "./dispatch";
@@ -193,6 +194,8 @@ export interface JobProgress {
     version: number;
     sandbox: SandboxSlot;
     released: boolean;
+    /** sandbox.release_requested: the sandbox goes as soon as no turn or command holds it, kept window or not, until released. */
+    releaseRequested: boolean;
     retryRecord: RetryRecord | null;
     turns: readonly TurnView[];
     ownedHeads: ReadonlySet<string>;
@@ -221,6 +224,8 @@ export interface JobProgress {
   checks: ChecksView;
   /** When GitHub last delivered any webhook to the factory, which tells the CI fallback poll whether webhooks still arrive. */
   webhooks: { lastDeliveryAt: Date | null };
+  /** The current attempt's running reactor failure, until a run that reaches a wait records reactor.recovered. A give-up is not here. */
+  reactorFailure: ReactorFailure | null;
 }
 
 export interface RunMemory {
@@ -295,19 +300,26 @@ export type JobStep =
   | { kind: "deliver_control"; control: ControlState; turn: TurnId; sandboxId: SandboxId }
   | { kind: "follow_turn"; turn: TurnId; until: Date }
   | { kind: "end_pending_turn"; turn: TurnId; outcome: "cancelled" | "interrupted" }
-  | { kind: "abandon_turn"; turn: TurnId; outcome: "cancelled" | "interrupted" }
+  /** `release`: the stop never reached the driver, which may still run, so the sandbox is terminated with the turn. */
+  | { kind: "abandon_turn"; turn: TurnId; outcome: "cancelled" | "interrupted"; release: SandboxId | null }
   | { kind: "observe_pr"; number: number; only: "mergeability" | null }
   | { kind: "find_pr"; branch: string }
   | { kind: "observe_main"; mergeId: string; sha: string; compare: ComparedCommit }
   | { kind: "collect_evidence"; need: EvidenceNeed }
   | { kind: "request_stop"; reason: "pr_closed" }
   | { kind: "cancel_effect"; effect: Effect; attempt: number; reason: string }
+  | { kind: "give_up_effect"; effect: Effect; attempt: number; error: string }
   | { kind: "perform_effect"; effect: Effect; attempt: number; fresh: boolean; gate: (MergeInput & { observed: PrObservation }) | null }
   | { kind: "dispatch_command"; command: CommandId; sandboxId: SandboxId }
-  | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null }
+  /**
+   * `deadline`: the stop kept failing past COMMAND_STOP_DEADLINE_MS, so no stop-command is tried again. `terminate` when the job
+   * is done with its sandbox anyway (failed, merged or stopping); `leave` when a person or a next turn still needs it.
+   */
+  | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null; deadline: "terminate" | "leave" | null }
   | { kind: "start_checks"; sha: string }
   | { kind: "record"; fact: ReactorFact }
-  | { kind: "wait"; until: Date | null; on: WaitReason; handover?: string };
+  /** `slot`: some decider waits for a slot, so the job queues for one as a follow-up whatever wait comes first. */
+  | { kind: "wait"; until: Date | null; on: WaitReason; handover?: string; slot?: true };
 
 export type ReactorFact =
   | { kind: "control_settled"; control: ControlId; result: ControlSettle }
@@ -333,7 +345,7 @@ const hasStartedTurn = (p: JobProgress) => p.live !== null && (p.live.state === 
 export function decideRelease(p: JobProgress, _reads: RunMemory, now: Date): JobStep | null {
   const { sandbox, released } = p.attempt;
   if (hasStartedTurn(p) || p.commands.open || released || sandbox.state !== "attached") return null;
-  if (p.job.stage === "merged") return { kind: "release", sandboxId: sandbox.sandboxId };
+  if (p.job.stage === "merged" || p.attempt.releaseRequested) return { kind: "release", sandboxId: sandbox.sandboxId };
   if (p.job.stage !== "failed") return null;
   const until = new Date(p.job.stageAt.getTime() + p.policy.keptSandboxMs);
   return now < until ? wait(until, "kept_sandbox") : { kind: "release", sandboxId: sandbox.sandboxId };
@@ -396,6 +408,7 @@ export function decideRetry(p: JobProgress, reads: RunMemory, now: Date): JobSte
       return refuse("close_refused", `#${close.effect.number} was merged on GitHub before the factory could close it. Press Retry again to start a new attempt anyway.`);
     }
     const due = nextEffectAttempt(close.state, reads.runId, now);
+    if (due.kind === "give_up") return { kind: "give_up_effect", effect: close.effect, attempt: due.attempt, error: due.error };
     if (due.kind === "wait") return wait(due.until, "effect");
     if (due.kind === "settled") return null;
     next = due;
@@ -499,11 +512,16 @@ export function decideStop(p: JobProgress, reads: RunMemory, now: Date): JobStep
   if (live) {
     const abandonAt = stop.delivered?.turn === live.id ? stop.delivered.at.getTime() + JOB_LIMITS.stoppedTurnAbandonMs : null;
     const sandboxId = p.attempt.sandbox.state === "attached" ? p.attempt.sandbox.sandboxId : null;
-    if (abandonAt !== null && now.getTime() >= abandonAt) return { kind: "abandon_turn", turn: live.id, outcome };
+    if (abandonAt !== null && now.getTime() >= abandonAt) return { kind: "abandon_turn", turn: live.id, outcome, release: null };
     if (reads.followedTurns.has(live.id)) return abandonAt === null ? null : wait(new Date(abandonAt), "turn");
     if (live.dispatch && !reads.cancelledRuns.has(live.dispatch.runId)) return { kind: "cancel_run", turn: live.id, runId: live.dispatch.runId };
     if (live.state === "pending") return { kind: "end_pending_turn", turn: live.id, outcome };
-    if (abandonAt === null) return sandboxId ? { kind: "deliver_control", control: stop, turn: live.id, sandboxId } : { kind: "abandon_turn", turn: live.id, outcome };
+    if (abandonAt === null) {
+      // A stop the sandbox's file API keeps refusing has the same deadline as a delivered stop, counted from the press.
+      if (!sandboxId) return { kind: "abandon_turn", turn: live.id, outcome, release: null };
+      const undeliverable = now.getTime() >= stop.requestedAt.getTime() + JOB_LIMITS.stoppedTurnAbandonMs;
+      return undeliverable ? { kind: "abandon_turn", turn: live.id, outcome, release: sandboxId } : { kind: "deliver_control", control: stop, turn: live.id, sandboxId };
+    }
     return { kind: "follow_turn", turn: live.id, until: new Date(abandonAt) };
   }
   if (!isTerminal(p)) {
@@ -746,6 +764,7 @@ function effectStep(p: JobProgress, reads: RunMemory, now: Date, scope: EffectSc
     const next = nextEffectAttempt(v.state, reads.runId, now);
     const halted = haltedMerge(p, v);
     if (skipped(v)) continue;
+    if (next.kind === "give_up") return { kind: "give_up_effect", effect: v.effect, attempt: next.attempt, error: next.error };
     if (halted && (v.state.state === "retry" || (next.kind === "perform" && next.fresh))) {
       // An attempt may have reached GitHub before the stop: only a current read says whether it landed, so without one it waits.
       if (!read || v.effect.op !== "merge_pr" || read.number !== v.effect.number) continue;
@@ -875,6 +894,7 @@ export function decideSourceNotes(p: JobProgress, reads: RunMemory, now: Date): 
     const planned = p.effects.get(id);
     const next = planned ? nextEffectAttempt(planned.state, reads.runId, now) : ({ kind: "perform", attempt: 1, fresh: true } as const);
     if (next.kind === "settled") continue;
+    if (next.kind === "give_up") return planned ? { kind: "give_up_effect", effect: planned.effect, attempt: next.attempt, error: next.error } : null;
     if (next.kind === "wait") return wait(next.until, "effect");
     if (unwantedLeases.length > 0) return wait(new Date(Math.min(...unwantedLeases.map((d) => d.getTime()))), "effect");
     const gets = NOTE_GITHUB_GETS[ref.source];
@@ -1094,7 +1114,10 @@ export function decideCommand(p: JobProgress, reads: RunMemory, now: Date): JobS
   }
   const run = reads.runs.get(command.runId);
   if (run === undefined) return { kind: "check_run", runId: command.runId };
-  return RUN_IS_OVER[run] ? { kind: "end_lost_command", command: command.id, sandboxId: liveSandbox(p) } : wait(later(now, COMMAND_POLL_MS), "command");
+  if (!RUN_IS_OVER[run]) return wait(later(now, COMMAND_POLL_MS), "command");
+  const past = command.startedAt != null && now.getTime() >= command.startedAt.getTime() + COMMAND_STOP_DEADLINE_MS;
+  const sandboxDone = isTerminal(p) || p.intents.stop !== null;
+  return { kind: "end_lost_command", command: command.id, sandboxId: liveSandbox(p), deadline: past ? (sandboxDone ? "terminate" : "leave") : null };
 }
 
 /**
@@ -1164,5 +1187,6 @@ export function nextJobStep(p: JobProgress, reads: RunMemory, now: Date): JobSte
     return step;
   }
   const earliest = waits.reduce<Wait | null>((min, w) => (w.until && (!min?.until || w.until < min.until) ? w : min), null);
-  return earliest ?? waits[0] ?? wait(null, hasStartedTurn(p) ? "turn" : "settled");
+  const chosen = earliest ?? waits[0] ?? wait(null, hasStartedTurn(p) ? "turn" : "settled");
+  return chosen.on !== "slot" && waits.some((w) => w.on === "slot") ? { ...chosen, slot: true } : chosen;
 }
