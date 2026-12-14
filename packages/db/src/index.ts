@@ -10,7 +10,7 @@ export { controlIntent, type ControlIntent, type Intent, type IntentRefusal, typ
 export { effectHasResult, failEffect, finishEffect, startEffect } from "./effects";
 export { type JobFact, loadJobProgress, recordJobFact } from "./job-progress";
 export { deliveriesBySource, type DeliveryRecord, type DeliverySource, recordDelivery, recordSourceDelivery, type RecentDelivery, recentDeliveries, type SourceDeliveries } from "./deliveries";
-export { type Beat, type Heartbeats, readHeartbeats, recordHeartbeat } from "./heartbeats";
+export { type Beat, type Heartbeats, readGate, readHeartbeats, recordHeartbeat } from "./heartbeats";
 export { type ExternalIdentity, identitiesOf, type IdentityLink, linkIdentity, type LinkResult, principalOfExternal, unlinkIdentity } from "./identity-links";
 export { connectedSources, ensureLinearWebhookSecret, linearWebhookSecret, lockSourceConnection, patchSourceConnection, type SourcePatch, recordSourceSaved, resealSourceConnections, saveSourceCandidate, saveSourceConnection, setSourceState, type SourceConfig, sourceConfig, type SourceConfigPatch, updateSourceConfig, workspaceOf, type SourceConnectionInfo, type SourceConnectionInput, type SourceInbound, sourceInbound, type SourceOutbound, sourceOutbound, type SourceSave, sourceSave, settleSourceSave, countOwnerDmFailure } from "./source-connections";
 export { dropWake, dueWakes, hintJob, kickJob, kickJobs, scheduleWake, wakeJob } from "./wakes";

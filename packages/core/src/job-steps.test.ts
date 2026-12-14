@@ -13,7 +13,7 @@ import { type BranchPr, type ControlState, decideEffects, decideRetry, loopReaso
 import { MAX_ATTEMPTS, RetryRecord } from "./retry";
 import { RETIRED_CAUSES, STAGE_TRANSITIONS, type StoredCause } from "./stages";
 import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectResult, type EffectView, markOf, mergeEffectId, noteEffectId, type SourceNote, commentOf } from "./effects";
-import { BUGBOT_LATE, BUGBOT_PENDING, BUGBOT_WAIT_MS, FOREIGN_HEAD, mergeGate } from "./merge-decision";
+import { BUGBOT_LATE, BUGBOT_PENDING, BUGBOT_WAIT_MS, CHECKS_TIMEOUT_MS, DEFAULT_NO_CI_GRACE_MS, FOREIGN_HEAD, mergeGate } from "./merge-decision";
 import { reviewEvidenceOf, steerPrompt, untrusted } from "./prompts";
 import { after, decided, fresh, HEAD, mergeView, observation, type Over, progress, prView, read, recorded, sandboxId, stageAt, turn, turnId } from "./progress-fixture";
 
@@ -384,14 +384,14 @@ describe("settling from the PR", () => {
     expect(nextJobStep({ ...ended, pr: prView(recorded(closed)) }, read(closed), after(1_000))).toEqual({ kind: "request_stop", reason: "pr_closed" });
   });
 
-  test("a stopped job at failed moves to merged after a human merge, and wakes every 10 minutes while its PR is open", () => {
+  test("a stopped job at failed moves to merged after a human merge, and wakes every hour for 7 days while its PR is open", () => {
     const open = observation();
     const stopped = progress({ job: { stage: "failed", stageCause: "stop" }, attempt: { released: true, turns: [turn({ state: "cancelled" })] }, pr: prView(recorded(open)) });
     const now = after(3_600_000);
     expect(nextJobStep(stopped, fresh, now)).toEqual({ kind: "observe_pr", number: 7, only: null });
     expect(nextJobStep(stopped, read(open), now)).toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.quietPrPollMs), on: "pr" });
     const lastDay = after(JOB_LIMITS.failedPrWatchMs - 60_000);
-    expect(nextJobStep(stopped, read(open), lastDay), "the poll ends 30 days after the stop").toEqual({ kind: "wait", until: after(JOB_LIMITS.failedPrWatchMs), on: "pr" });
+    expect(nextJobStep(stopped, read(open), lastDay), "the poll ends 7 days after the stop").toEqual({ kind: "wait", until: after(JOB_LIMITS.failedPrWatchMs), on: "pr" });
     expect(nextJobStep(stopped, read(open), after(JOB_LIMITS.failedPrWatchMs))).toEqual({ kind: "wait", until: null, on: "settled" });
     expect(nextJobStep(stopped, fresh, after(JOB_LIMITS.failedPrWatchMs)), "the wake at the window's end still reads once").toEqual({ kind: "observe_pr", number: 7, only: null });
 
@@ -415,11 +415,13 @@ describe("settling from the PR", () => {
     expect(decided(atPr, read(third, { unknownRereads: 3 }), later)).toEqual({ kind: "wait", until: new Date(later.getTime() + MERGEABILITY_POLL.thenMs), on: "mergeability" });
   });
 
-  test("an open PR at pr polls every minute while CI runs, every 10 minutes once it settled, and a missing grant or foreign head is a handover", () => {
+  test("an open PR at pr falls back to an hourly read while CI runs and once it settled, and a missing grant or foreign head is a handover", () => {
     const now = after(JOB_LIMITS.freshHeadMs + 60_000);
     const atPr = (o: PrObservation, pr: Partial<PrView> = {}) => progress({ job: { stage: "pr", stageCause: "pr_result" }, pr: prView({ ...recorded(o), ...pr }) });
     const running = observation();
-    expect(decided(atPr(running), read(running), now)).toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.busyPrPollMs), on: "ci" });
+    expect(decided(atPr(running), read(running), now), "the hour is cut to the checks' timeout").toEqual({ kind: "wait", until: after(CHECKS_TIMEOUT_MS), on: "ci" });
+    const noCheckYet = observation({ checks: { kind: "read", value: { kind: "pending", names: [] } } });
+    expect(decided(atPr(noCheckYet), read(noCheckYet), after(60_000)), "a head with no check yet is read when its no-CI grace ends").toEqual({ kind: "wait", until: after(DEFAULT_NO_CI_GRACE_MS), on: "ci" });
     const passed = observation({ checks: { kind: "read", value: { kind: "success", names: ["test"] } } });
     expect(decided(atPr(passed), read(passed), now)).toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.quietPrPollMs), on: "owner" });
     const missing = observation({ checks: { kind: "missing_permission", grant: "checksRead", needs: ["statuses"], detail: "422" } });
@@ -428,13 +430,13 @@ describe("settling from the PR", () => {
     expect(decided(atPr(foreign), read(foreign), now)).toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.quietPrPollMs), on: "owner", handover: FOREIGN_HEAD });
   });
 
-  test("an identical read records nothing, and a PR at a working stage with no turn live is polled every 10 minutes", () => {
+  test("an identical read records nothing, and a PR at a working stage with no turn live is polled every hour", () => {
     const open = observation();
     const interrupted = progress({ job: { stage: "implementing", stageCause: "changes" }, attempt: { turns: [turn({ state: "done", pr: "failed" })] }, pr: prView(recorded(open)) });
     expect(nextJobStep(interrupted, read(open), after(1_000))).toEqual({ kind: "wait", until: after(1_000 + JOB_LIMITS.quietPrPollMs), on: "pr" });
   });
 
-  test("a failed job whose PR cannot be read is polled only until its 30 days end", () => {
+  test("a failed job whose PR cannot be read is polled only until its 7 days end", () => {
     const stopped = progress({ job: { stage: "failed", stageCause: "stop" }, attempt: { released: true, turns: [turn({ state: "cancelled" })] }, pr: prView() });
     const unreadable = { ...fresh, prUnreadable: { reason: "GitHub answered 404", retryMs: JOB_LIMITS.quietPrPollMs } };
     const now = after(3_600_000);
@@ -450,7 +452,7 @@ describe("settling from the PR", () => {
     const hinted = (at: Date) => ({ ...atPr, wake: { ...atPr.wake, hintedAt: at } });
     expect(decided(hinted(after(-1)), read(passed), now), "a hint the read already saw changes nothing").toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.quietPrPollMs), on: "owner" });
     expect(nextJobStep(hinted(after(1)), read(passed, { githubGets: 1 }), now)).toEqual({ kind: "observe_pr", number: 7, only: null });
-    expect(nextJobStep(hinted(after(1)), read(passed, { githubGets: GITHUB_READS.fullObserve }), now), "the quiet 10 minutes become one").toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.busyPrPollMs), on: "pr" });
+    expect(nextJobStep(hinted(after(1)), read(passed, { githubGets: GITHUB_READS.fullObserve }), now), "the quiet hour becomes a minute").toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.busyPrPollMs), on: "pr" });
   });
 
   test("mergeability re-reads stop at the run's GitHub budget, and a head that moved under one waits for the next run's full read", () => {
@@ -460,6 +462,56 @@ describe("settling from the PR", () => {
     expect(nextJobStep(atPr, read(unknown, { githubGets: GITHUB_READS.perRun - 1 }), due)).toEqual({ kind: "observe_pr", number: 7, only: "mergeability" });
     expect(decided(atPr, read(unknown, { githubGets: GITHUB_READS.perRun }), due)).toEqual({ kind: "wait", until: new Date(due.getTime() + MERGEABILITY_POLL.thenMs), on: "mergeability" });
     expect(nextJobStep(atPr, { ...fresh, githubGets: 2 }, due)).toEqual({ kind: "wait", until: new Date(due.getTime() + JOB_LIMITS.busyPrPollMs), on: "pr" });
+  });
+});
+
+describe("the webhook-backed CI fallback", () => {
+  const running = observation({ headSha: HEAD });
+  const seen = after(0);
+  const atPr = (lastDeliveryAt: Date | null, seenAt = seen) =>
+    progress({ job: { stage: "pr", stageCause: "pr_result" }, pr: prView({ ...recorded(running), headSeenAt: new Map([[HEAD, seenAt]]) }), webhooks: { lastDeliveryAt } });
+
+  test("while GitHub delivers webhooks, checks still running are read again after an hour at most", () => {
+    const early = after(2 * 60_000);
+    expect(decided(atPr(early), read(running), early), "never past the checks' timeout").toEqual({ kind: "wait", until: after(CHECKS_TIMEOUT_MS), on: "ci" });
+    const late = after(CHECKS_TIMEOUT_MS + 60_000);
+    expect(decided(atPr(late), read(running), late)).toEqual({ kind: "wait", until: new Date(late.getTime() + JOB_LIMITS.ciPollMs), on: "ci" });
+    expect(JOB_LIMITS.ciPollMs).toBe(60 * 60_000);
+  });
+
+  test("once no webhook has arrived for 2 hours, the CI fallback tightens to 5 minutes, and a delivery loosens it again", () => {
+    const now = after(10 * 3_600_000);
+    const seenLongAgo = after(0);
+    const quiet = atPr(new Date(now.getTime() - JOB_LIMITS.webhooksQuietMs), seenLongAgo);
+    expect(decided(quiet, read(running), now)).toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.ciPollWebhooksQuietMs), on: "ci" });
+    expect(decided(atPr(null, seenLongAgo), read(running), now), "a factory GitHub never delivered to polls as if webhooks were down").toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.ciPollWebhooksQuietMs), on: "ci" });
+    const healthy = atPr(new Date(now.getTime() - JOB_LIMITS.webhooksQuietMs + 1), seenLongAgo);
+    expect(decided(healthy, read(running), now)).toEqual({ kind: "wait", until: new Date(now.getTime() + JOB_LIMITS.ciPollMs), on: "ci" });
+    expect(JOB_LIMITS.ciPollWebhooksQuietMs).toBe(5 * 60_000);
+    expect(JOB_LIMITS.webhooksQuietMs).toBe(2 * 3_600_000);
+  });
+
+  test("webhooksQuiet reads only the last delivery against the clock", () => {
+    const now = after(0);
+    expect(steps.webhooksQuiet(null, now)).toBe(true);
+    expect(steps.webhooksQuiet(new Date(now.getTime() - JOB_LIMITS.webhooksQuietMs + 1), now)).toBe(false);
+    expect(steps.webhooksQuiet(new Date(now.getTime() - JOB_LIMITS.webhooksQuietMs), now)).toBe(true);
+  });
+
+  test("a PR waiting for its owner is read every hour, and a fresh head every 5 minutes only while webhooks are quiet", () => {
+    const passed = observation({ checks: { kind: "read", value: { kind: "success", names: ["test"] } } });
+    const owner = (lastDeliveryAt: Date | null) => progress({ job: { stage: "pr", stageCause: "pr_result" }, pr: prView(recorded(passed)), webhooks: { lastDeliveryAt } });
+    const freshHead = after(60_000);
+    expect(decided(owner(stageAt), read(passed), freshHead)).toEqual({ kind: "wait", until: new Date(freshHead.getTime() + JOB_LIMITS.ciPollMs), on: "owner" });
+    expect(decided(owner(null), read(passed), freshHead)).toEqual({ kind: "wait", until: new Date(freshHead.getTime() + JOB_LIMITS.ciPollWebhooksQuietMs), on: "owner" });
+    const settled = after(JOB_LIMITS.freshHeadMs);
+    expect(decided(owner(null), read(passed), settled)).toEqual({ kind: "wait", until: new Date(settled.getTime() + JOB_LIMITS.quietPrPollMs), on: "owner" });
+    expect(JOB_LIMITS.quietPrPollMs).toBe(60 * 60_000);
+  });
+
+  test("a failed job's open PR is watched hourly for 7 days", () => {
+    expect(JOB_LIMITS.failedPrWatchMs).toBe(7 * 24 * 3_600_000);
+    expect(JOB_LIMITS.failedPrWatchMs / JOB_LIMITS.quietPrPollMs).toBe(168);
   });
 });
 
@@ -658,14 +710,14 @@ describe("merge effects", () => {
     expect(nextJobStep(hinted, read({ ...green, at: after(2) }, { prReadAt: after(0) }), now), "the re-read's own time is not the read's").toEqual({ kind: "observe_pr", number: 7, only: null });
   });
 
-  test("a required Bugbot review holds the factory's merge, polling each minute while Bugbot is pending, but never the owner's", () => {
+  test("a required Bugbot review holds the factory's merge, waking when Bugbot's wait ends, but never the owner's", () => {
     const auto = { autonomy: "auto" as const, requireBugbot: true };
     const bugbot = (state: PrObservation["bugbot"]) => ({ ...green, bugbot: state });
     const pending = bugbot({ state: "pending" });
     const soon = after(BUGBOT_WAIT_MS - 60_000);
     const at = (o: PrObservation, over: Over = auto) => atPr({ pr: prView(recorded(o)), ...over });
     expect(nextJobStep(at(pending), read(pending), soon)).toMatchObject({ kind: "record", fact: { kind: "merge_decided", verdict: { outcome: "pending", blockers: [], reasons: [BUGBOT_PENDING], waitingOn: ["Bugbot"] } } });
-    expect(decided(at(pending), read(pending), soon), "a pending verdict polls each minute").toEqual({ kind: "wait", until: new Date(soon.getTime() + JOB_LIMITS.busyPrPollMs), on: "ci" });
+    expect(decided(at(pending), read(pending), soon), "a pending verdict wakes when Bugbot's 10 minutes end").toEqual({ kind: "wait", until: after(BUGBOT_WAIT_MS), on: "ci" });
 
     const step = decideEffects(at(pending, { ...auto, approvals: [approval("r1")] }), read(pending), soon);
     expect(step).toMatchObject({ kind: "perform_effect", effect: { via: "owner" } });
