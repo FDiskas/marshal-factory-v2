@@ -80,7 +80,8 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
     <section aria-label="Totals" className="@container flex w-full flex-col gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="whitespace-nowrap font-medium text-sm">Total spend</h2>
-        {groupings.length > 1 ? (
+        {/* With nothing run there is nothing to split, so the switch waits for the first turn. */}
+        {groupings.length > 1 && rows.length > 0 ? (
           <Tabs onValueChange={(v) => setGroupingId(String(v))} value={grouping?.id}>
             <TabsList aria-label="Split by" size="sm">
               {groupings.map((g) => (

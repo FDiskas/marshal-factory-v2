@@ -2,7 +2,7 @@ import { NO_MODEL_SPEND, SANDBOX_USD_PER_HOUR } from "@factory/core";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
 import { spendPointOf, tickIndexes } from "./spend-buckets";
-import { type LineId, SpendChart, type SpendChartSeries, spendReadout } from "./spend-chart";
+import { type LineId, niceStep, SpendChart, type SpendChartSeries, spendReadout } from "./spend-chart";
 
 const day = Date.UTC(2026, 11, 1);
 const NONE = { tokens: false, unmetered: false };
@@ -64,4 +64,15 @@ test("a point carries what it leaves out: tokens with no price, or no metering",
   expect(spendPointOf(day, line({ usd: 0.3, tokens, unpricedTokens: tokens, unmeteredTurns: 0 })).missing).toEqual(TOKENS);
   expect(spendPointOf(day, line({ usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 1 })).missing).toEqual(UNMETERED);
   expect(spendPointOf(day, line(NO_MODEL_SPEND))).toEqual({ start: day, modelUsd: null, missing: NONE, computeSeconds: 60, turns: 2 });
+});
+
+test("money ticks step in whole cents, and an empty period draws only the $0.00 baseline", () => {
+  expect(niceStep(0.07 / 3, true)).toBe(0.05);
+  expect(niceStep(0.002, true)).toBe(0.01);
+  expect(niceStep(2.2, true)).toBe(2.5);
+  expect(niceStep(2.2)).toBe(2.5);
+  const nothing = { modelUsd: 0, missing: NONE, computeSeconds: 0, turns: 0 };
+  const html = renderToString(<SpendChart series={series({ points: [{ start: day, ...nothing }, { start: day + 86_400_000, ...nothing }] })} usdPerHour={SANDBOX_USD_PER_HOUR} />);
+  expect(html).toContain("$0.00");
+  expect(html).not.toContain("$0.50");
 });
