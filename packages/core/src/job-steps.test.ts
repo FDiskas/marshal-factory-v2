@@ -861,6 +861,7 @@ describe("decideRetry", () => {
     const lastTakeover = (leaseUntil: Date): EffectView["state"] => ({ state: "in_flight", attempt: EFFECT_RETRY.attempts, runId: "run-other", leaseUntil });
     expect(decideRetry(sourced([stopNote, lastTakeover(after(600_000))]), read(open), now), "the last takeover holds while its run may write").toMatchObject({ kind: "wait", on: "effect" });
     expect(decideRetry(sourced([stopNote, lastTakeover(after(60_000))]), read(open), now), "past its lease a note at the retry budget holds nothing").toMatchObject({ kind: "record", fact: { kind: "attempt_opened" } });
+    expect(steps.decideSourceNotes(sourced([stopNote, lastTakeover(after(60_000))]), read(open), now), "and the note decider fails it for good instead of a seventh try").toMatchObject({ kind: "give_up_effect", effect: { id: stopNote.id }, attempt: EFFECT_RETRY.attempts });
 
     const questionNote: SourceNote = { kind: "question", questionId: agentQuestionId(turnId, 1), text: "Which?", options: [] };
     const question: Effect = { op: "source_note", id: noteEffectId(issueJob, questionNote), note: questionNote };

@@ -115,7 +115,7 @@ export const OWNERS: ReadonlyMap<string, string> = new Map([
   ...[sandboxReleased, controlDelivered, controlSettled, watchEnded, attemptRetryRefused].map((spec) => [spec.type, "recordJobFact"] as const),
   ...[commandStarted, commandEnded].map((spec) => [spec.type, "recordCommandFact"] as const),
   ...[checksStarted, checksFinished].map((spec) => [spec.type, "recordChecksFact"] as const),
-  [reactorFailed.type, "recordReactorFailure"],
+  [reactorFailed.type, "recordReactorFailure and recordEffectGaveUp"],
   [reactorRecovered.type, "recordReactorRecovered"],
   [commandOutput.type, "appendCommandOutput"],
   [attemptStarted.type, "openAttempt"],

@@ -87,6 +87,7 @@ describe("whom a step is for", () => {
       observe_main: { steps: [{ kind: "observe_main", mergeId: `${job}#1`, sha: HEAD, compare: { kind: "parent" } }], origins: ["world"] },
       request_stop: { steps: [{ kind: "request_stop", reason: "pr_closed" }], origins: ["world"] },
       cancel_effect: { steps: [{ kind: "cancel_effect", effect: EFFECTS["merge_pr:auto"].effect, attempt: 1, reason: "stopped" }], origins: ["world"] },
+      give_up_effect: { steps: [{ kind: "give_up_effect", effect: EFFECTS["merge_pr:auto"].effect, attempt: 6, error: "lost" }], origins: ["world"] },
       start_checks: { steps: [{ kind: "start_checks", sha: HEAD }], origins: ["world"] },
       wait: { steps: [{ kind: "wait", until: null, on: "driver" }], origins: ["world"] },
     };

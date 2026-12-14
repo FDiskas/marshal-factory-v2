@@ -401,7 +401,7 @@ export const effectFailed = defineEvent(
 /**
  * A reactor run for the job threw, or an effect gave up for good after an error no rule classifies. `n` counts failures in
  * a row; `retry_at` is when the job's wake runs it again, null for an effect that gave up. Key `reactor-failed:<job>@<job
- * stream version>`, or `reactor-gave-up:<effect id>`. Written only by recordReactorFailure.
+ * stream version>`, or `reactor-gave-up:<effect id>`. Written only by recordReactorFailure and recordEffectGaveUp.
  */
 export const reactorFailed = defineEvent(
   "job",

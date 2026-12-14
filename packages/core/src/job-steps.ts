@@ -302,6 +302,7 @@ export type JobStep =
   | { kind: "collect_evidence"; need: EvidenceNeed }
   | { kind: "request_stop"; reason: "pr_closed" }
   | { kind: "cancel_effect"; effect: Effect; attempt: number; reason: string }
+  | { kind: "give_up_effect"; effect: Effect; attempt: number; error: string }
   | { kind: "perform_effect"; effect: Effect; attempt: number; fresh: boolean; gate: (MergeInput & { observed: PrObservation }) | null }
   | { kind: "dispatch_command"; command: CommandId; sandboxId: SandboxId }
   | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null }
@@ -396,6 +397,7 @@ export function decideRetry(p: JobProgress, reads: RunMemory, now: Date): JobSte
       return refuse("close_refused", `#${close.effect.number} was merged on GitHub before the factory could close it. Press Retry again to start a new attempt anyway.`);
     }
     const due = nextEffectAttempt(close.state, reads.runId, now);
+    if (due.kind === "give_up") return { kind: "give_up_effect", effect: close.effect, attempt: due.attempt, error: due.error };
     if (due.kind === "wait") return wait(due.until, "effect");
     if (due.kind === "settled") return null;
     next = due;
@@ -726,6 +728,7 @@ function effectStep(p: JobProgress, reads: RunMemory, now: Date, scope: EffectSc
     const next = nextEffectAttempt(v.state, reads.runId, now);
     const halted = haltedMerge(p, v);
     if (skipped(v)) continue;
+    if (next.kind === "give_up") return { kind: "give_up_effect", effect: v.effect, attempt: next.attempt, error: next.error };
     if (halted && (v.state.state === "retry" || (next.kind === "perform" && next.fresh))) {
       // An attempt may have reached GitHub before the stop: only a current read says whether it landed, so without one it waits.
       if (!read || v.effect.op !== "merge_pr" || read.number !== v.effect.number) continue;
@@ -855,6 +858,7 @@ export function decideSourceNotes(p: JobProgress, reads: RunMemory, now: Date): 
     const planned = p.effects.get(id);
     const next = planned ? nextEffectAttempt(planned.state, reads.runId, now) : ({ kind: "perform", attempt: 1, fresh: true } as const);
     if (next.kind === "settled") continue;
+    if (next.kind === "give_up") return planned ? { kind: "give_up_effect", effect: planned.effect, attempt: next.attempt, error: next.error } : null;
     if (next.kind === "wait") return wait(next.until, "effect");
     if (unwantedLeases.length > 0) return wait(new Date(Math.min(...unwantedLeases.map((d) => d.getTime()))), "effect");
     const gets = NOTE_GITHUB_GETS[ref.source];

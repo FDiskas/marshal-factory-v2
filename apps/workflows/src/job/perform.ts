@@ -1,6 +1,6 @@
 import { AS_FACTORY, causeKey, checksKey, commandRunKey, type ControlState, JOB_LIMITS, type JobProgress, type JobStep, type MainObservation, mainObservationOf, type RunMemory, STOP_CAUSE, stoppedTurnOutcome } from "@factory/core";
 import type { PrReader } from "@factory/github";
-import { dispatchFirstPr, finishEffect, dispatchTurn, endLostTurn, endPendingTurn, kickWaitingJobs, PayloadTooLarge, recordChecksFact, recordCommandFact, recordIntent, recordJobFact, requestTurn, revivePr, reviveTurn } from "@factory/db";
+import { dispatchFirstPr, failEffect, finishEffect, recordEffectGaveUp, dispatchTurn, endLostTurn, endPendingTurn, kickWaitingJobs, PayloadTooLarge, recordChecksFact, recordCommandFact, recordIntent, recordJobFact, requestTurn, revivePr, reviveTurn } from "@factory/db";
 import { ZodError } from "zod";
 import type { ControlMessage } from "@factory/driver/host";
 import { classify } from "../failure";
@@ -150,6 +150,12 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
     case "cancel_effect": {
       const finished = await finishEffect(deps.db, p, step.effect, step.attempt, { kind: "refused", reasons: [step.reason] });
       deps.log("reactor cancelled an effect", { job: p.job.id, effect: step.effect.id, attempt: step.attempt, finished });
+      return reads;
+    }
+    case "give_up_effect": {
+      const failed = await failEffect(deps.db, p, step.effect, step.attempt, step.error, null);
+      const surfaced = await recordEffectGaveUp(deps.db, p, step.effect, step.attempt, step.error, deps.clock());
+      deps.log("reactor gave up on an effect whose run was lost", { job: p.job.id, effect: step.effect.id, attempt: step.attempt, failed, surfaced });
       return reads;
     }
     case "request_stop": {

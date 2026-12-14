@@ -3,6 +3,7 @@ import { dropWake, isPruned, loadJobProgress, recordReactorFailure, recordReacto
 import type { PrReader } from "@factory/github";
 import { z } from "zod";
 import type { JobDeps } from "./deps";
+import { crashingHook, isCrash } from "./crash";
 import { performJobStep } from "./perform";
 
 export const AdvanceInput = z.strictObject({ job: JobId, ops: z.strictObject({ crashAt: z.string() }).partial().optional() });
@@ -19,12 +20,12 @@ export const SHORT_WAIT = { minMs: 250, stepMs: 5_000, perRunMs: 60_000 } as con
 export async function advanceJob(given: JobDeps, input: AdvanceInput): Promise<AdvanceResult> {
   let reader: PrReader | null = null;
   let made: Promise<PrReader | null> | undefined;
-  const deps: JobDeps = { ...given, prReader: () => (made ??= given.prReader().then((r) => (reader = r))) };
+  const deps: JobDeps = { ...given, crash: crashingHook(given.crash), prReader: () => (made ??= given.prReader().then((r) => (reader = r))) };
   const at = { step: "load" };
   try {
     return await advance(deps, input, at);
   } catch (error) {
-    await recordFailure(deps, input.job, at.step, error);
+    if (!isCrash(error)) await recordFailure(deps, input.job, at.step, error);
     throw error;
   } finally {
     if (reader) deps.log("github.reads", { job: input.job, ...(reader as PrReader).reads() });

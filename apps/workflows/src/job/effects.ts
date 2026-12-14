@@ -20,11 +20,12 @@ import {
   type RunMemory,
   commentOf,
 } from "@factory/core";
-import { failEffect, finishEffect, startEffect } from "@factory/db";
+import { failEffect, finishEffect, recordEffectGaveUp, startEffect } from "@factory/db";
 import { clip } from "@factory/events";
 import { GitHubError, GrantMissing, GraphQLRefused, jobCommentMarker, type PrReader, prTitle, revertMarker, supersededMarker } from "@factory/github";
 import { LinearError, type SourceLink } from "@factory/sources/link";
 import { linkOf } from "../sources/links";
+import { isCrash } from "./crash";
 import type { JobDeps } from "./deps";
 import { readFailureOf } from "./read-failure";
 
@@ -263,13 +264,17 @@ export async function performEffect(deps: JobDeps, p: JobProgress, step: Extract
   try {
     result = await runner.run();
   } catch (error) {
+    if (isCrash(error)) throw error;
     const refused = refusalResult(effect, error);
     if (!refused) {
-      if (readFailureOf(error) !== "outage") throw error;
+      // An error no rule classifies (a bug, a database error) retries on the effect's own backoff like an outage, so it costs at most its attempts.
+      const unclassified = readFailureOf(error) === null;
+      const message = error instanceof Error ? (unclassified ? `${error.name}: ${error.message}` : error.message) : String(error);
       const nextAt = effectBackoff(attempt, deps.clock());
-      const failed = await failEffect(deps.db, p, effect, attempt, error instanceof Error ? error.message : String(error), nextAt);
+      const failed = await failEffect(deps.db, p, effect, attempt, message, nextAt);
+      const surfaced = unclassified && nextAt === null ? await recordEffectGaveUp(deps.db, p, effect, attempt, message, deps.clock()) : null;
       const gets = await githubGets();
-      log("reactor effect failed", { failed, nextAt, githubGets: gets });
+      log("reactor effect failed", { failed, nextAt, unclassified, surfaced, githubGets: gets });
       // The PUT may have landed: the read from before it no longer says whether the PR is open, so the next step reads again.
       return { ...reads, githubGets: gets, pr: effect.op === "merge_pr" ? null : reads.pr };
     }

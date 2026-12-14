@@ -1,4 +1,4 @@
-import { type JobId, type JobProgress, nextReactorFailure, type ReactorFailure } from "@factory/core";
+import { type EffectId, type JobId, type JobProgress, nextReactorFailure, type ReactorFailure, REACTOR_LIMITS } from "@factory/core";
 import { reactorFailed, reactorRecovered } from "@factory/events";
 import { eq, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -50,6 +50,15 @@ export async function recordReactorFailure(db: Db, job: JobId, failed: { step: s
       insert into job_wakes (job, wake_at, version) values (${job}, ${retryAt.toISOString()}::timestamptz, 1)
       on conflict (job) do update set wake_at = excluded.wake_at, version = job_wakes.version + 1`);
     return { recorded: next.kind === "record", retryAt };
+  });
+}
+
+/** An effect that gave up for good after an error no rule classifies: it stays on the job until the next attempt or a dismiss. */
+export async function recordEffectGaveUp(db: Db, p: Pick<JobProgress, "job" | "attempt">, effect: { id: EffectId; op: string }, attempts: number, error: string, now: Date): Promise<"recorded" | "already"> {
+  const payload = { attempt: p.attempt.n, step: effect.op, error: error.slice(0, REACTOR_LIMITS.error), n: attempts, since: now.toISOString(), retry_at: null };
+  return db.transaction(async (tx) => {
+    const [row] = await insertEvents(tx, jobStream(p.job.id), [{ type: reactorFailed, source: "workflows", payload, idempotencyKey: `reactor-gave-up:${effect.id}` }]);
+    return row?.inserted ? "recorded" : "already";
   });
 }
 
