@@ -71,8 +71,8 @@ export function failedReasonOf(card: Pick<BoardCard, "attention" | "stageCause">
  * Null when nothing is worth a chip.
  */
 export function statusOf(card: Pick<BoardCard, "attention" | "ci" | "evidence" | "live"> & Partial<Pick<BoardCard, "stage" | "stageCause">>): JobStatus | null {
-  // A failed job's group or column already says Failed, so its chip gives the reason instead.
-  if (card.stage === "failed") return status({ label: failedReasonOf({ attention: card.attention, stageCause: card.stageCause ?? null }), tone: "error" });
+  // A failed job's group or column already says Failed, so its chip gives the reason instead. A person's stop is neutral.
+  if (card.stage === "failed") return status({ label: failedReasonOf({ attention: card.attention, stageCause: card.stageCause ?? null }), tone: card.stageCause === "stop" ? "secondary" : "error" });
   if (card.attention) return withDetail(ATTENTION_STATUS[card.attention.kind], attentionDetail(card.attention));
   if (card.ci?.state === "failed") return withDetail({ label: "CI failed", tone: "error" }, card.ci.names.join(", ") || null);
   if (card.evidence && (card.evidence.tone === "destructive" || card.evidence.tone === "warning")) return evidenceStatus(card.evidence);

@@ -8,7 +8,7 @@ import { insideLayer, isTyping, useListKeys } from "../kit/use-list-keys";
 import { KEYS, pressedKey } from "../palette/shortcuts";
 import { useInboxCursor, useInboxQueue } from "./inbox-keys";
 import { formatAge } from "../../live/format";
-import { KIND, reasonOf, TONE_TINT } from "./inbox-meta";
+import { reasonOf, TONE_TINT, toneOf } from "./inbox-meta";
 import { type Drafts, InboxRequest } from "./inbox-request";
 import { InboxZero } from "./inbox-zero";
 
@@ -197,7 +197,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
             <AnimatePresence initial={false} mode="popLayout">
               {chips.shown.map((item) => {
                 const active = item.key === current?.key;
-                const { tone } = KIND[item.kind];
+                const tone = toneOf(item);
                 const props = getItemProps(item.key);
                 return (
                   <motion.li

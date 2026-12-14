@@ -14,6 +14,9 @@ export const KIND: Readonly<Record<InboxKind, { label: string; icon: LucideIcon;
   failed: { label: "Failed", icon: CircleAlertIcon, tone: "destructive" },
 };
 
+/** The kind's tone, except that a stop a person asked for is neutral: it is a decision, not an error. */
+export const toneOf = (item: InboxItem): Tone => (item.kind === "failed" && item.card.stageCause === "stop" ? "neutral" : KIND[item.kind].tone);
+
 /** devl's risk tint, carried by the age pill: how urgent the kind is, at a glance. */
 export const TONE_TINT: Readonly<Record<Tone, string>> = {
   neutral: "bg-muted text-muted-foreground",

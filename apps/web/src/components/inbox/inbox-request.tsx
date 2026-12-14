@@ -20,7 +20,7 @@ import { type AnswerState, answerQuestion, type ControlFormState, controlJob, ty
 import { NO_TEXT } from "../../jobs/refusals";
 import { FAILURE_TEXT, formatAge, outcomeText } from "../../live/format";
 import { keyLabel, KEYS } from "../palette/shortcuts";
-import { KIND, reasonOf, shortcutsOf, TONE_TINT } from "./inbox-meta";
+import { KIND, reasonOf, shortcutsOf, TONE_TINT, toneOf } from "./inbox-meta";
 
 const press = "transition-[scale,box-shadow,background-color] duration-150 ease-out active:scale-[0.97]";
 const easeOut = [0.23, 1, 0.32, 1] as const;
@@ -486,7 +486,8 @@ const footerMotion = {
  */
 function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindProps & { body?: ReactNode; actions: ReactNode }) {
   const { card } = item;
-  const { icon: Icon, tone } = KIND[item.kind];
+  const { icon: Icon } = KIND[item.kind];
+  const tone = toneOf(item);
   const age = formatAge((now ?? at.getTime()) - item.since.getTime());
   const question = card.attention?.kind === "question";
   return (
