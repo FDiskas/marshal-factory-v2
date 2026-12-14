@@ -48,6 +48,24 @@ describe("agent text", () => {
     ]);
   });
 
+  test("bold and links to web addresses render, and anything else that looks like Markdown stays text", () => {
+    expect(textParts("keep it **small** and add a `docs/` link")).toEqual([
+      { kind: "text", text: "keep it " },
+      { kind: "strong", text: "small" },
+      { kind: "text", text: " and add a " },
+      { kind: "code", text: "docs/" },
+      { kind: "text", text: " link" },
+    ]);
+    expect(textParts("Generated with [Claude Code](https://claude.com/claude-code).")).toEqual([
+      { kind: "text", text: "Generated with " },
+      { kind: "link", text: "Claude Code", href: "https://claude.com/claude-code" },
+      { kind: "text", text: "." },
+    ]);
+    expect(textParts("[run](javascript:alert(1)) and [file](file:///etc/passwd)"), "only http and https become links").toEqual([{ kind: "text", text: "[run](javascript:alert(1)) and [file](file:///etc/passwd)" }]);
+    expect(textParts("2 ** 3 is 8, and ** loose ** stays")).toEqual([{ kind: "text", text: "2 ** 3 is 8, and ** loose ** stays" }]);
+    expect(textParts("`**not bold**`")).toEqual([{ kind: "code", text: "**not bold**" }]);
+  });
+
   test("a shell tool's JSON input reads as its command, and a printed fence drops its fence lines", () => {
     expect(commandOf('{"command":"cd /workspace/demo && git status --short"}')).toBe("cd /workspace/demo && git status --short");
     expect(commandOf("ls -la")).toBe("ls -la");
