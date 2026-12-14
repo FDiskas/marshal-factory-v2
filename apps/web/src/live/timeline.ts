@@ -73,12 +73,31 @@ export type PathStage = (typeof MAIN_PATH)[number];
 
 export const onPath = (stage: Stage): stage is PathStage => (MAIN_PATH as readonly Stage[]).includes(stage);
 
-/** The main-path stage after a row: a stage move or an agent report onto the path moves it, and an attempt starts over at queued. */
+/**
+ * The main-path stage after a row: a stage move or an agent report onto the path moves it, and an attempt starts over
+ * at queued. A resume, which parks an answered job in Queued until its turn starts, leaves the agent at the stage it
+ * waited on, so it does not move it.
+ */
 export function pathStageAfter(stage: PathStage, item: TimelineItem): PathStage {
   if (item.kind === "attempt") return "queued";
+  if (item.kind === "stage" && item.cause === "resume") return stage;
   if (item.kind === "stage" && onPath(item.to)) return item.to;
   if (item.kind === "report" && onPath(item.report.stage)) return item.report.stage;
   return stage;
+}
+
+/** The attempt's walk with one more row: each stage the row enters is appended, so a stage entered again appears again. */
+export function walkPath(path: readonly PathStage[], item: TimelineItem): PathStage[] {
+  if (item.kind === "attempt") return ["queued"];
+  const last = path.at(-1) ?? "queued";
+  const next = pathStageAfter(last, item);
+  return next === last ? [...path] : [...path, next];
+}
+
+/** The newest PR request of the attempt: which turn asked, and the title it asked with. */
+export interface PrRequestFact {
+  turn: TurnId;
+  title: string | null;
 }
 
 export type TimelineItem = { key: string; at: string } & (
@@ -241,6 +260,13 @@ export interface JobView {
   hasOlder: boolean;
   /** The main-path stage the first loaded row started from, walked through every row the window dropped. */
   windowStage: PathStage;
+  /**
+   * The current attempt's walk along the main path, folded over every row, loaded or not: the stages in the order the
+   * attempt entered them, a stage entered again listed again. The last is the stage the job stands on.
+   */
+  path: PathStage[];
+  /** The attempt's newest PR request, folded over every row, so it holds after its row leaves the window. */
+  prRequest: PrRequestFact | null;
   cursor: string;
   events: number;
   rowKeyBySlot: Record<string, string>;
@@ -257,9 +283,9 @@ export interface MergeView {
 
 const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watch: null };
 
-const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null });
+const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -429,6 +455,8 @@ function apply(view: JobView, feed: FeedEvent, before: JobCursor | undefined): A
   let applied: Applied = "applied";
   const add: Add = (item, slot) => {
     if (slot) view.rowKeyBySlot[slot] = item.key;
+    if (pathStageAfter(view.path.at(-1) ?? "queued", item) !== view.path.at(-1) || item.kind === "attempt") view.path = walkPath(view.path, item);
+    if (item.kind === "pr") view.prRequest = { turn: item.turn, title: item.request?.title ?? null };
     if (before === undefined || isAfter(before, cursorOf(item.key))) view.items.push(item);
   };
   const update: Update = (slot, change) => {

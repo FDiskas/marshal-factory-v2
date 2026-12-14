@@ -403,13 +403,16 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
 
 type PrBadge = { label: string; variant: "info" | "success" | "secondary" | "error" | "warning" };
 
-/** The PR's state, read from the newest PR request and that request's own turn, so a later turn that asked for nothing yet leaves it as it was. */
+/**
+ * The PR's state, read from the attempt's newest PR request and that request's own turn, both folded over every row,
+ * so a later turn that asked for nothing yet, or a request whose row left the window, leaves it as it was.
+ */
 export function prBadgeOf(view: JobView): PrBadge {
   if (view.merge.prState === "merged" || view.stage === "merged") return { label: "Merged", variant: "success" };
   if (view.merge.prState === "closed") return { label: "Closed", variant: "secondary" };
   if (view.pr) return { label: "Open", variant: "info" };
-  const request = view.items.findLast((item) => item.kind === "pr");
-  if (!request || request.kind !== "pr") return { label: "No PR yet", variant: "secondary" };
+  const request = view.prRequest;
+  if (!request) return { label: "No PR yet", variant: "secondary" };
   const pr = view.turns.find((t) => t.id === request.turn)?.pr;
   if (pr?.result?.kind === "failed") return { label: "Not opened", variant: "error" };
   if (pr && pr.dispatches > pr.failures) return { label: "Opening", variant: "warning" };
@@ -418,7 +421,6 @@ export function prBadgeOf(view: JobView): PrBadge {
 
 /** devl's output card as what the job has produced: its PR and the agent's latest message. Below the widest layout the message keeps to a few lines. */
 function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab: (tab: JobTab) => void }) {
-  const request = view.items.findLast((item) => item.kind === "pr");
   const message = view.items.findLast((item) => item.kind === "message" && item.role === "assistant");
   const text = message?.kind === "message" ? message.text : null;
   const badge = prBadgeOf(view);
@@ -444,7 +446,7 @@ function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab:
               "PR"
             )}
           </div>
-          <div className="truncate text-xs text-muted-foreground">{request?.kind === "pr" && request.request ? request.request.title : "The agent has not asked for one yet"}</div>
+          <div className="truncate text-xs text-muted-foreground">{view.prRequest?.title ?? "The agent has not asked for one yet"}</div>
         </div>
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} initial={{ scale: 0.95, opacity: 0 }} key={badge.label} transition={enter}>
@@ -537,7 +539,7 @@ export interface RunReplayProps {
 export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab, readAt, details }: RunReplayProps) {
   const now = Math.max(useNow() ?? readAt, ...view.items.slice(-1).map((item) => Date.parse(item.at)));
   const entries = useMemo(() => entriesOf(view.items, now, view.windowStage), [view.items, now, view.windowStage]);
-  const steps = useMemo(() => planOf(view.stage, view.items, entries, now), [view.stage, view.items, entries, now]);
+  const steps = useMemo(() => planOf(view.stage, view.path, entries, now), [view.stage, view.path, entries, now]);
   const trace = useMemo(() => traceOf(entries, now), [entries, now]);
   const working = workingText(view, status);
   const liveSince = liveSinceOf(view);
