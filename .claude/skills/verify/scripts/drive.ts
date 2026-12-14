@@ -1,6 +1,6 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
+import { type Browser, type BrowserContext, type BrowserContextOptions, chromium, type Page } from "playwright";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
 
@@ -26,13 +26,16 @@ export interface Dashboard {
   close: () => Promise<void>;
 }
 
-/** Opens the dashboard signed in as the owner, signed out with `{ as: "anonymous" }`, or as anyone `sign-in.ts` saved to `<run>/<as>.json`. Console and failed requests go to the evidence folder. */
-export async function openDashboard(check: string, { as = "owner" }: { as?: string } = {}): Promise<Dashboard> {
+/**
+ * Opens the dashboard signed in as the owner, signed out with `{ as: "anonymous" }`, or as anyone `sign-in.ts` saved to `<run>/<as>.json`.
+ * `browser` passes viewport, scale and color scheme to the context. Console and failed requests go to the evidence folder.
+ */
+export async function openDashboard(check: string, { as = "owner", browser: options = {} }: { as?: string; browser?: BrowserContextOptions } = {}): Promise<Dashboard> {
   const run = currentRun();
   const evidence = join(run.dir, "evidence", check, new Date().toTimeString().slice(0, 8).replaceAll(":", ""));
   mkdirSync(evidence, { recursive: true });
   const browser: Browser = await chromium.launch();
-  const context = await browser.newContext({ baseURL: run.baseUrl, ...(as === "anonymous" ? {} : { storageState: join(run.dir, `${as}.json`) }) });
+  const context = await browser.newContext({ ...options, baseURL: run.baseUrl, ...(as === "anonymous" ? {} : { storageState: join(run.dir, `${as}.json`) }) });
   await context.tracing.start({ screenshots: true, snapshots: true });
   const page = await context.newPage();
   const log = join(evidence, "browser.log");
