@@ -1,3 +1,4 @@
+import type { TaskAttempt } from "@factory/core";
 import { type Db, ensureLinearWebhookSecret, patchSourceConnection, type SealingKeys, type SourcePatch, sourceConfig, sourceOutbound } from "@factory/db";
 import { LINEAR_FAILED_LABEL, LINEAR_FACTORY_LABEL, linearLabelId } from "@factory/sources";
 import { type Fetch, type LinearClient, linearClient, LinearError, pollTargets, REPOSITORY_GROUP } from "@factory/sources/link";
@@ -54,7 +55,13 @@ const failureDetail = (error: LinearError) => (error.kind === "auth" ? `Linear r
 const duplicateDetail = (duplicates: number, url: string) =>
   `Linear has ${duplicates + 1} webhooks for ${url}, so each event arrives more than once. Delete all but one in Linear's API settings.`;
 
-export async function connectLinear(deps: ConnectLinearDeps, input: ConnectLinearInput): Promise<ConnectLinearResult> {
+const unreachedDetail = (error: unknown) => `Linear could not be reached (${error instanceof Error ? error.message : String(error)})`;
+
+/**
+ * Settles the saved key as connected or failed. An outage throws so Render retries the run, except on its last attempt,
+ * which records the failure: a check nobody will retry must not read as Checking for good.
+ */
+export async function connectLinear(deps: ConnectLinearDeps, input: ConnectLinearInput, attempt: TaskAttempt): Promise<ConnectLinearResult> {
   const savedAt = new Date(input.savedAt);
   const [info, outbound] = await Promise.all([sourceConfig(deps.db, "linear"), sourceOutbound(deps.db, deps.keys, "linear", "candidate")]);
   if (!info || !outbound) throw new Refused("Linear is not saved; save it on /setup/linear");
@@ -77,7 +84,8 @@ export async function connectLinear(deps: ConnectLinearDeps, input: ConnectLinea
     if (!(await settle({ state: "connected", detail: webhook.duplicates > 0 ? duplicateDetail(webhook.duplicates, url) : null, config, promoteCandidate: true }))) return { kind: "superseded" };
     return { kind: "connected", organization: organization.name, webhookId: webhook.id };
   } catch (error) {
-    if (!(error instanceof LinearError) || error.kind === "outage") throw error;
-    return fail(failureDetail(error));
+    if (error instanceof LinearError && error.kind !== "outage") return fail(failureDetail(error));
+    if (attempt.last) return fail(unreachedDetail(error));
+    throw error;
   }
 }

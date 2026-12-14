@@ -130,8 +130,8 @@ task({ name: "configureWebhook", plan: "starter", timeoutSeconds: TASK_TIMEOUT_S
   withConfigureWebhookDeps((deps) => configureWebhook(deps)),
 );
 
-task({ name: "connectLinear", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectLinear, retry: RETRY.connectLinear }, (_ctx, input: unknown) =>
-  withConnectLinearDeps((deps) => connectLinear(deps, ConnectLinearInput.parse(input))),
+task({ name: "connectLinear", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectLinear, retry: RETRY.connectLinear }, (ctx, input: unknown) =>
+  withConnectLinearDeps(async (deps) => connectLinear(deps, ConnectLinearInput.parse(input), await beginTaskAttempt(deps.db, "connectLinear", ctx.metadata.taskRunId))),
 );
 
 task({ name: "connectSlack", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectSlack, retry: RETRY.connectSlack }, (ctx, input: unknown) =>

@@ -20,8 +20,8 @@ const expect = (ok: boolean, what: string, fact: Record<string, unknown> = {}) =
 };
 const page = owner.page;
 const state = () => page.locator("[data-linear-state]").getAttribute("data-linear-state");
-async function settle(until: string) {
-  for (let i = 0; i < 30; i++) {
+async function settle(until: string, tries = 30) {
+  for (let i = 0; i < tries; i++) {
     await page.reload();
     if ((await state()) === until) return true;
     await page.waitForTimeout(1_000);
@@ -64,12 +64,15 @@ try {
   fake.scripted.set("Viewer", Array.from({ length: 60 }, () => down));
   await save({ apiKey: API_KEY, defaultRepo: REPO });
   for (let i = 0; i < 30 && !fake.calls.some((c) => c.operation === "Viewer"); i++) await page.waitForTimeout(500);
-  await page.waitForTimeout(3_000);
   await page.reload();
-  expect((await state()) === "connecting", "an outage leaves the connection checking, not failed", { state: await state() });
-  const checkAgain = page.getByRole("button", { name: "Check again" });
-  expect(await checkAgain.isVisible(), "a connection still checking offers Check again");
+  expect((await state()) === "connecting", "an outage Render still retries leaves the connection checking", { state: await state() });
   await owner.capture("03b-linear-checking", "main");
+  expect(await settle("failed", 60), "an outage that outlasts every retry ends in failed, so the page stops promising an answer");
+  const unreached = await page.locator("[data-linear-failure]").innerText();
+  expect(unreached.includes("Linear could not be reached"), "the page says Linear could not be reached", { unreached });
+  const checkAgain = page.getByRole("button", { name: "Check again" });
+  expect(await checkAgain.isVisible(), "a failed connection offers Check again");
+  await owner.capture("03c-linear-unreached", "main");
   fake.scripted.delete("Viewer");
   await checkAgain.click();
   await page.getByRole("status").waitFor();

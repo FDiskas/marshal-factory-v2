@@ -8,7 +8,7 @@ The owner connects Linear on `/setup/linear`: a personal API key, a default repo
 - `linear-saved-activity` records each save of an API key as one `source.saved` on `source:linear`, which names no key, and `/activity` lists `octocat saved the connection to Linear`. Local.
 - `linear-connect-refused` ends in `Failed` with `Linear refused the API key` when the fake rejects the key. Local.
 - `linear-connect` ends in `Connected`, names the workspace and the webhook URL, creates one webhook and the three labels in the fake, stores the default repo and keeps the key sealed. Local.
-- `linear-check-again` shows `Check again` while the connection is checking or failed; it restarts `connectLinear` for the saved key, which ends in `Connected` once the fake accepts it. Local.
+- `linear-check-again` shows `Check again` while the connection is checking or failed, and an outage that outlasts the task's retries ends in `Failed` with "Linear could not be reached"; it restarts `connectLinear` for the saved key, which ends in `Connected` once the fake accepts it. Local.
 - `linear-webhook` accepts a delivery signed with the stored secret (200, verdict `filing <issue uuid>` in Recent deliveries) and refuses one signed with another secret (401). Local. The `ingestSource` run it starts is not registered on the local workflow server; `apps/workflows/src/sources/poll-linear.test.ts` and `packages/sources/src/linear/link.test.ts` cover what it does.
 - Filing, stopping, answering and the notes on the issue need a Linear workspace. Covered by the tests above and `apps/workflows/src/job/linear-notes.test.ts`, and by the owner's manual check on a real workspace.
 

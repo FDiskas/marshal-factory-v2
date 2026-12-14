@@ -123,8 +123,10 @@ task({ name: "syncRepo", plan: "starter" }, (_ctx, input: unknown) =>
   ),
 );
 
-task({ name: "connectLinear", plan: "starter" }, (_ctx, input: unknown) =>
-  withLocalDeps((deps) => connectLinear({ db: deps.db, keys: sealingKeysFrom(process.env), publicUrl: process.env.BETTER_AUTH_URL ?? "http://localhost:3000", endpoint: linearEndpoint(process.env) }, ConnectLinearInput.parse(input))),
+task({ name: "connectLinear", plan: "starter", retry: RETRY.connectLinear }, (ctx, input: unknown) =>
+  withLocalDeps(async (deps) =>
+    connectLinear({ db: deps.db, keys: sealingKeysFrom(process.env), publicUrl: process.env.BETTER_AUTH_URL ?? "http://localhost:3000", endpoint: linearEndpoint(process.env) }, ConnectLinearInput.parse(input), await beginTaskAttempt(deps.db, "connectLinear", ctx.metadata.taskRunId)),
+  ),
 );
 
 /** LocalSandboxApi takes no snapshots and the workspace is scratch, so the build refuses before it writes a row. */
