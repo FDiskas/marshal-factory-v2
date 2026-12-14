@@ -39,15 +39,17 @@ const shownValues = (form: HTMLFormElement): string => {
 const savedValues = (policy: RepoPolicy): string => JSON.stringify([policy.autonomy, String(policy.maxRunning ?? ""), policy.defaultHarness ?? "", policy.defaultModel ?? "", policy.requireBugbot]);
 
 /**
+ * The fields are read-only while a save runs, so the policy the save returns never wipes an edit made meanwhile.
+ *
  * `connected` names the harnesses with a credential: a default on any other would fail every job from an issue. The form
  * follows General's save pattern: it says when it has unsaved changes, asks before they are left, and its Save turns
  * primary only then. A refusal shows once, under the field it is about.
  *
  * `revision` is the policy revision the page loaded. The form keeps the revision together with the values it shows. A
- * newer one from a refresh (a secret save, a recipe read) is taken only while there are no unsaved edits, and the form's
- * own save adopts the policy and revision the save returns; either way the fields start over from them. A save sends the
- * kept revision, so a tab that missed a change made in another tab is refused instead of undoing it. Reload shows the
- * policy as it now is, in place of the refused edits.
+ * newer one from a refresh (a secret save, a recipe read) is taken while there are no unsaved edits, or when the fields
+ * already show the newer policy; the form's own save adopts the policy and revision the save returns. Either way the
+ * fields start over from them. A save sends the kept revision, so a tab that missed a change made in another tab is
+ * refused instead of undoing it. Reload shows the policy as it now is, in place of the refused edits.
  */
 export function RepoPolicyForm({
   repo,
@@ -91,8 +93,9 @@ export function RepoPolicyForm({
   );
   const saved = savedValues(loaded.policy);
   const dirty = shown !== saved;
-  // A refresh with no unsaved edits under it loses nothing, so the fields take the newer policy and its revision.
-  if (revision > loaded.revision && !pending && !dirty) fill(policy, revision);
+  // A refresh loses nothing when the fields have no unsaved edits, or already show exactly the newer policy, so the form
+  // takes that policy and its revision and is clean again.
+  if (revision > loaded.revision && !pending && (!dirty || shown === savedValues(policy))) fill(policy, revision);
   // A stale refusal is about the filling it was sent from; once the fields start over it no longer applies.
   const state: RepoPolicyState = sent.result.kind === "stale" && sent.basedOn !== loaded.revision ? { kind: "idle" } : sent.result;
   useFocusRefused(formRef, state);
@@ -135,7 +138,7 @@ export function RepoPolicyForm({
       <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="revision" value={loaded.revision} />
       <div key={loaded.fresh} className="grid gap-3 sm:grid-cols-2">
-        <Field>
+        <Field inert={pending}>
           <FieldLabel htmlFor={`${id}-autonomy`}>Autonomy</FieldLabel>
           <NativeSelect id={`${id}-autonomy`} name="autonomy" className="w-full" value={autonomy} {...invalid("autonomy")} onChange={(event) => setAutonomy(event.target.value as Autonomy)}>
             {AUTONOMY_LEVELS.map((level) => (
@@ -149,11 +152,11 @@ export function RepoPolicyForm({
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-max-running`}>Max running jobs</FieldLabel>
-          <Input id={`${id}-max-running`} {...invalid("maxRunning", `${id}-max-running-help`)} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} defaultValue={loaded.policy.maxRunning ?? ""} placeholder="No repo cap" className="w-32 tabular-nums" />
+          <Input id={`${id}-max-running`} {...invalid("maxRunning", `${id}-max-running-help`)} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} readOnly={pending} defaultValue={loaded.policy.maxRunning ?? ""} placeholder="No repo cap" className="w-32 tabular-nums" />
           <FieldDescription id={`${id}-max-running-help`}>Leave empty to share the factory-wide cap with every repo.</FieldDescription>
           {fieldError("maxRunning")}
         </Field>
-        <Field>
+        <Field inert={pending}>
           <FieldLabel htmlFor={`${id}-harness`}>Default harness</FieldLabel>
           <NativeSelect id={`${id}-harness`} name="defaultHarness" className="w-full" value={harness} {...invalid("defaultHarness")} onChange={(event) => setHarness(event.target.value as HarnessId | "")}>
             <NativeSelectOption value="">Workspace default</NativeSelectOption>
@@ -172,7 +175,7 @@ export function RepoPolicyForm({
             <FieldDescription className="text-destructive-foreground">{HARNESSES[harness].label} is not connected, so jobs from issues fail. Connect it under Harnesses, or pick another.</FieldDescription>
           ) : null}
         </Field>
-        <Field>
+        <Field inert={pending}>
           <FieldLabel htmlFor={`${id}-model`}>Default model</FieldLabel>
           <NativeSelect key={`${harness}:${loaded.policy.defaultModel}`} id={`${id}-model`} name="defaultModel" className="w-full" disabled={harness === ""} {...invalid("defaultModel", `${id}-model-help`)} defaultValue={harness === loaded.policy.defaultHarness ? (loaded.policy.defaultModel ?? "") : ""}>
             <NativeSelectOption value="">Harness default</NativeSelectOption>
@@ -187,7 +190,7 @@ export function RepoPolicyForm({
           <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : "Harness default lets the harness pick."}</FieldDescription>
           {fieldError("defaultModel")}
         </Field>
-        <Field className="flex-row gap-3 sm:col-span-2">
+        <Field inert={pending} className="flex-row gap-3 sm:col-span-2">
           <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={loaded.policy.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
           <div className="flex flex-1 flex-col gap-0.5 leading-snug">
             <FieldLabel htmlFor={`${id}-bugbot`}>Require Bugbot review</FieldLabel>

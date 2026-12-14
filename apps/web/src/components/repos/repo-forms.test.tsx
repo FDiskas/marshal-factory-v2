@@ -15,13 +15,20 @@ HTMLFormElement.prototype.requestSubmit = function (this: HTMLFormElement) {
 let policySent: FormData[] = [];
 let secretSent: FormData[] = [];
 let heldSecret: { release: (state: SecretState) => void } | null = null;
+let heldPolicy: { release: () => void } | null = null;
 // The fake router answers only while this file's tests run; other test files keep the real one.
 let faking = false;
+let holdPolicy = false;
 
 mock.module("next/navigation", () => ({ ...navigation, useRouter: () => (faking ? { refresh: () => {} } : navigation.useRouter()) }));
 /** Saves as the server does: the cap as a number, whatever its spelling, at the next revision. */
 const savePolicy = async (_previous: RepoPolicyState, form: FormData): Promise<RepoPolicyState> => {
   policySent.push(form);
+  if (holdPolicy) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    heldPolicy = { release: resolve };
+    await promise;
+  }
   const cap = String(form.get("maxRunning") ?? "").trim();
   const policy: RepoPolicy = { ...DEFAULT_REPO_POLICY, autonomy: form.get("autonomy") as RepoPolicy["autonomy"], maxRunning: cap === "" ? null : Number(cap) };
   return { kind: "saved", policy, revision: Number(form.get("revision")) + 1 };
@@ -42,9 +49,12 @@ beforeEach(() => {
   policySent = [];
   secretSent = [];
   heldSecret = null;
+  heldPolicy = null;
+  holdPolicy = false;
 });
 afterEach(async () => {
   await act(async () => heldSecret?.release({ kind: "idle" }));
+  await act(async () => heldPolicy?.release());
   cleanup();
   faking = false;
 });
@@ -85,6 +95,31 @@ test("after its own save the policy form adopts the revision and policy the save
     ["1", "03"],
     ["2", "04"],
   ]);
+});
+
+test("the policy fields are read-only while a save runs, so the saved policy never wipes an edit made meanwhile", async () => {
+  holdPolicy = true;
+  render(policyForm(DEFAULT_REPO_POLICY, 1));
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "5" } }));
+  await submitPolicy();
+  expect(maxRunning().readOnly, "the cap is read-only during the save").toBe(true);
+  const autonomy = document.querySelector<HTMLSelectElement>('select[name="autonomy"]')!;
+  expect(autonomy.closest("[inert]"), "the selects and the Bugbot toggle sit in inert fields").not.toBeNull();
+  await act(async () => heldPolicy?.release());
+  heldPolicy = null;
+  expect(maxRunning().readOnly).toBe(false);
+  expect(maxRunning().value).toBe("5");
+});
+
+test("a refresh whose policy the fields already show takes its revision even though the form had unsaved edits", async () => {
+  const view = render(policyForm(DEFAULT_REPO_POLICY, 1));
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "7" } }));
+  // Another tab saved the very same cap.
+  view.rerender(policyForm({ ...DEFAULT_REPO_POLICY, maxRunning: 7 }, 2));
+  expect(document.body.textContent, "the form is clean again").not.toContain("Unsaved changes");
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "8" } }));
+  await submitPolicy();
+  expect(policySent.map((form) => [form.get("revision"), form.get("maxRunning")])).toEqual([["2", "8"]]);
 });
 
 test("a secret's inputs are read-only while its save runs, so nothing typed then is lost, and empty after it", async () => {
