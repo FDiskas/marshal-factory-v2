@@ -330,6 +330,9 @@ const shortHash = (hash: string) => hash.slice(0, 12);
 /** A recipe error read before errors ended as sentences still ends before the read time that follows it. */
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
 
+/** A recipe error marks field names with backticks, as markdown does; here they read as code, not as characters. */
+const withCode = (text: string): ReactNode[] => text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index} className="font-mono text-[0.92em]">{part}</code> : part));
+
 const jobLink = (job: string, label = "Open the job") => (
   <Link href={jobPath(job)} className="underline underline-offset-4">
     {label}
@@ -357,10 +360,10 @@ function Onboarding({ repo, read, job }: { repo: RepoFullName; read: RepoRecipe 
       );
       break;
     case "invalid":
-      tone = "text-destructive-foreground";
+      // Only the error is red: the kept recipe and the read time that follow it are facts, not part of the error.
       line = (
         <>
-          Recipe invalid: {sentence(state.error)}{" "}
+          <span className="text-destructive-foreground">Recipe invalid: {withCode(sentence(state.error))}</span>{" "}
           {state.kept ? (
             <>
               Last good recipe kept (<span className="font-mono">{shortHash(state.kept)}</span>).{" "}
