@@ -75,7 +75,7 @@ describe("the driver bar", () => {
 describe("the hand back's command notice", () => {
   test("names the unpushed commands and what pushes them: the hand back's turn, the answer at waiting, or the live turn, and says nothing with none", () => {
     expect(commandsNotice({ stage: "pr", live: false, commandsUnpushed: 2 })).toBe("You ran 2 commands. Handing back starts a turn that pushes your changes.");
-    expect(commandsNotice({ stage: "waiting", live: false, commandsUnpushed: 1 })).toBe("You ran 1 command. The answer to the open question starts the turn that pushes them.");
+    expect(commandsNotice({ stage: "waiting", live: false, commandsUnpushed: 1 })).toBe("You ran 1 command. The answer to the open question starts the turn that pushes your changes.");
     expect(commandsNotice({ stage: "implementing", live: true, commandsUnpushed: 1 })).toContain("The turn under way pushes them");
     expect(commandsNotice({ stage: "pr", live: false, commandsUnpushed: 0 })).toBeNull();
   });

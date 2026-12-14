@@ -3,6 +3,7 @@ import { cn } from "@/lib/utils";
 import type { StatusTone } from "./job-status";
 
 const TONE_DOT: Readonly<Record<StatusTone, string>> = {
+  primary: "bg-primary",
   warning: "bg-warning",
   info: "bg-info",
   error: "bg-destructive",

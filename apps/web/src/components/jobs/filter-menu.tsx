@@ -79,8 +79,8 @@ export function FilterMenu({ location, read, choice, repos }: { location: JobsLo
             </NativeSelectOption>
           ))}
         </FilterSelect>
-        <FilterSelect name="harness" label="Agent" value={value("harness")} inline>
-          <NativeSelectOption value="">Any agent</NativeSelectOption>
+        <FilterSelect name="harness" label="Harness" value={value("harness")} inline>
+          <NativeSelectOption value="">Any harness</NativeSelectOption>
           {HARNESS_IDS.map((id) => (
             <NativeSelectOption key={id} value={id}>
               {HARNESSES[id].label}
@@ -89,7 +89,7 @@ export function FilterMenu({ location, read, choice, repos }: { location: JobsLo
         </FilterSelect>
         <FilterSelect name="model" label="Model" value={value("model")} inline>
           <NativeSelectOption value="">Any model</NativeSelectOption>
-          <NativeSelectOption value="default">The agent&apos;s default</NativeSelectOption>
+          <NativeSelectOption value="default">The harness&apos;s default</NativeSelectOption>
           {HARNESS_IDS.filter((id) => HARNESSES[id].models.length > 0).map((id) => (
             <NativeSelectOptGroup key={id} label={HARNESSES[id].label}>
               {HARNESSES[id].models.map((model) => (

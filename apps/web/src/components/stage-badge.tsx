@@ -7,7 +7,7 @@ export function StageBadge({ stage }: { stage: Stage }) {
   return (
     <Badge variant="outline">
       <span aria-hidden className={cn("size-1.5 rounded-full", STAGE_META[stage].dot)} />
-      {stage === "pr" ? "PR" : stage}
+      {STAGE_META[stage].label}
     </Badge>
   );
 }
