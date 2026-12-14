@@ -4,13 +4,12 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
 import { TASK_MAX } from "@factory/events";
-import { ArrowUpIcon, ChevronRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, SquarePlusIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, PlusIcon, SquarePlusIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { flushSync } from "react-dom";
-import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { FormError } from "@/components/form-error";
-import { FadeScroller } from "@/components/home/fade-scroller";
 import { Greeting } from "@/components/home/greeting";
 import { placeholderRange, STARTERS, type StarterIcon } from "@/components/home/home-model";
 import { fieldError, reachable, useHydrated } from "@/components/kit/use-form-action";
@@ -18,6 +17,7 @@ import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Button } from "@/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { type ActionState, createJob } from "../../jobs/actions";
 
@@ -44,12 +44,15 @@ const PLACEHOLDERS = [
 
 export type RepoOption = { fullName: string; preset: JobHarness };
 
+const listed = (labels: readonly string[]) => (labels.length < 2 ? (labels[0] ?? "") : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`);
+
 const pill = "cursor-pointer outline-none transition-[background-color,border-color,color,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
 
 /** `preset` is the workspace default, and each repo's own preset already falls back to it. */
 const IME_CONFIRM_MS = 100;
 
-export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, manageRepos = false }: { submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; manageRepos?: boolean }) {
+/** `configure` is whether this person may change settings, so the composer links to the repo and harness pages. `notice` sits under the greeting. */
+export function NewJobForm({ submissionId: rendered, login, repos, connected, preset: workspace, configure = false, notice }: { submissionId: string; login: string; repos: readonly RepoOption[]; connected: Connected; preset: JobHarness; configure?: boolean; notice?: ReactNode }) {
   const reduce = useReducedMotion();
   const [submissionId, setSubmissionId] = useState(() => (spent.has(rendered) ? crypto.randomUUID() : rendered));
   const presetOf = (fullName: string): JobHarness => {
@@ -75,6 +78,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const starter = useRef<{ timer: ReturnType<typeof setInterval>; text: string } | null>(null);
+  const unconnected = HARNESS_IDS.filter((id) => !usable(id, connected)).map((id) => HARNESSES[id].label);
   const models = [{ value: "", label: "Default model" }, ...HARNESSES[harness].models.map((option) => ({ value: option.id, label: option.label }))];
 
   useEffect(() => {
@@ -177,6 +181,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   return (
     <MotionConfig reducedMotion="user">
       <Greeting login={login} busy={pending} />
+      {notice}
       <form ref={form} method="post" onSubmit={submit} className="flex flex-col">
         <input type="hidden" name="submissionId" value={submissionId} />
         <div className="@container relative z-10 rounded-2xl border bg-card shadow-xs/5 transition-[border-color,box-shadow] focus-within:border-ring/64 focus-within:ring-[3px] focus-within:ring-ring/16 has-aria-invalid:border-destructive/36">
@@ -192,6 +197,8 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               required
               maxLength={TASK_MAX}
               value={task}
+              readOnly={pending}
+              aria-busy={pending || undefined}
               onChange={(event) => editTask(event.target.value)}
               onKeyDown={submitOnEnter}
               onCompositionStart={() => {
@@ -211,109 +218,120 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
             {task ? null : (
               <div aria-hidden className="pointer-events-none absolute inset-x-4 top-3.5 overflow-hidden text-muted-foreground/72 text-sm/6">
                 <AnimatePresence initial={false} mode="wait">
-                  <motion.span key={placeholder} className="block truncate" initial={{ opacity: 0, y: 6, filter: "blur(2px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -6, filter: "blur(2px)" }} transition={fade}>
+                  <motion.span key={placeholder} className="line-clamp-3 block text-pretty" initial={{ opacity: 0, y: 6, filter: "blur(2px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} exit={{ opacity: 0, y: -6, filter: "blur(2px)" }} transition={fade}>
                     {PLACEHOLDERS[placeholder]}
                   </motion.span>
                 </AnimatePresence>
               </div>
             )}
           </div>
-          <div className="flex items-center gap-1 p-2 ps-2.5">
-            <RadioGroup
-              name="harness"
-              value={harness}
-              onValueChange={(value) => {
-                const next = value as HarnessId;
-                setHarness(next);
-                setModel(next === preset.harness ? (preset.model ?? "") : "");
-              }}
-              aria-label="Harness"
-              className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
-            >
-              {HARNESS_IDS.map((id) => {
-                const ready = usable(id, connected);
-                return (
-                  <Radio.Root
-                    key={id}
-                    value={id}
-                    disabled={!ready}
-                    title={ready ? undefined : `${HARNESSES[id].label} is not connected`}
-                    className={cn(
-                      pill,
-                      "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 font-medium text-xs",
-                      "data-checked:border-primary/24 data-checked:bg-primary/8 data-checked:text-primary dark:data-checked:text-foreground dark:data-checked:bg-primary/20 dark:data-checked:border-primary/40",
-                      "data-unchecked:border-transparent data-unchecked:text-muted-foreground data-unchecked:hover:bg-accent data-unchecked:hover:text-foreground",
-                      "data-disabled:hidden data-disabled:cursor-not-allowed data-disabled:opacity-48 @lg:data-disabled:inline-flex",
-                    )}
-                  >
-                    {HARNESSES[id].label}
-                  </Radio.Root>
-                );
-              })}
-            </RadioGroup>
-            <Select name="model" items={models} value={model} onValueChange={(value) => setModel(typeof value === "string" ? value : "")}>
-              <SelectTrigger aria-label="Model" size="sm" className="w-auto min-w-0 shrink-0 border-transparent bg-transparent text-sm shadow-none before:hidden hover:bg-accent dark:bg-transparent">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup align="end">
-                {models.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
-              <AnimatePresence initial={false} mode="popLayout">
-                <motion.span key={pending ? "pending" : "send"} className="flex" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={fade}>
-                  {pending ? <Spinner /> : <ArrowUpIcon />}
-                </motion.span>
-              </AnimatePresence>
-            </Button>
+          <div className="flex flex-wrap items-center gap-1 p-2 ps-2.5">
+            <div className="flex min-w-0 max-w-full flex-auto flex-wrap items-center gap-1">
+              <RadioGroup
+                name="harness"
+                value={harness}
+                onValueChange={(value) => {
+                  const next = value as HarnessId;
+                  setHarness(next);
+                  setModel(next === preset.harness ? (preset.model ?? "") : "");
+                }}
+                aria-label="Harness"
+                aria-describedby={unconnected.length > 0 ? "harness-unconnected" : undefined}
+                readOnly={pending}
+                className="flex min-w-0 max-w-full flex-wrap items-center gap-1"
+              >
+                {HARNESS_IDS.map((id) => {
+                  const ready = usable(id, connected);
+                  return (
+                    <Radio.Root
+                      key={id}
+                      value={id}
+                      disabled={!ready}
+                      title={ready ? undefined : `${HARNESSES[id].label} is not connected`}
+                      className={cn(
+                        pill,
+                        "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 font-medium text-xs",
+                        "data-checked:border-primary/24 data-checked:bg-primary/8 data-checked:text-primary dark:data-checked:text-foreground dark:data-checked:bg-primary/20 dark:data-checked:border-primary/40",
+                        "data-unchecked:border-transparent data-unchecked:text-muted-foreground data-unchecked:hover:bg-accent data-unchecked:hover:text-foreground",
+                        "data-disabled:hidden data-disabled:cursor-not-allowed data-disabled:opacity-48 @lg:data-disabled:inline-flex",
+                      )}
+                    >
+                      {HARNESSES[id].label}
+                    </Radio.Root>
+                  );
+                })}
+              </RadioGroup>
+              {unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
+            </div>
+            {unconnected.length > 0 ? (
+              <span id="harness-unconnected" className="sr-only">
+                {listed(unconnected)} {unconnected.length === 1 ? "is" : "are"} not connected.
+              </span>
+            ) : null}
+            <div className="ms-auto flex min-w-0 max-w-full shrink-0 items-center gap-1">
+              <Select name="model" items={models} value={model} readOnly={pending} onValueChange={(value) => setModel(typeof value === "string" ? value : "")}>
+                <SelectTrigger aria-label="Model" size="sm" className="w-auto min-w-0 max-w-48 shrink border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup align="end">
+                  {models.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
+                <AnimatePresence initial={false} mode="popLayout">
+                  <motion.span key={pending ? "pending" : "send"} className="flex" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={fade}>
+                    {pending ? <Spinner /> : <ArrowUpIcon />}
+                  </motion.span>
+                </AnimatePresence>
+              </Button>
+            </div>
           </div>
         </div>
         <div className="-mt-3 rounded-b-2xl border border-t-0 bg-muted/48 px-3 pt-5.5 pb-2.5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
             <span id="repo-label" className="shrink-0 text-muted-foreground text-xs">
               Repository
             </span>
-            <FadeScroller className="-my-1 flex min-w-0 flex-1 items-center py-1">
-              <RadioGroup name="repo" value={repo} onValueChange={(value) => chooseRepo(String(value))} aria-labelledby="repo-label" className="flex shrink-0 items-center gap-1.5">
-                {repos.map((option) => (
-                  <Radio.Root
-                    key={option.fullName}
-                    value={option.fullName}
-                    className={cn(
-                      pill,
-                      "group/repo inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border ps-1 pe-2.5 font-medium text-xs",
-                      "data-checked:border-primary/32 data-checked:bg-primary/8 data-checked:text-primary dark:data-checked:text-foreground dark:data-checked:bg-primary/20 dark:data-checked:border-primary/40",
-                      "data-unchecked:border-border data-unchecked:bg-background data-unchecked:text-foreground/80 data-unchecked:hover:border-input data-unchecked:hover:text-foreground",
-                    )}
-                  >
-                    <span className="relative flex size-5 items-center justify-center rounded-full bg-muted text-muted-foreground group-data-checked/repo:bg-primary group-data-checked/repo:text-primary-foreground">
-                      <AnimatePresence initial={false} mode="popLayout">
-                        {option.fullName === repo ? (
-                          <motion.span key="on" className="flex" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}>
-                            <CheckIcon className="size-3" strokeWidth={3} />
-                          </motion.span>
-                        ) : (
-                          <motion.span key="icon" className="flex" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                            <GitBranchIcon className="size-3" />
-                          </motion.span>
-                        )}
-                      </AnimatePresence>
-                    </span>
-                    {option.fullName}
-                  </Radio.Root>
-                ))}
-              </RadioGroup>
-              {manageRepos ? (
-                <Link href="/repos" className="ms-1.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                  Manage
-                  <ChevronRightIcon aria-hidden className="size-3" />
-                </Link>
-              ) : null}
-            </FadeScroller>
+            <RadioGroup name="repo" value={repo} onValueChange={(value) => chooseRepo(String(value))} readOnly={pending} aria-labelledby="repo-label" className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+              {repos.map((option) => (
+                <Radio.Root
+                  key={option.fullName}
+                  value={option.fullName}
+                  title={option.fullName}
+                  className={cn(
+                    pill,
+                    "group/repo inline-flex h-7 min-w-0 max-w-full items-center gap-1.5 rounded-full border ps-1 pe-2.5 font-medium text-xs",
+                    "data-checked:border-primary/32 data-checked:bg-primary/8 data-checked:text-primary dark:data-checked:text-foreground dark:data-checked:bg-primary/20 dark:data-checked:border-primary/40",
+                    "data-unchecked:border-border data-unchecked:bg-background data-unchecked:text-foreground/80 data-unchecked:hover:border-input data-unchecked:hover:text-foreground",
+                  )}
+                >
+                  <span className="relative flex size-5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground group-data-checked/repo:bg-primary group-data-checked/repo:text-primary-foreground">
+                    <AnimatePresence initial={false} mode="popLayout">
+                      {option.fullName === repo ? (
+                        <motion.span key="on" className="flex" initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}>
+                          <CheckIcon className="size-3" strokeWidth={3} />
+                        </motion.span>
+                      ) : (
+                        <motion.span key="icon" className="flex" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                          <GitBranchIcon className="size-3" />
+                        </motion.span>
+                      )}
+                    </AnimatePresence>
+                  </span>
+                  <span className="truncate">{option.fullName}</span>
+                </Radio.Root>
+              ))}
+            </RadioGroup>
+            {configure ? (
+              <Link href="/repos" className="inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                Manage
+                <ChevronRightIcon aria-hidden className="size-3" />
+              </Link>
+            ) : null}
           </div>
         </div>
         {state.error ? (
@@ -321,31 +339,46 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
             {state.error}
           </FormError>
         ) : null}
-        {task === "" ? (
-          <div role="group" aria-label="Starting points" className="mt-6 flex flex-wrap justify-center gap-2">
-            {STARTERS.map((starter, i) => (
-              <motion.button
-                key={starter.label}
-                type="button"
-                onClick={() => reuse(starter.text)}
-                initial={{ opacity: 0, y: 6 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ ...softSpring, delay: 0.04 + 0.03 * Math.min(i, 6) }}
-                whileTap={{ scale: 0.97 }}
-                className="inline-flex h-8 max-w-full cursor-pointer items-center gap-2 rounded-full border bg-background px-3 text-muted-foreground text-xs outline-none transition-[background-color,border-color,color] duration-150 ease-out hover:border-input hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
-              >
-                <StarterGlyph icon={starter.icon} />
-                <span className="max-w-56 truncate">{starter.label}</span>
-              </motion.button>
-            ))}
-          </div>
-        ) : null}
+        {/* The column is centered, so the starters keep their space while hidden or the composer would jump. */}
+        <div role="group" aria-label="Starting points" inert={task !== ""} className={cn("mt-6 flex flex-wrap justify-center gap-2 transition-[opacity,visibility] duration-150 ease-out", task !== "" && "invisible opacity-0")}>
+          {STARTERS.map((starter, i) => (
+            <motion.button
+              key={starter.label}
+              type="button"
+              onClick={() => reuse(starter.text)}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ ...softSpring, delay: 0.04 + 0.03 * Math.min(i, 6) }}
+              whileTap={{ scale: 0.97 }}
+              className="inline-flex h-8 max-w-full cursor-pointer items-center gap-2 rounded-full border bg-background px-3 text-muted-foreground text-xs outline-none transition-[background-color,border-color,color] duration-150 ease-out hover:border-input hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:text-sm"
+            >
+              <StarterGlyph icon={starter.icon} />
+              <span className="max-w-56 truncate">{starter.label}</span>
+            </motion.button>
+          ))}
+        </div>
       </form>
     </MotionConfig>
   );
 }
 
 const STARTER_ICONS: Record<StarterIcon, LucideIcon> = { bug: BugIcon, test: FlaskConicalIcon, feature: SquarePlusIcon, upgrade: PackageIcon };
+
+function ConnectHarnesses({ labels }: { labels: readonly string[] }) {
+  const reason = `Connect ${listed(labels)}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<Link href="/settings/harnesses" aria-label={reason} />}
+        className={cn(pill, "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-muted-foreground text-xs hover:bg-accent hover:text-foreground")}
+      >
+        <PlusIcon aria-hidden className="size-3.5" />
+        <span className="hidden @lg:inline">Connect</span>
+      </TooltipTrigger>
+      <TooltipPopup>{reason}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 function StarterGlyph({ icon }: { icon: StarterIcon }) {
   const Icon = STARTER_ICONS[icon];

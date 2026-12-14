@@ -48,7 +48,7 @@ const listed = (stage: Stage, archived = false): ListedJob => ({
 
 describe("statusOf", () => {
   test("a question reads Question on both the chip and the card line, never the question's sentence", () => {
-    const status = statusOf(card({ stage: "waiting", attention: { kind: "question", id: QuestionId.parse("q:turn_a:pr"), text: "No PR: the turn ran in a scratch workspace.", options: [] } }));
+    const status = statusOf(card({ stage: "waiting", attention: { kind: "question", id: QuestionId.parse("q:turn_a:pr"), text: "No PR: the workspace has no GitHub remote.", options: [] } }));
     expect(status).toEqual({ label: "Question", line: "Question", tone: "primary", busy: false });
   });
 

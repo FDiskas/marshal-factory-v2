@@ -1,7 +1,7 @@
 "use client";
 
 import { type ExternalSource, JobId, sourceRefOf } from "@factory/core";
-import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence } from "@factory/events";
+import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence, shortShas } from "@factory/events";
 import {
   ArrowRightIcon,
   BanIcon,
@@ -328,7 +328,7 @@ function Screenshots({ evidence, job }: { evidence: PrEvidence; job: string }) {
 
 /** A detail the factory wrote in lowercase, as a sentence: a capital first letter, a full stop, and commit hashes cut to seven characters. */
 export function sentenceOf(detail: string): string {
-  const text = detail.trim().replace(/\b[0-9a-f]{40}\b/g, (sha) => sha.slice(0, 7));
+  const text = shortShas(detail.trim());
   if (text === "") return text;
   return `${text[0]!.toUpperCase()}${text.slice(1)}${/[.!?]$/.test(text) ? "" : "."}`;
 }

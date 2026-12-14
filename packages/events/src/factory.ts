@@ -169,7 +169,7 @@ export const isRetriablePrFailure = (reason: StoredPrFailure) => reason !== "wor
 export const PR_FAILURE_TEXT: Record<StoredPrFailure, string> = {
   no_github_app: "No PR: no GitHub App is set up",
   not_installed: "No PR: the GitHub App is not installed on this repo",
-  scratch_workspace: "No PR: the turn ran in a scratch workspace with no GitHub base",
+  scratch_workspace: "No PR: the workspace has no GitHub remote",
   truncated: "No PR: the change set passed its size limits",
   workflow_files: "No PR: the change edits GitHub Actions workflows, which the factory's GitHub App may not push",
   github_files: "No PR: the change edits files under .github (workflows and the repo's GitHub config), which the factory never pushes",
@@ -189,7 +189,7 @@ export const PR_FAILURE_HINTS: Record<StoredPrFailure, string> = {
   not_installed: "Install the GitHub App on this repo, then retry the PR.",
   head_unknown: "Someone else pushed to the factory branch. Remove their commits, then retry the PR.",
   open_failed: "GitHub or the sandbox failed on every try. Retry the PR.",
-  scratch_workspace: "This job ran without a GitHub checkout, so there is no branch to open a PR from.",
+  scratch_workspace: "There is no branch to open a PR from.",
   truncated: "The change set is too large to push. Ask the agent for a smaller change.",
   workflow_files: "The factory never pushes GitHub Actions workflows. Ask the agent to leave them out.",
   github_files: "The factory never pushes files under .github. Ask the agent to leave them out.",
@@ -202,8 +202,11 @@ export const PR_FAILURE_HINTS: Record<StoredPrFailure, string> = {
   invalid_recipe: "Answer to send the problem back to the agent, which fixes the change set and asks for the PR again.",
 };
 
+/** Stored details from older builds carry full 40-character shas, which no reader needs. */
+export const shortShas = (text: string) => text.replace(/\b([0-9a-f]{7})[0-9a-f]{33}\b/g, "$1");
+
 export const prFailureQuestion = (reason: StoredPrFailure, detail: string): string | null =>
-  isRetriablePrFailure(reason) || reason === "pr_gone" ? null : `${PR_FAILURE_TEXT[reason]} (${detail}). ${PR_FAILURE_HINTS[reason]}`;
+  isRetriablePrFailure(reason) || reason === "pr_gone" ? null : `${PR_FAILURE_TEXT[reason]} (${shortShas(detail)}). ${PR_FAILURE_HINTS[reason]}`;
 
 const StoredScreenshot = z.strictObject({
   file: ScreenshotName,

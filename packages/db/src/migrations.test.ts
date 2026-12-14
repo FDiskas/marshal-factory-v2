@@ -256,6 +256,64 @@ describeDb("migrations one deploy at a time", () => {
     }
   });
 
+  test("0058 rewrites the scratch workspace question of every waiting job to the current text, short sha included, exactly as db:rebuild sets it", async () => {
+    const database = await freshDatabase({});
+    const source = fileURLToPath(new URL("../drizzle", import.meta.url));
+    const staged = mkdtempSync(join(tmpdir(), "factory-migrations-"));
+    mkdirSync(join(staged, "meta"));
+    const stage = (entries: typeof journal.entries) => {
+      for (const entry of entries) copyFileSync(join(source, `${entry.tag}.sql`), join(staged, `${entry.tag}.sql`));
+      writeFileSync(join(staged, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+    };
+    const client = new pg.Client({ connectionString: database.url });
+    await client.connect();
+    try {
+      stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0058_scratch_question_text")));
+      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await client.query("insert into repos (full_name) values ('acme/web')");
+      const sha = "0123456789abcdef0123456789abcdef01234567";
+      const failures = { scratch: { reason: "scratch_workspace", detail: `the base ${sha} exists only in the sandbox` }, files: { reason: "no_changes", detail: "nothing staged" } } as const;
+      const oldText = {
+        scratch: `No PR: the turn ran in a scratch workspace with no GitHub base (the base ${sha} exists only in the sandbox). This job ran without a GitHub checkout, so there is no branch to open a PR from.`,
+        files: prFailureQuestion("no_changes", "nothing staged"),
+      };
+      for (const [name, failure] of Object.entries(failures) as [keyof typeof failures, (typeof failures)[keyof typeof failures]][]) {
+        const job = `dashboard:${name}`;
+        const turn = `turn_${name}`;
+        const at = "2026-12-01T10:00:00.000Z";
+        const insert = (stream: string, version: number, type: string, payload: unknown) =>
+          client.query("insert into events (stream, stream_version, job, type, version, source, payload, created_at) values ($1, $2, $3, $4, 1, 'test', $5, $6)", [stream, version, job, type, payload, at]);
+        await insert(`job:${job}`, 1, "job.claimed", { key: `d-${name}`, title: name, repo: "acme/web" });
+        await insert(`attempt:${job}#1`, 1, "attempt.started", {});
+        await insert(`attempt:${job}#1`, 2, "pr.failed", { turn_id: turn, ...failure });
+        await insert(`job:${job}`, 2, "job.stage_changed", { from: "queued", to: "waiting", cause: "pr_result", move_id: `pr_result:waiting:${turn}`, at });
+        const question = { id: `q:${turn}:pr`, source: "factory", text: oldText[name], options: [], turn, asked_at: at };
+        await client.query("insert into jobs (id, source, key, title, repo, stage, stage_at, stage_event_id, attempt, claimed_at, question) values ($1, 'dashboard', $2, $3, 'acme/web', 'waiting', $4, $5, 1, $4, $6)", [job, `d-${name}`, name, at, `pr_result:waiting:${turn}`, question]);
+        await client.query("insert into attempts (job, n) values ($1, 1)", [job]);
+      }
+
+      stage(journal.entries);
+      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      const questions = async () => Object.fromEntries((await client.query("select id, question from jobs order by id")).rows.map((r) => [r.id, r.question]));
+      const migrated = await questions();
+      expect(migrated["dashboard:scratch"].text).toBe(prFailureQuestion("scratch_workspace", failures.scratch.detail));
+      expect(migrated["dashboard:scratch"].text).toContain("the base 0123456 exists");
+      expect(migrated["dashboard:files"].text, "other reasons keep their text").toBe(oldText.files);
+
+      const replayed = createDatabase(database.url, 1);
+      try {
+        await rebuild(replayed.db);
+      } finally {
+        await replayed.end();
+      }
+      expect(await questions(), "db:rebuild gives every job the question the migration gave it").toEqual(migrated);
+    } finally {
+      await client.end();
+      rmSync(staged, { recursive: true, force: true });
+      await database.drop();
+    }
+  });
+
   test("0043 backfills each turn's tokens from its last driver.finished, zeros as unknown, exactly as db:rebuild sets them", async () => {
     const database = await freshDatabase({});
     const source = fileURLToPath(new URL("../drizzle", import.meta.url));

@@ -65,7 +65,7 @@ export async function openPr(deps: PrDeps, input: OpenPrInput, attempt: TaskAtte
 }
 
 async function attemptPr(deps: PrDeps, handoff: PrHandoff, lastAttempt: boolean): Promise<PrResult> {
-  if (handoff.mode === "scratch") return { kind: "failed", reason: "scratch_workspace", detail: `the base ${handoff.base.sha} exists only in the sandbox` };
+  if (handoff.mode === "scratch") return { kind: "failed", reason: "scratch_workspace", detail: `base ${handoff.base.sha.slice(0, 7)} lives only in the sandbox` };
 
   if (handoff.prNumber !== null) {
     const reader = await deps.prReader();
