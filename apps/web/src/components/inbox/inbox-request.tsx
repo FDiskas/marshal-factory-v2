@@ -69,7 +69,7 @@ function Explanation({ item }: { item: InboxItem }) {
   else if (attention?.kind === "revert_failed") text = `Main is red, and the revert failed: ${attention.reason}`;
   else if (attention?.kind === "interrupted") text = "The turn was interrupted and nobody moved the job on. Send a message to continue.";
   if (text === null) return null;
-  return <p className="rounded-lg bg-muted px-3 py-2.5 text-pretty break-words text-xs leading-relaxed">{text}</p>;
+  return <p className="rounded-md bg-muted px-3 py-2.5 text-pretty break-words text-xs leading-relaxed">{text}</p>;
 }
 
 function ActionButton({ label, k, icon, variant = "outline", pending = false, disabled = false, form, type = "submit", onClick, className }: { label: string; k?: string; icon?: ReactNode; variant?: "default" | "outline" | "destructive" | "destructive-outline" | "ghost"; pending?: boolean; disabled?: boolean; form?: string; type?: "submit" | "button"; onClick?: () => void; className?: string }) {
@@ -77,7 +77,7 @@ function ActionButton({ label, k, icon, variant = "outline", pending = false, di
     <Button aria-keyshortcuts={k} className={cn(press, "max-sm:flex-1", className)} disabled={disabled || pending} form={form} onClick={onClick} type={type} variant={variant}>
       {pending ? <Spinner /> : icon}
       {label}
-      {k ? <Kbd aria-hidden className={cn("opacity-48 transition-opacity group-focus-within/review:opacity-100 max-sm:hidden", (variant === "default" || variant === "destructive") && "bg-current/20 text-current")}>{k}</Kbd> : null}
+      {k ? <Kbd aria-hidden className={cn("max-sm:hidden", (variant === "default" || variant === "destructive") && "bg-current/20 text-current")}>{k}</Kbd> : null}
     </Button>
   );
 }
@@ -126,7 +126,7 @@ function useAnswer(card: BoardCard, question: CardQuestion, drafts: Drafts): Par
   return {
     body: (
       <section aria-label="Question" className="flex flex-col gap-2.5">
-        <p className="rounded-lg bg-muted px-3 py-2.5 text-pretty break-words whitespace-pre-wrap text-[13px] leading-relaxed">{question.text}</p>
+        <p className="rounded-md bg-muted px-3 py-2.5 text-pretty break-words whitespace-pre-wrap text-[13px] leading-relaxed">{question.text}</p>
         <form id={id} {...answerForm} className="flex flex-col gap-2">
           <input type="hidden" name="job" value={card.id} />
           <input type="hidden" name="question" value={question.id} />
@@ -508,7 +508,7 @@ function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindP
                 </Link>
               </h3>
             </div>
-            <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums" title={`Waiting ${age}`}>
+            <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums" title={`Needs you for ${age}`}>
               {age}
             </span>
           </div>

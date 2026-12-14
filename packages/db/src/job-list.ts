@@ -1,5 +1,5 @@
 import { type HarnessId, type JobId, type JobListCursor, type JobSpend, NO_JOB_SPEND, type Period, type RepoFullName, type Source, type Stage, STAGE_GROUPS, StageGroup, UNPAGED_GROUPS } from "@factory/core";
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Queryable } from "./pool";
 import { jobs } from "./schema";
 import { jobSpends } from "./spend";
@@ -66,7 +66,9 @@ function inGroup(group: StageGroup): SQL | undefined {
   return and(inStages, archived);
 }
 
-function whereOf(filter: JobListFilter, after: JobListCursor | null, groups: readonly StageGroup[] | null = null): SQL | undefined {
+const cursorKey = ({ claimedUs, id }: JobListCursor) => sql`(timestamptz 'epoch' + ${claimedUs}::bigint * interval '1 microsecond', ${id})`;
+
+function whereOf(filter: JobListFilter, after: JobListCursor | null, groups: readonly StageGroup[] | null = null, from: JobListCursor | null = null): SQL | undefined {
   return and(
     when(filter.group, inGroup),
     when(groups, (only) => or(...only.map(inGroup))),
@@ -75,7 +77,8 @@ function whereOf(filter: JobListFilter, after: JobListCursor | null, groups: rea
     when(filter.model, (model) => (model.kind === "default" ? isNull(jobs.model) : eq(jobs.model, model.model))),
     when(filter.source, (source) => eq(jobs.source, source)),
     when(filter.activity, ({ from, to }) => and(gte(lastActivityAt, from), lt(lastActivityAt, to))),
-    when(after, ({ claimedUs, id }) => sql`(${jobs.claimedAt}, ${jobs.id}) < (timestamptz 'epoch' + ${claimedUs}::bigint * interval '1 microsecond', ${id})`),
+    when(after, (cursor) => sql`(${jobs.claimedAt}, ${jobs.id}) < ${cursorKey(cursor)}`),
+    when(from, (cursor) => sql`(${jobs.claimedAt}, ${jobs.id}) >= ${cursorKey(cursor)}`),
   );
 }
 
@@ -148,12 +151,33 @@ export interface JobListView {
   /** The other groups' jobs, one page of them, newest claim first. */
   paged: JobListRow[];
   next: JobListCursor | null;
+  /**
+   * Where the page before this one starts: `{ after: null }` when it is the first page, null on the first page itself.
+   * Pages are cut at the claims they ended on, so a job claimed since shifts the first page and not the later ones.
+   */
+  newer: { after: JobListCursor | null } | null;
   counts: JobGroupCounts;
   /**
    * The read's snapshot, as `pg_current_snapshot()::text`. Rows and counts come from it alone, so a job whose claim
    * transaction it did not see (`snapshotSaw`) is in neither, and a live list adds it exactly once.
    */
   snapshot: string;
+}
+
+/**
+ * The `after` cursor of the page before the one `after` starts. That page ends on `after`'s own job and holds the
+ * `limit` paged jobs from it upward, so it starts after the next newer job, or is the first page when there is none.
+ */
+async function newerPageStart(db: Queryable, filter: JobListFilter, groups: readonly StageGroup[], after: JobListCursor, limit: number): Promise<JobListCursor | null> {
+  if (groups.length === 0) return null;
+  const upward = await db
+    .select({ claimedUs, id: sql<JobId>`${jobs.id}` })
+    .from(jobs)
+    .where(whereOf(filter, null, groups, after))
+    .orderBy(asc(jobs.claimedAt), asc(jobs.id))
+    .limit(limit + 1);
+  const start = upward[limit];
+  return start ? { claimedUs: start.claimedUs, id: start.id } : null;
 }
 
 /**
@@ -173,7 +197,8 @@ export async function listJobGroups(db: Db, { filter, after, limit }: { filter: 
       const counts = await countJobGroups(tx, filter);
       const { page, next } = pageOf(pagedFound, limit);
       const rows = await withSpends(tx, [...unpagedFound, ...page]);
-      return { unpaged: rows.slice(0, unpagedFound.length), paged: rows.slice(unpagedFound.length), next, counts, snapshot };
+      const newer = after === null ? null : { after: await newerPageStart(tx, filter, pagedGroups, after, limit) };
+      return { unpaged: rows.slice(0, unpagedFound.length), paged: rows.slice(unpagedFound.length), next, newer, counts, snapshot };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
   );

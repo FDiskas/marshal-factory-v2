@@ -246,8 +246,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       description: "The harnesses a job can run on.",
       ...health.connections,
       reading: connectionsReading(r),
-      // Provider connections are configuration: a server key has no reading time, so it shows a dash, not "never".
-      updated: lastSaved ? <When at={lastSaved} now={now} /> : "–",
+      // Provider connections are configuration: with only the server's key nothing was ever saved, which is not a missing reading.
+      updated: lastSaved ? <When at={lastSaved} now={now} /> : "Not saved",
       detail: <Connections r={r} now={now} />,
       fix: fix("/settings/harnesses", "Open Harnesses"),
     },

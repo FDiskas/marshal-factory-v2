@@ -78,6 +78,12 @@ describeDb("activity on Postgres", () => {
       [a.job, "filed", "octocat"],
     ]);
     expect(second.next).toBeNull();
+    expect(first.newer, "the first page has nothing newer").toBeNull();
+    expect(second.newer, "Newer from page 2 is the first page").toEqual({ before: null });
+    const third = await listActivity(pg.db, { before: (await listActivity(pg.db, { limit: 2 })).next!, limit: 2 });
+    const fourth = await listActivity(pg.db, { before: third.next!, limit: 2 });
+    const back = await listActivity(pg.db, { before: fourth.newer!.before!, limit: 2 });
+    expect(back.entries.map(row), "Newer from page 3 of two shows page 2 again").toEqual(third.entries.map(row));
     expect(new Set([...first.actors, ...second.actors])).toEqual(new Set([OWNER, "octocat"]));
 
     const plan = await pg.db.transaction(async (tx) => {

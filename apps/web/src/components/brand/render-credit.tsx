@@ -9,7 +9,7 @@ export function RenderCredit({ children, className }: { children: ReactNode; cla
       href={RENDER_URL}
       target="_blank"
       rel="noopener noreferrer"
-      className={cn("inline-flex items-center gap-1.5 rounded-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", className)}
+      className={cn("inline-flex min-h-6 items-center gap-1.5 rounded-sm outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", className)}
     >
       <RenderLogo aria-hidden className="size-3" />
       <span>{children}</span>

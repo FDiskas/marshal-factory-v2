@@ -7,7 +7,7 @@ export interface ListKeysState<Id extends string> {
   activeId: Id | null;
 }
 
-export type ListKeysAction<Id extends string> = { type: "move"; by: 1 | -1 } | { type: "activate"; id: Id | null } | { type: "items"; ids: readonly Id[] };
+export type ListKeysAction<Id extends string> = { type: "move"; by: 1 | -1; wrap?: boolean } | { type: "activate"; id: Id | null } | { type: "items"; ids: readonly Id[] };
 
 export type ListCommand = "next" | "previous" | "open" | "escape";
 
@@ -29,7 +29,7 @@ export function listCommandOf(event: { key: string; altKey: boolean; ctrlKey: bo
 }
 
 /**
- * Moving with nothing active lands on the first item. Moves stop at either end.
+ * Moving with nothing active lands on the first item. Moves stop at either end, or with `wrap` go round to the other end.
  * When the list changes, the active id stays if it is still listed. Otherwise it falls to the next item of the old
  * list that is still listed, or the one before it, so hiding a group lands on the first row after it. A list with
  * none of the old items falls to the item at the old index, or the last item if the list got shorter.
@@ -39,7 +39,8 @@ export function listKeysReducer<Id extends string>(state: ListKeysState<Id>, act
     case "move": {
       if (state.ids.length === 0) return state;
       const at = state.activeId === null ? -1 : state.ids.indexOf(state.activeId);
-      const next = at === -1 ? 0 : Math.min(Math.max(at + action.by, 0), state.ids.length - 1);
+      const n = state.ids.length;
+      const next = at === -1 ? 0 : action.wrap ? (at + action.by + n) % n : Math.min(Math.max(at + action.by, 0), n - 1);
       return { ...state, activeId: state.ids[next] ?? null };
     }
     case "activate":
@@ -109,6 +110,8 @@ export interface ListKeysOptions<Id extends string> {
   ignore?: (event: KeyboardEvent) => boolean;
   /** False to move once per press: a held J/K or arrow then stays put and still keeps the page from scrolling. */
   moveOnRepeat?: boolean;
+  /** True to go round from the last item to the first and back, as a queue does. */
+  wrap?: boolean;
 }
 
 export interface ListItemProps {
@@ -124,7 +127,7 @@ export interface ListItemProps {
  * Keys typed into a field or inside a dialog, menu or listbox are left alone. Give items `scroll-mt-12 scroll-mb-12`
  * so the shell's sticky bands do not cover the active one.
  */
-export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true, onMove, ignore, moveOnRepeat = true }: ListKeysOptions<Id>) {
+export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialActiveId = null, activeAttribute = "aria-current", enabled = true, onMove, ignore, moveOnRepeat = true, wrap = false }: ListKeysOptions<Id>) {
   const [state, setState] = useState<ListKeysState<Id>>(() => listKeysReducer({ ids, activeId: null }, { type: "activate", id: initialActiveId }));
   // An initial id that is not listed yet (data still loading) applies when it first appears.
   const pendingInitial = useRef(state.activeId === null ? initialActiveId : null);
@@ -159,7 +162,7 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
         event.preventDefault();
         if (event.repeat && !moveOnRepeat) return;
         setState((s) => {
-          const next = listKeysReducer(s, { type: "move", by: command === "next" ? 1 : -1 });
+          const next = listKeysReducer(s, { type: "move", by: command === "next" ? 1 : -1, wrap });
           // A move against either end changes nothing, and must not leave a later list change looking like a key move.
           if (next.activeId !== s.activeId) movedByKey.current = true;
           return next;
@@ -179,7 +182,7 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, hasItems, moveOnRepeat]);
+  }, [enabled, hasItems, moveOnRepeat, wrap]);
 
   const elements = useRef(new Map<Id, HTMLElement>());
   // Only a keyboard move takes focus and scrolls, so hover, clicks and the first render leave the page where it is.
@@ -202,6 +205,11 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     });
   }, []);
 
+  /** Focuses the active item without scrolling, as a closing panel returns focus to the row that opened it. */
+  const focusActive = useCallback(() => {
+    if (activeId !== null) elements.current.get(activeId)?.focus({ preventScroll: true });
+  }, [activeId]);
+
   const getItemProps = useCallback(
     (id: Id): ListItemProps => {
       const active = id === activeId;
@@ -216,5 +224,5 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     [activeId, activeAttribute],
   );
 
-  return { activeId, setActiveId, moveTo, getItemProps };
+  return { activeId, setActiveId, moveTo, focusActive, getItemProps };
 }

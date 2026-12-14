@@ -2,7 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useMe } from "@/components/me";
-import { NOT_FOUND_TITLE, ownerOnlyArea, ownerOnlyTitle } from "@/components/not-found-copy";
+import { NOT_FOUND_TITLE, notFoundParent, ownerOnlyArea, ownerOnlyTitle } from "@/components/not-found-copy";
 import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { documentTitle } from "@/lib/page-title";
@@ -14,16 +14,17 @@ import { documentTitle } from "@/lib/page-title";
  */
 export default function DashboardNotFound() {
   const me = useMe();
-  const area = me.role === "member" ? ownerOnlyArea(usePathname()) : null;
+  const pathname = usePathname();
+  const area = me.role === "member" ? ownerOnlyArea(pathname) : null;
   const title = area ? ownerOnlyTitle(area) : NOT_FOUND_TITLE;
   return (
-    <Page title={title} width="2xl" center>
+    <Page title={title} parent={notFoundParent(pathname) ?? undefined} width="2xl" center>
       <title>{documentTitle(title)}</title>
-      <div className="flex flex-col gap-4">
+      <div className="flex flex-col items-center gap-4 text-center">
         <p className="text-pretty text-muted-foreground text-sm">
           {area ? `${area.why} Your own sign-in lives under Account.` : me.role === "owner" ? "This page does not exist." : "This page does not exist, or your role cannot open it."}
         </p>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2">
           {area ? (
             <Button className="press" render={<a href="/settings/account" />}>
               Open Account

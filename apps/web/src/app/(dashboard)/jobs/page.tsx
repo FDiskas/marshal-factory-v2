@@ -1,6 +1,6 @@
 import { cursorText } from "@factory/core";
 import { jobKeyOf, listJobGroups, listRepos } from "@factory/db";
-import { ChevronDownIcon, FunnelXIcon, ListIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronUpIcon, FunnelXIcon, ListIcon } from "lucide-react";
 import { AppliedFilters, appliedFilters, FilterMenu, filterScope } from "@/components/jobs/filter-menu";
 import { JobsHints, LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-header";
 import { EmptyPane } from "@/components/empty-pane";
@@ -63,7 +63,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         }
         summary={
           <span className="flex items-center gap-4">
-            {list ? <JobsTotal initial={total} /> : null}
+            {list ? <JobsTotal initial={{ total, listed: rows.length }} laterPage={view.after !== null} /> : null}
             <JobsHints layout={location.layout} listRows={rows.length} filter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }} />
             <span className="hidden items-center gap-4 lg:flex">
               <OpenJobHints />
@@ -100,7 +100,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
                 title="No jobs match these filters"
                 body={period !== null ? "Clear a filter or pick a longer period." : "Clear a filter to see more jobs."}
                 action={
-                  <Button variant="outline" size="sm" render={<JobsLink href="/jobs" />}>
+                  <Button variant="outline" render={<JobsLink href="/jobs" />}>
                     Clear filters
                   </Button>
                 }
@@ -123,9 +123,15 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         pager={
             view.after !== null || read?.next ? (
               <nav aria-label="Pages" className="flex justify-center gap-2 py-3">
-                {view.after !== null ? (
+                {read?.newer?.after ? (
                   <Button variant="ghost" size="sm" render={<JobsLink href={listHref(null)} />}>
                     Newest
+                  </Button>
+                ) : null}
+                {read?.newer ? (
+                  <Button variant="ghost" size="sm" render={<JobsLink href={listHref(read.newer.after === null ? null : cursorText(read.newer.after))} />}>
+                    <ChevronUpIcon />
+                    Newer
                   </Button>
                 ) : null}
                 {read?.next ? (

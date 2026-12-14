@@ -1,3 +1,5 @@
+import { activeHref, NAV } from "./shell/nav";
+
 export const NOT_FOUND_TITLE = "Nothing here";
 
 /** An owner-only area, with the sentence that tells a member why it is closed, written whole for each name's number. */
@@ -18,3 +20,11 @@ export function ownerOnlyArea(pathname: string): OwnerArea | null {
 
 /** The band title, which the browser tab repeats. */
 export const ownerOnlyTitle = (area: OwnerArea) => `Only the owner can open ${area.label}`;
+
+/** The section a missing page sits under, for the band's crumb: Jobs for `/jobs/bogus`, nothing for `/nope`. */
+export function notFoundParent(pathname: string): { href: string; label: string } | null {
+  const href = activeHref(NAV, pathname);
+  if (href === null || href === pathname) return null;
+  const item = NAV.flatMap((group) => group.items).find((i) => i.href === href);
+  return item ? { href: item.href, label: item.label } : null;
+}

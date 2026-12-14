@@ -26,7 +26,7 @@ function ClearBoardFilters() {
   const params = new URLSearchParams(useSearchParams().toString());
   for (const key of ["repo", "harness", "model", "after"]) params.delete(key);
   return (
-    <Button variant="outline" size="sm" render={<JobsLink href={jobsHref(params, { layout: "board" })} />}>
+    <Button variant="outline" render={<JobsLink href={jobsHref(params, { layout: "board" })} />}>
       Clear filters
     </Button>
   );
@@ -50,7 +50,7 @@ export function Board({ filter = EVERY_JOB, nav, expansion }: { filter?: BoardFi
   const shown = showEmpty ? columns : columns.filter((column) => column.cards.length > 0);
   const toggle =
     empty.length === 0 ? null : (
-      <Button variant="ghost" size="xs" className="text-muted-foreground" aria-expanded={showEmpty} title={empty.map((column) => STAGE_META[column.stage].label).join(", ")} onClick={() => setShowEmpty((s) => !s)}>
+      <Button variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={showEmpty} title={empty.map((column) => STAGE_META[column.stage].label).join(", ")} onClick={() => setShowEmpty((s) => !s)}>
         {showEmpty ? "Hide empty stages" : `${empty.length} empty ${empty.length === 1 ? "stage" : "stages"}`}
       </Button>
     );

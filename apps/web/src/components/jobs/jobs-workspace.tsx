@@ -2,8 +2,8 @@
 
 import { type BoardCard, JobId, jobPath, type Stage, type StageGroup } from "@factory/core";
 import type { JobGroupCounts } from "@factory/db";
-import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Board } from "@/components/board/board";
 import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
 import { KEYS, type KeyToken, pressedKey } from "@/components/palette/shortcuts";
@@ -16,6 +16,7 @@ import { insidePanelBody, JobPanel, PanelMessage } from "./job-panel";
 import { JobsList, MovedOutState } from "./jobs-list";
 import { type BoardFilter, boardColumnsOf, cardBeside, type ListedJob, type ListFilters, livePage, rememberCards, shownCards } from "./jobs-model";
 import type { JobsNav } from "./jobs-nav";
+import { openJobReducer, openJobStart, shownJob } from "./open-job";
 import { jobsHref, type JobsLayout } from "./jobs-url";
 
 interface WorkspaceProps {
@@ -104,37 +105,32 @@ const jobIn = (search: string) => {
 };
 
 /**
- * The open job is the workspace's own state, written to `?job=` through the History API, which skips a server render.
- * A server render (a filter, a new page, a reload) sets it from its request, and Back or Forward from the URL it lands on.
- * Next syncs useSearchParams with these URL changes a beat later, too late to steer quick key presses, so this state leads.
- * `landed` is a job the URL opened rather than the list, which the keyboard then starts from.
+ * The open job is `?job=` in the URL, read through the router, so a reload, a link, Back and Forward, and Next's
+ * restore of a cached render all land on the job their URL names. Opening and walking write the URL through the
+ * History API, which skips a server render; Next syncs useSearchParams with each write a beat later, too late to steer
+ * quick key presses, so the newest write leads until the router shows it (`openJobReducer`).
  */
-function useOpenJob(selected: JobId | null) {
-  const [job, setJob] = useState(selected);
-  // A fresh object on each landing, so landing twice on one job still counts.
-  const [landed, setLanded] = useState({ job: selected });
-  const [rendered, setRendered] = useState(selected);
-  if (rendered !== selected) {
-    setRendered(selected);
-    setJob(selected);
-    setLanded({ job: selected });
+function useOpenJob() {
+  const search = useSearchParams().toString();
+  const urlJob = jobIn(search);
+  const [state, dispatch] = useReducer(openJobReducer, urlJob, openJobStart);
+  const [seen, setSeen] = useState(search);
+  if (seen !== search) {
+    setSeen(search);
+    dispatch({ type: "url", search, job: urlJob });
   }
   useEffect(() => {
-    const onPopState = () => {
-      const next = jobIn(window.location.search);
-      setJob(next);
-      setLanded({ job: next });
-    };
+    const onPopState = () => dispatch({ type: "popstate", job: jobIn(window.location.search) });
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
   const go = useCallback((next: JobId | null, history: "push" | "replace") => {
-    setJob(next);
     const url = jobsHref(new URLSearchParams(window.location.search), { job: next });
+    dispatch({ type: "write", write: { search: new URL(url, window.location.origin).searchParams.toString(), job: next } });
     if (history === "push") window.history.pushState(null, "", url);
     else window.history.replaceState(null, "", url);
   }, []);
-  return { shown: job, landed, go };
+  return { shown: shownJob(state, urlJob), landed: state.landed, go };
 }
 
 type PanelLoad = { job: JobId; visit: number; ok: boolean; content: ReactNode | null };
@@ -176,7 +172,7 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
     ) : (
       <div className="flex flex-col items-start gap-2">
         {loaded.content ?? <PanelMessage>This job could not be loaded.</PanelMessage>}
-        <Button variant="outline" size="sm" onClick={retry}>
+        <Button variant="outline" onClick={retry}>
           Try again
         </Button>
       </div>
@@ -203,7 +199,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
-  const { shown, landed, go } = useOpenJob(selected);
+  const { shown, landed, go } = useOpenJob();
   const { content, pending } = usePanelContent(shown, selected, panel, panelOk, loadPanel);
   const fullScreen = useCallback((job: JobId) => router.push(jobPath(job)), [router]);
   usePanelKeys(shown, fullScreen);
@@ -215,14 +211,16 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
   const { groups, total, movedOut } = livePage({ rows: jobs, counts, snapshot, first: firstPage, boundary }, live, filters);
   const boardColumns = layout === "board" ? boardColumnsOf(cards, boardFilter).map((column) => shownCards(column, expanded).cards.map((card) => card.id)) : [];
   const ids = layout === "list" ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id)) : boardColumns.flat();
-  usePublishSummary({ total, items: ids.length });
+  usePublishSummary({ total, listed: groups.reduce((n, g) => n + g.rows.length, 0), items: ids.length });
 
   // Opening pushes, so Back closes the panel; walking and closing replace, so Back never replays the walk.
   const [focusKey, setFocusKey] = useState(0);
   const open = useCallback((job: JobId) => go(job, shown === null ? "push" : "replace"), [go, shown]);
+  const focusActiveRow = useRef<() => void>(() => {});
   const close = useCallback(() => {
     setFocusKey(0);
     go(null, "replace");
+    focusActiveRow.current();
   }, [go]);
   const openByKey = useCallback(
     (job: JobId) => {
@@ -231,7 +229,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
     },
     [open],
   );
-  const { activeId, setActiveId, moveTo, getItemProps } = useListKeys({
+  const { activeId, setActiveId, moveTo, focusActive, getItemProps } = useListKeys({
     ids,
     onOpen: openByKey,
     onEscape: shown === null ? undefined : close,
@@ -243,6 +241,10 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
     // A held key moves once; its repeats are swallowed so the page does not scroll under the list.
     moveOnRepeat: false,
     ignore: (event) => insidePanelBody(event.target) && listCommandOf(event) !== "escape",
+  });
+
+  useEffect(() => {
+    focusActiveRow.current = focusActive;
   });
 
   useEffect(() => {

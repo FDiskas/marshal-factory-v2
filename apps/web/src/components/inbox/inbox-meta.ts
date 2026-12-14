@@ -9,7 +9,7 @@ export const KIND: Readonly<Record<InboxKind, { label: string; icon: LucideIcon;
   question: { label: "Question", icon: MessageCircleQuestionIcon, tone: "primary" },
   revert_failed: { label: "Revert failed", icon: TriangleAlertIcon, tone: "destructive" },
   review: { label: "Review", icon: GitPullRequestIcon, tone: "info" },
-  idle: { label: "Interrupted", icon: PauseIcon, tone: "neutral" },
+  idle: { label: "Interrupted", icon: PauseIcon, tone: "primary" },
   held_idle: { label: "Idle hold", icon: HandIcon, tone: "warning" },
   failed: { label: "Failed", icon: CircleAlertIcon, tone: "destructive" },
 };
@@ -37,7 +37,7 @@ export function reasonOf(item: InboxItem): string {
     case "revert_failed":
       return attention?.kind === "revert_failed" && attention.retried ? "Retry failed" : "Main is red";
     case "idle":
-      return "Needs a message";
+      return "Interrupted";
     case "held_idle":
       return "Hold idle";
     case "failed":

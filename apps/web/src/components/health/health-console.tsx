@@ -101,7 +101,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
                       aria-label={`${check.title}, ${level.label}`}
                       aria-selected={on}
                       className={cn(
-                        "group/row relative flex h-11 min-w-0 cursor-pointer items-center gap-4 px-3 text-left outline-none transition-[background-color] duration-150 ease-out focus-visible:bg-accent/60",
+                        "group/row relative flex min-h-11 min-w-0 cursor-pointer items-center gap-4 px-3 py-2 text-left outline-none transition-[background-color] duration-150 ease-out focus-ring-inset",
                         on ? "bg-accent/70" : "hover:bg-accent/40",
                       )}
                       data-check={check.id}
@@ -121,7 +121,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
                           {!calm && <span className={cn("absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping motion-reduce:hidden", level.dot)} />}
                           <span className={cn("relative size-2 rounded-full", level.dot)} />
                         </span>
-                        <span className="truncate font-medium">{check.title}</span>
+                        <span className="min-w-0 font-medium leading-tight">{check.title}</span>
                         {!calm && <span className={cn("shrink-0 text-xs", level.text)}>{level.label}</span>}
                       </span>
                       <span className="hidden min-w-0 flex-1 truncate text-[13px] text-muted-foreground @xl:block">{check.reading}</span>
