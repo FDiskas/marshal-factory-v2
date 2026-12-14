@@ -5,6 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AsciiSweep } from "./ascii/ascii-sweep";
 import { buildBaseSnapshotAgain } from "../app/(dashboard)/health/base-snapshot-actions";
+import { DropParam } from "./kit/drop-param";
 import { LocalTime } from "./local-time";
 
 const NEEDED = "Jobs and subscription sign-ins need it.";
@@ -56,11 +57,12 @@ export function BaseSnapshotCard({ overview, notice, ticking = true }: { overvie
         {notice ? (
           <span role="status" className="text-muted-foreground">
             {NOTICE[notice]}
+            <DropParam name="base" />
           </span>
         ) : null}
         {shown.again ? (
           <form action={buildBaseSnapshotAgain} className="ms-auto">
-            <Button type="submit" variant="outline" size="xs">
+            <Button type="submit" variant="outline" size="sm">
               Build again
             </Button>
           </form>
