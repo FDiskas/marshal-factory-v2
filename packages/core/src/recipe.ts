@@ -67,6 +67,27 @@ export type Recipe = z.infer<typeof recipeSchema>;
 
 export type RecipeParse = { ok: true; recipe: Recipe } | { ok: false; error: string };
 
+const EXAMPLES: Partial<Record<string, string>> = { checks: '{ "test": "bun test" }', setup: '["bun install"]' };
+
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** A schema issue in words an owner can act on, ending as a sentence: what is missing, unknown or of the wrong kind. */
+function issueText(issue: z.core.$ZodIssue | undefined): string {
+  if (!issue) return "The recipe is not valid.";
+  const at = issue.path.join(".");
+  const field = at ? `\`${at}\`` : "The recipe";
+  if (issue.code === "unrecognized_keys") {
+    const keys = issue.keys.map((key) => `\`${key}\``).join(", ");
+    return issue.keys.length === 1 ? `${keys} is not a recipe field; remove it.` : `${keys} are not recipe fields; remove them.`;
+  }
+  if (issue.code === "invalid_type" && /received undefined/.test(issue.message)) {
+    const example = EXAMPLES[at];
+    return example ? `${field} is missing; add one such as ${example}.` : `${field} is missing.`;
+  }
+  if (issue.code === "invalid_type") return `${field} should be ${/^[aeiou]/.test(issue.expected) ? "an" : "a"} ${issue.expected}.`;
+  return `${at || "recipe"}: ${sentence(issue.message)}`;
+}
+
 /** The recipe in a setup.json's text, or why it is not one. */
 export function parseRecipe(text: string): RecipeParse {
   let json: unknown;
@@ -80,8 +101,7 @@ export function parseRecipe(text: string): RecipeParse {
   }
   const parsed = recipeSchema.safeParse(json);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return { ok: false, error: `${RECIPE_PATH}: ${issue?.path.join(".") || "recipe"}: ${issue?.message ?? "invalid"}` };
+    return { ok: false, error: `${RECIPE_PATH}: ${issueText(parsed.error.issues[0])}` };
   }
   return { ok: true, recipe: parsed.data };
 }
