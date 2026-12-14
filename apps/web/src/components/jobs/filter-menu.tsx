@@ -74,16 +74,16 @@ export function AppliedFilters({ read, layout }: { read: URLSearchParams; layout
   return (
     <div aria-label="Applied filters" role="group" className="flex min-h-10 flex-wrap items-center gap-1.5 border-b px-4 py-1.5 md:px-5">
       {pills.map((pill) => (
-        <span key={pill.key} data-filter={pill.key} className="inline-flex h-6 max-w-full items-center gap-1 rounded-full border bg-card ps-2.5 pe-0.5 text-xs">
+        <span key={pill.key} data-filter={pill.key} className="inline-flex h-7 max-w-full items-center gap-1 rounded-full border bg-card ps-2.5 pe-0.5 text-xs">
           <span className="text-muted-foreground">{pill.label}</span>
           <span className="min-w-0 truncate font-medium">{pill.value}</span>
-          <JobsLink href={pill.href} aria-label={`Remove the ${pill.label.toLowerCase()} filter`} className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <JobsLink href={pill.href} aria-label={`Remove the ${pill.label.toLowerCase()} filter`} className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             <XIcon className="size-3" />
           </JobsLink>
         </span>
       ))}
       {pills.length > 1 ? (
-        <Button variant="ghost" size="xs" className="text-muted-foreground" render={<JobsLink href={jobsHref(kept, { layout })} />}>
+        <Button variant="ghost" size="sm" className="text-muted-foreground" render={<JobsLink href={jobsHref(kept, { layout })} />}>
           Clear all
         </Button>
       ) : null}
