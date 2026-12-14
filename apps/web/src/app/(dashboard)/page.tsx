@@ -35,7 +35,7 @@ export default async function Home() {
         {enabled.length > 0 ? (
           <>
             <NewJobForm submissionId={randomUUID()} login={me.login} repos={enabled} connected={connected} preset={workspaceHarness(settings)} configure={mayChangeSettings} notice={notice} />
-            <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground/72">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>
+            <RenderCredit className="mt-8 self-center text-center text-[11px] text-muted-foreground">Agents run in Render sandboxes, orchestrated by Render Workflows.</RenderCredit>
           </>
         ) : (
           <>
