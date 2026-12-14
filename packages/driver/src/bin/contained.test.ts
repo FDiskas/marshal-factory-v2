@@ -211,6 +211,28 @@ describe("the agent contained by Linux rlimits as its own user, with the driver 
     expect(inContainer(`ls -A ${CREDS_ROOT}/grok`)).toBe("");
   }, 60_000);
 
+  test("a turn's stored key is gone from its root-only input.json before the agent starts, so a later turn's agent can read neither", async () => {
+    const key = `sk-ant-api03-${"k".repeat(40)}`;
+    const first = await runHostile("idle", ["FACTORY_CANCEL_GRACE_MS=200"], [], { auth: { kind: "api_key", value: key } });
+    const end = Date.now() + 10_000;
+    while (inContainer(`test -s ${first.paths.agentPid} && echo y || true`).trim() !== "y") {
+      if (Date.now() > end) throw new Error("no agent.pid");
+      await sleep(100);
+    }
+    expect(inContainer(`stat -c '%U %a' ${first.paths.input}`).trim()).toBe("root 600");
+    expect(inContainer(`cat ${first.paths.input}`)).not.toContain(key);
+    inContainer(`cat > ${first.paths.control}/0001.json`, JSON.stringify({ type: "stop", control_id: "c1", reason: "job_stopped" }));
+    await finished(first.events, 30_000);
+
+    const own = turnPaths(ROOT, TurnId.parse(`turn_contained_${n}`)).input;
+    const second = await runHostile("peek", [], [], {}, [first.paths.input, own]);
+    expect(second.paths.input).toBe(own);
+    const all = await finished(second.events, 30_000);
+    const seen = all.flatMap((e) => (e.type === "agent.message" ? [e.payload.text] : [])).join("");
+    expect(seen).toBe(`${first.paths.input}: EACCES\n${own}: EACCES`);
+    expect(() => asRunner(`cat ${second.paths.input}`)).toThrow("Permission denied");
+  }, 90_000);
+
   test("a fork bomb ends the turn, and none of its processes outlive it", async () => {
     const { events } = await runHostile("fork_bomb");
     const all = await finished(events, 60_000);

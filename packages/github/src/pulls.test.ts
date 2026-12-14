@@ -1,6 +1,7 @@
 import { RepoFullName, ScreenshotName, TurnId } from "@factory/core";
 import { FakeGitHub, pngWithIdat, HUMAN, type Throttle, WEB_FLOW } from "@factory/testing";
 import { beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { gitHubApp } from "./app";
 import { type ChangeSet, changeSetDigest } from "./changes";
 import type { RetryPolicy } from "./http";
@@ -414,6 +415,22 @@ test("a change set carrying a secret's value in a path, a file or the PR text is
   });
   expect(github.calls).toEqual([]);
   expect(await guarded.openOrUpdate(target, firstChange(), heads())).toMatchObject({ kind: "pr" });
+});
+
+test("a secret known only by its fingerprint is found in a path, a file and the PR text, and its prefix alone is not", async () => {
+  const secret = "sk-ant-oat01-a-token-the-sandbox-no-longer-holds-é";
+  const fingerprint = { prefix: secret.slice(0, 6), bytes: Buffer.byteLength(secret), sha256: createHash("sha256").update(secret).digest("hex") };
+  const guarded = pullRequests(gitHubApp({ appId: github.appId, privateKey: github.privateKey }, { fetch: github.fetch }), github.fetch, { retry, secrets: [{ name: "the Claude credential", fingerprint }] });
+  const leak = changes([
+    { path: "README.md", mode: "100644", contentBase64: b64(`sk-ant-oat01-a-decoy\nkey=${secret}\n`) },
+    { path: `notes/sk-ant-${secret}.txt`, mode: "100644", contentBase64: b64("x") },
+  ]);
+  const outcome = await guarded.openOrUpdate(target, leak, heads());
+  expect(outcome).toEqual({ kind: "refused", reason: "secret_in_changes", detail: "the Claude credential appears in README.md, notes/sk-ant-<the Claude credential>.txt" });
+  expect(await guarded.openOrUpdate({ ...target, body: `see ${secret}` }, firstChange(), heads())).toMatchObject({ kind: "refused", reason: "secret_in_changes" });
+  expect(github.calls).toEqual([]);
+  const decoys = changes([{ path: "README.md", mode: "100644", contentBase64: b64(`${secret.slice(0, -1)}x sk-ant-oat01`) }]);
+  expect(await guarded.openOrUpdate(target, decoys, heads())).toMatchObject({ kind: "pr" });
 });
 
 test("the fake GitHub, like GitHub, rejects a branch write that changes a workflow when the token lacks the Workflows permission", async () => {

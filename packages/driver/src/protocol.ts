@@ -1,5 +1,6 @@
 import { API_KEY_LIMITS, HARNESS_IDS, type HarnessId, LLM_TOKEN_PATTERN, type LoginProviderId, SETUP_TOKEN_PATTERN, TurnId } from "@factory/core";
 import { ID_MAX, MODEL_MAX, PrRequest, StageReport, TEXT_MAX } from "@factory/events";
+import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { z } from "zod";
 
@@ -40,6 +41,9 @@ export interface TurnPaths {
 }
 
 export const turnsDir = (root: string) => `${root}/turns`;
+
+/** Root-only, so a credential is never readable on its way into a turn dir. */
+export const stagingDir = (root: string) => `${root}/staging`;
 
 export function turnPaths(root: string, turn: TurnId): TurnPaths {
   const dir = `${turnsDir(root)}/${turn}`;
@@ -89,27 +93,77 @@ export const AUTH_KINDS: { readonly [H in HarnessId]: readonly TurnAuth["kind"][
   grok: ["api_key", "file"],
 };
 
-export const TurnInput = z
-  .strictObject({
-    protocol: z.literal(DRIVER_PROTOCOL),
-    turn_id: TurnId,
-    input_id: z.string().min(1).max(ID_MAX),
-    prompt: z.string().min(1).max(TEXT_MAX),
-    resume: z.strictObject({ session_id: z.string().min(1).max(ID_MAX) }).nullable(),
-    cwd: z.string().regex(/^\/workspace\/[\w.-]+$/, "expected /workspace/<name>"),
-    model: z.string().min(1).max(MODEL_MAX).nullable(),
-    harness: z.enum(HARNESS_IDS),
-    auth: TurnAuth,
-  })
-  .refine((input) => AUTH_KINDS[input.harness].includes(input.auth.kind), { message: "the harness does not take this kind of credential", path: ["auth", "kind"] });
+const TurnInputFields = z.strictObject({
+  protocol: z.literal(DRIVER_PROTOCOL),
+  turn_id: TurnId,
+  input_id: z.string().min(1).max(ID_MAX),
+  prompt: z.string().min(1).max(TEXT_MAX),
+  resume: z.strictObject({ session_id: z.string().min(1).max(ID_MAX) }).nullable(),
+  cwd: z.string().regex(/^\/workspace\/[\w.-]+$/, "expected /workspace/<name>"),
+  model: z.string().min(1).max(MODEL_MAX).nullable(),
+  harness: z.enum(HARNESS_IDS),
+});
+
+export const TurnInput = TurnInputFields.extend({ auth: TurnAuth }).refine((input) => AUTH_KINDS[input.harness].includes(input.auth.kind), {
+  message: "the harness does not take this kind of credential",
+  path: ["auth", "kind"],
+});
 export type TurnInput = z.infer<typeof TurnInput>;
+
+const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
+
+const FINGERPRINT_PREFIX = 6;
+
+export const SecretFingerprint = z.strictObject({ prefix: z.string().min(1).max(FINGERPRINT_PREFIX), bytes: z.int().positive(), sha256: Sha256 });
+
+export type SecretFingerprint = z.infer<typeof SecretFingerprint>;
+
+export const fingerprintOf = (value: string): SecretFingerprint => ({ prefix: value.slice(0, FINGERPRINT_PREFIX), bytes: Buffer.byteLength(value), sha256: createHash("sha256").update(value).digest("hex") });
+
+/**
+ * What `input.json` keeps once the driver has taken the credential: no secret, only fingerprints that `openPr` still
+ * scans a change set for, and the hash the write-back of a login file compares against.
+ */
+export const SpentAuth = z.strictObject({
+  kind: z.literal("spent"),
+  was: z.enum(["proxy", "api_key", "file", "oauth_token"]),
+  secrets: z.array(SecretFingerprint).max(256),
+  login_sha256: Sha256.nullable(),
+});
+export type SpentAuth = z.infer<typeof SpentAuth>;
+
+/** `input.json` as it is on disk: the credential until the driver takes it, then its spent form. */
+export const StoredTurnInput = TurnInputFields.extend({ auth: z.union([TurnAuth, SpentAuth]) });
+export type StoredTurnInput = z.infer<typeof StoredTurnInput>;
+
+export const loginSha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+export const spentAuth = (auth: TurnAuth): SpentAuth => ({
+  kind: "spent",
+  was: auth.kind,
+  secrets: authSecretValues(auth).slice(0, 256).map(fingerprintOf),
+  login_sha256: auth.kind === "file" ? loginSha256(auth.text) : null,
+});
+
+/** What `openPr` scans a change set for: the credential while the sandbox still holds it, then its fingerprints. */
+export type HandedSecret = string | SecretFingerprint;
+
+export const handedSecretsOf = (input: StoredTurnInput): HandedSecret[] => (input.auth.kind === "spent" ? input.auth.secrets : authSecretValues(input.auth));
+
+/** The sha256 of the login file the turn was handed, whether or not the driver has taken it yet. */
+export function handedLoginSha256(auth: TurnAuth | SpentAuth): string | null {
+  if (auth.kind === "file") return loginSha256(auth.text);
+  return auth.kind === "spent" ? auth.login_sha256 : null;
+}
 
 const LOGIN_SECRET_MIN = 20;
 
-export const secretValuesOf = (input: TurnInput): string[] => authSecretValues(input.auth);
+export const secretValuesOf = (input: TurnInput | StoredTurnInput): string[] => authSecretValues(input.auth);
 
-export function authSecretValues(auth: TurnAuth): string[] {
+export function authSecretValues(auth: TurnAuth | SpentAuth): string[] {
   switch (auth.kind) {
+    case "spent":
+      return [];
     case "proxy":
       return [auth.token];
     case "api_key":

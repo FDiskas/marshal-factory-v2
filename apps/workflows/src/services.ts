@@ -15,7 +15,7 @@ import {
   unsealRepoSecrets,
   writeBackLogin,
 } from "@factory/db";
-import { authSecretValues, driverHost, type DriverHostOptions } from "@factory/driver/host";
+import { authSecretValues, driverHost, type DriverHostOptions, fingerprintOf, type HandedSecret } from "@factory/driver/host";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AppCredentials, cloneAccess, gitHubApp, GitHubError, gitHubFetch, prReader, type PrReader, pullRequests, RATE_LIMIT_RETRY, type RetryPolicy, type Secret } from "@factory/github";
 import { linearEndpoint } from "@factory/sources/link";
@@ -50,15 +50,22 @@ export const jobEgress = (llmBaseUrl: string): NetworkPolicy => ({ type: "allow-
 
 export const llmBaseUrl = (publicUrl: string) => new URL("/api/llm", publicUrl).toString();
 
-export type ProviderSecrets = { provider: ProviderId; values: readonly string[] };
+export type ProviderSecrets = { provider: ProviderId; values: readonly HandedSecret[] };
 
 export const prSecrets = (keys: SealingKeys, turn: TurnId, credential: ProviderSecrets | null = null): Secret[] => [
   { name: "ANTHROPIC_AUTH_TOKEN", value: llmTurnToken(keys, turn) },
   { name: "a turn's model token", pattern: LLM_TOKEN_PATTERN },
-  ...(credential ? [...new Set(credential.values)].map((value) => ({ name: `the ${HARNESSES[credential.provider].label} credential`, value })) : []),
+  ...(credential ? credentialSecrets(`the ${HARNESSES[credential.provider].label} credential`, credential.values) : []),
 ];
 
-export async function jobPrSecrets(db: Db, keys: SealingKeys, turn: TurnId, handed: readonly string[]): Promise<Secret[]> {
+function credentialSecrets(name: string, values: readonly HandedSecret[]): Secret[] {
+  const held = new Set(values.flatMap((value) => (typeof value === "string" ? [value] : [])));
+  const heldHashes = new Set([...held].map((value) => fingerprintOf(value).sha256));
+  const spent = new Map(values.flatMap((value) => (typeof value === "string" || heldHashes.has(value.sha256) ? [] : [[value.sha256, value] as const])));
+  return [...[...held].map((value) => ({ name, value })), ...[...spent.values()].map((fingerprint) => ({ name, fingerprint }))];
+}
+
+export async function jobPrSecrets(db: Db, keys: SealingKeys, turn: TurnId, handed: readonly HandedSecret[]): Promise<Secret[]> {
   const harness = await harnessOfTurn(db, turn);
   const opened = await unsealConnection(db, keys, harness);
   return prSecrets(keys, turn, { provider: harness, values: [...handed, ...(opened ? authSecretValues(authOf(opened.secret)) : [])] });

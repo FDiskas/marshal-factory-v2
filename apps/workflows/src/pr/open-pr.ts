@@ -1,6 +1,6 @@
 import { AttemptNumber, JobId, purposeOf, RECIPE_PATH, recipeChangeProblem, type RecipeChangeScope, type TaskAttempt, type TaskStarter, TurnId } from "@factory/core";
 import { type Db, kickJob, loadPrHandoff, type PrHandoff, type PrResult, type PrSettled, recordPrHead, recordPrResult, Superseded } from "@factory/db";
-import { driverHost, type DriverHostOptions, secretValuesOf } from "@factory/driver/host";
+import { driverHost, type DriverHostOptions, type HandedSecret, handedSecretsOf } from "@factory/driver/host";
 import { GitHubError, type PrOutcome, type PrReader, type PullRequests, type ScreenshotsInput } from "@factory/github";
 import type { SandboxClient } from "@factory/sandbox";
 import { z } from "zod";
@@ -22,7 +22,7 @@ export interface PrDeps {
   tasks: TaskStarter;
   sandboxes: SandboxClient;
   driver: DriverHostOptions;
-  pullRequests: (turn: TurnId, handed: readonly string[]) => Promise<PullRequests | null>;
+  pullRequests: (turn: TurnId, handed: readonly HandedSecret[]) => Promise<PullRequests | null>;
   prReader: () => Promise<PrReader | null>;
   crash: (point: PrCrashPoint) => void | Promise<void>;
   log: (msg: string, fields?: Record<string, unknown>) => void;
@@ -97,7 +97,7 @@ async function attemptPr(deps: PrDeps, handoff: PrHandoff, lastAttempt: boolean)
   await deps.crash("after-screenshots");
 
   const inputs = await Promise.all(handoff.attemptTurns.map((turn) => host.input(turn)));
-  const pulls = await deps.pullRequests(handoff.turn, inputs.flatMap((input) => (input ? secretValuesOf(input) : [])));
+  const pulls = await deps.pullRequests(handoff.turn, inputs.flatMap((input) => (input ? handedSecretsOf(input) : [])));
   if (!pulls) return { kind: "failed", reason: "no_github_app", detail: "create the App from GitHub App setup" };
   let outcome: PrOutcome;
   try {
