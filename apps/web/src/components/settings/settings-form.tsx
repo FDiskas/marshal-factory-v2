@@ -1,8 +1,9 @@
 "use client";
 
-import { COMPUTE_RATE_LIMIT, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
+import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useRef, useState } from "react";
+import { STAGE_META } from "@/components/board/stage-meta";
 import { SettingsRow, SettingsRows, SettingsSection, settingsHelpId } from "@/components/kit/settings";
 import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, reachable, useHydrated } from "@/components/kit/use-form-action";
@@ -137,7 +138,7 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
       </SettingsSection>
       <SettingsSection title="Capacity and cost">
         <SettingsRows>
-          <SettingsRow label="Max running jobs" htmlFor="maxRunning" help="Jobs past this many wait at queued until a running one ends. Lowering it stops no running job.">
+          <SettingsRow label="Max running jobs" htmlFor="maxRunning" help={`Jobs past this many wait in ${STAGE_META.queued.label} until a running one ends. Lowering it stops no running job.`}>
             <Input id="maxRunning" {...invalid("maxRunning", settingsHelpId("maxRunning"))} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} required value={shown.maxRunning} onChange={(event) => edit({ maxRunning: event.target.value })} className="w-28 tabular-nums" />
           </SettingsRow>
           <SettingsRow
@@ -145,7 +146,25 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
             htmlFor="computeUsdPerHour"
             help="What one sandbox costs per hour awake. Every compute estimate uses it, past jobs included. The default is Render's list price for a 1 CPU / 2 GB sandbox."
           >
-            <Input id="computeUsdPerHour" {...invalid("computeUsdPerHour", settingsHelpId("computeUsdPerHour"))} name="computeUsdPerHour" type="number" inputMode="decimal" min={0} max={COMPUTE_RATE_LIMIT} step={0.001} required value={shown.computeUsdPerHour} onChange={(event) => edit({ computeUsdPerHour: event.target.value })} className="w-28 tabular-nums" />
+            {/* Text, not a number input: a number input shows the browser's decimal comma, while every price here reads with a point. */}
+            <div className="flex items-center gap-1.5">
+              <span aria-hidden className="text-muted-foreground text-sm">
+                $
+              </span>
+              <Input
+                id="computeUsdPerHour"
+                {...invalid("computeUsdPerHour", settingsHelpId("computeUsdPerHour"))}
+                name="computeUsdPerHour"
+                type="text"
+                inputMode="decimal"
+                autoComplete="off"
+                spellCheck={false}
+                required
+                value={shown.computeUsdPerHour}
+                onChange={(event) => edit({ computeUsdPerHour: event.target.value })}
+                className="w-28 font-mono tabular-nums"
+              />
+            </div>
           </SettingsRow>
         </SettingsRows>
       </SettingsSection>
@@ -164,7 +183,7 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
             Discard
           </Button>
         ) : null}
-        <Button type="submit" className="press min-w-16" disabled={pending || !hydrated}>
+        <Button type="submit" variant={dirty ? "default" : "outline"} className="press min-w-16" disabled={pending || !hydrated}>
           {pending ? <Spinner /> : null}
           Save
         </Button>
