@@ -259,7 +259,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
     {
       id: "reconcile",
       title: "Reconcile",
-      description: "A Render Workflows task, started each minute by a Render Cron Job. It kicks due jobs, builds snapshots and sweeps sandboxes.",
+      description: "A Render Workflows task that a Render Cron Job starts when something is due, at least every 10 minutes. It kicks due jobs, builds snapshots and sweeps sandboxes.",
       ...health.reconcile,
       reading: tickSummary(r.tick?.steps ?? null),
       updated: whenOr(r.tick?.at, now),

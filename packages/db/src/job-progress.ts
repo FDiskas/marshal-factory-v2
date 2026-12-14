@@ -84,6 +84,7 @@ import {
 } from "@factory/events";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { openAttempt } from "./attempts";
+import { lastDeliveryAt } from "./deliveries";
 import { sandboxNameOf } from "./jobs";
 import { type PrState, prStateOf } from "./pr";
 import type { Db, Queryable } from "./pool";
@@ -373,6 +374,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
         driver,
         commands: commandsOf(commandFacts),
         checks: { planned: recipe !== null && planChecks({ recipe, packageJson: null, files: [] }).checks.length > 0, started: checkRuns, finished: checked },
+        webhooks: { lastDeliveryAt: await lastDeliveryAt(tx, "github") },
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },

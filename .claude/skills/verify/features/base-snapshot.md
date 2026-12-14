@@ -25,5 +25,5 @@ Preconditions:
 
 ## Gotchas
 
-- The dashboard cannot hash `base.sh`, so the row describes the newest row's provision. After a deploy that changes `base.sh`, it shows the old provision until reconcile starts the new build, within a minute.
+- The dashboard cannot hash `base.sh`, so the row describes the newest row's provision. After a deploy that changes `base.sh`, it shows the old provision until reconcile starts the new build, within 5 minutes (the next minute the cron finds due).
 - Seeding rows breaks the README rule that a proof takes the owner's path. Report the card states as proven from seeded rows, and the reconcile start as not verified locally.

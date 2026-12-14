@@ -1,6 +1,6 @@
 import {
   baseBuildKey,
-  POLL_EVERY_MINUTES,
+  periodicSteps,
   pollSourcesKey,
   retentionKey,
   slackSyncKey,
@@ -27,8 +27,12 @@ import { deleteWarmSnapshots, ensureWarmBuild, type WarmStart } from "../warm/bu
 export const ReconcileInput = z.strictObject({ at: z.iso.datetime({ offset: true }) });
 export type ReconcileInput = z.infer<typeof ReconcileInput>;
 
-/** 38 kicks, 5 recipe reads, 2 warm builds, the base snapshot build, the Slack sync, and the sources poll or the hourly retention start (never in the same minute) start at most 48 of Hobby's 50 root runs a minute, which leaves 2 for web kicks and hints. */
-export const RECONCILE = { kicksPerTick: 38, recipeReadsPerTick: 5, warmBuildsPerTick: 2, warmDeletesPerTick: 10, factRepairsPerTick: 100, sweepEveryMinutes: 10, pruneEveryMinutes: 60, retentionMinute: 2 } as const;
+/**
+ * 38 kicks, 5 recipe reads, 2 warm builds, the base snapshot build, the Slack sync, and the sources poll or the hourly
+ * retention start (never in the same minute) start at most 48 of Hobby's 50 root runs a minute, which leaves 2 for web
+ * kicks and hints. Which minutes run the periodic steps is `RECONCILE_CADENCE` in core, which the cron also reads.
+ */
+export const RECONCILE = { kicksPerTick: 38, recipeReadsPerTick: 5, warmBuildsPerTick: 2, warmDeletesPerTick: 10, factRepairsPerTick: 100 } as const;
 
 const LIVE_SANDBOX = SANDBOX_STATUSES.filter((status) => status !== "terminated");
 
@@ -65,8 +69,6 @@ async function isolated<T>(run: () => Promise<T>): Promise<Step<T>> {
     return stepFailure(error);
   }
 }
-
-const every = (at: Date, minutes: number, offset = 0) => Math.floor(at.getTime() / 60_000) % minutes === offset;
 
 async function kickDueJobs(deps: ReconcileDeps) {
   const now = deps.clock();
@@ -167,15 +169,16 @@ async function countFactoryGroup(deps: ReconcileDeps, live: readonly SandboxInfo
 
 export async function reconcile(deps: ReconcileDeps, input: ReconcileInput): Promise<ReconcileTick> {
   const at = new Date(input.at);
+  const due = periodicSteps(at);
   const tick: ReconcileTick = {
     kicks: await isolated(() => kickDueJobs(deps)),
     builds: await isolated(() => settleBaseBuilds(deps, at)),
     recipes: await isolated(() => readUnreadRecipes(deps)),
     warm: await isolated(() => settleWarmSnapshots(deps, at)),
-    sweep: every(at, RECONCILE.sweepEveryMinutes) ? await isolated(() => sweepAndCount(deps, at)) : "not_this_minute",
-    prune: every(at, RECONCILE.pruneEveryMinutes) ? await isolated(async () => ({ deleted: await pruneTaskAttempts(deps.db) })) : "not_this_minute",
-    poll: every(at, POLL_EVERY_MINUTES) ? await isolated(() => deps.tasks.start("pollSources", [{ at: input.at }], pollSourcesKey(at))) : "not_this_minute",
-    retention: every(at, 60, RECONCILE.retentionMinute) ? await isolated(() => deps.tasks.start("retention", [{ at: input.at }], retentionKey(at))) : "not_this_minute",
+    sweep: due.sweep ? await isolated(() => sweepAndCount(deps, at)) : "not_this_minute",
+    prune: due.prune ? await isolated(async () => ({ deleted: await pruneTaskAttempts(deps.db) })) : "not_this_minute",
+    poll: due.poll ? await isolated(() => deps.tasks.start("pollSources", [{ at: input.at }], pollSourcesKey(at))) : "not_this_minute",
+    retention: due.retention ? await isolated(() => deps.tasks.start("retention", [{ at: input.at }], retentionKey(at))) : "not_this_minute",
     slack: await isolated(() => syncSlack(deps, at)),
     facts: await isolated(() => repairBoardFacts(deps.db, RECONCILE.factRepairsPerTick)),
   };

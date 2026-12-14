@@ -31,6 +31,7 @@ export type Over = {
   driver?: JobProgress["driver"];
   commands?: JobProgress["commands"];
   checks?: Partial<JobProgress["checks"]>;
+  webhooks?: JobProgress["webhooks"];
 };
 
 export function progress(over: Over = {}): JobProgress {
@@ -54,6 +55,7 @@ export function progress(over: Over = {}): JobProgress {
     driver: over.driver ?? null,
     commands: over.commands ?? NO_COMMANDS,
     checks: { planned: false, started: new Map(), finished: new Set(), ...over.checks },
+    webhooks: over.webhooks ?? { lastDeliveryAt: stageAt },
   };
 }
 
