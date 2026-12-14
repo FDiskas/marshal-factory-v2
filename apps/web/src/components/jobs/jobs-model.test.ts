@@ -172,6 +172,17 @@ describe("the list's totals and live jobs", () => {
     expect(newJobsOf([filedLater()], [], everything)).toHaveLength(1);
   });
 
+  test("a card with no claim transaction counts as seen, and never joins or breaks the list", () => {
+    expect(newJobsOf([card({ claimTx: null }), filedLater()], [], everything)).toHaveLength(1);
+  });
+
+  test("jobs filed since join newest claim first, whatever order the board feed sent them in", () => {
+    const first = filedLater({ claimTx: "105", title: "first", stageAt: new Date(AT.getTime() + 3_000) });
+    const second = filedLater({ claimTx: "130", title: "second", stageAt: new Date(AT.getTime() + 1_000) });
+    const third = filedLater({ claimTx: "1000", title: "third", stageAt: new Date(AT.getTime() + 2_000) });
+    expect(newJobsOf([first, third, second], [], everything).map((job) => job.title), "bigint order, not text or stage time").toEqual(["third", "second", "first"]);
+  });
+
   test("a job filed since joins only a list whose filters it matches", () => {
     expect(newJobsOf([filedLater()], [], { ...everything, repo: "acme/api" })).toEqual([]);
     expect(newJobsOf([filedLater()], [], { ...everything, source: "github" })).toEqual([]);

@@ -242,7 +242,7 @@ describeDb("the jobs list groups before it pages", () => {
     expect(listed).toContain(before.job);
     expect(listed).not.toContain(late.job);
     const board = await listBoard(pg.db);
-    const unseen = board.filter((row) => !snapshotSaw(view.snapshot, row.claimTx)).map((row) => row.id);
+    const unseen = board.filter((row) => row.claimTx !== null && !snapshotSaw(view.snapshot, row.claimTx)).map((row) => row.id);
     expect(unseen.sort(), "the live list adds exactly the claims the read missed").toEqual([late.job, after.job].sort());
     const counted = Object.values(view.counts).reduce((n, c) => n + c, 0);
     const total = Number((await pg.db.execute<{ n: number }>(sql`select count(*)::int as n from jobs`)).rows[0]?.n);

@@ -14,7 +14,7 @@ interface Raw extends Record<string, unknown> {
   repo: string;
   stage: Stage;
   stage_at: Date | string;
-  claim_tx: string;
+  claim_tx: string | null;
   stage_event_id: string | null;
   attempt: number;
   harness: HarnessId;

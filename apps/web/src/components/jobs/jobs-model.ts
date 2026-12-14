@@ -102,17 +102,25 @@ const modelMatches = (model: string | null, filter: ModelFilter | null) => filte
 const listedOf = (card: BoardCard): ListedJob => ({ id: card.id, key: card.key, title: card.title, repo: card.repo, harness: card.harness, model: card.model ?? null, stage: card.stage, archivedAt: null, claimedAt: card.stageAt, lastActivityAt: card.stageAt, spend: card.spend });
 
 /**
+ * Jobs filed since the read, newest first, as the list orders every group: the later claim transaction is the later
+ * claim. The job id breaks a tie, as `listJobGroups` does.
+ */
+const newestClaimFirst = (a: { card: BoardCard; claimTx: bigint }, b: { card: BoardCard; claimTx: bigint }) => (a.claimTx === b.claimTx ? b.card.id.localeCompare(a.card.id) : a.claimTx > b.claimTx ? -1 : 1);
+
+/**
  * The live cards the list should add: jobs whose claim the page's read did not see, that match its filters. The read
  * took rows and counts from that one snapshot, so each such job is missing from both, and is added and counted once.
- * An older job that only now shows on the board was seen by the read, so it is not new, whatever page it sits on.
+ * An older job that only now shows on the board was seen by the read, so it is not new, whatever page it sits on. A card
+ * with no claim transaction is treated as seen, so it never joins.
  */
 export function newJobsOf(cards: readonly BoardCard[], read: readonly ListedJob[], scope: ListScope): ListedJob[] {
   if (!scope.takesNew || scope.snapshot === "") return [];
   const onPage = new Set(read.map((job) => job.id));
   return cards
-    .filter((card) => !onPage.has(card.id) && !snapshotSaw(scope.snapshot, card.claimTx))
-    .filter((card) => (scope.repo === null || card.repo === scope.repo) && (scope.harness === null || card.harness === scope.harness) && modelMatches(card.model ?? null, scope.model) && (scope.source === null || sourceOf(card.id) === scope.source))
-    .map(listedOf);
+    .flatMap((card) => (card.claimTx !== null && !onPage.has(card.id) && !snapshotSaw(scope.snapshot, card.claimTx) ? [{ card, claimTx: BigInt(card.claimTx) }] : []))
+    .filter(({ card }) => (scope.repo === null || card.repo === scope.repo) && (scope.harness === null || card.harness === scope.harness) && modelMatches(card.model ?? null, scope.model) && (scope.source === null || sourceOf(card.id) === scope.source))
+    .sort(newestClaimFirst)
+    .map(({ card }) => listedOf(card));
 }
 
 /**

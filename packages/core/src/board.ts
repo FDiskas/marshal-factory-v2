@@ -49,8 +49,8 @@ export interface BoardRow {
   repo: RepoFullName;
   stage: Stage;
   stageAt: Date;
-  /** The transaction that wrote the job's job.claimed event, as a decimal xid8: a list read tells by it whether it saw the job. */
-  claimTx: string;
+  /** The transaction that wrote the job's job.claimed event, as a decimal xid8: a list read tells by it whether it saw the job. Null when the stream holds no such event. */
+  claimTx: string | null;
   stageCause: StoredCause | null;
   stageEventId: string | null;
   attempt: number;
