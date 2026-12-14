@@ -10,7 +10,7 @@ import { listActivity } from "./activity";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
 import { events, settings } from "./schema";
-import { changeSettings, loadSettings } from "./settings";
+import { changeSettings, loadSettings, settingsRevision } from "./settings";
 import { SETTINGS_STREAM } from "./streams";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
@@ -71,6 +71,23 @@ describeDb("workspace settings on Postgres", () => {
     expect(await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, maxRunning: 5 }, by: OWNER, requestId })).toBe("repeated");
     expect((await loadSettings(pg.db)).maxRunning).toBe(4);
     expect((await facts()).map((f) => f.version)).toEqual([1, 2]);
+  });
+
+  test("a save from a page loaded before another save is refused as stale and writes nothing", async () => {
+    const loaded = await settingsRevision(pg.db);
+    expect(await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, maxRunning: 7 }, by: OWNER, requestId: randomUUID(), basedOn: loaded })).toBe("changed");
+    expect(await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, computeUsdPerHour: 0.2 }, by: OWNER, requestId: randomUUID(), basedOn: loaded })).toBe("stale");
+    expect(await loadSettings(pg.db)).toEqual({ ...DEFAULT_SETTINGS, maxRunning: 7 });
+    expect((await facts()).map((f) => f.version)).toEqual([1]);
+    const fresh = await settingsRevision(pg.db);
+    expect(fresh).toBe(1);
+    expect(await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, maxRunning: 7, computeUsdPerHour: 0.2 }, by: OWNER, requestId: randomUUID(), basedOn: fresh })).toBe("changed");
+  });
+
+  test("a repeated request reports repeated even after the revision moved on", async () => {
+    const requestId = randomUUID();
+    expect(await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, maxRunning: 5 }, by: OWNER, requestId, basedOn: 0 })).toBe("changed");
+    expect(await changeSettings(pg.db, { next: { ...DEFAULT_SETTINGS, maxRunning: 5 }, by: OWNER, requestId, basedOn: 0 })).toBe("repeated");
   });
 
   test("a save that changes nothing writes nothing", async () => {

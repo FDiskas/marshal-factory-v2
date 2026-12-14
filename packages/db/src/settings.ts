@@ -14,14 +14,18 @@ export async function loadSettings(db: Queryable): Promise<WorkspaceSettings> {
   return row ? WorkspaceSettings.parse(row) : DEFAULT_SETTINGS;
 }
 
+/** The settings stream's version: a form sends back the one it loaded, so a save from a stale page is refused instead of undoing a newer one. */
+export const settingsRevision = (db: Queryable): Promise<number> => streamHead(db, SETTINGS_STREAM);
+
 /** Writes the row only when there is none, so a later deploy never undoes the owner's changes. */
 export async function seedSettings(db: Queryable, initial: WorkspaceSettings): Promise<boolean> {
   const inserted = await db.insert(settings).values(initial).onConflictDoNothing().returning({ id: settings.id });
   return inserted.length > 0;
 }
 
-export type SettingsChange = { next: WorkspaceSettings; by: ActorId; requestId: string };
-export type SettingsResult = "changed" | "unchanged" | "repeated";
+/** `basedOn` is the revision the form loaded. Without it the save applies over whatever is current. */
+export type SettingsChange = { next: WorkspaceSettings; by: ActorId; requestId: string; basedOn?: number };
+export type SettingsResult = "changed" | "unchanged" | "repeated" | "stale";
 
 const lockRow = async (tx: Tx): Promise<WorkspaceSettings> => {
   await tx.insert(settings).values(DEFAULT_SETTINGS).onConflictDoNothing();
@@ -38,8 +42,10 @@ export async function changeSettings(db: Db, input: SettingsChange): Promise<Set
       if ((await tx.select({ key: events.idempotencyKey }).from(events).where(eq(events.idempotencyKey, key))).length > 0) return "repeated";
       const changes = settingsChanges(current, next);
       if (Object.keys(changes).length === 0) return "unchanged";
+      const head = await streamHead(tx, SETTINGS_STREAM);
+      if (input.basedOn !== undefined && input.basedOn !== head) return "stale";
       const payload = { by: input.by, request_id: input.requestId, changes };
-      await insertEvents(tx, SETTINGS_STREAM, [{ type: settingsChanged, source: "web", payload, idempotencyKey: key }], { expectedVersion: await streamHead(tx, SETTINGS_STREAM) });
+      await insertEvents(tx, SETTINGS_STREAM, [{ type: settingsChanged, source: "web", payload, idempotencyKey: key }], { expectedVersion: head });
       await tx.update(settings).set({ ...next, updatedBy: input.by, updatedAt: new Date() });
       return "changed";
     }),
