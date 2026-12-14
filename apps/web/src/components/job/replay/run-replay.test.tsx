@@ -206,6 +206,8 @@ describe("the run replay", () => {
     const output = outputOf(render(view));
     expect(text(output)).toContain("Interrupting. The turn ends shortly.");
     expect(output).toMatch(/<button[^>]*disabled=""[^>]*>.*?Interrupting<\/button>/);
+    const received = foldFeed(view, [at({ type: "control.received", payload: { control_id: "ctl-int", control: "cancel" } } as never)]);
+    expect(text(header(received)), "the driver's receipt is no end to the interrupt").toContain("Interrupting");
   });
 
   test("a turn at Queued, before its first stage report, reads Starting in the pill, as the list row does", () => {

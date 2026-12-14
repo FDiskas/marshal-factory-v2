@@ -385,13 +385,14 @@ export const idleAfterInterrupt = (view: JobView, turn: TurnSummary | null = lat
 export const canInterrupt = (view: JobView): boolean => messageRoute(view) !== null && latestTurn(view)?.state === "running";
 
 /**
- * The interrupt the running turn is ending from: recorded and not yet received by any turn, or received by this turn
- * and delivered or applied. Null when no turn runs, so an earlier turn's interrupt never counts.
+ * The interrupt the running turn is ending from: recorded, delivered or applied, and not received by an earlier turn.
+ * Null when no turn runs, so an earlier turn's interrupt never counts.
  */
 export function interruptOf(view: JobView): ControlView | null {
   const turn = latestTurn(view);
   if (turn?.state !== "running" || stopOf(view) !== null) return null;
-  const ending = (c: ControlView) => c.kind === "interrupt" && (c.phase === "recorded" ? view.received[c.id] === undefined : (c.phase === "delivered" || c.phase === "applied") && view.received[c.id]?.turn === turn.id);
+  const ours = (id: string) => (view.received[id]?.turn ?? turn.id) === turn.id;
+  const ending = (c: ControlView) => c.kind === "interrupt" && (c.phase === "recorded" || c.phase === "delivered" || c.phase === "applied") && ours(c.id);
   return Object.values(view.controls).find(ending) ?? null;
 }
 
