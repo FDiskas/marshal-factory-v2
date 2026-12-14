@@ -34,9 +34,13 @@ const RECIPES = {
       { name: "OTHER_TOKEN", purpose: "a deploy key", required: false },
     ],
   },
+  // Leaves the token in the checkout, which the scan after setup must catch.
+  leaky: { setup: ['echo "$API_TOKEN" > .leaked-token'], checks: { test: "true" }, env: [{ name: "API_TOKEN", purpose: "the test API", required: true }] },
   broken: { setup: ['echo "npm ERR! the registry said no"; exit 1'], checks: { test: "echo never ran > .test-ran" } },
   dirty: { setup: ["echo ran >> .setup-ran"], checks: { test: "echo edited >> README.md" } },
 } satisfies Record<string, Recipe>;
+
+const LEAKED_SECRET = `leak-${randomUUID().slice(0, 12)}`;
 
 const run = (runId: string, last = false): TaskAttempt => ({ runId, last });
 
@@ -67,6 +71,8 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
     await seedRepo(pg.db, RepoFullName.parse("acme/checks-none"));
     await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-mixed"), name: "API_TOKEN", value: TOKEN_SECRET, by: actorOf("owner1"), requestId: randomUUID() });
     await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-mixed"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, true);
+    await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", value: LEAKED_SECRET, by: actorOf("owner1"), requestId: randomUUID() });
+    await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, true);
     for (const name of ["API_TOKEN", "OTHER_TOKEN"]) await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-env"), name, value: `${name}-${randomUUID()}`, by: actorOf("owner1"), requestId: randomUUID() });
   });
   afterAll(async () => {
@@ -212,6 +218,24 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
       const [one] = (await finished(given))[0]?.checks ?? [];
       expect(lines(one?.outputTail)).toEqual(["setup had: API_TOKEN", "check has: API_TOKEN"]);
       expect(one?.outputTail).not.toContain("OTHER_TOKEN");
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a retry after the owner took a secret back from checks still finds what an earlier setup that had it left behind",
+    async () => {
+      const ref = await pinned("leaky");
+      const dying = deps((point) => {
+        if (point === "after-setup-launch") throw new Crash(point);
+      });
+      await expect(runChecks(dying.deps, ref, run("trn-l1"))).rejects.toBeInstanceOf(Crash);
+      await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, false);
+      expect(await runChecks(deps().deps, ref, run("trn-l1"))).toMatchObject({ kind: "recorded", passed: 0, failed: 1 });
+      const [setup] = (await finished(ref))[0]?.checks ?? [];
+      expect(setup).toMatchObject({ name: "custom", passed: false, exitCode: null });
+      expect(setup?.outputTail).toContain("setup left API_TOKEN on disk");
+      expect(setup?.outputTail).not.toContain(LEAKED_SECRET);
     },
     TIMEOUT,
   );

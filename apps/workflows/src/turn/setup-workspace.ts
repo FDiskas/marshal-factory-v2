@@ -165,8 +165,9 @@ export interface SetupTarget {
 /**
  * The pinned recipe's setup, detached from this run: a retried task or a zombie run launches it again and waits for the
  * same exit code, and a crash between the exec and the fact converges on the code the first launch wrote. The secrets the
- * scope is given reach the setup commands through a root-only file the script sources and removes; then every value is
- * looked for wherever the agent could read it.
+ * scope is given reach the setup commands through a root-only file the script sources and removes; then every saved
+ * value of the repo is looked for wherever the agent could read it, since a retry may find a sandbox a launch given more
+ * secrets left behind.
  */
 export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandboxId: SandboxId, pinned: RecipeHash, scope: SetupScope = "turn"): Promise<SetupResult> {
   const recipe = await loadPinnedRecipe(deps.db, pinned);
@@ -202,7 +203,8 @@ export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandb
     if (answer !== "running") {
       const exitCode = Number(answer);
       if (!Number.isInteger(exitCode)) throw new Error(`setup's exit code file holds ${JSON.stringify(answer.slice(0, 100))}`);
-      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, secrets)) ?? { ok: true };
+      // Every saved value, not only this scope's: a retry reuses the sandbox an earlier launch may have given more.
+      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, saved)) ?? { ok: true };
       const log = await deps.sandboxes.execOrThrow(sandboxId, logTail(f));
       return { ok: false, exitCode, step: buildStepOf(exitCode), excerpt: setupExcerpt(log, recipe, values) };
     }
