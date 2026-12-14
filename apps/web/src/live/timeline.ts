@@ -683,6 +683,8 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       view.merge = { ...view.merge, watch: { ...watch, state: "retrying", retried: true } };
       return add({ key, at, kind: "notice", turn: null, level: "info", actor: event.payload.by, text: "pressed Retry revert." });
     }
+    case "sandbox.release_requested":
+      return add({ key, at, kind: "notice", turn: null, level: "warn", text: event.payload.reason === "stop_undelivered" ? "The stop never reached the agent, so the factory terminates the sandbox." : "A command could not be stopped, so the factory terminates the sandbox." });
     case "sandbox.released":
       if (event.payload.attempt === view.attempt) view.sandbox = { ...view.sandbox, released: true };
       return add({ key, at, kind: "notice", turn: null, level: "info", text: "The sandbox was released." });

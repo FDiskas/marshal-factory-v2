@@ -75,6 +75,7 @@ import {
   watchEnded,
   sandboxAttached,
   sandboxReleased,
+  sandboxReleaseRequested,
   sandboxReserved,
   TITLE_MAX,
   turnDispatched,
@@ -102,7 +103,7 @@ import { wakeJob } from "./wakes";
 
 const PR_VIEW = { none: "none", in_flight: "dispatched", failed: "failed", opened: "opened" } as const satisfies Record<PrState, TurnView["pr"]>;
 
-export type JobFact = { kind: "sandbox_released"; sandboxId: SandboxId } | { kind: "control_delivered"; control: ControlId; turn: TurnId } | Exclude<ReactorFact, { kind: "command_ended" | "checks_lost" }>;
+export type JobFact = { kind: "sandbox_released"; sandboxId: SandboxId } | { kind: "sandbox_release_requested"; sandboxId: SandboxId; reason: "stop_undelivered" | "command_unstopped" } | { kind: "control_delivered"; control: ControlId; turn: TurnId } | Exclude<ReactorFact, { kind: "command_ended" | "checks_lost" }>;
 
 export interface ProgressPolicy {
   keptSandboxMs?: number;
@@ -123,6 +124,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
       let jobVersion = 0;
       let stageCause: StoredCause | null = null;
       let released = false;
+      let releaseRequested = false;
       let retry: RetryRequest | null = null;
       const prRetries: PrRetry[] = [];
       const answers = new Map<QuestionId, Answer>();
@@ -154,6 +156,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
         jobVersion = fact.streamVersion;
         if (fact.type === jobStageChanged.type) stageCause = jobStageChanged.payload.parse(fact.payload).cause;
         else if (fact.type === sandboxReleased.type) released ||= sandboxReleased.payload.parse(fact.payload).attempt === attempt;
+        else if (fact.type === sandboxReleaseRequested.type) releaseRequested ||= sandboxReleaseRequested.payload.parse(fact.payload).attempt === attempt;
         else if (fact.type === prRetryRequested.type) {
           const { turn_id, request_id } = prRetryRequested.payload.parse(fact.payload);
           prRetries.push({ requestId: request_id, turn: turn_id, seq: fact.seq });
@@ -356,7 +359,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
       return {
         job: { id: job, key: row.key, repo: RepoFullName.parse(row.repo), task: row.task ?? row.title, branch: attemptBranch(row.key, attempt), stage: row.stage, stageAt: row.stageAt, stageCause, stageEventId: row.stageEventId, version: jobVersion },
         wake: { version: wake?.version ?? 0, hintedAt: wake?.hintedAt ?? null },
-        attempt: { n: attempt, version: attemptVersion, sandbox, released, retryRecord: opened, turns: views, ownedHeads },
+        attempt: { n: attempt, version: attemptVersion, sandbox, released, releaseRequested, retryRecord: opened, turns: views, ownedHeads },
         retry,
         live,
         question: row.stage === "waiting" ? questionOf(row.question) : null,
@@ -448,6 +451,8 @@ function jobFact(p: JobProgress, fact: Exclude<JobFact, { kind: "job_settled" | 
         payload: { from: p.attempt.n, request_id: fact.requestId, reason: fact.reason, detail: clip(fact.detail, TITLE_MAX) },
         idempotencyKey: `retry-refused:${job}#${p.attempt.n}:${fact.requestId}`,
       };
+    case "sandbox_release_requested":
+      return { type: sandboxReleaseRequested, source: "workflows", payload: { attempt: p.attempt.n, sandbox_id: fact.sandboxId, reason: fact.reason }, idempotencyKey: `sandbox-release-requested:${job}#${p.attempt.n}` };
     case "sandbox_released":
       return { type: sandboxReleased, source: "workflows", payload: { attempt: p.attempt.n, sandbox_id: fact.sandboxId }, idempotencyKey: `sandbox-released:${job}#${p.attempt.n}` };
     case "control_delivered":

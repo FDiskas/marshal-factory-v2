@@ -264,6 +264,13 @@ export const prRetryRequested = defineEvent("job", "pr_retry.requested", 1, z.st
 
 export const sandboxReleased = defineEvent("job", "sandbox.released", 1, z.strictObject({ attempt: AttemptNumber, sandbox_id: SandboxId }));
 
+/**
+ * The reactor decided the attempt's sandbox must go now, before its kept window: a stop the driver never got, or a lost
+ * command it could not stop. decideRelease terminates it on every run, with the reactor's backoff, until sandbox.released
+ * lands. Key `sandbox-release-requested:<job>#<attempt>`. Written only by recordJobFact.
+ */
+export const sandboxReleaseRequested = defineEvent("job", "sandbox.release_requested", 1, z.strictObject({ attempt: AttemptNumber, sandbox_id: SandboxId, reason: z.enum(["stop_undelivered", "command_unstopped"]) }));
+
 export const CONTROL_REASONS = ["owner", "pr_closed", "source", "recipe_landed"] as const;
 /** Stops the factory makes on its own, which no person caused, so they are not activity. */
 export const FACTORY_CONTROL_REASONS: readonly (typeof CONTROL_REASONS)[number][] = ["pr_closed", "recipe_landed"];

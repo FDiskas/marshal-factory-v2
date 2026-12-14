@@ -103,6 +103,34 @@ describeDb("a stop that cannot finish has a deadline (#57)", () => {
     expect((await facts(`attempt:${c.job}#1`, "turn.ended")).map((f) => f.outcome)).toEqual(["cancelled"]);
   }, 60_000);
 
+  test("a terminate that fails after the stop's turn ended is retried by a later run until sandbox.released lands", async () => {
+    const c = await claim();
+    const tasks = render(() => "running");
+    await dispatchTurn(pg.db, tasks, c.turn);
+    await record(c.turn, attached);
+    expect(await recordIntent(pg.db, OWNER, c.job, { kind: "stop", requestId: randomUUID(), reason: "owner" })).toMatchObject({ ok: true });
+    const terminated: SandboxId[] = [];
+    let down = true;
+    const d = deps({
+      tasks,
+      keptSandboxMs: JOB_LIMITS.keptSandboxMs,
+      sandboxes: { terminate: async (id) => (down ? Promise.reject(new Error("DELETE /sandboxes: 503 Service Unavailable")) : void terminated.push(id)) },
+      deliverControl: async () => Promise.reject(new Error("PUT /files: 409 Conflict")),
+    });
+    now = new Date(Date.now() + JOB_LIMITS.stoppedTurnAbandonMs + MINUTE);
+    await expect(advanceJob(d, { job: c.job })).rejects.toThrow("503");
+    expect((await facts(`attempt:${c.job}#1`, "turn.ended")).map((f) => f.outcome), "the turn ended before the terminate failed").toEqual(["cancelled"]);
+    expect(await facts(`job:${c.job}`, "sandbox.release_requested")).toMatchObject([{ sandbox_id: sandboxId, reason: "stop_undelivered" }]);
+    expect(await facts(`job:${c.job}`, "sandbox.released")).toEqual([]);
+
+    down = false;
+    now = new Date(now.getTime() + 10 * MINUTE);
+    expect(await advanceJob(d, { job: c.job }), "no live turn, no stop to act on, and still the sandbox goes before its kept window").toMatchObject({ waiting: "settled" });
+    expect(terminated).toEqual([sandboxId]);
+    expect(await facts(`job:${c.job}`, "sandbox.released")).toHaveLength(1);
+    expect(await jobRow(c)).toEqual({ stage: "failed", eventId: `stop:${c.job}#1` });
+  }, 60_000);
+
   test("a sandbox.released fenced out by another job-stream write is written again, never left unrecorded", async () => {
     const c = await claim();
     const tasks = render(() => "running");

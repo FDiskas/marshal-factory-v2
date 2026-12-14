@@ -194,6 +194,8 @@ export interface JobProgress {
     version: number;
     sandbox: SandboxSlot;
     released: boolean;
+    /** sandbox.release_requested: the sandbox goes as soon as no turn or command holds it, kept window or not, until released. */
+    releaseRequested: boolean;
     retryRecord: RetryRecord | null;
     turns: readonly TurnView[];
     ownedHeads: ReadonlySet<string>;
@@ -343,7 +345,7 @@ const hasStartedTurn = (p: JobProgress) => p.live !== null && (p.live.state === 
 export function decideRelease(p: JobProgress, _reads: RunMemory, now: Date): JobStep | null {
   const { sandbox, released } = p.attempt;
   if (hasStartedTurn(p) || p.commands.open || released || sandbox.state !== "attached") return null;
-  if (p.job.stage === "merged") return { kind: "release", sandboxId: sandbox.sandboxId };
+  if (p.job.stage === "merged" || p.attempt.releaseRequested) return { kind: "release", sandboxId: sandbox.sandboxId };
   if (p.job.stage !== "failed") return null;
   const until = new Date(p.job.stageAt.getTime() + p.policy.keptSandboxMs);
   return now < until ? wait(until, "kept_sandbox") : { kind: "release", sandboxId: sandbox.sandboxId };

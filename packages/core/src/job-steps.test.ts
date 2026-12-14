@@ -1177,6 +1177,14 @@ describe("commands in nextJobStep", () => {
     expect(decideRetry({ ...failed(running), retry }, withRun("running"), now)).toEqual({ kind: "wait", until: poll, on: "command" });
     expect(decideRetry({ ...failed(null), retry }, fresh, now), "with no command the retry opens the attempt").toMatchObject({ kind: "record", fact: { kind: "attempt_opened" } });
   });
+
+  test("a requested release goes at once, before the kept window, in any stage, once no turn or command holds the sandbox", () => {
+    const requested = (over: Over) => progress({ ...over, attempt: { releaseRequested: true, ...over.attempt } });
+    expect(steps.decideRelease(requested({ job: { stage: "failed", stageCause: "stop" }, attempt: { turns: [turn({ state: "cancelled", outcome: "cancelled", pr: "none" })] } }), fresh, now)).toEqual({ kind: "release", sandboxId });
+    expect(steps.decideRelease(requested({ attempt: { turns: [turn({ state: "cancelled", outcome: "interrupted", pr: "none" })] } }), fresh, now), "a live job's too").toEqual({ kind: "release", sandboxId });
+    expect(steps.decideRelease(requested({ attempt: { turns: [turn({ state: "running", dispatch: { generation: 1, runId: "trn-1" } })] } }), fresh, now), "a live turn holds it").toBeNull();
+    expect(steps.decideRelease(requested({ attempt: { released: true } }), fresh, now), "released, nothing left").toBeNull();
+  });
 });
 
 describe("the recipe's checks in nextJobStep", () => {

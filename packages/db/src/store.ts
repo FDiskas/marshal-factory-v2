@@ -45,6 +45,7 @@ import {
   reactorRecovered,
   sandboxAttached,
   sandboxReleased,
+  sandboxReleaseRequested,
   sandboxReserved,
   turnEnded,
   turnRequested,
@@ -113,7 +114,7 @@ export const OWNERS: ReadonlyMap<string, string> = new Map([
   ...[prRetryRequested, answerRecorded, controlRequested, revertRetryRequested, mergeApproved, attemptRetryRequested, driverChanged, attentionDismissed, commandRequested].map(
     (spec) => [spec.type, "recordIntent"] as const,
   ),
-  ...[sandboxReleased, controlDelivered, controlSettled, watchEnded, attemptRetryRefused].map((spec) => [spec.type, "recordJobFact"] as const),
+  ...[sandboxReleased, sandboxReleaseRequested, controlDelivered, controlSettled, watchEnded, attemptRetryRefused].map((spec) => [spec.type, "recordJobFact"] as const),
   ...[commandStarted, commandEnded].map((spec) => [spec.type, "recordCommandFact"] as const),
   ...[checksStarted, checksFinished].map((spec) => [spec.type, "recordChecksFact"] as const),
   [reactorFailed.type, "recordReactorFailure and recordGaveUp"],
