@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
+import { kindError, reachable } from "@/components/kit/use-form-action";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -24,11 +25,14 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [autonomy, setAutonomy] = useState<Autonomy>(policy.autonomy);
   const [harness, setHarness] = useState<HarnessId | "">(policy.defaultHarness ?? "");
-  const [state, action, pending] = useActionState(async (previous: RepoPolicyState, form: FormData) => {
-    const next = await saveRepoPolicy(previous, form);
-    setRequestId(crypto.randomUUID());
-    return next;
-  }, { kind: "idle" });
+  const [state, action, pending] = useActionState(
+    reachable(async (previous: RepoPolicyState, form: FormData) => {
+      const next = await saveRepoPolicy(previous, form);
+      setRequestId(crypto.randomUUID());
+      return next;
+    }, kindError),
+    { kind: "idle" },
+  );
   // A form `action` resets the form after it settles, which would show the old policy in the controlled selects.
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

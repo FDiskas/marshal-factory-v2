@@ -2,13 +2,14 @@
 
 import { ANSWER_TEXT_MAX, type BoardCard, type CardQuestion, dismissibleItemOf, FAILURE_CAUSES, type FailureCause, type InboxItem, type JobActions, jobActions, jobPath, MESSAGE_TEXT_MAX, NOTE_MAX } from "@factory/core";
 import { PR_FAILURE_HINTS, StoredPrFailure } from "@factory/events";
-import { ArrowUpRightIcon, GitMergeIcon, GitPullRequestIcon, RotateCcwIcon, SendIcon, Undo2Icon } from "lucide-react";
+import { ChevronRightIcon, GitMergeIcon, GitPullRequestIcon, RotateCcwIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { motion, useIsPresent } from "motion/react";
 import Link from "next/link";
 import { type ReactNode, type Ref, useActionState, useId, useState } from "react";
 import { AnswerStatus, StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { Who } from "@/components/activity/actor-names";
 import { HandBackButton } from "@/components/job/driver-bar";
+import { kindError, reachable, useFormAction } from "@/components/kit/use-form-action";
 import { LocalTime } from "@/components/local-time";
 import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
@@ -70,7 +71,7 @@ function Explanation({ item }: { item: InboxItem }) {
 
 function ActionButton({ label, k, icon, variant = "outline", pending = false, disabled = false, form, type = "submit", onClick, className }: { label: string; k?: string; icon?: ReactNode; variant?: "default" | "outline" | "destructive" | "destructive-outline" | "ghost"; pending?: boolean; disabled?: boolean; form?: string; type?: "submit" | "button"; onClick?: () => void; className?: string }) {
   return (
-    <Button aria-keyshortcuts={k} className={cn(press, "max-sm:flex-1", className)} disabled={disabled || pending} form={form} onClick={onClick} size="sm" type={type} variant={variant}>
+    <Button aria-keyshortcuts={k} className={cn(press, "max-sm:flex-1", className)} disabled={disabled || pending} form={form} onClick={onClick} type={type} variant={variant}>
       {pending ? <Spinner /> : icon}
       {label}
       {k ? <Kbd className={cn("opacity-48 transition-opacity group-focus-within/review:opacity-100 max-sm:hidden", (variant === "default" || variant === "destructive") && "bg-current/20 text-current")}>{k}</Kbd> : null}
@@ -95,7 +96,7 @@ interface Parts {
 function useDismiss(item: InboxItem, offer: JobActions["dismiss"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState<DismissState, FormData>(dismissItem, { kind: "idle" });
+  const [state, action, pending] = useActionState(reachable<DismissState, FormData>(dismissItem, kindError), { kind: "idle" });
   if (typeof offer !== "string") return { body: null, actions: null };
   return {
     body: (
@@ -114,14 +115,14 @@ function useAnswer(card: BoardCard, question: CardQuestion, drafts: Drafts): Par
   const id = useId();
   const draftKey = `${question.id}:answer`;
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState<AnswerState, FormData>(answerQuestion, { kind: "idle" });
+  const { state, pending, form: answerForm } = useFormAction<AnswerState>(answerQuestion, { kind: "idle" }, kindError);
   const locked = pending || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const withOptions = question.options.length > 0;
   return {
     body: (
       <section aria-label="Question" className="flex flex-col gap-2.5">
         <p className="rounded-lg bg-muted px-3 py-2.5 text-pretty break-words whitespace-pre-wrap text-[13px] leading-relaxed">{question.text}</p>
-        <form id={id} action={action} className="flex flex-col gap-2">
+        <form id={id} {...answerForm} className="flex flex-col gap-2">
           <input type="hidden" name="job" value={card.id} />
           <input type="hidden" name="question" value={question.id} />
           <input type="hidden" name="requestId" value={requestId} />
@@ -159,19 +160,23 @@ function useMessage(card: BoardCard, offer: JobActions["steer"], drafts: Drafts,
   const id = useId();
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
-  const [state, action, pending] = useActionState(async (previous: ControlFormState, form: FormData) => {
-    const next = await controlJob(previous, form);
-    if (next.kind === "recorded") {
-      setText("");
-      drafts.set(draftKey, "");
-      setRequestId(crypto.randomUUID());
-    }
-    return next;
-  }, { kind: "idle" });
+  const { state, pending, form: messageForm } = useFormAction(
+    async (previous: ControlFormState, form: FormData) => {
+      const next = await controlJob(previous, form);
+      if (next.kind === "recorded") {
+        setText("");
+        drafts.set(draftKey, "");
+        setRequestId(crypto.randomUUID());
+      }
+      return next;
+    },
+    { kind: "idle" },
+    kindError,
+  );
   const allowed = offer === true;
   return {
     body: (
-      <form id={id} action={action} aria-label={copy.label} className="flex flex-col gap-1.5">
+      <form id={id} {...messageForm} aria-label={copy.label} className="flex flex-col gap-1.5">
         <input type="hidden" name="job" value={card.id} />
         <input type="hidden" name="action" value="message" />
         <input type="hidden" name="requestId" value={requestId} />
@@ -207,11 +212,15 @@ function useMessage(card: BoardCard, offer: JobActions["steer"], drafts: Drafts,
 function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts, draftKey: string, k?: string): Parts {
   const id = useId();
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(async (previous: RetryJobState, form: FormData) => {
-    const next = await retryJob(previous, form);
-    if (next.kind === "recorded") setRequestId(crypto.randomUUID());
-    return next;
-  }, { kind: "idle" });
+  const { state, pending, form: retryForm } = useFormAction(
+    async (previous: RetryJobState, form: FormData) => {
+      const next = await retryJob(previous, form);
+      if (next.kind === "recorded") setRequestId(crypto.randomUUID());
+      return next;
+    },
+    { kind: "idle" },
+    kindError,
+  );
   if (card.acts.retryOpen) {
     return {
       body: (
@@ -227,7 +236,7 @@ function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts
   const next = card.attempt + 1;
   return {
     body: (
-      <form id={id} action={action} aria-label="Retry job" className="flex flex-col gap-1.5">
+      <form id={id} {...retryForm} aria-label="Retry job" className="flex flex-col gap-1.5">
         <input type="hidden" name="job" value={card.id} />
         <input type="hidden" name="from" value={card.attempt} />
         <input type="hidden" name="requestId" value={requestId} />
@@ -255,7 +264,7 @@ function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts
 function useMerge(card: BoardCard, offer: JobActions["merge"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState<MergeFormState, FormData>(approveMerge, { kind: "idle" });
+  const [state, action, pending] = useActionState(reachable<MergeFormState, FormData>(approveMerge, kindError), { kind: "idle" });
   if ("no" in offer) return { body: offer.no === "not_offered" ? null : <p className="text-xs text-muted-foreground">Merge: {NO_TEXT[offer.no]}</p>, actions: null };
   return {
     body: (
@@ -273,7 +282,7 @@ function useMerge(card: BoardCard, offer: JobActions["merge"], k?: string): Part
 function useRetryRevert(card: BoardCard, offer: JobActions["retryRevert"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState<RevertFormState, FormData>(retryRevert, { kind: "idle" });
+  const [state, action, pending] = useActionState(reachable<RevertFormState, FormData>(retryRevert, kindError), { kind: "idle" });
   if (offer !== true) return { body: null, actions: null };
   return {
     body: (
@@ -316,7 +325,7 @@ function NoPrRequest(props: KindProps) {
       actions={
         <Button className={cn(press, "max-sm:flex-1")} render={<Link href={jobPath(card.id)} />} size="sm">
           Retry the PR on the job page
-          <ArrowUpRightIcon />
+          <ChevronRightIcon />
         </Button>
       }
     />
@@ -484,11 +493,11 @@ function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindP
               <p className="truncate text-muted-foreground text-xs">
                 {KIND[item.kind].label} · <span className="font-mono">{card.repo}</span>
               </p>
-              <h4 className="mt-0.5 font-medium text-sm text-pretty break-words">
+              <h3 className="mt-0.5 font-medium text-sm text-pretty break-words">
                 <Link href={jobPath(card.id)} className="underline-offset-4 hover:underline">
                   {card.title}
                 </Link>
-              </h4>
+              </h3>
             </div>
             <span className={cn("shrink-0 rounded-full px-2 py-0.5 font-medium text-xs tabular-nums", TONE_TINT[tone])}>
               <span className="max-sm:sr-only">{reasonOf(item)} </span>
@@ -507,9 +516,9 @@ function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindP
                 <GitPullRequestIcon className="size-3" aria-hidden />#{card.pr.number}
               </a>
             ) : null}
-            <Link href={jobPath(card.id)} className="ms-auto inline-flex items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline">
+            <Link href={jobPath(card.id)} className="ms-auto -my-1 inline-flex min-h-6 items-center gap-0.5 font-medium text-foreground underline-offset-2 hover:underline">
               Open job
-              <ArrowUpRightIcon aria-hidden className="size-3" />
+              <ChevronRightIcon aria-hidden className="size-3" />
             </Link>
           </p>
         </motion.article>

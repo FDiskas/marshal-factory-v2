@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Who } from "@/components/activity/actor-names";
 import { Reason } from "@/components/job/reason";
+import { fieldError, kindError, reachable, useFormAction } from "@/components/kit/use-form-action";
 import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -25,7 +26,7 @@ import { type AnswerState, answerQuestion, approveMerge, type ControlFormState, 
 import { actsOf, canInterrupt, type GivenAnswer, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
 
 function RetryPr({ turn }: { turn: string }) {
-  const [state, action, pending] = useActionState(retryPr, { error: null });
+  const [state, action, pending] = useActionState(reachable(retryPr, fieldError), { error: null });
   return (
     <form action={action} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="turn" value={turn} />
@@ -84,16 +85,16 @@ export function AnswerStatus({ question, state, recorded }: { question: CardQues
 
 export function QuestionCard({ job, question, answered, blocked = null }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(answerQuestion, { kind: "idle" });
+  const { state, pending, form: answerForm } = useFormAction(answerQuestion, { kind: "idle" }, kindError);
   const done = answered !== undefined || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const locked = pending || done || blocked !== null;
   return (
     <section aria-label="Question" className="flex flex-col gap-3 rounded-xl border border-primary/24 bg-primary/5 px-3.5 py-3 text-sm">
       <p className="flex gap-2 font-medium text-pretty">
-        <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+        <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary-text" />
         <span className="min-w-0 break-words whitespace-pre-wrap">{question.text}</span>
       </p>
-      <form action={action} className="flex flex-col gap-3">
+      <form {...answerForm} className="flex flex-col gap-3">
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="question" value={question.id} />
         <input type="hidden" name="requestId" value={requestId} />
@@ -117,7 +118,7 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           {blocked && !answered ? <Reason no={blocked} /> : <AnswerStatus question={question} state={state} recorded={answered} />}
-          <Button type="submit" size="sm" disabled={locked} className="press ms-auto">
+          <Button type="submit" disabled={locked} className="press ms-auto">
             {pending ? <Spinner /> : <SendIcon />}
             Send answer
           </Button>
@@ -144,14 +145,18 @@ function ControlError({ state }: { state: ControlFormState }) {
 function MessageBox({ job, route, blocked, beside }: { job: string; route: MessageRoute; blocked: No | null; beside: ReactNode }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [text, setText] = useState("");
-  const [state, action, pending] = useActionState(async (previous: ControlFormState, form: FormData) => {
-    const next = await controlJob(previous, form);
-    if (next.kind === "recorded") {
-      setText("");
-      setRequestId(crypto.randomUUID());
-    }
-    return next;
-  }, { kind: "idle" });
+  const { state, pending, form: messageForm } = useFormAction(
+    async (previous: ControlFormState, form: FormData) => {
+      const next = await controlJob(previous, form);
+      if (next.kind === "recorded") {
+        setText("");
+        setRequestId(crypto.randomUUID());
+      }
+      return next;
+    },
+    { kind: "idle" },
+    kindError,
+  );
   const { label, hint, button } = ROUTE_TEXT[route];
   return (
     <>
@@ -162,14 +167,14 @@ function MessageBox({ job, route, blocked, beside }: { job: string; route: Messa
         </label>
         {beside}
       </div>
-      <form action={action} className="flex flex-col gap-2" aria-label={label}>
+      <form {...messageForm} className="flex flex-col gap-2" aria-label={label}>
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="action" value="message" />
         <input type="hidden" name="requestId" value={requestId} />
         <Textarea id="control-message" name="text" rows={2} maxLength={MESSAGE_TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} disabled={pending || blocked !== null} placeholder="Tell the agent what to do" />
         <div className="flex flex-wrap items-center justify-between gap-2">
           {blocked ? <Reason no={blocked} /> : <ControlError state={state} />}
-          <Button type="submit" size="sm" disabled={pending || blocked !== null || text.trim() === ""} className="press ms-auto">
+          <Button type="submit" disabled={pending || blocked !== null || text.trim() === ""} className="press ms-auto">
             {pending ? <Spinner /> : <SendIcon />}
             {button}
           </Button>
@@ -181,7 +186,7 @@ function MessageBox({ job, route, blocked, beside }: { job: string; route: Messa
 
 function useControl(job: string, action: "interrupt" | "stop") {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, formAction, pending] = useActionState(controlJob, { kind: "idle" });
+  const [state, formAction, pending] = useActionState(reachable(controlJob, kindError), { kind: "idle" });
   const fields = (
     <>
       <input type="hidden" name="job" value={job} />
@@ -273,13 +278,13 @@ export function JobControls({ job, view }: { job: string; view: JobView }) {
 
 export function MergeButton({ job, headSha }: { job: string; headSha: string }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState<MergeFormState, FormData>(approveMerge, { kind: "idle" });
+  const [state, action, pending] = useActionState(reachable<MergeFormState, FormData>(approveMerge, kindError), { kind: "idle" });
   return (
     <form action={action} className="flex flex-col items-end gap-1">
       <input type="hidden" name="job" value={job} />
       <input type="hidden" name="headSha" value={headSha} />
       <input type="hidden" name="requestId" value={requestId} />
-      <Button type="submit" size="sm" disabled={pending || state.kind === "recorded"} className="press">
+      <Button type="submit" disabled={pending || state.kind === "recorded"} className="press">
         {pending || state.kind === "recorded" ? <Spinner /> : <GitMergeIcon />}
         Merge
       </Button>
@@ -296,12 +301,12 @@ const OUTCOME_TITLE = { merge: "Merging", would_merge: "Would merge", pending: "
 
 export function RetryRevertButton({ job }: { job: string }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState<RevertFormState, FormData>(retryRevert, { kind: "idle" });
+  const [state, action, pending] = useActionState(reachable<RevertFormState, FormData>(retryRevert, kindError), { kind: "idle" });
   return (
     <form action={action} className="flex flex-col items-end gap-1">
       <input type="hidden" name="job" value={job} />
       <input type="hidden" name="requestId" value={requestId} />
-      <Button type="submit" size="sm" variant="destructive" disabled={pending || state.kind === "recorded"} className="press">
+      <Button type="submit" variant="destructive" disabled={pending || state.kind === "recorded"} className="press">
         {pending || state.kind === "recorded" ? <Spinner /> : <Undo2Icon />}
         Retry revert
       </Button>

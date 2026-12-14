@@ -4,7 +4,7 @@ import { Radio } from "@base-ui/react/radio";
 import { RadioGroup } from "@base-ui/react/radio-group";
 import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, type JobHarness, type ProviderId, turnCredentialSource } from "@factory/core";
 import { TASK_MAX } from "@factory/events";
-import { ArrowUpIcon, ArrowUpRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, SquarePlusIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, GitBranchIcon, type LucideIcon, PackageIcon, SquarePlusIcon } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { flushSync } from "react-dom";
@@ -13,6 +13,7 @@ import { FormError } from "@/components/form-error";
 import { FadeScroller } from "@/components/home/fade-scroller";
 import { Greeting } from "@/components/home/greeting";
 import { placeholderRange, STARTERS, type StarterIcon } from "@/components/home/home-model";
+import { fieldError, reachable } from "@/components/kit/use-form-action";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Button } from "@/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -67,10 +68,13 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const [model, setModel] = useState(preset.model ?? "");
   const [placeholder, setPlaceholder] = useState(0);
   const hydrated = useHydrated();
-  const [state, action, pending] = useActionState((previous: ActionState, form: FormData) => {
-    spent.add(String(form.get("submissionId")));
-    return createJob(previous, form);
-  }, { error: null });
+  const [state, action, pending] = useActionState(
+    reachable((previous: ActionState, form: FormData) => {
+      spent.add(String(form.get("submissionId")));
+      return createJob(previous, form);
+    }, fieldError),
+    { error: null },
+  );
   const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const starter = useRef<{ timer: ReturnType<typeof setInterval>; text: string } | null>(null);
@@ -309,7 +313,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               {manageRepos ? (
                 <Link href="/repos" className="ms-1.5 inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2 text-muted-foreground text-xs outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
                   Manage
-                  <ArrowUpRightIcon aria-hidden className="size-3" />
+                  <ChevronRightIcon aria-hidden className="size-3" />
                 </Link>
               ) : null}
             </FadeScroller>

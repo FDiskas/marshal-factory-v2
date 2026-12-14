@@ -1,0 +1,60 @@
+import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { afterAll, afterEach, expect, test } from "bun:test";
+
+GlobalRegistrator.register();
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const { act, cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { redirect } = await import("next/navigation");
+const { kindError, reachable, SERVER_FAILED, UNREACHABLE, useFormAction } = await import("./use-form-action");
+
+afterEach(cleanup);
+afterAll(() => GlobalRegistrator.unregister());
+
+type State = { kind: "idle" } | { kind: "sent"; text: string } | { kind: "error"; message: string };
+const idle: State = { kind: "idle" };
+
+test("a request that never reached the server, or failed there, becomes the form's own error state", async () => {
+  const offline = reachable<State, FormData>(async () => Promise.reject(new TypeError("Failed to fetch")), kindError);
+  const crashed = reachable<State, FormData>(async () => Promise.reject(new Error("digest 123")), kindError);
+  expect(await offline(idle, new FormData())).toEqual({ kind: "error", message: UNREACHABLE });
+  expect(await crashed(idle, new FormData())).toEqual({ kind: "error", message: SERVER_FAILED });
+});
+
+test("a redirect still navigates instead of turning into an error", async () => {
+  const redirecting = reachable<State, FormData>(async () => redirect("/jobs/x"), kindError);
+  await expect(redirecting(idle, new FormData())).rejects.toMatchObject({ digest: expect.stringContaining("NEXT_REDIRECT") });
+});
+
+function Steer({ send }: { send: (previous: State, form: FormData) => Promise<State> }) {
+  const { state, pending, form } = useFormAction(send, idle, kindError);
+  return (
+    <form {...form} aria-label="Steer">
+      <textarea name="text" aria-label="Message" defaultValue="" />
+      <button type="submit" name="route" value="steer" disabled={pending}>
+        Steer
+      </button>
+      {state.kind === "error" ? <p role="alert">{state.message}</p> : null}
+      {state.kind === "sent" ? <p role="status">Sent {state.text}</p> : null}
+    </form>
+  );
+}
+
+test("a failed submit keeps the typed text and shows the error inline", async () => {
+  render(<Steer send={async () => Promise.reject(new TypeError("Failed to fetch"))} />);
+  const box = screen.getByRole("textbox", { name: "Message" }) as HTMLTextAreaElement;
+  fireEvent.change(box, { target: { value: "Use the staging database" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+  });
+  expect((await screen.findByRole("alert")).textContent).toBe(UNREACHABLE);
+  expect(box.value).toBe("Use the staging database");
+});
+
+test("the submit carries the fields and the button that sent it", async () => {
+  render(<Steer send={async (_previous, form) => ({ kind: "sent", text: `${String(form.get("text"))} via ${String(form.get("route"))}` })} />);
+  fireEvent.change(screen.getByRole("textbox", { name: "Message" }), { target: { value: "Retry" } });
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+  });
+  expect((await screen.findByRole("status")).textContent).toBe("Sent Retry via steer");
+});

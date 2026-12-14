@@ -2,8 +2,9 @@
 
 import { type JobActions, jobActions, NOTE_MAX } from "@factory/core";
 import { CircleXIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
-import { useActionState, useState } from "react";
+import { type FormEvent, useState } from "react";
 import { Who } from "@/components/activity/actor-names";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -39,13 +40,17 @@ function RetryUnderWay({ view }: { view: JobView }) {
 
 function RetryForm({ job, view }: { job: string; view: JobView }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(async (previous: RetryJobState, form: FormData) => {
-    const next = await retryJob(previous, form);
-    if (next.kind === "recorded") setRequestId(crypto.randomUUID());
-    return next;
-  }, { kind: "idle" });
+  const { state, pending, form } = useFormAction(
+    async (previous: RetryJobState, data: FormData) => {
+      const next = await retryJob(previous, data);
+      if (next.kind === "recorded") setRequestId(crypto.randomUUID());
+      return next;
+    },
+    { kind: "idle" },
+    kindError,
+  );
   const offer = jobActions(actsOf(view), useMe()).retryJob;
-  return <RetryFormView job={job} view={view} state={state} pending={pending} offer={offer} action={action} requestId={requestId} />;
+  return <RetryFormView job={job} view={view} state={state} pending={pending} offer={offer} action={form.action} onSubmit={form.onSubmit} requestId={requestId} />;
 }
 
 interface RetryFormViewProps {
@@ -55,10 +60,11 @@ interface RetryFormViewProps {
   pending: boolean;
   offer: JobActions["retryJob"];
   action: (form: FormData) => void;
+  onSubmit?: (event: FormEvent<HTMLFormElement>) => void;
   requestId: string;
 }
 
-export function RetryFormView({ job, view, state, pending, offer, action, requestId }: RetryFormViewProps) {
+export function RetryFormView({ job, view, state, pending, offer, action, onSubmit, requestId }: RetryFormViewProps) {
   const waiting = pending || (state.kind === "recorded" && !retryAnswered(view, state.requestId));
   const next = view.attempt + 1;
   return (
@@ -75,7 +81,7 @@ export function RetryFormView({ job, view, state, pending, offer, action, reques
           </span>
         </p>
       ) : null}
-      <form action={action} className="flex flex-col gap-2">
+      <form action={action} onSubmit={onSubmit} className="flex flex-col gap-2">
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="from" value={view.attempt} />
         <input type="hidden" name="requestId" value={requestId} />
@@ -102,7 +108,7 @@ export function RetryFormView({ job, view, state, pending, offer, action, reques
               {state.message}
             </p>
           ) : null}
-          <Button type="submit" size="sm" disabled={offer !== true || waiting} className="press ms-auto">
+          <Button type="submit" disabled={offer !== true || waiting} className="press ms-auto">
             {waiting ? <Spinner /> : <RotateCcwIcon />}
             Retry job
           </Button>

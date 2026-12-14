@@ -2,8 +2,9 @@
 
 import { type ActionState, jobActions, type JobActions, MESSAGE_TEXT_MAX } from "@factory/core";
 import { HandIcon, TerminalIcon, UndoDotIcon } from "lucide-react";
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { useActorName, Who } from "@/components/activity/actor-names";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { LocalTime } from "@/components/local-time";
 import { useMe } from "@/components/me";
 import {
@@ -48,8 +49,8 @@ function CommandsNotice({ text }: { text: string }) {
 
 function useDriverForm(action: typeof takeOver) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, formAction, pending] = useActionState<DriverFormState, FormData>(action, { kind: "idle" });
-  return { requestId, state, formAction, waiting: pending || state.kind === "recorded" };
+  const { state, pending, form } = useFormAction<DriverFormState>(action, { kind: "idle" }, kindError);
+  return { requestId, state, form, waiting: pending || state.kind === "recorded" };
 }
 
 function FormError({ state }: { state: DriverFormState }) {
@@ -61,7 +62,7 @@ function FormError({ state }: { state: DriverFormState }) {
 }
 
 function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions["takeOver"]; holder: DriverView | null }) {
-  const { requestId, state, formAction, waiting } = useDriverForm(takeOver);
+  const { requestId, state, form, waiting } = useDriverForm(takeOver);
   const fields = (
     <>
       <input type="hidden" name="job" value={job} />
@@ -87,7 +88,7 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
                 <Who actor={holder.by} className="" /> holds this job. You become its driver, and they can no longer steer it, answer it or merge it.
               </AlertDialogDescription>
             </AlertDialogHeader>
-            <form action={formAction}>
+            <form {...form}>
               {fields}
               <AlertDialogFooter>
                 <AlertDialogClose render={<Button variant="outline" />}>Keep their hold</AlertDialogClose>
@@ -103,7 +104,7 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
     );
   }
   return (
-    <form action={formAction} className="flex flex-col items-end gap-1">
+    <form {...form} className="flex flex-col items-end gap-1">
       {fields}
       <Button type="submit" variant="outline" size="sm" disabled={offer !== true || waiting} className="press">
         {icon}
@@ -115,7 +116,7 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
 }
 
 export function HandBackButton({ job, acts, holder, forced, quiet = false }: { job: string; acts: ActionState; holder: string; forced: boolean; quiet?: boolean }) {
-  const { requestId, state, formAction, waiting } = useDriverForm(handBack);
+  const { requestId, state, form, waiting } = useDriverForm(handBack);
   const atQuestion = acts.stage === "waiting";
   const notice = commandsNotice(acts);
   return (
@@ -130,7 +131,7 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
             <AlertDialogTitle>{forced ? <>Hand back <Who actor={holder} className="" />&rsquo;s hold?</> : "Hand the job back to the factory?"}</AlertDialogTitle>
             <AlertDialogDescription>The factory picks the job up from its current stage. A red head gets its fix round, and an allowed merge runs.</AlertDialogDescription>
           </AlertDialogHeader>
-          <form action={formAction} className="flex flex-col gap-4">
+          <form {...form} className="flex flex-col gap-4">
             <input type="hidden" name="job" value={job} />
             <input type="hidden" name="requestId" value={requestId} />
             {atQuestion ? (
