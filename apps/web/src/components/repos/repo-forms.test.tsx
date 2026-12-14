@@ -19,6 +19,8 @@ let heldPolicy: { release: () => void } | null = null;
 // The fake router answers only while this file's tests run; other test files keep the real one.
 let faking = false;
 let holdPolicy = false;
+/** The next policy save's fate: its answer lost after it committed, or refused as stale. */
+let nextPolicy: "lost" | "stale" | null = null;
 
 mock.module("next/navigation", () => ({ ...navigation, useRouter: () => (faking ? { refresh: () => {} } : navigation.useRouter()) }));
 /** Saves as the server does: the cap as a number, whatever its spelling, at the next revision. */
@@ -29,6 +31,10 @@ const savePolicy = async (_previous: RepoPolicyState, form: FormData): Promise<R
     heldPolicy = { release: resolve };
     await promise;
   }
+  const fate = nextPolicy;
+  nextPolicy = null;
+  if (fate === "lost") throw new TypeError("Failed to fetch");
+  if (fate === "stale") return { kind: "stale" };
   const cap = String(form.get("maxRunning") ?? "").trim();
   const policy: RepoPolicy = { ...DEFAULT_REPO_POLICY, autonomy: form.get("autonomy") as RepoPolicy["autonomy"], maxRunning: cap === "" ? null : Number(cap) };
   return { kind: "saved", policy, revision: Number(form.get("revision")) + 1 };
@@ -51,6 +57,7 @@ beforeEach(() => {
   heldSecret = null;
   heldPolicy = null;
   holdPolicy = false;
+  nextPolicy = null;
 });
 afterEach(async () => {
   await act(async () => heldSecret?.release({ kind: "idle" }));
@@ -120,6 +127,44 @@ test("a refresh whose policy the fields already show takes its revision even tho
   await act(async () => fireEvent.input(maxRunning(), { target: { value: "8" } }));
   await submitPolicy();
   expect(policySent.map((form) => [form.get("revision"), form.get("maxRunning")])).toEqual([["2", "8"]]);
+});
+
+test("a retry after a lost answer reuses the request id for the same values, and takes a new one once the values change", async () => {
+  render(policyForm(DEFAULT_REPO_POLICY, 1));
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "5" } }));
+  nextPolicy = "lost";
+  await submitPolicy();
+  nextPolicy = "lost";
+  await submitPolicy();
+  // The save may have committed 5, so a retry carrying 6 must not be taken for its repeat.
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "6" } }));
+  await submitPolicy();
+  const ids = policySent.map((form) => form.get("requestId"));
+  expect(policySent.map((form) => form.get("maxRunning"))).toEqual(["5", "5", "6"]);
+  expect(ids[1], "the same values retry as a repeat").toBe(ids[0]!);
+  expect(ids[2], "changed values are a new request").not.toBe(ids[0]!);
+  expect(maxRunning().value).toBe("6");
+});
+
+test("Reload after a stale refusal keeps the edits over the policy another tab saved, and saves at its revision", async () => {
+  const view = render(policyForm(DEFAULT_REPO_POLICY, 1));
+  await act(async () => fireEvent.input(maxRunning(), { target: { value: "9" } }));
+  nextPolicy = "stale";
+  await submitPolicy();
+  expect(document.body.textContent).toContain("your edits stay");
+  const reload = [...document.querySelectorAll("button")].find((button) => button.textContent === "Reload")!;
+  await act(async () => fireEvent.click(reload));
+  // The refresh brings the other tab's save: auto-merge off.
+  view.rerender(policyForm({ ...DEFAULT_REPO_POLICY, autonomy: "off" }, 2));
+  expect(maxRunning().value, "the typed cap stays").toBe("9");
+  expect(document.querySelector<HTMLSelectElement>('select[name="autonomy"]')!.value, "an untouched field shows the other tab's save").toBe("off");
+  expect(document.body.textContent).not.toContain("changed in another tab");
+  expect(document.body.textContent).toContain("Unsaved changes");
+  await submitPolicy();
+  expect(policySent.map((form) => [form.get("revision"), form.get("autonomy"), form.get("maxRunning")])).toEqual([
+    ["1", "auto", "9"],
+    ["2", "off", "9"],
+  ]);
 });
 
 test("a secret's inputs are read-only while its save runs, so nothing typed then is lost, and empty after it", async () => {

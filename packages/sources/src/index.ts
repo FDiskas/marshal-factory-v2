@@ -5,6 +5,7 @@ export * from "./ids";
 export * from "./intake";
 export * from "./linear/adapter";
 export * from "./linear/comment-id";
+export * from "./linear/connection";
 export * from "./linear/wire";
 export * from "./slack/actions";
 export * from "./slack/blocks";
