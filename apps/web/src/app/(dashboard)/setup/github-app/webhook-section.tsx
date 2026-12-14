@@ -5,7 +5,7 @@ import type { RecentDelivery } from "@factory/db";
 import { missingEvents, REQUIRED_APP_CONFIG, webhookUrl } from "@factory/github";
 import type { HookState } from "../../../../github/hook-state";
 import { WebhookButton, WebhookResult, WebhookRun } from "./webhook-button";
-import { webhookButton } from "./webhook-copy";
+import { WEBHOOK_BUTTON } from "./webhook-copy";
 
 export interface WebhookView {
   origin: string;
@@ -18,18 +18,24 @@ export interface WebhookView {
 
 const link = "underline underline-offset-4 hover:text-foreground";
 
+/** Whether GitHub's deliveries reach the factory: one has arrived, the App holds a secret and none has yet, or it holds none. */
+type WebhookHealth = "working" | "waiting" | "no_secret";
+
+const STATUS: Record<WebhookHealth, string> = { working: "Working: deliveries arrive signed", waiting: "Waiting for the first delivery", no_secret: "No secret yet" };
+
 export function WebhookSection({ origin, slug, secretStored, events, hook, deliveries }: WebhookView) {
   const url = webhookUrl(origin);
   const missing = events ? missingEvents(events) : null;
   const settings = `https://github.com/settings/apps/${encodeURIComponent(slug)}`;
-  const tone = !secretStored ? "off" : hook.kind === "here" && missing?.length === 0 ? "on" : "partial";
-  const verb = webhookButton(secretStored);
+  const health: WebhookHealth = !secretStored ? "no_secret" : deliveries.length > 0 ? "working" : "waiting";
+  const tone = health === "no_secret" ? "off" : health === "working" && hook.kind !== "missing" && hook.kind !== "elsewhere" && missing?.length === 0 ? "on" : "partial";
   return (
     <WebhookRun>
     <ConnectionCard
       data-webhook={secretStored ? "configured" : "unconfigured"}
+      data-webhook-health={health}
       header={
-        <ConnectionHeader heading="h2" label="Webhook" mark="Webhook" tone={tone} status={secretStored ? "Secret stored, hidden" : "No secret yet"}>
+        <ConnectionHeader heading="h2" label="Webhook" mark="Webhook" tone={tone} status={STATUS[health]}>
           <WebhookButton secretStored={secretStored} />
         </ConnectionHeader>
       }
@@ -40,7 +46,11 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
           <span className="text-muted-foreground">URL</span>
           <code className="break-all font-mono text-xs">{url}</code>
         </p>
-        <p className="text-pretty text-muted-foreground text-xs">{verb} seals a new secret and points the App&apos;s webhook at this URL. GitHub then signs every delivery with it.</p>
+        <p className="text-pretty text-muted-foreground text-xs">
+          {secretStored
+            ? `GitHub created the App with this URL and a secret it generated, and signs every delivery with it. ${WEBHOOK_BUTTON} is a repair: it seals a new secret and points the App's webhook back at this URL.`
+            : `The App holds no webhook secret, so the factory refuses its deliveries. ${WEBHOOK_BUTTON} seals a secret and points the App's webhook at this URL.`}
+        </p>
         <WebhookResult />
       </div>
       {hook.kind === "missing" && (
@@ -49,12 +59,12 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
           <a className={link} href={settings}>
             App&apos;s settings
           </a>{" "}
-          set the Webhook URL to the URL above, tick Active, save, then press {verb} again.
+          set the Webhook URL to the URL above, tick Active, save, then press {WEBHOOK_BUTTON}.
         </p>
       )}
       {hook.kind === "elsewhere" && (
         <p className="text-sm" data-hook="elsewhere">
-          GitHub sends this App&apos;s deliveries to <span className="break-all">{hook.url || "no URL"}</span>. Press {verb} to point it here.
+          GitHub sends this App&apos;s deliveries to <span className="break-all">{hook.url || "no URL"}</span>. Press {WEBHOOK_BUTTON} to point it here.
         </p>
       )}
       {hook.kind === "unknown" && (
@@ -62,19 +72,21 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
           <Unreachable what="Could not read the App's webhook from GitHub." error={hook.error} />
         </div>
       )}
+      {health === "waiting" && hook.kind !== "missing" && hook.kind !== "elsewhere" ? (
+        <div className="flex flex-col gap-1 rounded-lg bg-muted/50 px-3 py-2 text-sm" data-webhook-waiting>
+          <p>Waiting for the first delivery. GitHub sends one on the next push or pull request event in a repository the App is installed on, and on the install itself.</p>
+          <p className="text-pretty text-muted-foreground text-xs">
+            If none ever arrives, check that <strong className="font-medium">Active</strong> is ticked under Webhook in the{" "}
+            <a className={link} href={settings}>
+              App&apos;s settings
+            </a>
+            , then press {WEBHOOK_BUTTON}.
+          </p>
+        </div>
+      ) : null}
       <div className="flex flex-col gap-2">
-        <h3 className="font-medium text-sm">Remaining steps on GitHub</h3>
+        <h3 className="font-medium text-sm">Events</h3>
         <ul className="flex flex-col gap-1 text-sm">
-          <li data-step="active" className="flex items-center gap-2">
-            <CheckMark ok={false} />
-            <span>
-              Tick <strong className="font-medium">Active</strong> under Webhook in the{" "}
-              <a className={link} href={settings}>
-                App&apos;s settings
-              </a>
-              . No API can set it.
-            </span>
-          </li>
           {missing === null ? (
             <li data-event-state="unknown" className="flex items-center gap-2 text-muted-foreground">
               <CheckMark ok={false} />
@@ -111,7 +123,7 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
 }
 
 function Deliveries({ deliveries }: { deliveries: readonly RecentDelivery[] }) {
-  if (deliveries.length === 0) return <p className="text-muted-foreground text-sm">No signed delivery has arrived yet.</p>;
+  if (deliveries.length === 0) return null;
   return (
     <div className="flex flex-col gap-2">
       <h3 className="font-medium text-sm">{deliveries.length === 1 ? "Last delivery" : `Last ${deliveries.length} deliveries`}</h3>

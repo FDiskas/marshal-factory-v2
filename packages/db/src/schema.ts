@@ -413,7 +413,7 @@ export const githubApp = pgTable(
 );
 
 /**
- * How each Configure webhook press ended, keyed by the press's request id, so the setup page reads its own run's result
+ * How each Reset webhook press ended, keyed by the press's request id, so the setup page reads its own run's result
  * instead of guessing from the stored secret. `outcome` is configured, no_hook or failed; `detail` says why for the last two.
  */
 export const webhookRuns = pgTable(

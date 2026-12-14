@@ -75,7 +75,7 @@ describeDb("configureWebhook", () => {
 
     expect(await configureWebhook(deps)).toEqual({
       kind: "no_hook",
-      step: `The App has no webhook yet. In the App's settings (https://github.com/settings/apps/${github.slug}) set the Webhook URL to https://factory-web.onrender.com/api/github/webhook, tick Active, save, then press Configure webhook again.`,
+      step: `The App has no webhook yet. In the App's settings (https://github.com/settings/apps/${github.slug}) set the Webhook URL to https://factory-web.onrender.com/api/github/webhook, tick Active, save, then press Reset webhook on the GitHub App setup page.`,
     });
     expect(await webhookSecret(pg.db, keys), "a 404 leaves no secret, so the receiver still answers 503").toBeNull();
 

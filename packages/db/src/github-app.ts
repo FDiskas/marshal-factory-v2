@@ -108,7 +108,7 @@ export async function rotateWebhookSecret<T>(db: Db, keys: SealingKeys, secret: 
   });
 }
 
-/** How one Configure webhook press ended. */
+/** How one Reset webhook press ended. */
 export type WebhookRunResult = { outcome: "configured" } | { outcome: "no_hook"; detail: string } | { outcome: "failed"; detail: string };
 
 /**
