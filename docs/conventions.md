@@ -91,7 +91,7 @@ Every migration must be safe on a live database. Web's pre-deploy command applie
   ALTER INDEX "events_activity_next" RENAME TO "events_activity";
   ```
 
-- Backfill a new projected column from the event log in the same migration, so `db:rebuild --check` stays clean. `0044` shows the pattern, and `packages/db/src/migrations.test.ts` checks each backfill against a replay.
+- Backfill a new projected column from the event log in the same migration, so `db:rebuild --check` stays clean. `0044` and `0060` show the pattern, and `packages/db/src/migrations.test.ts` checks each backfill against a replay.
 
 `migrate` sets `lock_timeout` to 5 s and retries a timed-out run with backoff, so a migration that waits behind a long reader never holds up every write. `packages/db/src/migrate.test.ts` fails when a migration after `0059` builds or drops an index on `events` without `CONCURRENTLY`.
 
