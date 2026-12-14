@@ -4,6 +4,10 @@
   "type": "module",
   "dependencies": {
     "@factory/core": "workspace:*",
+    "@factory/db": "workspace:*",
     "@factory/sandbox": "workspace:*"
+  },
+  "devDependencies": {
+    "@factory/testing": "workspace:*"
   }
 }

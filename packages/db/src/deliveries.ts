@@ -102,6 +102,13 @@ function deliveryOf(row: { stream: string; payload: unknown; created_at: string 
   return { id, event: p.review_state ? `${p.event} (${p.review_state})` : p.event, verdict: p.verdict, jobs: p.jobs?.length ?? 0, ms: p.ms ?? null, at };
 }
 
+/** When the source last delivered anything, read through the `events_deliveries_by_source` index. */
+export async function lastDeliveryAt(db: Queryable, source: DeliverySource): Promise<Date | null> {
+  const { rows } = await db.execute<{ created_at: string | Date }>(sql`
+    select created_at from events where type = ${deliveryRecorded.type} and split_part(stream, ':', 2) = ${source} order by seq desc limit 1`);
+  return rows[0] ? new Date(rows[0].created_at) : null;
+}
+
 export interface SourceDeliveries {
   source: Source;
   last: RecentDelivery;

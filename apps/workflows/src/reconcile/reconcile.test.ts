@@ -1,4 +1,4 @@
-import { actorOf, QuestionId, BaseSnapshotBuildId, type SnapshotBuildStatus, baseBuildKey, JOB_LIMITS, ProvisionHash, RepoFullName, type RunStatus, SandboxGroupId, SandboxId, SnapshotId, SWEEP, type TaskName, type TaskStarter, type TurnId, WarmKey, WarmSnapshotBuildId } from "@factory/core";
+import { actorOf, QuestionId, BaseSnapshotBuildId, type SnapshotBuildStatus, baseBuildKey, JOB_LIMITS, ProvisionHash, RECONCILE_CADENCE, RepoFullName, type RunStatus, SandboxGroupId, SandboxId, SnapshotId, SWEEP, type TaskName, type TaskStarter, type TurnId, WarmKey, WarmSnapshotBuildId } from "@factory/core";
 import {
   checksSandboxNameOf,
   claimJob,
@@ -34,7 +34,7 @@ import { advanceJob } from "../job/advance-job";
 import { noJobCrash } from "../job/crash";
 import type { JobDeps } from "../job/deps";
 import { seedReadyBaseSnapshot } from "../dev/seed-base-snapshot";
-import { RECONCILE, reconcile, type ReconcileDeps } from "./reconcile";
+import { reconcile, type ReconcileDeps } from "./reconcile";
 import { NO_LINKS } from "../sources/links";
 
 const sandboxId = SandboxId.parse("sbx-reconcile1");
@@ -334,7 +334,7 @@ describeDb("reconcile against Postgres", () => {
     const hour = Math.floor(Date.now() / 3_600_000) * 3_600_000 + 3_600_000;
     const retentions = () => w.starts.filter((s) => s.task === "retention").map((s) => s.key);
     for (const minute of [0, 1, 3, 5]) expect((await reconcile(w.deps, { at: new Date(hour + minute * 60_000).toISOString() })).retention, `minute ${minute}`).toBe("not_this_minute");
-    const second = new Date(hour + RECONCILE.retentionMinute * 60_000);
+    const second = new Date(hour + RECONCILE_CADENCE.retentionMinute * 60_000);
     expect((await reconcile(w.deps, { at: second.toISOString() })).poll, "its minute starts no poll, so the minute's starts stay in budget").toBe("not_this_minute");
     await reconcile(w.deps, { at: second.toISOString() });
     expect(retentions(), "a repeated tick in the hour starts under the same key").toEqual([`retention:${hour / 3_600_000}`, `retention:${hour / 3_600_000}`]);

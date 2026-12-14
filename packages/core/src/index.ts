@@ -23,6 +23,7 @@ export * from "./overrides";
 export * from "./pr-view";
 export * from "./prompts";
 export * from "./questions";
+export * from "./reconcile-gate";
 export * from "./recipe";
 export * from "./repo-policy";
 export * from "./retention";
