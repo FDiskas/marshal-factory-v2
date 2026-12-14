@@ -43,14 +43,15 @@ export const KEYS = {
     fullScreen: shortcut("Open the job full screen", ["f"], { hint: "full screen" }),
   },
   inbox: {
-    move: shortcut("Next or previous item (J is Later)", ["j", "k"], { hint: "move" }),
+    move: shortcut("Next or previous item (J is Later)", ["j", "k"], { or: ["up", "down"], hint: "move" }),
     open: shortcut("Open the job", ["enter"], { hint: "open job" }),
     yes: shortcut("Retry, merge or retry the revert", ["y"]),
     no: shortcut("Dismiss the item", ["n"]),
+    leave: shortcut("Leave the answer box", ["esc"]),
   },
   activity: {
     move: shortcut("Move through entries", ["j", "k"], { or: ["up", "down"], hint: "move" }),
-    open: shortcut("Open the entry's job", ["enter"], { hint: "open job" }),
+    open: shortcut("Open the entry's job or page", ["enter"], { hint: "open" }),
   },
   health: {
     pick: shortcut("Pick a check by its number", ["digits"]),

@@ -32,21 +32,21 @@ const STATUS_TEXT: Readonly<Record<StatusTone, string>> = {
 function TakenOver({ by }: { by: string }) {
   const mine = useMe().actor === by;
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
+    <span className="inline-flex h-5 min-w-0 max-w-[65%] shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px]">
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", toneDot("info"))} />
       <span className="truncate">Taken over by {mine ? "you" : <Who actor={by} className="" />}</span>
     </span>
   );
 }
 
-/** The card's one status, as devl's dot and label. The recipe's checks have their own mark beside it, so the line leaves them out. */
+/** The card's one status, in the same hairline pill as the list row's. The recipe's checks have their own mark beside it, so the line leaves them out. */
 function Status({ card }: { card: Card }) {
   if (card.attention?.kind === "taken_over") return <TakenOver by={card.attention.by} />;
   const status = statusOf({ attention: card.attention, ci: card.ci, live: card.live, evidence: null, stage: card.stage, stageCause: card.stageCause });
   if (!status) return null;
   return (
-    <span data-status={status.tone} aria-live={status.busy ? "polite" : undefined} className="min-w-0">
-      <StatusMark label={status.line} dot={toneDot(status.tone)} busy={status.busy} title={status.line} />
+    <span data-status={status.tone} aria-live={status.busy ? "polite" : undefined} className="flex min-w-0 shrink-0 basis-auto max-w-[65%]">
+      <StatusMark pill label={status.line} dot={toneDot(status.tone)} busy={status.busy} title={status.line} className="shrink" />
     </span>
   );
 }
@@ -118,7 +118,8 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
         <span className="ms-auto truncate">{harnessLine({ harness: card.harness, model: card.model ?? null })}</span>
       </span>
       <span className="line-clamp-2 break-words leading-snug">{card.title}</span>
-      <span data-meta className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground text-xs">
+      {/* One line at every width: the spend gives way first, so the age never wraps onto a line of its own. */}
+      <span data-meta className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs">
         <Status card={card} />
         {card.evidence ? <Evidence line={card.evidence} /> : null}
         {card.pr ? (
@@ -126,7 +127,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
             <GitPullRequestIcon className="size-3" aria-hidden />#{card.pr.number}
           </a>
         ) : null}
-        <span className="ms-auto min-w-0 max-w-full truncate font-mono text-[11px] text-faint-foreground">
+        <span className="ms-auto min-w-0 truncate font-mono text-[11px] text-faint-foreground">
           <Spend model={card.spend.model} computeSeconds={awakeSeconds(card.spend.awake, now)} suffix={card.attempt > 1 && card.spend.model.usd !== null ? " total" : undefined} />
         </span>
         <span className="shrink-0 tabular-nums" title="Time in this stage">

@@ -32,7 +32,9 @@ import { useRouter } from "next/navigation";
 import { type MouseEvent, useEffect } from "react";
 import { type ListItemProps, useListKeys } from "@/components/kit/use-list-keys";
 import { LocalTime } from "@/components/local-time";
-import { INBOX_KINDS, type InboxKind, jobPath } from "@factory/core";
+import { can, INBOX_KINDS, type InboxKind, jobPath, type Role } from "@factory/core";
+import { useMe } from "@/components/me";
+import { ownerOnlyArea } from "@/components/not-found-copy";
 import { cn } from "@/lib/utils";
 import { Who } from "./actor-names";
 
@@ -87,11 +89,14 @@ function Subject({ entry }: { entry: ActivityEntry }) {
   );
 }
 
-/** What a dismissed Inbox item was, read from its item key (`<kind>:<job>#…`), which the row never shows. */
+/**
+ * What a dismissed Inbox item was, read from its item key (`<kind>:<job>#…`), which the row never shows. The key of a
+ * failed item does not say whether a person stopped the job, so its wording covers both.
+ */
 const DISMISSED: Readonly<Record<InboxKind, string>> = {
   question: "dismissed the question of",
   review: "dismissed the review of",
-  failed: "dismissed the failure of",
+  failed: "dismissed the stop or failure of",
   revert_failed: "dismissed the failed revert of",
   idle: "dismissed the interrupted turn of",
   held_idle: "dismissed the idle hold of",
@@ -125,7 +130,31 @@ function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
   );
 }
 
-const jobOf = (entry: ActivityEntry) => (entry.subject?.kind === "job" ? entry.subject.job : null);
+/** Where Enter takes an entry: its job, or the page that holds what it changed when the viewer's role can open it. */
+export function targetOf(entry: ActivityEntry, role: Role): string | null {
+  const target = pageOf(entry);
+  return target !== null && ownerOnlyArea(target) !== null && !can(role, "change_settings") ? null : target;
+}
+
+function pageOf(entry: ActivityEntry): string | null {
+  const { subject } = entry;
+  switch (subject?.kind) {
+    case undefined:
+      return null;
+    case "job":
+      return jobPath(subject.job);
+    case "repo":
+      return "/repos";
+    case "member":
+      return "/settings/members";
+    case "settings":
+      return "/settings";
+    case "account":
+      return "/settings/account";
+    case "source":
+      return `/setup/${subject.source}`;
+  }
+}
 
 const ROW_STATE = "activityRow";
 
@@ -146,15 +175,16 @@ export function rememberedRow(): string | null {
 
 /** The feed with J/K and the arrows moving through it, and Enter opening the job a row is about. */
 function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; label: string }) {
+  const { role } = useMe();
   const router = useRouter();
   const { getItemProps, setActiveId } = useListKeys({
     ids: entries.map((entry) => entry.key),
     onOpen: (key) => {
       const entry = entries.find((e) => e.key === key);
-      const job = entry ? jobOf(entry) : null;
-      if (!job) return;
+      const target = entry ? targetOf(entry, role) : null;
+      if (!target) return;
       rememberRow(key);
-      router.push(jobPath(job));
+      router.push(target);
     },
   });
   // Read after mount, since the server render cannot see the history entry.
