@@ -6,6 +6,7 @@ import { JobsHints, LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-he
 import { EmptyPane } from "@/components/empty-pane";
 import { jobsHref, jobsLocationOf } from "@/components/jobs/jobs-url";
 import { JobsLink, OpenJobHints } from "@/components/jobs/keep-job";
+import { JobsSummaryProvider, JobsTotal } from "@/components/jobs/jobs-summary";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";
 import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
@@ -48,83 +49,96 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const filtered = appliedFilters(view.readParams, location.layout).length > 0;
   const period = view.filter.activity;
   return (
-    <Page
-      title="Jobs"
-      trail={filterScope(view.readParams, location.layout)}
-      width="full"
-      actions={
-        <>
-          <LayoutSwitch layout={location.layout} hrefs={{ list: jobsHref(query, { layout: "list" }), board: jobsHref(query, { layout: "board" }) }} />
-          <FilterMenu location={location} read={view.readParams} choice={view.choice} repos={repos.map((repo) => repo.fullName)} />
-          <NewJobButton />
-        </>
-      }
-      summary={
-        <span className="flex items-center gap-4">
-          {list ? <span className="tabular-nums">{total === 1 ? "1 job" : `${total} jobs`}</span> : null}
-          <JobsHints layout={location.layout} listRows={rows.length} filter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }} />
-          <span className="hidden items-center gap-4 lg:flex">
-            <OpenJobHints />
-          </span>
-        </span>
-      }
-    >
-      <JobsWorkspace
-        layout={location.layout}
-        jobs={rows.map((row) => ({ ...row, key: jobKeyOf(row.id) }))}
-        counts={counts}
-        boardFilter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }}
-        filters={{
-          group: view.filter.group,
-          repo: view.filter.repo,
-          harness: view.filter.harness,
-          model: view.filter.model,
-          source: view.filter.source,
-          // A preset runs up to now; only a custom range has a fixed end.
-          period: period === null ? null : { from: period.from, to: view.choice === "custom" ? period.to : null },
-        }}
-        snapshot={read?.snapshot ?? ""}
-        firstPage={view.after === null}
-        boundary={read?.next ? (read.paged.at(-1) ?? null) : null}
-        appliedFilters={<AppliedFilters read={view.readParams} layout={location.layout} />}
-        selected={location.job}
-        panel={panel?.body ?? null}
-        panelOk={panel?.ok ?? false}
-        loadPanel={loadJobPanel}
-        empty={
-          filtered ? (
-            <EmptyPane
-              icon={FunnelXIcon}
-              title="No jobs match these filters"
-              body={period !== null ? "Clear a filter or pick a longer period." : "Clear a filter to see more jobs."}
-              action={
-                <Button variant="outline" size="sm" render={<JobsLink href="/jobs" />}>
-                  Clear filters
-                </Button>
-              }
-            />
-          ) : (
-            <EmptyPane icon={ListIcon} title="No jobs yet" body="Jobs show up here once they are filed." action={<NewJobButton labelled />} />
-          )
+    <JobsSummaryProvider>
+      <Page
+        title="Jobs"
+        trail={view.after !== null ? `${filterScope(view.readParams, location.layout)} · older` : filterScope(view.readParams, location.layout)}
+        width="full"
+        actions={
+          <>
+            <LayoutSwitch layout={location.layout} hrefs={{ list: jobsHref(query, { layout: "list" }), board: jobsHref(query, { layout: "board" }) }} />
+            <FilterMenu location={location} read={view.readParams} choice={view.choice} repos={repos.map((repo) => repo.fullName)} />
+            <NewJobButton />
+          </>
         }
-        pager={
-          view.after !== null || read?.next ? (
-            <nav aria-label="Pages" className="flex justify-center gap-2 py-3">
-              {view.after !== null ? (
-                <Button variant="ghost" size="sm" render={<JobsLink href={listHref(null)} />}>
-                  Newest
-                </Button>
-              ) : null}
-              {read?.next ? (
-                <Button variant="ghost" size="sm" render={<JobsLink href={listHref(cursorText(read.next))} />}>
-                  <ChevronDownIcon />
-                  Older
-                </Button>
-              ) : null}
-            </nav>
+        summary={
+          <span className="flex items-center gap-4">
+            {list ? <JobsTotal initial={total} /> : null}
+            <JobsHints layout={location.layout} listRows={rows.length} filter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }} />
+            <span className="hidden items-center gap-4 lg:flex">
+              <OpenJobHints />
+            </span>
+          </span>
+        }
+      >
+        <JobsWorkspace
+          layout={location.layout}
+          jobs={rows.map((row) => ({ ...row, key: jobKeyOf(row.id) }))}
+          counts={counts}
+          boardFilter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }}
+          filters={{
+            group: view.filter.group,
+            repo: view.filter.repo,
+            harness: view.filter.harness,
+            model: view.filter.model,
+            source: view.filter.source,
+            // A preset runs up to now; only a custom range has a fixed end.
+            period: period === null ? null : { from: period.from, to: view.choice === "custom" ? period.to : null },
+          }}
+          snapshot={read?.snapshot ?? ""}
+          firstPage={view.after === null}
+          boundary={read?.next ? (read.paged.at(-1) ?? null) : null}
+          appliedFilters={<AppliedFilters read={view.readParams} layout={location.layout} />}
+          selected={location.job}
+          panel={panel?.body ?? null}
+          panelOk={panel?.ok ?? false}
+          loadPanel={loadJobPanel}
+          empty={
+            filtered ? (
+              <EmptyPane
+                icon={FunnelXIcon}
+                title="No jobs match these filters"
+                body={period !== null ? "Clear a filter or pick a longer period." : "Clear a filter to see more jobs."}
+                action={
+                  <Button variant="outline" size="sm" render={<JobsLink href="/jobs" />}>
+                    Clear filters
+                  </Button>
+                }
+              />
+            ) : (
+              <EmptyPane icon={ListIcon} title="No jobs yet" body="Jobs show up here once they are filed." action={<NewJobButton labelled />} />
+            )
+          }
+          pageNote={
+          view.after !== null ? (
+            <p className="border-b px-4 py-2 text-muted-foreground text-xs">
+              Older jobs, newest claim first. Needs you and Failed are on the{" "}
+              <JobsLink href={listHref(null)} className="text-foreground underline underline-offset-4">
+                first page
+              </JobsLink>
+              .
+            </p>
           ) : null
         }
-      />
-    </Page>
+        pager={
+            view.after !== null || read?.next ? (
+              <nav aria-label="Pages" className="flex justify-center gap-2 py-3">
+                {view.after !== null ? (
+                  <Button variant="ghost" size="sm" render={<JobsLink href={listHref(null)} />}>
+                    Newest
+                  </Button>
+                ) : null}
+                {read?.next ? (
+                  <Button variant="ghost" size="sm" render={<JobsLink href={listHref(cursorText(read.next))} />}>
+                    <ChevronDownIcon />
+                    Older
+                  </Button>
+                ) : null}
+              </nav>
+            ) : null
+          }
+        />
+      </Page>
+    </JobsSummaryProvider>
   );
 }

@@ -7,6 +7,7 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import { Board } from "@/components/board/board";
 import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
 import { KEYS, type KeyToken, pressedKey } from "@/components/palette/shortcuts";
+import { usePublishSummary } from "./jobs-summary";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
@@ -42,6 +43,8 @@ interface WorkspaceProps {
   appliedFilters: ReactNode;
   /** Shown under the list's rows. */
   pager: ReactNode;
+  /** Shown above a later page's rows, saying where the page is. */
+  pageNote?: ReactNode;
   /** Shown in place of the list while it has no row, the live ones included. */
   empty: ReactNode;
 }
@@ -196,7 +199,7 @@ function useLiveBoard(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
   return next;
 }
 
-export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snapshot, firstPage, boundary, appliedFilters, selected, panel, panelOk, loadPanel, pager, empty }: WorkspaceProps) {
+export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snapshot, firstPage, boundary, appliedFilters, selected, panel, panelOk, loadPanel, pager, pageNote = null, empty }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
@@ -209,9 +212,10 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
   const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
   const live = useLiveBoard(jobs, cards);
   const seen = live.now;
-  const { groups, movedOut } = livePage({ rows: jobs, counts, snapshot, first: firstPage, boundary }, live, filters);
+  const { groups, total, movedOut } = livePage({ rows: jobs, counts, snapshot, first: firstPage, boundary }, live, filters);
   const boardColumns = layout === "board" ? boardColumnsOf(cards, boardFilter).map((column) => shownCards(column, expanded).cards.map((card) => card.id)) : [];
   const ids = layout === "list" ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id)) : boardColumns.flat();
+  usePublishSummary({ total, items: ids.length });
 
   // Opening pushes, so Back closes the panel; walking and closing replace, so Back never replays the walk.
   const [focusKey, setFocusKey] = useState(0);
@@ -274,6 +278,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
         {appliedFilters}
         {layout === "list" ? (
           <div className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
+            {groups.length > 0 ? pageNote : null}
             {groups.length > 0 ? <JobsList groups={groups} collapsed={collapsed} onToggle={(group) => setCollapsed((s) => toggled(s, group))} now={now} nav={nav} /> : null}
             {movedOut ? <MovedOutState /> : null}
             {groups.length > 0 ? pager : movedOut ? null : empty}

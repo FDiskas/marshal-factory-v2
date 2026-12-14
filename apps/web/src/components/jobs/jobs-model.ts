@@ -121,10 +121,12 @@ const isUnpaged = (group: StageGroup) => UNPAGED_GROUPS.includes(group);
  *   minus jobs that left it, among the jobs whose state at the read the page knows (a row it read, or a card the board
  *   held then).
  *
+ * `total` is every matching job over all pages, the groups' counts summed, for the footer.
+ *
  * `movedOut` marks a stage-filtered page whose every read row left because its job moved to a group the filter
  * excludes. A list emptied any other way (a period that ended, a page boundary) is not "moved out".
  */
-export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters): { groups: RowGroup[]; movedOut: boolean } {
+export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters): { groups: RowGroup[]; total: number; movedOut: boolean } {
   const readById = new Map(read.rows.map((job) => [job.id, job] as const));
   const rows = new Map<StageGroup, ListRow[]>();
   const delta = new Map<StageGroup, number>();
@@ -161,13 +163,19 @@ export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters)
     if (listed) rows.set(group, [...(rows.get(group) ?? []), row]);
   }
 
+  const countOf = (group: StageGroup, listed: number) => {
+    if (!inGroup(group)) return 0;
+    if (isUnpaged(group)) return read.first ? listed : read.counts[group];
+    return Math.max(listed, read.counts[group] + (delta.get(group) ?? 0));
+  };
+  let total = 0;
   const groups = LIST_GROUPS.flatMap((group) => {
     const listed = (rows.get(group) ?? []).sort(newestClaimFirst);
-    if (listed.length === 0) return [];
-    const count = isUnpaged(group) ? listed.length : Math.max(listed.length, read.counts[group] + (delta.get(group) ?? 0));
-    return [{ group, rows: listed, count }];
+    const count = countOf(group, listed.length);
+    total += count;
+    return listed.length === 0 ? [] : [{ group, rows: listed, count }];
   });
-  return { groups, movedOut: filters.group !== null && read.rows.length > 0 && groups.length === 0 && leftByStage === read.rows.length };
+  return { groups, total, movedOut: filters.group !== null && read.rows.length > 0 && groups.length === 0 && leftByStage === read.rows.length };
 }
 
 export interface BoardFilter {

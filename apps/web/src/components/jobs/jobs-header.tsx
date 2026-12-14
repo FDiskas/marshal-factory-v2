@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { type BoardFilter, boardColumnsOf } from "./jobs-model";
 import type { JobsLayout } from "./jobs-url";
+import { useLiveSummary } from "./jobs-summary";
 import { JobsLink } from "./keep-job";
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
@@ -54,10 +55,11 @@ export function NewJobButton({ labelled = false }: { labelled?: boolean }) {
   );
 }
 
-/** The footer's key hints, shown only when there is something to move between: two list rows, or two board cards. */
+/** The footer's key hints, shown only when there is something to move between: two list rows, or two board cards, as listed now. */
 export function JobsHints({ layout, listRows, filter }: { layout: JobsLayout; listRows: number; filter: BoardFilter }) {
   const { cards } = useBoard();
-  const items = layout === "list" ? listRows : boardColumnsOf(cards, filter).reduce((n, column) => n + column.cards.length, 0);
+  const initial = layout === "list" ? listRows : boardColumnsOf(cards, filter).reduce((n, column) => n + column.cards.length, 0);
+  const { items } = useLiveSummary({ total: 0, items: initial });
   if (items < 2) return null;
   return (
     <span className="hidden items-center gap-4 lg:flex">

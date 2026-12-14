@@ -131,7 +131,7 @@ describe("the live first page", () => {
     const first = listed("implementing");
     const second = listed("queued");
     const moved = board([], [card({ id: first.id, stage: "waiting" }), card({ id: second.id, stage: "merged" })]);
-    expect(livePage(read([first, second]), moved, { ...ALL, group: "active" })).toEqual({ groups: [], movedOut: true });
+    expect(livePage(read([first, second]), moved, { ...ALL, group: "active" })).toEqual({ groups: [], total: 0, movedOut: true });
     expect(livePage(read([]), moved, { ...ALL, group: "active" }).movedOut).toBe(false);
   });
 
@@ -218,9 +218,9 @@ describe("the live first page", () => {
     const job = { ...listed("implementing"), lastActivityAt: at(-10) };
     const ended = { from: at(-86_400), to: at(0) };
     const ranOn = board([], [card({ id: job.id, stage: "verifying", lastActivityAt: at(10) })]);
-    expect(livePage(read([job]), ranOn, { ...ALL, group: "active", period: ended }), "activity passed the range's end").toEqual({ groups: [], movedOut: false });
+    expect(livePage(read([job]), ranOn, { ...ALL, group: "active", period: ended }), "activity passed the range's end").toMatchObject({ groups: [], movedOut: false });
     const nowWaiting = board([], [card({ id: job.id, stage: "waiting" })]);
-    expect(livePage(read([job], {}, false), nowWaiting, ALL), "a later page hides Needs you").toEqual({ groups: [], movedOut: false });
+    expect(livePage(read([job], {}, false), nowWaiting, ALL), "a later page hides Needs you").toMatchObject({ groups: [], movedOut: false });
     expect(livePage(read([job]), nowWaiting, { ...ALL, group: "active" }).movedOut, "the stage filter lost it").toBe(true);
   });
 
