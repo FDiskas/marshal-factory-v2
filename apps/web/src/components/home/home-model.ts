@@ -1,3 +1,5 @@
+import type { SetupStep } from "@factory/core";
+
 export type StarterIcon = "bug" | "test" | "feature" | "upgrade";
 
 /** Starting points for the composer. Each fills the task box; the reader replaces the bracketed part. */
@@ -22,4 +24,15 @@ export function dayPartAt(hour: number): DayPart {
   if (hour < 12) return "morning";
   if (hour < 18) return "afternoon";
   return "evening";
+}
+
+export type SetupNudge = { title: string; href: string; done: number; total: number };
+
+/** The first required setup step left, for Home's setup line. None when the step left is filing a job, which Home itself is for. */
+export function setupNudge(steps: readonly SetupStep[]): SetupNudge | null {
+  const required = steps.filter((step) => !step.optional);
+  const left = required.filter((step) => step.state === "todo");
+  const next = left[0];
+  if (!next?.href || next.href === "/") return null;
+  return { title: next.title, href: next.href, done: required.length - left.length, total: required.length };
 }

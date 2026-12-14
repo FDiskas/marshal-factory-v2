@@ -27,7 +27,7 @@ Preconditions:
 
 - **Empty inbox.** Before any job finishes a turn, open `/inbox`. `getByRole("region", { name: "Inbox items" })` reads `Nothing needs you`.
 - **Pick an item.** The queue is `getByRole("list", { name: "Queue, most urgent first" })`. Each listitem holds the title and repo as hidden text and a chip `getByRole("button", { name: "Details for <title>" })`; click it. The chip gets `aria-current="true"` and the card `getByRole("article", { name: <title> })` shows that item. The first item is current on load.
-- **Question.** After turn 1 ends, the item's chip reads `Needs answer`. Its card holds `getByRole("region", { name: "Question" })`, whose text starts with `No PR: the turn ran in a scratch workspace`.
+- **Question.** After turn 1 ends, the item's chip reads `Needs answer`. Its card holds `getByRole("region", { name: "Question" })`, whose text reads `No PR: the workspace has no GitHub remote (base <7-char sha> lives only in the sandbox). There is no branch to open a PR from.`
 - **Answer.** Fill `getByRole("textbox", { name: "Your answer" })` in the card and click `Send answer` in the footer, inside the `Inbox items` region. The job page shows `Turn 2 started`, then `Resumed session <id>.`, and the item leaves the Inbox.
 - **Failed.** After a stop, the item's chip reads `Stopped`. Its card reads the last turn's outcome (`Interrupted.` after takeover.ts), holds the `Retry job` form, and the footer has `Dismiss` (key N) and `Retry job` (key Y).
 - **Keyboard.** Press `j`: the next chip gets `aria-current="true"` and focus, and the card follows. `Enter` opens the current job.

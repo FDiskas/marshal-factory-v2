@@ -1,7 +1,7 @@
 "use client";
 
 import { type ExternalSource, JobId, sourceRefOf } from "@factory/core";
-import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence } from "@factory/events";
+import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence, shortShas } from "@factory/events";
 import {
   ArrowRightIcon,
   BanIcon,
@@ -550,7 +550,7 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
       return (
         <Line entry={entry} icon={GitPullRequestIcon} tone="destructive">
           <span className="text-destructive-foreground">
-            {PR_FAILURE_TEXT[item.reason]}. {item.detail}
+            {PR_FAILURE_TEXT[item.reason]}. {shortShas(item.detail)}
           </span>
           <span className="text-muted-foreground">{PR_FAILURE_HINTS[item.reason]}</span>
         </Line>
