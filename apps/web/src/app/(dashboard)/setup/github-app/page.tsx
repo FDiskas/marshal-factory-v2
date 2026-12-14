@@ -40,14 +40,16 @@ export default async function GitHubAppSetup({ searchParams }: { searchParams: P
   const { result } = await searchParams;
   const notice = typeof result === "string" ? RESULTS[result] : undefined;
   const app = await storedGitHubApp(db().db);
+  const installations = app ? await installationsOf() : null;
+  const badge = !app ? ({ variant: "outline", text: "Not connected" } as const) : installations?.kind === "unreachable" ? ({ variant: "warning", text: "GitHub did not answer" } as const) : ({ variant: "success", text: "Connected" } as const);
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
       width="2xl"
       crumb="GitHub App"
       actions={
-        <Badge variant={app ? "success" : "outline"} data-github-app={app ? "stored" : "none"}>
-          {app ? "Connected" : "Not connected"}
+        <Badge variant={badge.variant} data-github-app={app ? "stored" : "none"}>
+          {badge.text}
         </Badge>
       }
     >
@@ -58,7 +60,7 @@ export default async function GitHubAppSetup({ searchParams }: { searchParams: P
           <AlertDescription className="text-foreground">{notice.text}</AlertDescription>
         </Alert>
       ) : null}
-      {app ? <StoredApp app={app} installations={await installationsOf()} /> : <CreateApp state={await newManifestState(owner.sessionId)} />}
+      {app && installations ? <StoredApp app={app} installations={installations} /> : <CreateApp state={await newManifestState(owner.sessionId)} />}
     </Page>
   );
 }
@@ -123,7 +125,8 @@ async function StoredApp({ app, installations }: { app: GitHubAppInfo; installat
         data-github-app-card
         header={
           <ConnectionHeader heading="h2" label={<span className="font-mono text-[13px]">{app.slug}</span>} mark="GitHub" tone={tone} status={status}>
-            <Button variant={listed && listed.length > 0 ? "outline" : "default"} render={<a href={installUrl(app.slug)} />}>
+            {/* Primary only when GitHub says the App is installed nowhere: then installing is the owner's next step. */}
+            <Button variant={listed?.length === 0 ? "default" : "outline"} render={<a href={installUrl(app.slug)} />}>
               Install on repositories
             </Button>
           </ConnectionHeader>

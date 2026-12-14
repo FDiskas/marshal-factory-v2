@@ -49,7 +49,7 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
           <a className={link} href={settings}>
             App&apos;s settings
           </a>{" "}
-          set the Webhook URL to <code className="break-all font-mono text-xs">{url}</code>, tick Active, save, then press {verb} again.
+          set the Webhook URL to the URL above, tick Active, save, then press {verb} again.
         </p>
       )}
       {hook.kind === "elsewhere" && (
