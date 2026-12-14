@@ -201,7 +201,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
     <section aria-label="Spend over time" className="w-full rounded-xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
-          <h2 className="text-muted-foreground text-sm">{title}</h2>
+          <h2 className="font-medium text-sm">{title}</h2>
           <Roll className="font-semibold text-3xl tracking-tight" instant={scrubbing} text={headline} />
           <div className="flex items-center gap-2 text-xs">
             {estimated ? <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">Estimate</span> : null}

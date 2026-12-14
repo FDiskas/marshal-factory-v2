@@ -2,9 +2,9 @@ import { SNAPSHOT_BUILD_MAX_FAILURES, type BaseSnapshotPhase, baseSnapshotPhase 
 import type { BaseSnapshotOverview } from "@factory/db";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { AsciiSweep } from "./ascii/ascii-sweep";
 import { buildBaseSnapshotAgain } from "../app/(dashboard)/health/base-snapshot-actions";
+import { BuildAgainButton } from "./health/build-again-button";
 import { DropParam } from "./kit/drop-param";
 import { LocalTime } from "./local-time";
 
@@ -62,9 +62,7 @@ export function BaseSnapshotCard({ overview, notice, ticking = true }: { overvie
         ) : null}
         {shown.again ? (
           <form action={buildBaseSnapshotAgain} className="ms-auto">
-            <Button type="submit" variant="outline" size="sm">
-              Build again
-            </Button>
+            <BuildAgainButton />
           </form>
         ) : null}
       </div>

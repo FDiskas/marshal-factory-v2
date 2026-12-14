@@ -32,7 +32,7 @@ import { useRouter } from "next/navigation";
 import { type MouseEvent, useEffect } from "react";
 import { type ListItemProps, useListKeys } from "@/components/kit/use-list-keys";
 import { LocalTime } from "@/components/local-time";
-import { can, INBOX_KINDS, type InboxKind, jobPath, type Role } from "@factory/core";
+import { can, INBOX_KINDS, type InboxKind, itemKey, type JobId, jobPath, type Role, settleMoveId } from "@factory/core";
 import { useMe } from "@/components/me";
 import { ownerOnlyArea } from "@/components/not-found-copy";
 import { cn } from "@/lib/utils";
@@ -89,32 +89,46 @@ function Subject({ entry }: { entry: ActivityEntry }) {
   );
 }
 
-/**
- * What a dismissed Inbox item was, read from its item key (`<kind>:<job>#…`), which the row never shows. The key of a
- * failed item does not say whether a person stopped the job, so its wording covers both.
- */
+/** What a dismissed Inbox item was, read from its item key (`<kind>:<job>#<attempt>:<instance>`), which the row never shows. */
 const DISMISSED: Readonly<Record<InboxKind, string>> = {
   question: "dismissed the question of",
   review: "dismissed the review of",
-  failed: "dismissed the stop or failure of",
+  failed: "dismissed the failure of",
   revert_failed: "dismissed the failed revert of",
   idle: "dismissed the interrupted turn of",
   held_idle: "dismissed the idle hold of",
 };
 
-function verbOf(entry: ActivityEntry): string {
-  if (entry.action !== "dismissed") return ACTION[entry.action].verb;
-  const kind = INBOX_KINDS.find((k) => entry.detail?.startsWith(`${k}:`));
-  return kind ? DISMISSED[kind] : ACTION.dismissed.verb;
+/**
+ * A stop fails the job with the move `settleMoveId("stop", job, attempt)`, which is a failed item's instance, so a stop's
+ * key reads `failed:<job>#<attempt>:stop:<job>#<attempt>`. Rebuilding it from its first half tells a stop from a failure
+ * for any job id, as the Inbox card's `Stopped` does.
+ */
+function isStopKey(key: string): boolean {
+  const head = "failed:";
+  const at = key.slice(head.length, head.length + (key.length - head.length - ":stop:".length) / 2);
+  const hash = at.lastIndexOf("#");
+  const job = at.slice(0, hash) as JobId;
+  const attempt = Number(at.slice(hash + 1));
+  return hash > 0 && Number.isSafeInteger(attempt) && key === itemKey("failed", job, attempt, settleMoveId("stop", job, attempt));
 }
 
-function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
+export function verbOf(entry: Pick<ActivityEntry, "action" | "detail">): string {
+  if (entry.action !== "dismissed") return ACTION[entry.action].verb;
+  const key = entry.detail ?? "";
+  const kind = INBOX_KINDS.find((k) => key.startsWith(`${k}:`));
+  if (!kind) return ACTION.dismissed.verb;
+  return kind === "failed" && isStopKey(key) ? "dismissed the stopped job" : DISMISSED[kind];
+}
+
+/** `noTarget` marks a keyed row with nowhere for this viewer to go, so the page's `Enter open` hint hides while it is active. */
+function Row({ entry, item, noTarget = false }: { entry: ActivityEntry; item?: ListItemProps; noTarget?: boolean }) {
   const { icon: Icon } = ACTION[entry.action];
   const verb = verbOf(entry);
   const subject = <Subject entry={entry} />;
   const detail = (entry.action === "filed" && entry.subject !== undefined) || entry.action === "dismissed" ? "" : entry.detail;
   return (
-    <li {...item} className={cn("flex gap-3 py-2.5 outline-none", item && "-mx-2 scroll-mt-12 scroll-mb-12 rounded-md px-2 data-active:bg-accent/60")} data-key={entry.key}>
+    <li {...item} className={cn("flex gap-3 py-2.5 outline-none", item && "-mx-2 scroll-mt-12 scroll-mb-12 rounded-md px-2 data-active:bg-accent/60")} data-key={entry.key} data-no-target={noTarget || undefined}>
       <span aria-hidden className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
         <Icon className="size-3.5" />
       </span>
@@ -201,7 +215,7 @@ function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; 
   return (
     <ol aria-label={label} className="flex flex-col divide-y" onClickCapture={onClickCapture}>
       {entries.map((entry) => (
-        <Row key={entry.key} entry={entry} item={getItemProps(entry.key)} />
+        <Row key={entry.key} entry={entry} item={getItemProps(entry.key)} noTarget={targetOf(entry, role) === null} />
       ))}
     </ol>
   );

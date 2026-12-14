@@ -57,6 +57,11 @@ export const KEYS = {
     pick: shortcut("Pick a check by its number", ["digits"]),
     move: shortcut("Next or previous check", ["j", "k"], { or: ["up", "down"] }),
   },
+  builds: {
+    inspect: shortcut("Step through the builds", ["left", "right"]),
+    ends: shortcut("First or last build", ["home", "end"]),
+    leave: shortcut("Stop inspecting", ["esc"]),
+  },
   spend: {
     inspect: shortcut("Step through the chart's days", ["left", "right"]),
     ends: shortcut("First or last day", ["home", "end"]),
@@ -89,6 +94,7 @@ const TITLES: Readonly<Record<keyof typeof KEYS, string>> = {
   inbox: "Inbox",
   activity: "Activity",
   health: "Health",
+  builds: "Health build chart",
   spend: "Spend chart",
   review: "Job · Diff",
   forms: "Takeover",

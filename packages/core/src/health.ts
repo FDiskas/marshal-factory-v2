@@ -173,7 +173,7 @@ function sandboxes(r: HealthReadings, now: Date): SectionHealth {
 }
 
 function tickFinding(tickAge: number): Finding | null {
-  if (tickAge > HEALTH.tickDeadMs) return error(`Reconcile has not ticked for ${minutes(tickAge)}. Check the factory-reconcile cron job on Render.`);
+  if (tickAge > HEALTH.tickDeadMs) return error(`Reconcile has not ticked for ${minutes(tickAge)}. Check the factory-reconcile Cron Job on Render.`);
   return tickAge > HEALTH.tickStaleMs ? warn(`The last tick was ${minutes(tickAge)} ago.`) : null;
 }
 
@@ -185,7 +185,7 @@ function stepFinding(step: TickStep): Finding | null {
 }
 
 function reconcile(r: HealthReadings, now: Date): SectionHealth {
-  if (!r.tick) return sectionOf([error("Reconcile has never recorded a tick. Check the factory-reconcile cron job on Render.")]);
+  if (!r.tick) return sectionOf([error("Reconcile has never recorded a tick. Check the factory-reconcile Cron Job on Render.")]);
   const { at, steps } = r.tick;
   const tickAge = now.getTime() - at.getTime();
   const sweepAge = r.sweep ? now.getTime() - r.sweep.at.getTime() : null;

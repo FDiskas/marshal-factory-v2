@@ -4,7 +4,9 @@ import type { SnapshotBuildStatus } from "@factory/core";
 import { AlertTriangleIcon, CheckCircle2Icon, XCircleIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type PointerEvent, useRef, useState } from "react";
+import { KEYS, pressedKey } from "@/components/palette/shortcuts";
 import { cn } from "@/lib/utils";
+import { formatUtc } from "@/live/format";
 import { BUILD_SLOTS as SLOTS } from "./build-slots";
 
 export interface BarBuild {
@@ -98,8 +100,6 @@ function RollingNumber({ text, className }: { text: string; className?: string }
   );
 }
 
-const when = (at: Date) => at.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
-
 function took(build: BarBuild): string | null {
   if (!build.finishedAt) return null;
   const minutes = Math.round((build.finishedAt.getTime() - build.startedAt.getTime()) / 60_000);
@@ -152,8 +152,9 @@ function ImageRow({ image }: { image: BarImage }) {
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     const cur = active ?? SLOTS - 1;
     const lo = firstShown();
-    const next = e.key === "ArrowLeft" ? cur - 1 : e.key === "ArrowRight" ? cur + 1 : e.key === "Home" ? lo : e.key === "End" ? SLOTS - 1 : null;
-    if (e.key === "Escape") return setActive(null);
+    const key = pressedKey(KEYS.builds.inspect, e) ?? pressedKey(KEYS.builds.ends, e) ?? pressedKey(KEYS.builds.leave, e);
+    if (key === "esc") return setActive(null);
+    const next = key === "left" ? cur - 1 : key === "right" ? cur + 1 : key === "home" ? lo : key === "end" ? SLOTS - 1 : null;
     if (next === null) return;
     e.preventDefault();
     select(Math.max(lo, Math.min(SLOTS - 1, next)));
@@ -224,7 +225,7 @@ function ImageRow({ image }: { image: BarImage }) {
               {build ? (
                 <>
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-medium tabular-nums">{when(build.startedAt)}</span>
+                    <span className="font-medium tabular-nums">{formatUtc(build.startedAt, new Date())}</span>
                     <span className="text-muted-foreground tabular-nums">{took(build) ?? "running"}</span>
                   </div>
                   <div className="mt-2 flex items-start gap-2 border-t pt-2">

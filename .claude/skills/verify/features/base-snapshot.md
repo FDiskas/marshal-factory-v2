@@ -21,7 +21,7 @@ Preconditions:
 
 - **Not started.** With an empty `base_snapshots` table, open `/health`. The card reads `Not started`.
 - **Other states.** Insert rows with `createDatabase(DATABASE_URL)` and `schema.baseSnapshots` from a script under `.verify/current/`, because `db.sh` is read-only. A `building` row needs `lease_owner` and `heartbeat_at`, a `failed` row needs `error` and `finished_at`, and a `ready` row needs `snapshot_id` and `finished_at`. Reload `/health` after each insert and read `[data-base-snapshot]`.
-- **Build again.** With 3 `failed` rows for one hash and group, click the `Build again` button. The URL becomes `/health?base=not_started` locally, the page opens on Snapshots with `The build could not start. Try again.` on screen, and `logs/workflows.log` shows `Task Not found: local/buildBaseSnapshot`.
+- **Build again.** With 3 `failed` rows for one hash and group, click the `Build again` button. While the start is on its way the button reads `Starting…`, is disabled and has `aria-busy`, so a second click sends nothing. The URL becomes `/health?base=not_started` locally, the page opens on Snapshots with `The build could not start. Try again.` on screen, and `logs/workflows.log` shows `Task Not found: local/buildBaseSnapshot`.
 
 ## Gotchas
 

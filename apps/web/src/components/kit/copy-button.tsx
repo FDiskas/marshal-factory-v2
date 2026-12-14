@@ -16,7 +16,6 @@ export function CopyButton({ text, label, className }: { text: string; label: st
     <Button
       type="button"
       variant="outline"
-      size="sm"
       className={className ? `press ${className}` : "press"}
       aria-label={label}
       onClick={() => {

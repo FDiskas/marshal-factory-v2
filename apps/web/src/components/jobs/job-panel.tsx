@@ -59,11 +59,13 @@ interface PanelProps {
   onClose: () => void;
   /** Changes each time the keyboard opens a job, which moves focus to the panel's heading. */
   focusKey: number;
+  /** Called as the Full screen link leaves, before the job page's history entry. */
+  onFullScreen: () => void;
 }
 
 const HEADING_CLASS = "-mx-1.5 min-w-0 truncate rounded-md px-1.5 py-0.5 text-sm font-medium focus-ring";
 
-function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "jobTitle" | "onClose"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
+function Toolbar({ job, jobKey, jobTitle, onClose, onFullScreen, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "jobTitle" | "onClose" | "onFullScreen"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
   const title = jobTitle ?? jobKey ?? "Job";
   return (
     <div className="@container flex h-10 shrink-0 items-center gap-2 border-b ps-4 pe-2">
@@ -77,7 +79,7 @@ function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelP
         </h2>
       )}
       {jobTitle && jobKey ? <span className="ms-1 hidden shrink-0 font-mono text-xs text-muted-foreground @lg:inline">{jobKey}</span> : null}
-      <Button variant="ghost" size="sm" className="ms-auto shrink-0" title="Full screen" aria-keyshortcuts="F" render={<Link href={jobPath(job)} />}>
+      <Button variant="ghost" size="sm" className="ms-auto shrink-0" title="Full screen" aria-keyshortcuts="F" render={<Link href={jobPath(job)} onClick={onFullScreen} />}>
         <Maximize2Icon aria-hidden />
         <span className="@max-lg:sr-only">Full screen</span>
         <Kbd aria-hidden className="ms-1 @max-lg:hidden">
@@ -109,7 +111,7 @@ function Body({ content, pending }: Pick<PanelProps, "content" | "pending">) {
   );
 }
 
-export function JobPanel({ job, jobKey, jobTitle, content, pending, onClose, focusKey }: PanelProps) {
+export function JobPanel({ job, jobKey, jobTitle, content, pending, onClose, onFullScreen, focusKey }: PanelProps) {
   const desktop = useDesktop();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -120,7 +122,7 @@ export function JobPanel({ job, jobKey, jobTitle, content, pending, onClose, foc
       <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
         {/* The sheet places focus itself after it opens, which would undo the effect above, so a keyboard open makes the heading its initial focus. */}
         <SheetPopup data-job-sheet="" side="right" showCloseButton={false} className="w-full max-w-xl" initialFocus={focusKey > 0 ? heading : undefined}>
-          <Toolbar job={job} jobKey={jobKey} jobTitle={jobTitle} onClose={onClose} heading={heading} sheet />
+          <Toolbar job={job} jobKey={jobKey} jobTitle={jobTitle} onClose={onClose} onFullScreen={onFullScreen} heading={heading} sheet />
           <Body content={content} pending={pending} />
         </SheetPopup>
       </Sheet>
@@ -128,7 +130,7 @@ export function JobPanel({ job, jobKey, jobTitle, content, pending, onClose, foc
   }
   return (
     <aside aria-label="Job" data-panel={job} className="flex min-h-0 min-w-0 flex-col border-s bg-background">
-      <Toolbar job={job} jobKey={jobKey} jobTitle={jobTitle} onClose={onClose} heading={heading} sheet={false} />
+      <Toolbar job={job} jobKey={jobKey} jobTitle={jobTitle} onClose={onClose} onFullScreen={onFullScreen} heading={heading} sheet={false} />
       <Body content={content} pending={pending} />
     </aside>
   );
