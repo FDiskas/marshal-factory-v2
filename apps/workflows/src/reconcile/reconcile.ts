@@ -59,7 +59,7 @@ export interface ReconcileTick {
   poll: Scheduled<{ runId: string }>;
   retention: Scheduled<{ runId: string }>;
   slack: Step<{ ops: number; runId: string | null }>;
-  facts: Step<{ repaired: number }>;
+  facts: Step<{ repaired: number; busy: number }>;
 }
 
 async function isolated<T>(run: () => Promise<T>): Promise<Step<T>> {

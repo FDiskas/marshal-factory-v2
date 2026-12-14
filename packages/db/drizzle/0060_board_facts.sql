@@ -7,10 +7,7 @@ ALTER TABLE "attempts" ADD COLUMN "facts_version" integer DEFAULT 0 NOT NULL;-->
 ALTER TABLE "jobs" ADD COLUMN "claim_tx" "xid8";--> statement-breakpoint
 ALTER TABLE "jobs" ADD COLUMN "turn_activity_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "jobs" ADD COLUMN "facts_version" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "turns" ADD COLUMN "pr_dispatches" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "turns" ADD COLUMN "pr_failures" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
-ALTER TABLE "turns" ADD COLUMN "pr_opened" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "turns" ADD COLUMN "pr_failure" text;--> statement-breakpoint
+ALTER TABLE "turns" ADD COLUMN "pr_fold" jsonb DEFAULT '{"state":"none","failure":null,"latest":null,"failedRuns":{},"dispatchedRuns":[]}'::jsonb NOT NULL;--> statement-breakpoint
 UPDATE "jobs" SET "facts_version" = coalesce((SELECT max(e."stream_version") FROM "events" e WHERE e."stream" = 'job:' || "jobs"."id"), 0);--> statement-breakpoint
 UPDATE "attempts" SET "facts_version" = coalesce((SELECT max(e."stream_version") FROM "events" e WHERE e."stream" = 'attempt:' || "attempts"."job" || '#' || "attempts"."n"), 0);--> statement-breakpoint
 UPDATE "jobs" SET "claim_tx" = (SELECT e."tx" FROM "events" e WHERE e."stream" = 'job:' || "jobs"."id" AND e."type" = 'job.claimed' ORDER BY e."seq" LIMIT 1);--> statement-breakpoint
@@ -23,15 +20,5 @@ UPDATE "attempts" SET ("setup_step", "setup_exit_code") = (
   WHERE e."stream" = 'attempt:' || "attempts"."job" || '#' || "attempts"."n" AND e."type" = 'workspace.set_up' AND e."payload"->>'ok' = 'false'
   ORDER BY e."seq" LIMIT 1
 );--> statement-breakpoint
-UPDATE "turns" SET "pr_dispatches" = p."dispatches", "pr_failures" = p."failures", "pr_opened" = p."opened", "pr_failure" = p."failure" FROM (
-  SELECT e."payload"->>'turn_id' AS "turn",
-    count(*) FILTER (WHERE e."type" = 'pr.dispatched')::int AS "dispatches",
-    count(*) FILTER (WHERE e."type" = 'pr.failed')::int AS "failures",
-    bool_or(e."type" = 'pr.opened') AS "opened",
-    (array_agg(CASE WHEN e."type" = 'pr.failed' THEN e."payload"->>'reason' END ORDER BY e."seq" DESC))[1] AS "failure"
-  FROM "attempts" a CROSS JOIN LATERAL (
-    SELECT x."type", x."payload", x."seq" FROM "events" x WHERE x."stream" = 'attempt:' || a."job" || '#' || a."n" AND x."type" IN ('pr.dispatched', 'pr.failed', 'pr.opened')
-  ) e
-  GROUP BY 1
-) p WHERE p."turn" = "turns"."id";--> statement-breakpoint
+UPDATE "attempts" SET "facts_version" = 0 WHERE EXISTS (SELECT 1 FROM "events" e WHERE e."stream" = 'attempt:' || "attempts"."job" || '#' || "attempts"."n" AND e."type" IN ('pr.dispatched', 'pr.pushing', 'pr.failed', 'pr.opened'));--> statement-breakpoint
 CREATE INDEX "jobs_board" ON "jobs" USING btree ("stage_at" DESC NULLS FIRST,"id") WHERE "jobs"."archived_at" is null;

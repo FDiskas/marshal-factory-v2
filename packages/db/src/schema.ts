@@ -3,6 +3,7 @@ import type { ActorId, Autonomy, ControlReason, SlackKind, SlackMessageState, Ba
 import { CONNECTED_SOURCES, HARNESS_FROM, HARNESS_IDS, SANDBOX_USD_PER_HOUR, SEAT_STATES } from "@factory/core";
 import { CLOCK_TYPES, HUMAN_TYPES } from "@factory/events";
 import { sql } from "drizzle-orm";
+import type { PrFold } from "./pr-fold";
 import type { QuestionRow } from "./question";
 import { bigint, bigserial, boolean, check, customType, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, unique, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
@@ -262,12 +263,8 @@ export const turns = pgTable(
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
-    /** How many pr.dispatched and pr.failed name this turn, and whether a pr.opened did: a PR push is open while dispatches outnumber failures and none opened. */
-    prDispatches: integer("pr_dispatches").notNull().default(0),
-    prFailures: integer("pr_failures").notNull().default(0),
-    prOpened: boolean("pr_opened").notNull().default(false),
-    /** The reason of the turn's pr.failed, while that is its latest PR fact. */
-    prFailure: text("pr_failure"),
+    /** prStateOf's fold over the turn's PR facts (pr.dispatched, pr.pushing, pr.failed, pr.opened), so the board reads the turn's PR state and failure without the log. */
+    prFold: jsonb("pr_fold").$type<PrFold>().notNull().default(sql`'{"state":"none","failure":null,"latest":null,"failedRuns":{},"dispatchedRuns":[]}'::jsonb`),
   },
   (t) => [
     unique("turns_job_attempt_n").on(t.job, t.attempt, t.n),

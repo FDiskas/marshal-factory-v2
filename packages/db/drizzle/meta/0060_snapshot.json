@@ -1,5 +1,5 @@
 {
-  "id": "907d906f-a43d-481c-9b00-4b91f0e0a72c",
+  "id": "19ede0d7-8f8f-4b63-8d29-6e9772b10206",
   "prevId": "6f4b8e3c-765e-412d-a424-8441a2e6c4ac",
   "version": "7",
   "dialect": "postgresql",
@@ -2966,32 +2966,12 @@
           "primaryKey": false,
           "notNull": false
         },
-        "pr_dispatches": {
-          "name": "pr_dispatches",
-          "type": "integer",
+        "pr_fold": {
+          "name": "pr_fold",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": 0
-        },
-        "pr_failures": {
-          "name": "pr_failures",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "pr_opened": {
-          "name": "pr_opened",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "pr_failure": {
-          "name": "pr_failure",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
+          "default": "'{\"state\":\"none\",\"failure\":null,\"latest\":null,\"failedRuns\":{},\"dispatchedRuns\":[]}'::jsonb"
         }
       },
       "indexes": {},

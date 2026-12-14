@@ -145,7 +145,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
       (select count(*)::int from turns where job = j.id and attempt = j.attempt) as turns,
       ${lastActivityOf(sql`j`)} as last_activity_at,
       t.id as turn_id, t.kind as turn_kind, t.state as turn_state, t.outcome as turn_outcome, coalesce(t.started_at, t.requested_at) as turn_since,
-      t.pr_failure, coalesce(t.pr_dispatches > t.pr_failures and not t.pr_opened, false) as pr_pushing, coalesce(a.pr_dispatched, false) as pr_dispatched,
+      case when t.pr_fold->>'state' = 'failed' then t.pr_fold->>'failure' end as pr_failure, coalesce(t.pr_fold->>'state' = 'in_flight', false) as pr_pushing, coalesce(a.pr_dispatched, false) as pr_dispatched,
       j.question, j.stop_requested_at is not null as stop_requested,
       coalesce(a.sandbox_id is not null and a.workspace_path is not null and not a.sandbox_released, false) as sandbox_live,
       m.at as merged_at, m.watch_state, m.watch_detail, m.revert_number, m.revert_retried,
@@ -154,7 +154,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
     left join attempts a on a.job = j.id and a.n = j.attempt
     left join merges m on m.job = j.id and m.attempt = j.attempt and m.via = 'factory'
     left join lateral (
-      select id, kind, state, outcome, started_at, requested_at, pr_dispatches, pr_failures, pr_opened, pr_failure from turns where job = j.id and attempt = j.attempt order by n desc limit 1
+      select id, kind, state, outcome, started_at, requested_at, pr_fold from turns where job = j.id and attempt = j.attempt order by n desc limit 1
     ) t on true
     where ${where}
     order by j.stage_at desc, j.id

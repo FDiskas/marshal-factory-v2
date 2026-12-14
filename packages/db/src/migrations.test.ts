@@ -12,6 +12,7 @@ import { migrate } from "./migrate";
 import { migrationCount } from "./migrations";
 import { createDatabase, type Database } from "./pool";
 import { prFailureQuestion, StoredPrFailure } from "@factory/events";
+import { drainBoardFacts } from "./board-facts";
 import { rebuild } from "./projections";
 import { QuestionRow } from "./question";
 import { ownerBinding } from "./schema";
@@ -314,7 +315,7 @@ describeDb("migrations one deploy at a time", () => {
     }
   });
 
-  test("0060 backfills every board fact the board read scanned events for, exactly as db:rebuild folds it", async () => {
+  test("0060 backfills every board fact the board read scanned events for, and db:migrate refolds the PR facts, exactly as db:rebuild folds them", async () => {
     const database = await freshDatabase({});
     const source = fileURLToPath(new URL("../drizzle", import.meta.url));
     const staged = mkdtempSync(join(tmpdir(), "factory-migrations-"));
@@ -365,10 +366,16 @@ describeDb("migrations one deploy at a time", () => {
 
       stage(journal.entries);
       await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      const migrated = createDatabase(database.url, 1);
+      try {
+        expect(await drainBoardFacts(migrated.db), "db:migrate refolds the attempt whose PR facts 0060 flagged").toEqual({ repaired: 1, busy: 0 });
+      } finally {
+        await migrated.end();
+      }
       const facts = async () => ({
         jobs: (await client.query("select id, claim_tx::text = (select tx::text from events where stream = 'job:' || jobs.id and type = 'job.claimed') as claim_tx, to_char(turn_activity_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US') as turn_activity_at, facts_version from jobs order by id")).rows,
         attempts: (await client.query("select job, n, sandbox_released, pr_dispatched, has_commands, setup_step, setup_exit_code, facts_version from attempts order by job, n")).rows,
-        turns: (await client.query("select id, pr_dispatches, pr_failures, pr_opened, pr_failure from turns order by id")).rows,
+        turns: (await client.query("select id, pr_fold from turns order by id")).rows,
       });
       const backfilled = await facts();
       expect(backfilled).toEqual({
@@ -378,8 +385,8 @@ describeDb("migrations one deploy at a time", () => {
         ],
         attempts: [{ job: busy, n: 1, sandbox_released: true, pr_dispatched: true, has_commands: true, setup_step: "first step", setup_exit_code: 2, facts_version: 15 }],
         turns: [
-          { id: t1, pr_dispatches: 2, pr_failures: 1, pr_opened: false, pr_failure: null },
-          { id: t2, pr_dispatches: 0, pr_failures: 1, pr_opened: false, pr_failure: "not_installed" },
+          { id: t1, pr_fold: { state: "in_flight", failure: null, latest: { generation: 2, runId: "trn-pr2" }, failedRuns: {}, dispatchedRuns: ["trn-pr1", "trn-pr2"] } },
+          { id: t2, pr_fold: { state: "failed", failure: "not_installed", latest: null, failedRuns: {}, dispatchedRuns: [] } },
         ],
       });
 
