@@ -42,7 +42,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       }
     >
       <header className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">Who did what, newest first, across every job.</p>
+        <p className="text-sm text-muted-foreground">Who did what, newest first, across every job. Times are in your time zone.</p>
       </header>
       {before === undefined ? <ActivityLive newest={Number(page.entries[0]?.key ?? 0)} /> : null}
       {page.entries.length === 0 ? (

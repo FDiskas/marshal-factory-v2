@@ -29,9 +29,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 import { type ListItemProps, useListKeys } from "@/components/kit/use-list-keys";
 import { LocalTime } from "@/components/local-time";
-import { jobPath } from "@factory/core";
+import { INBOX_KINDS, type InboxKind, jobPath } from "@factory/core";
 import { cn } from "@/lib/utils";
 import { Who } from "./actor-names";
 
@@ -48,7 +49,7 @@ const ACTION: Record<ActivityAction, { verb: string; icon: LucideIcon }> = {
   retried_job: { verb: "retried", icon: RotateCcwIcon },
   retried_pr: { verb: "retried the PR of", icon: RotateCcwIcon },
   retried_revert: { verb: "retried the revert of", icon: RotateCcwIcon },
-  dismissed: { verb: "dismissed an inbox item of", icon: EyeOffIcon },
+  dismissed: { verb: "dismissed an Inbox item of", icon: EyeOffIcon },
   ran_command: { verb: "ran a command in", icon: TerminalIcon },
   invited: { verb: "invited", icon: UserPlusIcon },
   revoked_invite: { verb: "revoked the invite of", icon: UserXIcon },
@@ -86,10 +87,27 @@ function Subject({ entry }: { entry: ActivityEntry }) {
   );
 }
 
+/** What a dismissed Inbox item was, read from its item key (`<kind>:<job>#…`), which the row never shows. */
+const DISMISSED: Readonly<Record<InboxKind, string>> = {
+  question: "dismissed the question of",
+  review: "dismissed the review of",
+  failed: "dismissed the failure of",
+  revert_failed: "dismissed the failed revert of",
+  idle: "dismissed the interrupted turn of",
+  held_idle: "dismissed the idle hold of",
+};
+
+function verbOf(entry: ActivityEntry): string {
+  if (entry.action !== "dismissed") return ACTION[entry.action].verb;
+  const kind = INBOX_KINDS.find((k) => entry.detail?.startsWith(`${k}:`));
+  return kind ? DISMISSED[kind] : ACTION.dismissed.verb;
+}
+
 function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
-  const { verb, icon: Icon } = ACTION[entry.action];
+  const { icon: Icon } = ACTION[entry.action];
+  const verb = verbOf(entry);
   const subject = <Subject entry={entry} />;
-  const detail = entry.action === "filed" && entry.subject !== undefined ? "" : entry.detail;
+  const detail = (entry.action === "filed" && entry.subject !== undefined) || entry.action === "dismissed" ? "" : entry.detail;
   return (
     <li {...item} className={cn("flex gap-3 py-2.5 outline-none", item && "-mx-2 scroll-mt-12 scroll-mb-12 rounded-md px-2 data-active:bg-accent/60")} data-key={entry.key}>
       <span aria-hidden className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
@@ -110,16 +128,26 @@ function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
 const jobOf = (entry: ActivityEntry) => (entry.subject?.kind === "job" ? entry.subject.job : null);
 
 /** The feed with J/K and the arrows moving through it, and Enter opening the job a row is about. */
+const OPENED_KEY = "activity:opened";
+
 function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; label: string }) {
   const router = useRouter();
-  const { getItemProps } = useListKeys({
+  const { getItemProps, setActiveId } = useListKeys({
     ids: entries.map((entry) => entry.key),
     onOpen: (key) => {
       const entry = entries.find((e) => e.key === key);
       const job = entry ? jobOf(entry) : null;
-      if (job) router.push(jobPath(job));
+      if (!job) return;
+      sessionStorage.setItem(OPENED_KEY, key);
+      router.push(jobPath(job));
     },
   });
+  // Back from a job lands on the row that opened it, as the Inbox does with its item. Read after mount, since the server
+  // render cannot see this tab's storage.
+  useEffect(() => {
+    const opened = sessionStorage.getItem(OPENED_KEY);
+    if (opened !== null) setActiveId(opened);
+  }, [setActiveId]);
   return (
     <ol aria-label={label} className="flex flex-col divide-y">
       {entries.map((entry) => (
