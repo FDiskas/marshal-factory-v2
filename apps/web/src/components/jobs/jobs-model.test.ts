@@ -1,7 +1,7 @@
 import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
-import { boardColumnsOf, cardBeside, groupOf, type ListedJob, type ListFilters, type LiveBoard, livePage, type PageRead, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { boardColumnsOf, cardBeside, groupOf, type ListedJob, type ListFilters, type LiveBoard, listRowOf, livePage, type PageRead, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
 import { jobsHref, jobsLocationOf } from "./jobs-url";
 
 const AT = new Date("2026-12-01T12:00:00Z");
@@ -109,6 +109,13 @@ describe("the live first page", () => {
       ["merged", ["merged job"], 3],
       ["archived", ["failed job"], 7],
     ]);
+  });
+
+  test("a card the feed sent before the read never pulls a row's last activity back, and a newer one moves it forward", () => {
+    const job = { ...listed("implementing"), lastActivityAt: new Date(AT.getTime() + 60_000) };
+    expect(listRowOf(job, card({ id: job.id, lastActivityAt: AT })).lastActivityAt).toEqual(job.lastActivityAt);
+    const later = new Date(AT.getTime() + 120_000);
+    expect(listRowOf(job, card({ id: job.id, lastActivityAt: later })).lastActivityAt).toEqual(later);
   });
 
   test("a job on the board takes its live stage and moves group; a card that leaves the board keeps its last stage", () => {

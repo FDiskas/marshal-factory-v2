@@ -26,7 +26,7 @@ export function groupOf(stage: Stage, archived: boolean): StageGroup {
   return LIST_GROUPS.find((group) => !STAGE_GROUPS[group].archived && (STAGE_GROUPS[group].stages as readonly Stage[]).includes(stage)) ?? "active";
 }
 
-/** The board feed is live and the page read is not, so a job still on the board takes its stage and status from its card. */
+/** The board feed is live and the page read is not, so a job still on the board takes its stage and status from its card. Last activity only moves forward, so the later of the two wins: a card the feed sent before the read never pulls it back. */
 export function listRowOf(job: ListedJob, card: BoardCard | undefined): ListRow {
   return {
     id: job.id,
@@ -36,7 +36,7 @@ export function listRowOf(job: ListedJob, card: BoardCard | undefined): ListRow 
     stage: card?.stage ?? job.stage,
     archived: job.archivedAt !== null,
     claimedAt: job.claimedAt,
-    lastActivityAt: card?.lastActivityAt ?? job.lastActivityAt,
+    lastActivityAt: card && card.lastActivityAt > job.lastActivityAt ? card.lastActivityAt : job.lastActivityAt,
     status: card ? statusOf(card) : null,
     live: card?.live?.state === "running",
   };
