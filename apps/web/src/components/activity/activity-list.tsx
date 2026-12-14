@@ -29,7 +29,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect } from "react";
+import { type MouseEvent, useEffect } from "react";
 import { type ListItemProps, useListKeys } from "@/components/kit/use-list-keys";
 import { LocalTime } from "@/components/local-time";
 import { INBOX_KINDS, type InboxKind, jobPath } from "@factory/core";
@@ -127,9 +127,24 @@ function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
 
 const jobOf = (entry: ActivityEntry) => (entry.subject?.kind === "job" ? entry.subject.job : null);
 
-/** The feed with J/K and the arrows moving through it, and Enter opening the job a row is about. */
-const OPENED_KEY = "activity:opened";
+const ROW_STATE = "activityRow";
 
+/**
+ * Marks the current history entry with the row that opened a job, so Back to this entry lands on it, as the Inbox's
+ * `?item=` does. A fresh visit is a new entry without the mark, so it starts at the top. Next keeps its own keys in
+ * `history.state`; this keeps them.
+ */
+export function rememberRow(key: string) {
+  window.history.replaceState({ ...(window.history.state as object | null), [ROW_STATE]: key }, "");
+}
+
+/** The row this history entry was left from, if any. */
+export function rememberedRow(): string | null {
+  const row = (window.history.state as Record<string, unknown> | null)?.[ROW_STATE];
+  return typeof row === "string" ? row : null;
+}
+
+/** The feed with J/K and the arrows moving through it, and Enter opening the job a row is about. */
 function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; label: string }) {
   const router = useRouter();
   const { getItemProps, setActiveId } = useListKeys({
@@ -138,18 +153,23 @@ function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; 
       const entry = entries.find((e) => e.key === key);
       const job = entry ? jobOf(entry) : null;
       if (!job) return;
-      sessionStorage.setItem(OPENED_KEY, key);
+      rememberRow(key);
       router.push(jobPath(job));
     },
   });
-  // Back from a job lands on the row that opened it, as the Inbox does with its item. Read after mount, since the server
-  // render cannot see this tab's storage.
+  // Read after mount, since the server render cannot see the history entry.
   useEffect(() => {
-    const opened = sessionStorage.getItem(OPENED_KEY);
-    if (opened !== null) setActiveId(opened);
+    const row = rememberedRow();
+    if (row !== null) setActiveId(row);
   }, [setActiveId]);
+  // A click on a row's job link leaves from that row as well.
+  const onClickCapture = (event: MouseEvent<HTMLOListElement>) => {
+    const target = event.target as Element;
+    const row = target.closest("a") ? target.closest<HTMLElement>("li[data-key]")?.dataset.key : undefined;
+    if (row) rememberRow(row);
+  };
   return (
-    <ol aria-label={label} className="flex flex-col divide-y">
+    <ol aria-label={label} className="flex flex-col divide-y" onClickCapture={onClickCapture}>
       {entries.map((entry) => (
         <Row key={entry.key} entry={entry} item={getItemProps(entry.key)} />
       ))}
