@@ -19,6 +19,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   stageAt: AT,
   claimedAt: AT,
   claimTx: "1",
+  lastActivityAt: AT,
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
@@ -187,17 +188,28 @@ describe("the live first page", () => {
   test("a job the read saw but filtered out, that comes to match, shows when its claim sorts inside the first page's window", () => {
     const period = { from: at(-7 * 86_400), to: null };
     // Claimed eight days ago and quiet since, so the 7-day read left it out; a new turn brings its activity into the period.
-    const quiet = card({ title: "quiet, inside window", claimTx: "42", claimedAt: at(-60), stageAt: at(-8 * 86_400) });
-    const old = card({ title: "quiet, outside window", claimTx: "43", claimedAt: at(-86_400), stageAt: at(-8 * 86_400) });
-    const woke = board([quiet, old], [{ ...quiet, stageAt: at(0) }, { ...old, stageAt: at(0) }]);
+    const quiet = card({ title: "quiet, inside window", claimTx: "42", claimedAt: at(-60), stageAt: at(-8 * 86_400), lastActivityAt: at(-8 * 86_400) });
+    const old = card({ title: "quiet, outside window", claimTx: "43", claimedAt: at(-86_400), stageAt: at(-8 * 86_400), lastActivityAt: at(-8 * 86_400) });
+    const woke = board([quiet, old], [{ ...quiet, lastActivityAt: at(0) }, { ...old, lastActivityAt: at(0) }]);
     expect(shape(livePage(read([], { active: 50 }, true, WINDOW), woke, { ...ALL, period })), "a reload puts the newer one on page 1, the older one later").toEqual([["active", ["quiet, inside window"], 52]]);
     expect(shape(livePage(read([], { active: 3 }), woke, { ...ALL, period }))[0]?.[1], "with no later pages, every matching job is on page 1").toEqual(["quiet, inside window", "quiet, outside window"]);
+  });
+
+  test("a woken job stays after its turn ends, because the card carries the server's exact last activity", () => {
+    const period = { from: at(-7 * 86_400), to: null };
+    const quiet = card({ title: "woken", claimTx: "42", claimedAt: at(-60), stage: "implementing", stageAt: at(-8 * 86_400), lastActivityAt: at(-8 * 86_400) });
+    const running = { ...quiet, live: { kind: "steer" as const, state: "running" as const, since: at(0) }, lastActivityAt: at(0) };
+    // The turn ended: no live turn, the stage never moved, and only the turn's end makes the activity recent.
+    const ended = { ...quiet, live: null, lastActivityAt: at(30) };
+    for (const now of [running, ended]) {
+      expect(shape(livePage(read([], { active: 3 }), board([quiet], [now]), { ...ALL, period }))[0]?.[1]).toEqual(["woken"]);
+    }
   });
 
   test("moved out means the stage filter lost every row to a stage move, not a period end or a later page", () => {
     const job = { ...listed("implementing"), lastActivityAt: at(-10) };
     const ended = { from: at(-86_400), to: at(0) };
-    const ranOn = board([], [card({ id: job.id, stage: "verifying", stageAt: at(10) })]);
+    const ranOn = board([], [card({ id: job.id, stage: "verifying", lastActivityAt: at(10) })]);
     expect(livePage(read([job]), ranOn, { ...ALL, group: "active", period: ended }), "activity passed the range's end").toEqual({ groups: [], movedOut: false });
     const nowWaiting = board([], [card({ id: job.id, stage: "waiting" })]);
     expect(livePage(read([job], {}, false), nowWaiting, ALL), "a later page hides Needs you").toEqual({ groups: [], movedOut: false });

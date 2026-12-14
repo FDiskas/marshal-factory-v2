@@ -24,6 +24,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   stageAt: since,
   claimedAt: since,
   claimTx: "1",
+  lastActivityAt: since,
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,

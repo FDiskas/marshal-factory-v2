@@ -21,6 +21,7 @@ const failedAgo = (n: number, age: number): BoardCard => ({
   stageAt: new Date(READ_AT - age),
   claimedAt: new Date(READ_AT - age),
   claimTx: "1",
+  lastActivityAt: new Date(READ_AT - age),
   stageCause: "stop",
   stageEventId: `stop:job${n}#1`,
   dismissedItem: null,

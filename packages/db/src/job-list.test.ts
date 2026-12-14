@@ -97,6 +97,14 @@ describeDb("the jobs list and the spend summary", () => {
       expect(await ids({ activity: { from: new Date(Date.now() - 2 * HOUR), to: startedAt } })).toEqual([]);
     });
 
+    test("the board card's last activity is the list's own, a finished turn included", async () => {
+      const { rows } = await listJobs(pg.db, { filter: NO_JOB_FILTER, after: null, limit: 50 });
+      const board = new Map((await listBoard(pg.db)).map((row) => [row.id, row.lastActivityAt.getTime()]));
+      const finished = rows.find((r) => r.id === first.job)!;
+      expect(finished.lastActivityAt.getTime(), "the ended turn is later than the stage move").toBeGreaterThan(finished.claimedAt.getTime());
+      expect(rows.map((r) => [r.id, board.get(r.id)])).toEqual(rows.map((r) => [r.id, r.lastActivityAt.getTime()]));
+    });
+
     test("pages walk every job once, in order", async () => {
       const seen: string[] = [];
       let after = null;

@@ -36,7 +36,7 @@ export function listRowOf(job: ListedJob, card: BoardCard | undefined): ListRow 
     stage: card?.stage ?? job.stage,
     archived: job.archivedAt !== null,
     claimedAt: job.claimedAt,
-    lastActivityAt: card ? new Date(Math.max(job.lastActivityAt.getTime(), card.stageAt.getTime(), card.live?.since.getTime() ?? 0)) : job.lastActivityAt,
+    lastActivityAt: card?.lastActivityAt ?? job.lastActivityAt,
     status: card ? statusOf(card) : null,
     live: card?.live?.state === "running",
   };
@@ -93,7 +93,7 @@ export interface LiveBoard {
 const modelMatches = (model: string | null, filter: ModelFilter | null) => filter === null || (filter.kind === "default" ? model === null : model === filter.model);
 
 /** A card the page never read, as a row the list can show. */
-const listedOf = (card: BoardCard): ListedJob => ({ id: card.id, key: card.key, title: card.title, repo: card.repo, harness: card.harness, model: card.model ?? null, stage: card.stage, archivedAt: null, claimedAt: card.claimedAt, lastActivityAt: card.stageAt, spend: card.spend });
+const listedOf = (card: BoardCard): ListedJob => ({ id: card.id, key: card.key, title: card.title, repo: card.repo, harness: card.harness, model: card.model ?? null, stage: card.stage, archivedAt: null, claimedAt: card.claimedAt, lastActivityAt: card.lastActivityAt, spend: card.spend });
 
 /** The server's filters, as `jobListQuery` applies them, on one row: everything but the stage group. */
 function matchesFilters(row: ListRow, job: ListedJob, filters: ListFilters): boolean {

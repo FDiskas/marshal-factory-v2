@@ -32,6 +32,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
     stageAt: new Date("2026-12-08T12:00:00Z"),
     claimedAt: new Date("2026-12-08T12:00:00Z"),
     claimTx: "1",
+    lastActivityAt: new Date("2026-12-08T12:00:00Z"),
     stageCause: null,
     stageEventId: null,
     attempt: 1,

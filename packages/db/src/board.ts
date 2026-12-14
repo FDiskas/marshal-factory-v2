@@ -3,6 +3,7 @@ import { commandEnded, jobClaimed, commandRequested, commandStarted, prDispatche
 import { type SQL, sql } from "drizzle-orm";
 import type { Queryable } from "./pool";
 import { type QuestionRow, questionOf } from "./question";
+import { lastActivityOf } from "./job-list";
 import { jobSpends } from "./spend";
 
 export const BOARD_LIMIT = 200;
@@ -16,6 +17,7 @@ interface Raw extends Record<string, unknown> {
   stage_at: Date | string;
   claimed_at: Date | string;
   claim_tx: string | null;
+  last_activity_at: Date | string;
   stage_event_id: string | null;
   attempt: number;
   harness: HarnessId;
@@ -117,6 +119,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
   const result = await db.execute<Raw>(sql`
     select j.id, j.key, j.title, j.repo, j.stage, j.stage_at, j.claimed_at, j.stage_event_id, j.attempt, j.harness, j.model, j.pr_number, j.pr_url, j.pr_head, j.evidence, j.pr_state, j.checks, j.pr_head_owned, j.pr_mergeable, j.decision, j.merging, j.retry, j.dismissed_item, j.driver, j.driver_since, j.driver_active_at, cmd.facts as command_facts,
       (select count(*)::int from turns where job = j.id and attempt = j.attempt) as turns,
+      ${lastActivityOf(sql`j`)} as last_activity_at,
       (select c.tx::text from events c where c.stream = 'job:' || j.id and c.type = ${jobClaimed.type} limit 1) as claim_tx,
       t.id as turn_id, t.kind as turn_kind, t.state as turn_state, t.outcome as turn_outcome,
       coalesce(t.started_at, t.requested_at) as turn_since, case when pr.type = ${prFailed.type} then pr.reason end as pr_failure,
@@ -162,6 +165,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
     stageAt: new Date(r.stage_at),
     claimedAt: new Date(r.claimed_at),
     claimTx: r.claim_tx,
+    lastActivityAt: new Date(r.last_activity_at),
     stageCause: r.stage_event_id === null ? null : causeOf(r.stage_event_id),
     stageEventId: r.stage_event_id,
     attempt: r.attempt,

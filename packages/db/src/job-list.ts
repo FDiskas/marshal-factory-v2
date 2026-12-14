@@ -35,7 +35,14 @@ export interface JobListPage {
   next: JobListCursor | null;
 }
 
-const lastActivityAt = sql<Date>`greatest("jobs"."stage_at", (select max(coalesce(t.ended_at, t.started_at, t.requested_at)) from turns t where t.job = "jobs"."id"))`.mapWith(jobs.stageAt);
+/**
+ * A job's last activity: the later of its last stage move and its newest turn request, start or end. The jobs list
+ * filters its period on it and the board card carries it, from this one expression, so the live list filters a card
+ * exactly as a reload would. `job` names the jobs row in the surrounding query.
+ */
+export const lastActivityOf = (job: SQL) => sql<Date>`greatest(${job}.stage_at, (select max(coalesce(t.ended_at, t.started_at, t.requested_at)) from turns t where t.job = ${job}.id))`;
+
+const lastActivityAt = lastActivityOf(sql`"jobs"`).mapWith(jobs.stageAt);
 
 const claimedUs = sql<string>`(extract(epoch from ${jobs.claimedAt}) * 1000000)::bigint::text`;
 

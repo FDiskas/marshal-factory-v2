@@ -53,6 +53,8 @@ export interface BoardRow {
   claimedAt: Date;
   /** The transaction that wrote the job's job.claimed event, as a decimal xid8: a list read tells by it whether it saw the job. Null when the stream holds no such event. */
   claimTx: string | null;
+  /** The later of the last stage move and the newest turn request, start or end: the jobs list's period filters on it. */
+  lastActivityAt: Date;
   stageCause: StoredCause | null;
   stageEventId: string | null;
   attempt: number;

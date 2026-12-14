@@ -13,6 +13,7 @@ const card = (n: number, over: Partial<BoardCard> = {}): BoardCard => ({
   stageAt: new Date("2026-11-26T10:00:00Z"),
   claimedAt: new Date("2026-11-26T10:00:00Z"),
   claimTx: "1",
+  lastActivityAt: new Date("2026-11-26T10:00:00Z"),
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,

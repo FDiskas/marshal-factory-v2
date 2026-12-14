@@ -52,6 +52,7 @@ const base = (n: number, over: Partial<BoardCard>): BoardCard => ({
   stageAt: new Date(READ_AT - n * 60_000),
   claimedAt: new Date(READ_AT - n * 60_000),
   claimTx: "1",
+  lastActivityAt: new Date(READ_AT - n * 60_000),
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
