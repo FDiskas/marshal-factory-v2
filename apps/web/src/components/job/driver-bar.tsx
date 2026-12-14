@@ -2,7 +2,7 @@
 
 import { type ActionState, jobActions, type JobActions, MESSAGE_TEXT_MAX } from "@factory/core";
 import { HandIcon, TerminalIcon, UndoDotIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useActorName, Who } from "@/components/activity/actor-names";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { LocalTime } from "@/components/local-time";
@@ -54,6 +54,32 @@ function useDriverForm(action: typeof takeOver, typed: boolean) {
   return { requestId, state, form, waiting: pending || state.kind === "recorded" };
 }
 
+/**
+ * Take over and Hand back each unmount the button that was pressed, which drops keyboard focus to the page. The press
+ * names the control that replaces it, and that control takes focus when it mounts, if focus is still lost by then.
+ */
+type FocusTarget = "hand_back" | "take_over";
+const focusNext = new Map<string, FocusTarget>();
+
+function useFocusOnArrival(job: string, target: FocusTarget) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (focusNext.get(job) !== target) return;
+    focusNext.delete(job);
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (lost) ref.current?.focus();
+  }, [job, target]);
+  return ref;
+}
+
+/** The press names `target` before its action returns, since the feed can swap the controls first. A failure takes it back. */
+function useFocusHandoff(job: string, state: DriverFormState, target: FocusTarget) {
+  useEffect(() => {
+    if (state.kind === "error" && focusNext.get(job) === target) focusNext.delete(job);
+  }, [job, state, target]);
+  return () => focusNext.set(job, target);
+}
+
 /** Where a header button reports its failure, so the header shows one error in its own slot instead of under each button. */
 export type ReportError = (message: string | null) => void;
 
@@ -68,6 +94,8 @@ function FormError({ state }: { state: DriverFormState }) {
 function TakeOverButton({ job, offer, holder, onError }: { job: string; offer: JobActions["takeOver"]; holder: DriverView | null; onError?: ReportError }) {
   const { requestId, state, form, waiting } = useDriverForm(takeOver, false);
   const unreachable = useUnreachable();
+  const button = useFocusOnArrival(job, "take_over");
+  const handOff = useFocusHandoff(job, state, "hand_back");
   useEffect(() => {
     if (!onError) return;
     onError(state.kind === "error" ? state.message : null);
@@ -118,9 +146,9 @@ function TakeOverButton({ job, offer, holder, onError }: { job: string; offer: J
     );
   }
   return (
-    <form {...form} className="flex flex-col items-end gap-1">
+    <form {...form} onSubmitCapture={handOff} className="flex flex-col items-end gap-1">
       {fields}
-      <Button type="submit" variant="outline" size="sm" disabled={offer !== true || waiting || unreachable !== null} title={unreachable ?? undefined} className="press">
+      <Button ref={button} type="submit" variant="outline" size="sm" disabled={offer !== true || waiting || unreachable !== null} title={unreachable ?? undefined} className="press">
         {icon}
         Take over
       </Button>
@@ -133,10 +161,16 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
   const atQuestion = acts.stage === "waiting";
   const { requestId, state, form, waiting } = useDriverForm(handBack, !atQuestion);
   const notice = commandsNotice(acts);
+  const trigger = useFocusOnArrival(job, "hand_back");
+  const handOff = useFocusHandoff(job, state, "take_over");
+  const confirm = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (state.kind === "error") confirm.current?.focus();
+  }, [state]);
   return (
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
-        <AlertDialogTrigger render={<Button size="sm" variant={quiet ? "outline" : "default"} disabled={waiting} className="press" />}>
+        <AlertDialogTrigger ref={trigger} render={<Button size="sm" variant={quiet ? "outline" : "default"} disabled={waiting} className="press" />}>
           {waiting ? <Spinner /> : <UndoDotIcon />}
           Hand back
         </AlertDialogTrigger>
@@ -145,7 +179,7 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
             <AlertDialogTitle>{forced ? <>Hand back <Who actor={holder} className="" />&rsquo;s hold?</> : "Hand the job back to the factory?"}</AlertDialogTitle>
             <AlertDialogDescription>The factory picks the job up from its current stage. If CI failed, the agent gets a round to fix it, and a merge the repository allows goes ahead.</AlertDialogDescription>
           </AlertDialogHeader>
-          <form {...form} className="flex flex-col">
+          <form {...form} onSubmitCapture={handOff} className="flex flex-col">
             <input type="hidden" name="job" value={job} />
             <input type="hidden" name="requestId" value={requestId} />
             <div className="flex flex-col gap-4 px-6 pb-6">
@@ -165,17 +199,22 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
                   <CommandsNotice text={notice} />
                 </div>
               ) : null}
+              {state.kind === "error" ? (
+                <p role="alert" className="text-sm text-destructive-foreground">
+                  {state.message}
+                </p>
+              ) : null}
             </div>
             <AlertDialogFooter>
               <AlertDialogClose render={<Button variant="outline" />}>Keep driving</AlertDialogClose>
-              <Button type="submit" disabled={waiting} className="press">
+              <Button ref={confirm} type="submit" aria-disabled={waiting} onClick={(e) => waiting && e.preventDefault()} className="press">
+                {waiting ? <Spinner /> : null}
                 Hand back
               </Button>
             </AlertDialogFooter>
           </form>
         </AlertDialogPopup>
       </AlertDialog>
-      <FormError state={state} />
     </div>
   );
 }
