@@ -32,9 +32,9 @@ export const dynamic = "force-dynamic";
 
 const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
-export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[]; since?: string | string[] }> }) {
+export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[]; after?: string | string[]; since?: string | string[] }> }) {
   await requireCan("change_settings");
-  const { result, repo, name, since } = await searchParams;
+  const { result, repo, name, after, since } = await searchParams;
   const notice = noticeOf(result, repo, name);
   const warmOnCurrentBase = async () => warmSnapshotOverviews(db().db, (await newestBaseSnapshotOverview(db().db))?.newest ?? null);
   const [registered, recipes, secrets, warm, reach, onboarding, connections] = await Promise.all([
@@ -51,7 +51,7 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
   const actedOn = listOf(repo);
   // A notice about one registered repository shows in its card, where the owner clicked; any other at the top.
   const inCard = notice !== null && registered.some((row) => actedOn.includes(row.fullName));
-  const card = inCard ? { repo: actedOn[0] ?? "", text: notice, tone: noticeToneOf(result), reading: result === "recipe_reading" ? { since: Number(typeof since === "string" ? since : 0) || 0 } : null } : null;
+  const card = inCard ? { repo: actedOn[0] ?? "", text: notice, tone: noticeToneOf(result), reading: result === "recipe_reading" ? { after: numberParam(after), since: numberParam(since) } : null } : null;
   return (
     <Page title="Repositories" width="2xl">
       <div>
@@ -164,23 +164,23 @@ function Registered({
   );
 }
 
-/** `reading.since` is when the owner asked for a recipe read, in epoch ms. */
-type CardNotice = { repo: string; text: string; tone: ReturnType<typeof noticeToneOf>; reading: { since: number } | null };
+/** `reading.after` is the read recorded when the owner asked for a new one, `reading.since` when they asked, both in epoch ms. */
+type CardNotice = { repo: string; text: string; tone: ReturnType<typeof noticeToneOf>; reading: { after: number; since: number } | null };
+
+const numberParam = (value: string | string[] | undefined) => Number(typeof value === "string" ? value : 0) || 0;
 
 const READ_WAIT_MS = 45_000;
-// The read is stamped by the workflow service's clock, the request by the dashboard's.
-const CLOCK_SKEW_MS = 2_000;
 
 /** The notice for a recipe read: under way while the page polls, then landed, or a nudge once it has taken too long. */
-function readingNotice(since: number, readAt: Date | null, now: number): { text: string; tone: CardNotice["tone"]; polling: boolean } | null {
-  if (readAt !== null && readAt.getTime() >= since - CLOCK_SKEW_MS) return { text: "Recipe read from main.", tone: "success", polling: false };
+function readingNotice({ after, since }: { after: number; since: number }, readAt: Date | null, now: number): { text: string; tone: CardNotice["tone"]; polling: boolean } | null {
+  if (readAt !== null && readAt.getTime() > after) return { text: "Recipe read from main.", tone: "success", polling: false };
   if (now - since > READ_WAIT_MS) return { text: "The read has not landed yet. GitHub may be slow or unreachable: click Refresh to try again.", tone: "error", polling: false };
   return null;
 }
 
 /** The result of the last action on this card, under its header, scrolled into view. A recipe read keeps the card live until it lands. */
 function CardNoticeLine({ notice, readAt }: { notice: CardNotice; readAt: Date | null }) {
-  const reading = notice.reading ? readingNotice(notice.reading.since, readAt, Date.now()) : null;
+  const reading = notice.reading ? readingNotice(notice.reading, readAt, Date.now()) : null;
   const text = reading?.text ?? notice.text;
   return (
     <div className="px-4 pb-3" data-card-notice={notice.reading ? (reading ? (reading.tone === "success" ? "read" : "late") : "reading") : "result"}>
