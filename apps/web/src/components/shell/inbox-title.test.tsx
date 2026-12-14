@@ -15,14 +15,19 @@ function Title({ title }: { title: string }) {
   return null;
 }
 
-test("the server's title stands on mount, a live change updates the tab, and leaving never writes over the next page", () => {
+test("the live count wins on mount when it already moved past the server's, and a later change follows", () => {
   document.title = "Inbox (2) · Marshal Factory";
-  const { rerender, unmount } = render(<Title title="Inbox (2) · Marshal Factory" />);
-  document.title = "Written by Next";
-  rerender(<Title title="Inbox (2) · Marshal Factory" />);
-  expect(document.title, "an unchanged count writes nothing").toBe("Written by Next");
-  rerender(<Title title="Inbox (3) · Marshal Factory" />);
+  const { rerender, unmount } = render(<Title title="Inbox (3) · Marshal Factory" />);
   expect(document.title).toBe("Inbox (3) · Marshal Factory");
+  rerender(<Title title="Inbox (4) · Marshal Factory" />);
+  expect(document.title).toBe("Inbox (4) · Marshal Factory");
+  unmount();
+});
+
+test("a matching title writes nothing, and leaving never writes over the next page", () => {
+  document.title = "Inbox (2) · Marshal Factory";
+  const { unmount } = render(<Title title="Inbox (2) · Marshal Factory" />);
+  expect(document.title).toBe("Inbox (2) · Marshal Factory");
   unmount();
   document.title = "Jobs · Marshal Factory";
   expect(document.title).toBe("Jobs · Marshal Factory");

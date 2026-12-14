@@ -1,21 +1,19 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { documentTitle, inboxPageTitle } from "@/lib/page-title";
 import { useBoard } from "../../live/board-provider";
 import { badgeOf } from "../../live/use-board-feed";
 import { useNow } from "../../live/use-now";
 
 /**
- * Writes `title` to the tab when it changes while mounted. The first render writes nothing, since the server's metadata
- * already holds it, and unmounting writes nothing, so the next page's title is never touched.
+ * Keeps the tab on `title` while mounted: whenever it differs from the tab, the first run included (a no-op when it
+ * matches the server's metadata, a fix when the live count already moved). Unmounting writes nothing, so the next
+ * page's title is never touched.
  */
 export function useLiveTitle(title: string) {
-  const shown = useRef(title);
   useEffect(() => {
-    if (shown.current === title) return;
-    shown.current = title;
-    document.title = title;
+    if (document.title !== title) document.title = title;
   }, [title]);
 }
 
