@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createDatabase } from "@factory/db";
 import { describeDb, freshDatabase, type StallProxy, stallProxy } from "@factory/testing";
 import { checkHealth } from "./health";
-import { pingDatabase } from "./services";
+import { db, pingDatabase } from "./services";
 
 const viaProxy = (url: string, proxy: StallProxy) => {
   const routed = new URL(url);
@@ -29,4 +29,24 @@ describeDb("a connection that stops answering without closing", () => {
     expect((await probe()).health.db).toBe("error");
     expect((await probe()).health.db).toBe("ok");
   }, 60_000);
+});
+
+describeDb("the dashboard's pool", () => {
+  test("bounds every statement at 15 s and runs without JIT", async () => {
+    const database = await freshDatabase();
+    const previous = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = database.url;
+    const shared = globalThis as { factoryDatabase?: unknown };
+    delete shared.factoryDatabase;
+    try {
+      const { rows } = await db().pool.query<{ timeout: string; jit: string }>("select current_setting('statement_timeout') as timeout, current_setting('jit') as jit");
+      expect(rows).toEqual([{ timeout: "15s", jit: "off" }]);
+    } finally {
+      await db().end();
+      delete shared.factoryDatabase;
+      if (previous === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previous;
+      await database.drop();
+    }
+  });
 });
