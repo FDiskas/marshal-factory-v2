@@ -35,8 +35,9 @@ function statusOf({ provider, connection, link: linked }: LinkRow, owner: boolea
   return (
     <>
       {label} is not connected yet.{" "}
+      {/* The link names its source: every unconnected row has one, and a links list read alone must tell them apart. */}
       <Link className={link} href={`/setup/${provider}`}>
-        Finish it under Setup
+        Set up {label}
       </Link>
       .
     </>

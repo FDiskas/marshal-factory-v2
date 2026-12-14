@@ -8,7 +8,8 @@ import { startLogin } from "../../app/(dashboard)/settings/harnesses/actions";
 import { DisconnectButton } from "./disconnect-button";
 import { LoginPanel } from "./login-panel";
 
-const SIGN_IN: Record<LoginProviderId, string> = { codex: "Sign in with ChatGPT", cursor: "Sign in with Cursor", grok: "Sign in with Grok" };
+/** The account each sign-in asks for, which for Codex is ChatGPT's. */
+const ACCOUNT: Record<LoginProviderId, string> = { codex: "ChatGPT", cursor: "Cursor", grok: "Grok" };
 
 const VENDOR: Record<ProviderId, string> = { claude: "Anthropic", codex: "OpenAI", cursor: "Cursor", grok: "xAI" };
 
@@ -31,12 +32,14 @@ function SignIn({ provider, label, login, now }: { provider: LoginProviderId; la
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
         <div className="flex min-w-0 flex-1 basis-44 flex-col gap-0.5">
           <span className="font-medium text-sm">Subscription</span>
-          <span className="text-pretty text-muted-foreground text-xs">{note ?? `Sign in once with your ${label} account in a Render sign-in sandbox.`}</span>
+          <span className="text-pretty text-muted-foreground text-xs">
+            Sign in once with your {ACCOUNT[provider]} account in a Render sign-in sandbox.{note ? ` ${note}` : null}
+          </span>
         </div>
         <form action={startLogin}>
           <input type="hidden" name="provider" value={provider} />
           <Button type="submit" variant="outline">
-            {SIGN_IN[provider]}
+            Sign in with {ACCOUNT[provider]}
           </Button>
         </form>
       </div>

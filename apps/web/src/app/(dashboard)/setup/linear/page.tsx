@@ -1,4 +1,5 @@
 import { listRepos, recentDeliveries, sourceConfig } from "@factory/db";
+import { linearUnreachedError } from "@factory/sources";
 import { LinearCheckAgain, LinearForm } from "@/components/setup/linear-form";
 import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
@@ -16,10 +17,21 @@ export const dynamic = "force-dynamic";
 const STATE = {
   connecting: { label: "Checking", variant: "outline" },
   connected: { label: "Connected", variant: "success" },
-  failed: { label: "Failed", variant: "destructive" },
+  failed: { label: "Failed", variant: "error" },
 } as const;
 
 const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/** Advice that fits the cause: an outage needs time, a refusal needs a key or a fix in Linear. The runtime's error goes in a muted line. */
+function Failure({ detail }: { detail: string | null }) {
+  const unreached = detail === null ? null : linearUnreachedError(detail);
+  return (
+    <div role="alert" className="flex flex-col gap-0.5 text-sm" data-linear-failure>
+      <p className="text-pretty text-destructive-foreground">{unreached === null ? `${sentence(detail ?? "The last check failed")} Paste a working key and save, or fix it in Linear and check again.` : "Linear could not be reached. Check again in a minute."}</p>
+      {unreached === null ? null : <p className="break-words text-muted-foreground text-xs">Details: {unreached}</p>}
+    </div>
+  );
+}
 
 export default async function LinearSetup() {
   await requireCan("change_settings");
@@ -62,11 +74,7 @@ export default async function LinearSetup() {
           {sentence(info.detail)}
         </p>
       ) : null}
-      {info?.state === "failed" ? (
-        <p role="alert" className="text-sm text-destructive-foreground" data-linear-failure>
-          {sentence(info.detail ?? "The last check failed")} Paste a working key and save, or fix it in Linear and check again.
-        </p>
-      ) : null}
+      {info?.state === "failed" ? <Failure detail={info.detail} /> : null}
       {info?.state === "connecting" ? (
         <p className="text-sm text-muted-foreground" data-linear-checking>
           Checking the key with Linear. This page updates when Linear answers.
