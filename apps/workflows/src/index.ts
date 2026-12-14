@@ -5,7 +5,7 @@ import { task } from "@renderinc/sdk/workflows";
 import { z } from "zod";
 import { runBuildBaseSnapshot } from "./base-snapshot";
 import { auditTurn } from "./ops/audit";
-import { configureWebhook } from "./ops/configure-webhook";
+import { ConfigureWebhookInput, configureWebhook } from "./ops/configure-webhook";
 import { ConnectSlackInput, connectSlack } from "./ops/connect-slack";
 import { controlRequest, controlTurn } from "./ops/control";
 import { FollowUpInput, smokeFollowUp } from "./ops/follow-up";
@@ -126,8 +126,8 @@ task({ name: "spikeClose", plan: "starter", timeoutSeconds: 300 }, (_ctx, input:
 
 task({ name: "spikeLens", plan: "starter", timeoutSeconds: 2_700 }, (_ctx, input: unknown) => withSpikeLensDeps((deps) => spikeLens(deps, SpikeLensInput.parse(input))));
 
-task({ name: "configureWebhook", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.configureWebhook, retry: RETRY.configureWebhook }, () =>
-  withConfigureWebhookDeps((deps) => configureWebhook(deps)),
+task({ name: "configureWebhook", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.configureWebhook, retry: RETRY.configureWebhook }, (_ctx, input?: unknown) =>
+  withConfigureWebhookDeps((deps) => configureWebhook(deps, ConfigureWebhookInput.parse(input ?? {}))),
 );
 
 task({ name: "connectLinear", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.connectLinear, retry: RETRY.connectLinear }, (ctx, input: unknown) =>

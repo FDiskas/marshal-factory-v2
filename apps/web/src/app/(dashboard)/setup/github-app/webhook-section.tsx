@@ -11,8 +11,6 @@ export interface WebhookView {
   origin: string;
   slug: string;
   secretStored: boolean;
-  /** A short hash of the stored secret, never the secret: it changes when a run stores a new one. */
-  secretMark: string | null;
   events: readonly string[] | null;
   hook: HookState;
   deliveries: readonly RecentDelivery[];
@@ -20,7 +18,7 @@ export interface WebhookView {
 
 const link = "underline underline-offset-4 hover:text-foreground";
 
-export function WebhookSection({ origin, slug, secretStored, secretMark, events, hook, deliveries }: WebhookView) {
+export function WebhookSection({ origin, slug, secretStored, events, hook, deliveries }: WebhookView) {
   const url = webhookUrl(origin);
   const missing = events ? missingEvents(events) : null;
   const settings = `https://github.com/settings/apps/${encodeURIComponent(slug)}`;
@@ -32,7 +30,7 @@ export function WebhookSection({ origin, slug, secretStored, secretMark, events,
       data-webhook={secretStored ? "configured" : "unconfigured"}
       header={
         <ConnectionHeader heading="h2" label="Webhook" mark="Webhook" tone={tone} status={secretStored ? "Secret stored, hidden" : "No secret yet"}>
-          <WebhookButton secretStored={secretStored} mark={secretMark} />
+          <WebhookButton secretStored={secretStored} />
         </ConnectionHeader>
       }
       footer="A delivery only tells the factory to read sooner: it polls GitHub either way."
@@ -43,7 +41,7 @@ export function WebhookSection({ origin, slug, secretStored, secretMark, events,
           <code className="break-all font-mono text-xs">{url}</code>
         </p>
         <p className="text-pretty text-muted-foreground text-xs">{verb} seals a new secret and points the App&apos;s webhook at this URL. GitHub then signs every delivery with it.</p>
-        <WebhookResult mark={secretMark} />
+        <WebhookResult />
       </div>
       {hook.kind === "missing" && (
         <p className="rounded-lg bg-warning/8 px-3 py-2 text-sm text-warning-foreground" data-hook="missing" role="status">

@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Queryable } from "./pool";
-import { githubApp } from "./schema";
+import { githubApp, webhookRuns } from "./schema";
 import { needsReseal, type SealingKeys, seal, unseal } from "./sealed";
 
 const PURPOSE = "github_app.secrets";
@@ -106,4 +106,27 @@ export async function rotateWebhookSecret<T>(db: Db, keys: SealingKeys, secret: 
       throw error;
     }
   });
+}
+
+/** How one Configure webhook press ended. */
+export type WebhookRunResult = { outcome: "configured" } | { outcome: "no_hook"; detail: string } | { outcome: "failed"; detail: string };
+
+/**
+ * Records how the run for `requestId` ended. A later attempt of the same run replaces an earlier one's result, so a retry
+ * that succeeds after a failure is what the page reads.
+ */
+export async function recordWebhookRun(db: Queryable, requestId: string, result: WebhookRunResult): Promise<void> {
+  const detail = result.outcome === "configured" ? null : result.detail.slice(0, 2_000);
+  await db
+    .insert(webhookRuns)
+    .values({ requestId, outcome: result.outcome, detail })
+    .onConflictDoUpdate({ target: webhookRuns.requestId, set: { outcome: result.outcome, detail, finishedAt: sql`now()` } });
+}
+
+/** How the run for `requestId` ended, or null while it has not. */
+export async function webhookRunResult(db: Queryable, requestId: string): Promise<WebhookRunResult | null> {
+  const [row] = await db.select({ outcome: webhookRuns.outcome, detail: webhookRuns.detail }).from(webhookRuns).where(eq(webhookRuns.requestId, requestId));
+  if (!row) return null;
+  if (row.outcome === "configured") return { outcome: "configured" };
+  return { outcome: row.outcome === "no_hook" ? "no_hook" : "failed", detail: row.detail ?? "" };
 }
