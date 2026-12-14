@@ -32,7 +32,7 @@ const STATUS_TEXT: Readonly<Record<StatusTone, string>> = {
 function TakenOver({ by }: { by: string }) {
   const mine = useMe().actor === by;
   return (
-    <span className="inline-flex h-5 min-w-0 items-center gap-1.5 rounded-full border px-2 text-[11px]">
+    <span className="inline-flex h-5 min-w-0 max-w-[65%] shrink-0 items-center gap-1.5 rounded-full border px-2 text-[11px]">
       <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", toneDot("info"))} />
       <span className="truncate">Taken over by {mine ? "you" : <Who actor={by} className="" />}</span>
     </span>
@@ -45,7 +45,7 @@ function Status({ card }: { card: Card }) {
   const status = statusOf({ attention: card.attention, ci: card.ci, live: card.live, evidence: null, stage: card.stage, stageCause: card.stageCause });
   if (!status) return null;
   return (
-    <span data-status={status.tone} aria-live={status.busy ? "polite" : undefined} className="flex min-w-0">
+    <span data-status={status.tone} aria-live={status.busy ? "polite" : undefined} className="flex min-w-0 shrink-0 basis-auto max-w-[65%]">
       <StatusMark pill label={status.line} dot={toneDot(status.tone)} busy={status.busy} title={status.line} className="shrink" />
     </span>
   );
@@ -127,7 +127,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
             <GitPullRequestIcon className="size-3" aria-hidden />#{card.pr.number}
           </a>
         ) : null}
-        <span className="ms-auto min-w-0 shrink-[4] truncate font-mono text-[11px] text-faint-foreground">
+        <span className="ms-auto min-w-0 truncate font-mono text-[11px] text-faint-foreground">
           <Spend model={card.spend.model} computeSeconds={awakeSeconds(card.spend.awake, now)} suffix={card.attempt > 1 && card.spend.model.usd !== null ? " total" : undefined} />
         </span>
         <span className="shrink-0 tabular-nums" title="Time in this stage">
