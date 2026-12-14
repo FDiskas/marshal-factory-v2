@@ -1,5 +1,5 @@
 import { DEFAULT_NO_CI_GRACE_MS, type MergeMethod } from "./merge-decision";
-import { type CheckReport, type CheckState, type ChecksAtHead, checkFactsOf, classifyChecks, missingPermissionText, NAMES_MAX, type Readable } from "./pr-view";
+import { type CheckReport, type CheckState, type ChecksAtHead, checkFactsOf, classifyReported, missingPermissionText, NAMES_MAX, type Readable } from "./pr-view";
 
 export const WATCH = { windowMs: 60 * 60_000, pollMs: 60_000 } as const;
 
@@ -17,7 +17,7 @@ export interface MainObservation {
 
 const RANK: Readonly<Record<CheckState, number>> = { success: 0, pending: 1, failure: 2 };
 
-export function mainObservationOf(sha: string, report: Readable<Pick<CheckReport, "runs" | "statuses"> & { runsTotal: number }>, mergedAt: Date, now: Date): MainObservation {
+export function mainObservationOf(sha: string, report: Readable<CheckReport & { runsTotal: number }>, mergedAt: Date, now: Date): MainObservation {
   if (report.kind !== "read") return { sha, checks: report, names: {}, listedInFull: false, at: now };
   const { runs: listed, runsTotal, statuses } = report.value;
   const runs = listed.filter((run) => run.conclusion !== "cancelled");
@@ -29,7 +29,7 @@ export function mainObservationOf(sha: string, report: Readable<Pick<CheckReport
   }
   for (const run of listed) if (run.conclusion === "cancelled") names[run.name] ??= "pending";
   const listedInFull = runsTotal <= listed.length && statuses.totalCount <= statuses.statuses.length;
-  return { sha, checks: { kind: "read", value: classifyChecks({ runs, statuses, required: null }, mergedAt, now) }, names, listedInFull, at: now };
+  return { sha, checks: { kind: "read", value: classifyReported({ runs, statuses }, mergedAt, now) }, names, listedInFull, at: now };
 }
 
 export interface WatchedMerge {

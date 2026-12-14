@@ -5,7 +5,7 @@ import { basename, dirname } from "node:path";
 import { createInterface } from "node:readline";
 
 const [mode, ...args] = process.argv.slice(2);
-const MODES = ["idle", "leak", "report_flood", "line_flood", "fork_bomb", "creds", "deaf"];
+const MODES = ["idle", "leak", "report_flood", "line_flood", "fork_bomb", "creds", "deaf", "peek"];
 if (!MODES.includes(mode)) throw new Error(`usage: hostile-agent.mjs <${MODES.join("|")}> [values...]`);
 
 const write = (frame) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...frame })}\n`);
@@ -61,6 +61,17 @@ async function prompt(id) {
     case "creds":
       update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: credsAtStart } });
       return write({ id, result: { stopReason: "end_turn" } });
+    case "peek": {
+      const seen = args.map((path) => {
+        try {
+          return `${path}: ${readFileSync(path, "utf8")}`;
+        } catch (error) {
+          return `${path}: ${error.code}`;
+        }
+      });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: seen.join("\n") } });
+      return write({ id, result: { stopReason: "end_turn" } });
+    }
     case "fork_bomb":
       spawn("bash", ["-c", "bomb() { bomb | bomb & }; bomb"], { stdio: "ignore" });
       return;

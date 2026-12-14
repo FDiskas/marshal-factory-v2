@@ -1,5 +1,6 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/github/git-data.ts and app/changeset/index.ts@21ce196
 import type { RepoFullName } from "@factory/core";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { blobSha, type ChangedFile, type ChangeSet, changeSetDigest, gitHubPaths } from "./changes";
 import { type Fetch, GitHubError, GitSha, gitHubCall, type RetryPolicy, repoPath } from "./http";
@@ -53,8 +54,11 @@ export interface BranchHeads {
   record: (sha: string) => Promise<void>;
 }
 
-/** A value the factory holds, or the shape of a family of them, such as every turn's model token. */
-export type Secret = { name: string; value: string } | { name: string; pattern: RegExp };
+/** A value known only by its hash: `prefix` finds candidates, and a candidate of `bytes` UTF-8 bytes whose sha256 is `sha256` is the value. */
+export type SecretFingerprint = { prefix: string; bytes: number; sha256: string };
+
+/** A value the factory holds, the shape of a family of them, such as every turn's model token, or a value it no longer holds. */
+export type Secret = { name: string; value: string } | { name: string; pattern: RegExp } | { name: string; fingerprint: SecretFingerprint };
 
 export interface PushInput {
   repo: RepoFullName;
@@ -106,10 +110,36 @@ export function secretFinder(secret: Secret) {
     const every = new RegExp(secret.pattern.source, `${one.flags}g`);
     return { inText: (t: string) => one.test(t), inBytes: (b: Buffer) => one.test(b.toString("latin1")), redact: (t: string, tag: string) => t.replace(every, tag) };
   }
+  if ("fingerprint" in secret) return fingerprintFinder(secret.name, secret.fingerprint);
   const { name, value } = secret;
   if (value.length < SECRET_MIN) throw new Error(`secret ${name} is shorter than ${SECRET_MIN} characters, too short to scan for`);
   const bytes = Buffer.from(value);
   return { inText: (t: string) => t.includes(value), inBytes: (b: Buffer) => b.includes(bytes), redact: (t: string, tag: string) => t.replaceAll(value, tag) };
+}
+
+function fingerprintFinder(name: string, { prefix, bytes, sha256 }: SecretFingerprint) {
+  const head = Buffer.from(prefix);
+  if (bytes < SECRET_MIN || head.length === 0 || head.length > bytes) throw new Error(`secret ${name} has a fingerprint too short to scan for`);
+  const spans = (b: Buffer) => {
+    const found: [number, number][] = [];
+    for (let at = b.indexOf(head); at !== -1 && at + bytes <= b.length; at = b.indexOf(head, at + 1)) {
+      if (createHash("sha256").update(b.subarray(at, at + bytes)).digest("hex") !== sha256) continue;
+      found.push([at, at + bytes]);
+      at += bytes - 1;
+    }
+    return found;
+  };
+  const redact = (t: string, tag: string) => {
+    const b = Buffer.from(t);
+    let out = "";
+    let from = 0;
+    for (const [start, end] of spans(b)) {
+      out += b.subarray(from, start).toString() + tag;
+      from = end;
+    }
+    return out + b.subarray(from).toString();
+  };
+  return { inText: (t: string) => spans(Buffer.from(t)).length > 0, inBytes: (b: Buffer) => spans(b).length > 0, redact };
 }
 
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });

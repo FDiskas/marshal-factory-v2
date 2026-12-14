@@ -1,6 +1,6 @@
 import { type CredentialSource, HARNESSES, isLoginProviderId, type LoginProviderId, recipeEgress, type SandboxId, turnCredentialSource, type TurnProgress } from "@factory/core";
 import { type ConnectionSecret, loadPinnedRecipe } from "@factory/db";
-import { CREDS_ROOT, driverHost, FACTORY_ROOT, LOGIN_FILE_ABSENT, LoginText, readLoginFileCommand, type TurnAuth, turnPaths } from "@factory/driver/host";
+import { CREDS_ROOT, driverHost, FACTORY_ROOT, handedLoginSha256, LOGIN_FILE_ABSENT, loginSha256, LoginText, readLoginFileCommand, type TurnAuth, turnPaths } from "@factory/driver/host";
 import type { NetworkPolicy } from "@factory/sandbox";
 import { z } from "zod";
 import type { TurnDeps } from "./deps";
@@ -72,9 +72,10 @@ export async function writeBackLogin(deps: TurnDeps, p: TurnProgress): Promise<v
   try {
     const signIn = await readIfPresent(deps, sandboxId, signInPath(deps, p));
     if (signIn === null) return;
-    const auth = (await driverHost(deps.sandboxes, sandboxId, deps.driver).input(p.turn.id))?.auth;
+    const input = await driverHost(deps.sandboxes, sandboxId, deps.driver).input(p.turn.id);
+    const handed = input ? handedLoginSha256(input.auth) : null;
     const now = await readLoginFile(deps, sandboxId, harness);
-    if (auth?.kind !== "file" || now === null || now === auth.text) return;
+    if (handed === null || now === null || loginSha256(now) === handed) return;
     const result = await deps.connections.writeBack(harness, now, new Date(SignIn.parse(JSON.parse(signIn)).updated_at));
     deps.log(result === "written" ? "the refreshed login file was sealed back" : "the login file changed, but a newer sign-in replaced the connection; kept the newer one", { turn: p.turn.id, provider: harness });
   } catch (error) {

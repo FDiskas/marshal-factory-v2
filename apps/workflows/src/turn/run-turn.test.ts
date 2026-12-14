@@ -1,7 +1,7 @@
 import { actorOf, BaseSnapshotBuildId, type Recipe, RepoFullName, type RunStatus, SandboxGroupId, SandboxId, SnapshotId, type TaskAttempt, type TaskStarter, type TurnId } from "@factory/core";
 import { admitLlmCall, attemptStream, type Claimed, claimJob, createDatabase, deleteConnection, type JobDraft, saveConnection, saveRepoSecret, seedRepo, unsealConnection, type Database, insertEvents, llmTurnToken, loadPrHandoff, loadTurnProgress, otherLiveJobs, readStream, readyBaseSnapshot, recipeHashOf, recordIntent, recordPrResult, recordRecipeRead, requestTurn, revivePr, schema, sealingKeysFrom, settleLlmCall, turnHead, turnIdOf, unsealRepoSecrets } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
-import { type DriverBundle, loadDriverBundle, TurnInput, turnPaths } from "@factory/driver/host";
+import { type DriverBundle, loadDriverBundle, spentAuth, StoredTurnInput, TurnInput, turnPaths } from "@factory/driver/host";
 import { turnRequested } from "@factory/events";
 import { baseProvision, type SandboxApi, SandboxClient } from "@factory/sandbox";
 import { describeDb, FAKE_ACP_AGENT, freshDatabase, GitHttpRepo, LocalSandboxApi, NO_LIMIT, started, type Started, type TestDatabase } from "@factory/testing";
@@ -284,8 +284,8 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
       };
       const s = await scenario({ crash });
       expect((await runTurn(s.deps, s.claimed.turn, run("trn-llm"))).outcome).toBe("done");
-      const input = TurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, s.claimed.turn).input, "utf8")));
-      expect({ harness: input.harness, auth: input.auth }).toEqual({ harness: "claude", auth: { kind: "proxy", base_url: "https://factory.test/api/llm", token: llmTurnToken(LLM_KEY, s.claimed.turn) } });
+      const input = StoredTurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, s.claimed.turn).input, "utf8")));
+      expect({ harness: input.harness, auth: input.auth }).toEqual({ harness: "claude", auth: spentAuth({ kind: "proxy", base_url: "https://factory.test/api/llm", token: llmTurnToken(LLM_KEY, s.claimed.turn) }) });
       const ended = (await readStream(pg.db, attemptStream(s.claimed.job, s.claimed.attempt))).find((e) => e.type === "turn.ended");
       const agentReported = (await pg.db.select().from(schema.turns).where(eq(schema.turns.id, s.claimed.turn)))[0]?.sessionCostUsd;
       expect(agentReported).not.toBe(0.0025);
@@ -1142,7 +1142,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
           expect((await runTurn(c.s.deps, c.turn, run("trn-conflict"))).outcome).toBe("done");
           expect((await loadTurnProgress(pg.db, c.turn)).turn.baseRefresh).toEqual({ sha: main });
           expect(c.originMain()).toBe(main);
-          const input = TurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, c.turn).input, "utf8")));
+          const input = StoredTurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, c.turn).input, "utf8")));
           expect(input.prompt, "the prompt names the main it fetched").toContain(`origin/main is at ${main}.`);
         } finally {
           c.from.dispose();
@@ -1295,7 +1295,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
   );
   describe("a job's harness and model", () => {
     const CODEX_FIXTURE = `${REPO_ROOT}packages/testing/fixtures/acp/codex-fake-login.acp.jsonl`;
-    const inputOf = (turn: TurnId) => TurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, turn).input, "utf8")));
+    const inputOf = (turn: TurnId) => StoredTurnInput.parse(JSON.parse(readFileSync(turnPaths(`${api.root}/factory`, turn).input, "utf8")));
     const signIn = (authFile: string) => saveConnection(pg.db, LLM_KEY, "codex", { method: "subscription", authFile, signedInAt: new Date() }, actorOf("owner"));
     const codexAgent = (script: string, delayMs = 0) => ({
       FACTORY_AGENT_COMMAND: JSON.stringify(["bash", "-c", `${script}; FAKE_ACP_DELAY_MS=${delayMs} exec bun '${FAKE_ACP_AGENT}' '${CODEX_FIXTURE}'`]),
@@ -1358,7 +1358,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
         const s = await scenario({ networkPolicy: base, sandboxEnv: codexAgent("true") }, { claim: { harness: "grok" }, sandboxApi: counting });
         await runTurn(s.deps, s.claimed.turn, run("trn-egress"));
         expect(policies, "the base hosts and Grok's API-key host, fixed at create").toEqual([{ type: "allow-list", rules: [{ domain: "factory.test" }, { domain: "github.com" }, { domain: "api.x.ai" }] }]);
-        expect(inputOf(s.claimed.turn)).toMatchObject({ harness: "grok", auth: { kind: "api_key", value: "xai-test-p4-5-0000000000" } });
+        expect(inputOf(s.claimed.turn)).toMatchObject({ harness: "grok", auth: spentAuth({ kind: "api_key", value: "xai-test-p4-5-0000000000" }) });
       },
       TIMEOUT,
     );
@@ -1403,7 +1403,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
             await saveToken();
             const s = await scenario({ networkPolicy: { type: "allow-list", hosts: ["factory.test"] } });
             expect((await runTurn(s.deps, s.claimed.turn, run("trn-sub"))).outcome).toBe("done");
-            expect(inputOf(s.claimed.turn)).toMatchObject({ harness: "claude", auth: { kind: "oauth_token", value: TOKEN } });
+            expect(inputOf(s.claimed.turn)).toMatchObject({ harness: "claude", auth: spentAuth({ kind: "oauth_token", value: TOKEN }) });
             const facts = await readStream(pg.db, attemptStream(s.claimed.job, s.claimed.attempt));
             expect(facts.find((e) => e.type === "sandbox.attached")?.payload).toMatchObject({ credential: "subscription" });
             expect(facts.find((e) => e.type === "turn.started")?.payload).toMatchObject({ credential: "subscription" });
@@ -1425,7 +1425,7 @@ describeDb("runTurn against Postgres, a local sandbox and the real driver", () =
         await signIn(JSON.stringify({ tokens: { refresh_token: "rt-original-000000000000" } }));
         const s = await scenario({ sandboxEnv: agent }, { claim: { harness: "codex" } });
         expect((await runTurn(s.deps, s.claimed.turn, run("trn-wb"))).outcome).toBe("failed_start");
-        expect(inputOf(s.claimed.turn).auth).toEqual({ kind: "file", text: JSON.stringify({ tokens: { refresh_token: "rt-original-000000000000" } }) });
+        expect(inputOf(s.claimed.turn).auth).toEqual(spentAuth({ kind: "file", text: JSON.stringify({ tokens: { refresh_token: "rt-original-000000000000" } }) }));
         expect((await unsealConnection(pg.db, LLM_KEY, "codex"))?.secret, "the refreshed file is sealed back").toEqual({ method: "subscription", authFile: readFileSync(refreshed, "utf8") });
 
         await signIn(JSON.stringify({ tokens: { refresh_token: "rt-before-resign-00000000" } }));

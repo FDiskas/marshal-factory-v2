@@ -128,6 +128,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
       const answers = new Map<QuestionId, Answer>();
       const controls = new Map<ControlId, ControlState>();
       let observed: PrView["observed"] = null;
+      let required: PrView["required"] = null;
       let merge: JobProgress["merge"] = null;
       let decision: RecordedDecision | null = null;
       const approvals: MergeApproval[] = [];
@@ -183,6 +184,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
           const { attempt: of, fingerprint, observation } = prObserved.payload.parse(fact.payload);
           if (of !== attempt) continue;
           observed = { fingerprint, state: observation.state, author: observation.author };
+          if (observation.required) required = { headSha: observation.headSha, baseRef: observation.baseRef, checks: observation.required };
           observedHeads.push({ sha: observation.headSha, at: fact.createdAt });
           headAt(observation.headSha, fact.createdAt);
         } else if (fact.type === mergeRecorded.type) {
@@ -366,7 +368,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
         },
         capacity: await slotOf(tx, job, maxRunning),
         spend: { usd: Number(spent?.usd ?? 0), jobUsd: Number(spent?.jobUsd ?? 0) },
-        pr: prNumber === null || !prHead ? null : { number: prNumber, url: prUrl, head: prHead.sha, headSeenAt, observed, assessments },
+        pr: prNumber === null || !prHead ? null : { number: prNumber, url: prUrl, head: prHead.sha, headSeenAt, observed, required, assessments },
         merge,
         policy: { autonomy: row.autonomy, keptSandboxMs, requireBugbot: row.requireBugbot },
         decision,

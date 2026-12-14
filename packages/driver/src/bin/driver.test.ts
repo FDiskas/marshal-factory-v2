@@ -1,11 +1,11 @@
 import { parseLine } from "@factory/events";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { RECIPE_PATH, type TurnId } from "@factory/core";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { basename, dirname } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { AgentPid, CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, SCREENSHOTS_ENV, StartResult, TurnInput, type TurnPaths } from "../protocol";
+import { AgentPid, CHECKOUT_ENV, REPORT_SOCKET_ENV, type ReportReply, fingerprintOf, SCREENSHOTS_ENV, StartResult, StoredTurnInput, TurnInput, type TurnPaths } from "../protocol";
 import { alive, CLAIMER, type DriverRoot, driverRoot, ENV_AGENT, FIXTURE_LLM_TOKEN, HOSTILE_AGENT, LEAKY_AGENT, runDriverCommand, STUBBORN_AGENT } from "./fixtures/root";
 import { TURN_LIMITS } from "./limits";
 import { LogWriter } from "./log";
@@ -58,6 +58,20 @@ function screenshotsDir(name: string): string {
   mkdirSync(dir, { recursive: true });
   return dir;
 }
+
+describe("reap", () => {
+  test("a corrupt input.json still lets reap stop the agent and the driver", async () => {
+    const { turn, paths } = root.turn(true);
+    const marker = `${paths.dir}/spawned`;
+    expect(StartResult.parse(JSON.parse((await runDriverCommand(root, ["start", turn], blockingAgent(marker))).stdout)).kind).toBe("started");
+    await waitFor(() => Bun.file(marker).size > 0);
+    const agentPid = Number(readFileSync(marker, "utf8").trim());
+    writeFileSync(paths.input, "{not json", { mode: 0o600 });
+    const reaped = await runDriverCommand(root, ["reap", turn]);
+    expect(JSON.parse(reaped.stdout)).toEqual({ agent: "terminated", driver: "terminated", strays: 0 });
+    await waitFor(() => !alive(agentPid), 5_000);
+  });
+});
 
 describe("the claim", () => {
   test("20 concurrent claimants: exactly one claims the turn", async () => {
@@ -226,7 +240,6 @@ describe("a hostile agent", () => {
 
   test("the turn's model token from input.json never reaches the log, though the driver's own env does not hold it", async () => {
     const { paths, log } = await runHostile("leak", [FIXTURE_LLM_TOKEN]);
-    expect(TurnInput.parse(JSON.parse(readFileSync(paths.input, "utf8"))).auth).toMatchObject({ kind: "proxy", token: FIXTURE_LLM_TOKEN });
     expect(log).not.toContain(FIXTURE_LLM_TOKEN);
     const events = logLines(paths).flatMap((l) => (l.kind === "event" ? [l.event] : []));
     expect(events.find((e) => e.type === "tool.finished")).toMatchObject({ payload: { output: "SECRET=[redacted]\n[redacted]" } });
@@ -447,5 +460,21 @@ describe("the agent's model access", () => {
     expect(Object.values(seen)).not.toContain("sk-ant-in-the-sandbox-env");
     expect(input.auth.kind).toBe("proxy");
     if (input.auth.kind === "proxy") expect({ base: seen.ANTHROPIC_BASE_URL, token: seen.ANTHROPIC_AUTH_TOKEN }).toEqual({ base: input.auth.base_url, token: input.auth.token });
+  });
+
+  test("the driver takes the credential out of input.json before the agent starts, and leaves the file 0600", async () => {
+    const { turn, paths } = root.turn(true);
+    const handed = TurnInput.parse(JSON.parse(readFileSync(paths.input, "utf8")));
+    const envFile = `${paths.dir}/agent.env`;
+    const env = { FACTORY_AGENT_COMMAND: JSON.stringify(["bun", ENV_AGENT, envFile]), FACTORY_AGENT_USER: "", FACTORY_WORKSPACE_ROOT: root.workspace };
+    expect(StartResult.parse(JSON.parse((await runDriverCommand(root, ["start", turn], env)).stdout)).kind).toBe("started");
+    await waitFor(() => existsSync(envFile) && Bun.file(envFile).size > 0);
+    const seen = JSON.parse(readFileSync(envFile, "utf8")) as Record<string, string>;
+    const stored = readFileSync(paths.input, "utf8");
+    expect(handed.auth.kind === "proxy" && seen.ANTHROPIC_AUTH_TOKEN === handed.auth.token, "the agent got this turn's token through its env").toBe(true);
+    if (handed.auth.kind === "proxy") expect(stored).not.toContain(handed.auth.token);
+    if (handed.auth.kind === "proxy") expect(StoredTurnInput.parse(JSON.parse(stored)).auth).toEqual({ kind: "spent", was: "proxy", secrets: [fingerprintOf(handed.auth.token)], login_sha256: null });
+    expect(statSync(paths.input).mode & 0o777).toBe(0o600);
+    expect(readdirSync(paths.dir).filter((name) => name.startsWith("input.json."))).toEqual([]);
   });
 });

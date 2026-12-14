@@ -12,8 +12,10 @@ import {
   type ReapResult,
   rootOfBundle,
   secretValuesOf,
+  spentAuth,
   START_WAIT_MS,
   type StartResult,
+  StoredTurnInput,
   TurnInput,
   type TurnPaths,
   turnPaths,
@@ -41,7 +43,7 @@ const flag = (name: string) => {
   return Number(value);
 };
 
-function readInput(paths: TurnPaths): TurnInput | "missing" | { invalid: string } {
+function readInput(paths: TurnPaths): StoredTurnInput | "missing" | { invalid: string } {
   let raw: string;
   try {
     raw = readFileSync(paths.input, "utf8");
@@ -49,8 +51,35 @@ function readInput(paths: TurnPaths): TurnInput | "missing" | { invalid: string 
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
     throw error;
   }
-  const input = TurnInput.safeParse(JSON.parse(raw));
+  const input = StoredTurnInput.safeParse(JSON.parse(raw));
   return input.success ? input.data : { invalid: input.error.message.slice(0, 1_000) };
+}
+
+/** Takes the credential out of `input.json` before the agent starts, so no later turn in this sandbox can read it. */
+function takeInput(paths: TurnPaths): TurnInput {
+  const stored = readInput(paths);
+  if (stored === "missing" || "invalid" in stored) throw new Error(`input.json is ${stored === "missing" ? "missing" : "invalid"} after the claim`);
+  if (stored.auth.kind === "spent") throw new Error("input.json no longer holds the turn's credential");
+  const input = TurnInput.parse(stored);
+  spendInput(paths, input);
+  return input;
+}
+
+function spendInput(paths: TurnPaths, input: StoredTurnInput): void {
+  if (input.auth.kind === "spent") return;
+  const draft = `${paths.input}.${process.pid}`;
+  writeFileSync(draft, JSON.stringify({ ...input, auth: spentAuth(input.auth) }), { mode: 0o600 });
+  renameSync(draft, paths.input);
+}
+
+/** For a driver that died between its claim and its spend; the turn is over, so a failure here must not stop the reap. */
+function spendQuietly(paths: TurnPaths): void {
+  try {
+    const input = readInput(paths);
+    if (input !== "missing" && !("invalid" in input)) spendInput(paths, input);
+  } catch (error) {
+    process.stderr.write(`spending ${paths.input} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
 }
 
 const HEAD_TYPE = /^\{"v":1,"seq":\d+,"at":"[^"]*","type":"([a-z_.]+)"/;
@@ -111,8 +140,7 @@ const errOf = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") :
 
 async function run(paths: TurnPaths): Promise<void> {
   if (claimTurn(paths, selfOwner(new Date())) === "taken") return;
-  const input = readInput(paths);
-  if (input === "missing" || "invalid" in input) throw new Error(`input.json is ${input === "missing" ? "missing" : "invalid"} after the claim`);
+  const input = takeInput(paths);
   const profile = harnessProfile(input);
   await runDriver({
     paths,
@@ -131,7 +159,7 @@ const inWorkspaceRoot = (path: string) => {
   return workspace ? path.replace(/^\/workspace/, workspace) : path;
 };
 
-const workspaceOf = (input: TurnInput) => inWorkspaceRoot(input.cwd);
+const workspaceOf = (input: StoredTurnInput) => inWorkspaceRoot(input.cwd);
 
 const agentUser = (profile: HarnessProfile) => (profile.user === null ? null : lookupUser(profile.user));
 
@@ -169,7 +197,7 @@ function screenshots(paths: TurnPaths, turn: TurnId, names: readonly string[]) {
 }
 
 /** Test and local-sandbox overrides; production sets none. */
-function harnessProfile(input: TurnInput): HarnessProfile {
+function harnessProfile(input: StoredTurnInput): HarnessProfile {
   const command = process.env.FACTORY_AGENT_COMMAND;
   const user = process.env.FACTORY_AGENT_USER;
   const cancelGrace = process.env.FACTORY_CANCEL_GRACE_MS;
@@ -196,6 +224,7 @@ async function reap(paths: TurnPaths): Promise<ReapResult> {
   const agent = existsSync(paths.agentPid) ? AgentPid.parse(JSON.parse(readFileSync(paths.agentPid, "utf8"))) : null;
   const owner = ownerState(paths);
   const [stopped, driver] = await Promise.all([agent ? stopAgent(agent, REAP_GRACE_MS) : null, stopGroup(owner.kind === "alive" ? owner.owner.pid : null, REAP_GRACE_MS)]);
+  spendQuietly(paths);
   return { agent: stopped?.group ?? "absent", driver, strays: stopped?.strays ?? 0 };
 }
 

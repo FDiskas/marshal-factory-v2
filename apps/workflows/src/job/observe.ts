@@ -2,18 +2,18 @@ import {
   bugbotReviewOf,
   type CheckEvidence,
   classifyChecks,
-  DEFAULT_NO_CI_GRACE_MS,
   type Evidence,
   EVIDENCE_MAX,
   type EvidenceNeed,
   fitSnapshot,
   joinUntrusted,
   missingPermissionText,
-  nothingReported,
   type PrObservation,
   type PrSnapshot,
   type Readable,
   type RepoFullName,
+  type RequiredAtHead,
+  requiredDecides,
   reviewEvidenceOf,
   SNAPSHOT_LIMITS,
   untrusted,
@@ -23,22 +23,28 @@ import { readFailureOf } from "./read-failure";
 
 export interface ObserveOptions {
   seenAt: ReadonlyMap<string, Date> | undefined;
+  /** The required checks an earlier read of this PR recorded; reused while the head and the base stay the same. */
+  required?: RequiredAtHead | null | undefined;
   now: () => Date;
 }
 
-/** At most GITHUB_READS.fullObserve requests: the rules are read only once nothing reported past the grace, the one case they decide. */
-export async function observePr(reader: PrReader, repo: RepoFullName, number: number, { seenAt, now }: ObserveOptions): Promise<PrObservation> {
+/**
+ * At most GITHUB_READS.fullObserve requests. The base's required checks cost two (rulesets and classic protection), and
+ * are read only when they decide the outcome, once per head and base.
+ */
+export async function observePr(reader: PrReader, repo: RepoFullName, number: number, { seenAt, required: recorded, now }: ObserveOptions): Promise<PrObservation> {
   const { changedFiles, baseBranch, title: _title, ...pull } = await reader.pull(repo, number);
   const [checks, reviews, files] = await Promise.all([reader.checks(repo, pull.headSha), reader.reviews(repo, number), reader.files(repo, number)]);
   const at = now();
   const headSeenAt = seenAt?.get(pull.headSha) ?? at;
-  const pastGrace = at.getTime() - headSeenAt.getTime() >= DEFAULT_NO_CI_GRACE_MS;
-  const required = checks.kind === "read" && nothingReported(checks.value) && pastGrace ? await reader.requiredChecks(repo, baseBranch) : null;
-  const classified: PrSnapshot["checks"] = checks.kind === "read" ? { kind: "read", value: classifyChecks({ ...checks.value, required }, headSeenAt, at) } : checks;
+  const cached = recorded?.headSha === pull.headSha && recorded.baseRef === pull.baseRef ? recorded.checks : null;
+  const required = cached ?? (checks.kind === "read" && requiredDecides(checks.value, headSeenAt, at) ? await reader.requiredChecks(repo, baseBranch) : null);
+  const classified: PrSnapshot["checks"] = checks.kind === "read" ? { kind: "read", value: classifyChecks(checks.value, required, headSeenAt, at) } : checks;
   return fitSnapshot({
     ...pull,
     at,
     checks: classified,
+    required,
     bugbot: checks.kind === "read" ? bugbotReviewOf(checks.value.runs) : { state: "pending" },
     reviews,
     files,

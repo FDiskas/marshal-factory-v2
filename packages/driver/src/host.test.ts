@@ -3,8 +3,8 @@ import { parseLine } from "@factory/events";
 import { type SandboxApi, SandboxClient } from "@factory/sandbox";
 import { FAKE_ACP_AGENT, LocalSandboxApi } from "@factory/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { randomBytes } from "node:crypto";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createHash, randomBytes } from "node:crypto";
 import { BUILD_SCRIPT } from "../scripts/build";
 import { ChangeSetRefused, type DriverBundle, type DriverHost, driverHost, loadDriverBundle, type TurnInputFields } from "./host";
 import { selfOwner } from "./bin/claim";
@@ -85,6 +85,26 @@ describe("DriverHost", () => {
     const types = (ls: typeof parsed) => ls.flatMap((l) => (l.kind === "event" && l.event.type !== "agent.message" ? [l.event.type] : []));
     expect(types(parsed)).toEqual(types(live));
     expect((await host.start(turn)).kind).toBe("finished");
+  });
+
+  test("the input is 0600 from its first byte, and once the driver has started, it holds no credential for a later turn to read", async () => {
+    const key = `sk-ant-api03-${"k".repeat(40)}`;
+    const turn = newTurn();
+    const t = turnPaths(root, turn);
+    await host.putInput(turn, fields(turn, { auth: { kind: "api_key", value: key } }));
+    expect(statSync(t.input).mode & 0o777).toBe(0o600);
+    expect(statSync(`${root}/staging`).mode & 0o777).toBe(0o700);
+    expect(readdirSync(`${root}/staging`)).toEqual([]);
+    expect((await host.start(turn)).kind).toBe("started");
+    let end = await host.follow(turn, 0, () => {}, { maxMs: 30_000 });
+    while (end.kind === "paused") end = await host.follow(turn, 0, () => {}, { maxMs: 30_000 });
+    expect(readFileSync(t.input, "utf8")).not.toContain(key);
+    expect(statSync(t.input).mode & 0o777).toBe(0o600);
+    expect((await host.input(turn))?.auth).toEqual({ kind: "spent", was: "api_key", secrets: [{ prefix: "sk-ant", bytes: key.length, sha256: createHash("sha256").update(key).digest("hex") }], login_sha256: null });
+
+    await host.putInput(turn, fields(turn, { auth: { kind: "api_key", value: key } }));
+    expect(readFileSync(t.input, "utf8"), "a claimed turn keeps the input its driver took").not.toContain(key);
+    expect(readdirSync(`${root}/staging`)).toEqual([]);
   });
 
   test("a steer into the recorded turn: the real driver cancels, prompts the steer in the same session, and the turn ends finished, seq 1..N once each", async () => {

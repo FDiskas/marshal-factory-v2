@@ -676,6 +676,103 @@ describeDb("the LLM proxy", () => {
       expect([response.status, (await response.json()).error.type]).toEqual([413, "request_too_large"]);
       expect(upstream.seen).toEqual([]);
     });
+
+    /** A body that sends `bytes` and then nothing, until the proxy gives up on it. */
+    const trickled = (token: string, bytes: number, then: "stall" | ((controller: ReadableStreamDefaultController<Uint8Array>) => void) = "stall") => {
+      const head = new TextEncoder().encode(`{"model":"claude-opus-5-5","max_tokens":1,"messages":[{"role":"user","content":"${"x".repeat(bytes)}`);
+      const request = message(token);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(head);
+          if (then !== "stall") then(controller);
+        },
+      });
+      return new Request(request.url, { method: "POST", headers: request.headers, body, duplex: "half" } as RequestInit);
+    };
+    const defaultsScaled = (over: Partial<typeof LLM_LIMITS> = {}) => ({
+      ...LLM_LIMITS,
+      maxBufferedBytes: LLM_LIMITS.maxBufferedBytes / 2_048,
+      maxBufferedBytesPerTurn: LLM_LIMITS.maxBufferedBytesPerTurn / 2_048,
+      maxBodyBytes: { messages: LLM_LIMITS.maxBodyBytes.messages / 2_048, count_tokens: LLM_LIMITS.maxBodyBytes.count_tokens / 2_048 },
+      ...over,
+    });
+
+    test("a turn's share is at most half the budget, and holds a body at the cap", () => {
+      expect(2 * LLM_LIMITS.maxBufferedBytesPerTurn).toBeLessThanOrEqual(LLM_LIMITS.maxBufferedBytes);
+      expect(LLM_LIMITS.maxBodyBytes.messages * 8).toBeLessThan(LLM_LIMITS.maxBufferedBytesPerTurn);
+    });
+
+    test("a turn that trickles bodies until it holds its whole share can't make another turn's call a 429", async () => {
+      const [hostile, other] = [await runningTurn(), await runningTurn()];
+      const limits = defaultsScaled({ bodyIdleTimeoutMs: 2_000, bodyTimeoutMs: 5_000 });
+      const upstream = fakeAnthropic(streamed());
+      const shared = deps(upstream, { limits, openCalls: noOpenCalls() });
+      const heldBy = (turn: TurnId) => shared.openCalls.perTurn.get(turn)?.bufferedBytes ?? 0;
+      const stalled: Promise<Response>[] = [];
+      while (stalled.length < limits.maxOpenCallsPerTurn && heldBy(hostile) + 1_600 * 8 <= limits.maxBufferedBytesPerTurn) {
+        const before = heldBy(hostile);
+        stalled.push(handleLlm(trickled(llmTurnToken(key, hostile), 1_500), shared));
+        await until(() => heldBy(hostile) > before);
+      }
+      expect(heldBy(hostile), "the hostile turn holds nearly its whole share").toBeGreaterThan(0.8 * limits.maxBufferedBytesPerTurn);
+      const body = { ...DEFAULT_BODY, messages: [{ role: "user", content: "x".repeat(Math.floor(limits.maxBodyBytes.messages * 0.9)) }] };
+      const theirs = await handleLlm(message(llmTurnToken(key, other), body), shared);
+      expect(theirs.status, "the other turn's body, near the cap, still fits beside the hostile turn's share").toBe(200);
+      await theirs.text();
+      expect((await Promise.all(stalled)).map((r) => r.status), "the trickled bodies are cut off at the idle deadline").toEqual(stalled.map(() => 408));
+      expect(shared.openCalls).toEqual(noOpenCalls());
+    }, 20_000);
+
+    test("a body that stops arriving is a 408 at the idle deadline, which frees its charge and its slot", async () => {
+      const turn = await runningTurn();
+      const upstream = fakeAnthropic();
+      const shared = deps(upstream, { limits: { ...LLM_LIMITS, bodyIdleTimeoutMs: 50 }, openCalls: noOpenCalls() });
+      const response = await handleLlm(trickled(llmTurnToken(key, turn), 1_000), shared);
+      expect([response.status, (await response.json()).error.type]).toEqual([408, "timeout_error"]);
+      expect(upstream.seen).toEqual([]);
+      expect(shared.openCalls).toEqual(noOpenCalls());
+    });
+
+    test("a body trickled faster than the idle deadline is still cut off at the total deadline", async () => {
+      const turn = await runningTurn();
+      const upstream = fakeAnthropic();
+      const shared = deps(upstream, { limits: { ...LLM_LIMITS, bodyIdleTimeoutMs: 100, bodyTimeoutMs: 300 }, openCalls: noOpenCalls() });
+      let drip: ReturnType<typeof setInterval> | undefined;
+      const started = Date.now();
+      const response = await handleLlm(
+        trickled(llmTurnToken(key, turn), 10, (controller) => {
+          drip = setInterval(() => controller.enqueue(new TextEncoder().encode("x")), 20);
+        }),
+        shared,
+      );
+      clearInterval(drip);
+      expect([response.status, (await response.json()).error.type]).toEqual([408, "timeout_error"]);
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(shared.openCalls).toEqual(noOpenCalls());
+    });
+
+    test("a turn that ends while its body is still arriving is refused once the body is read, and nothing is forwarded", async () => {
+      const turn = await runningTurn();
+      const upstream = fakeAnthropic(streamed());
+      const shared = deps(upstream, { openCalls: noOpenCalls() });
+      let finish!: () => void;
+      const pending = handleLlm(
+        trickled(llmTurnToken(key, turn), 10, (controller) => {
+          finish = () => {
+            controller.enqueue(new TextEncoder().encode('"}]}'));
+            controller.close();
+          };
+        }),
+        shared,
+      );
+      await until(() => (shared.openCalls.perTurn.get(turn)?.bufferedBytes ?? 0) > 0);
+      await endTurn(turn);
+      finish();
+      const response = await pending;
+      expect([response.status, (await response.json()).error.type]).toEqual([403, "permission_error"]);
+      expect(upstream.seen).toEqual([]);
+      expect(shared.openCalls).toEqual(noOpenCalls());
+    });
   });
 
   describe("keeps request bodies within the memory they are charged, measured in a separate process", () => {
@@ -704,7 +801,7 @@ describeDb("the LLM proxy", () => {
     }, 60_000);
 
     test("the largest body that must be decoded as UTF-8 text stays within its charge", async () => {
-      const result = await probe([{ turn: 0, bytes: 20 * MiB, items: 2_000, decodedAs: "utf8" }]);
+      const result = await probe([{ turn: 0, bytes: 10 * MiB, items: 2_000, decodedAs: "utf8" }]);
       expect(result.statuses).toEqual([200]);
       expect(result.peakHeldBytes, "the body fills most of the turn's share").toBeGreaterThan(0.9 * LLM_LIMITS.maxBufferedBytesPerTurn);
       expectWithinCharge(result);
@@ -712,8 +809,8 @@ describeDb("the LLM proxy", () => {
 
     test("two calls of one turn up to its share stay within their charge", async () => {
       const result = await probe([
-        { turn: 0, bytes: 14 * MiB, items: 50_000, decodedAs: "latin1" },
-        { turn: 0, bytes: 14 * MiB, items: 50_000, decodedAs: "latin1" },
+        { turn: 0, bytes: 7 * MiB, items: 40_000, decodedAs: "latin1" },
+        { turn: 0, bytes: 7 * MiB, items: 40_000, decodedAs: "latin1" },
       ]);
       expect(result.statuses).toEqual([200, 200]);
       expectWithinCharge(result);
