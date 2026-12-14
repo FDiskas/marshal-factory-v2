@@ -16,7 +16,7 @@ import { RepoDisclosure, RepoDisclosureTrigger } from "@/components/repos/repo-d
 import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { RepoPolicyForm } from "@/components/repos/repo-policy-form";
-import { DeleteSecretButton, SecretForm, SecretNote, SecretNotes } from "@/components/repos/secret-form";
+import { DeleteSecretButton, SecretChecksToggle, SecretForm, SecretNote, SecretNotes } from "@/components/repos/secret-form";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
 import { addRepository, rebuildWarmSnapshot, refreshRecipe, setRepositoryEnabled } from "./actions";
@@ -281,7 +281,8 @@ function Secrets({ repo, recipe, invalid, saved }: { repo: RepoFullName; recipe:
             : invalid
               ? "The recipe is invalid, so no setup runs until it is fixed. Then setup gets the secrets saved here."
               : "No recipe yet, so no setup runs. Once one is read, setup gets the secrets saved here."}{" "}
-        Values are encrypted, never shown again, kept from the agent, and [redacted] in setup logs once {SECRET_MIN_LENGTH} or more characters long.
+        Values are encrypted, never shown again, kept from the agent, and [redacted] in setup logs once {SECRET_MIN_LENGTH} or more characters long. Recipe checks run the agent&apos;s code, so they
+        get a secret only when you turn on Also available to recipe checks for it.
       </p>
       {missing.length > 0 ? (
         <p className="text-xs text-warning-foreground">
@@ -321,6 +322,7 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
         <SecretForm repo={repo} name={name} />
         {saved ? <DeleteSecretButton repo={repo} name={name} /> : null}
       </div>
+      {saved ? <SecretChecksToggle repo={repo} name={name} checks={saved.checks} /> : null}
     </li>
   );
 }

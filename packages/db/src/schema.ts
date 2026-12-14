@@ -122,6 +122,8 @@ export const repoSecrets = pgTable(
       .references(() => repos.fullName),
     name: text("name").notNull(),
     sealed: text("sealed").notNull(),
+    /** The recipe's checks, which run the agent's code, get this secret too. Off until the owner turns it on. */
+    checks: boolean("checks").notNull().default(false),
     updatedBy: text("updated_by").$type<ActorId>().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

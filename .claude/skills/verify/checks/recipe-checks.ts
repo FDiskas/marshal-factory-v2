@@ -63,30 +63,57 @@ try {
   await page.getByRole("status").getByText(`API_TOKEN saved for ${repo}.`).waitFor();
   note({ step: "repo added with its recipe and API_TOKEN saved", repo, short });
 
-  await page.goto("/");
-  await repoPill(page, repo).click();
-  await page.getByRole("textbox", { name: "Task" }).fill(`verify checks ${new Date().toISOString()}`);
-  await page.getByRole("button", { name: "Start job" }).click();
-  await page.waitForURL(/\/jobs\/[^/]+$/);
-  const job = JobId.parse(decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? ""));
+  const tasks = (() => {
+    for (const [name, value] of Object.entries(env)) process.env[name] = value;
+    return renderTasks(env.RENDER_API_KEY ?? "local-dev", env.FACTORY_WORKFLOW_SLUG ?? "local", { localDev: true });
+  })();
   const timeline = page.getByRole("list", { name: "Activity log" });
-  await timeline.getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
-  note({ step: "turn 1 ended in the scratch workspace", job });
-
-  const key = await rows(`select key from jobs where id = '${job}'`);
-  const sha = (await $`git -C ${join(env.FACTORY_LOCAL_SANDBOX_ROOT ?? "", "workspace", key)} rev-parse HEAD`.text()).trim();
   const attempt = AttemptNumber.parse(1);
-  for (const [name, value] of Object.entries(env)) process.env[name] = value;
-  const tasks = renderTasks(env.RENDER_API_KEY ?? "local-dev", env.FACTORY_WORKFLOW_SLUG ?? "local", { localDev: true });
-  // A scratch workspace never opens a PR, so the reactor never reaches start_checks: the check starts the task under the reactor's key.
-  const { runId } = await tasks.start("runChecks", [{ job, attempt, sha }], checksKey(job, attempt, sha));
-  note({ step: "started runChecks at the scratch head", sha, runId, key: checksKey(job, attempt, sha) });
-  const deadline = Date.now() + 180_000;
-  while ((await rows(`select count(*) from events where type = 'checks.finished' and stream = 'attempt:${job}#1'`)) !== "1") {
-    check(Date.now() < deadline, `no checks.finished for ${job} within 3 minutes; status ${await tasks.status(runId)}`);
-    await Bun.sleep(1_000);
+  type Finished = { sha: string; producer: string; checks: { name: string; passed: boolean; outputTail: string }[]; error: string | null };
+  /** Starts a job, lets its turn end, then runs the checks at its head as the reactor would, and returns their result. */
+  async function checkedJob(label: string) {
+    await page.goto("/");
+    await repoPill(page, repo).click();
+    await page.getByRole("textbox", { name: "Task" }).fill(`verify checks ${label} ${new Date().toISOString()}`);
+    await page.getByRole("button", { name: "Start job" }).click();
+    await page.waitForURL(/\/jobs\/[^/]+$/);
+    const job = JobId.parse(decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? ""));
+    await timeline.getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
+    note({ step: `turn 1 of the ${label} job ended in the scratch workspace`, job });
+    const key = await rows(`select key from jobs where id = '${job}'`);
+    const sha = (await $`git -C ${join(env.FACTORY_LOCAL_SANDBOX_ROOT ?? "", "workspace", key)} rev-parse HEAD`.text()).trim();
+    // A scratch workspace never opens a PR, so the reactor never reaches start_checks: the check starts the task under the reactor's key.
+    const { runId } = await tasks.start("runChecks", [{ job, attempt, sha }], checksKey(job, attempt, sha));
+    note({ step: "started runChecks at the scratch head", sha, runId, key: checksKey(job, attempt, sha) });
+    const deadline = Date.now() + 180_000;
+    while ((await rows(`select count(*) from events where type = 'checks.finished' and stream = 'attempt:${job}#1'`)) !== "1") {
+      check(Date.now() < deadline, `no checks.finished for ${job} within 3 minutes; status ${await tasks.status(runId)}`);
+      await Bun.sleep(1_000);
+    }
+    const payload = JSON.parse(await rows(`select payload::text from events where type = 'checks.finished' and stream = 'attempt:${job}#1'`)) as Finished;
+    return { job, sha, payload };
   }
 
+  const withheld = await checkedJob("withheld");
+  const withheldLint = withheld.payload.checks.find((c) => c.name === "lint")?.outputTail ?? "";
+  check(JSON.stringify(withheld.payload.checks.map((c) => [c.name, c.passed])) === JSON.stringify([["test", true], ["lint", false]]), `the withheld checks read ${JSON.stringify(withheld.payload.checks)}`);
+  check(/lint saw\s*$/m.test(withheldLint), `the lint check got API_TOKEN before the owner let checks read it: ${withheldLint}`);
+  check(withheldLint.includes('The checks ran without the secrets API_TOKEN. If this check needs one, turn on "Also available to recipe checks" for it on /repos.'), `the failed lint check does not name the withheld secret: ${withheldLint}`);
+  await page.goto(`/jobs/${encodeURIComponent(withheld.job)}`);
+  const withheldPanel = page.getByRole("region", { name: "Recipe checks" });
+  const withheldToggle = withheldPanel.getByRole("button", { name: /Recipe checks/ });
+  if ((await withheldToggle.getAttribute("aria-expanded")) !== "true") await withheldToggle.click();
+  await withheldPanel.getByLabel("Lint output").getByText("The checks ran without the secrets API_TOKEN.", { exact: false }).waitFor({ timeout: 30_000 });
+  await capture("00-job-page-checks-withheld", "main");
+  note({ step: "checks of the agent's commit got no secret by default, and the failed check names it", job: withheld.job });
+
+  await page.goto(reposPath(repo));
+  await secrets.getByRole("checkbox", { name: `Also available to recipe checks for API_TOKEN of ${repo}` }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Let checks read it" }).click();
+  await page.getByRole("status").getByText(`Recipe checks of ${repo} that start from now on get API_TOKEN.`).waitFor();
+  note({ step: "the owner let recipe checks read API_TOKEN" });
+
+  const { job, sha, payload } = await checkedJob("given");
   await page.goto(`/jobs/${encodeURIComponent(job)}`);
   const panel = page.getByRole("region", { name: "Recipe checks" });
   await panel.getByText(`Checks failed at ${shortSha(sha)}: 1/2 passed`).waitFor({ timeout: 30_000 });
@@ -107,7 +134,6 @@ try {
   await capture("03-board-card-evidence", "main");
   note({ step: "the board card shows evidenceLine" });
 
-  const payload = JSON.parse(await rows(`select payload::text from events where type = 'checks.finished' and stream = 'attempt:${job}#1'`)) as { sha: string; producer: string; checks: { name: string; passed: boolean; outputTail: string }[]; error: string | null };
   check(payload.sha === sha && payload.producer === "runner" && payload.error === null, `checks.finished reads ${JSON.stringify(payload)}`);
   check(JSON.stringify(payload.checks.map((c) => [c.name, c.passed])) === JSON.stringify([["test", true], ["lint", false]]), `the checks read ${JSON.stringify(payload.checks)}`);
   check((await rows(`select count(*) from events where payload::text like '%${VALUE}%'`)) === "0", "an event holds the secret value");

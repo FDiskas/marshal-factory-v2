@@ -540,6 +540,12 @@ export const repoSecretSaved = defineEvent("repo", "repo.secret_saved", 1, z.str
 /** The owner removes a saved secret of the repo on /repos. Key `repo.secret_removed:<repo>:<name>:<request_id>`. */
 export const repoSecretRemoved = defineEvent("repo", "repo.secret_removed", 1, z.strictObject({ by: ActorId, request_id: z.uuid(), name: SecretName }));
 
+/**
+ * The owner lets the recipe's checks of agent-written code read a saved secret, or takes that back, on /repos. A secret
+ * reaches the checks only while this is on. Key `repo.secret_checks_changed:<repo>:<name>:<request_id>`.
+ */
+export const repoSecretChecksChanged = defineEvent("repo", "repo.secret_checks_changed", 1, z.strictObject({ by: ActorId, request_id: z.uuid(), name: SecretName, checks: z.boolean() }));
+
 const provider = z.enum(CONNECTED_SOURCES);
 
 /**

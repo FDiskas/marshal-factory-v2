@@ -17,8 +17,8 @@ export interface MigrateOptions {
 }
 
 /**
- * Applies pending drizzle-kit migrations and records them in drizzle's bookkeeping table. A session lock keeps two
- * processes starting at once from both applying them. Every statement waits at most `lockTimeoutMs` for a lock, so a
+ * Applies pending drizzle-kit migrations and records them in drizzle's bookkeeping table. A session lock, polled for, keeps
+ * two processes starting at once from both applying them. Every statement waits at most `lockTimeoutMs` for a lock, so a
  * migration queued behind a long reader never queues every write behind itself; the run then retries with backoff.
  * Consecutive migrations share one transaction, as drizzle's own migrator does. A migration that uses CONCURRENTLY runs
  * statement by statement outside a transaction, as Postgres requires, and ends the transaction before it.
@@ -28,7 +28,7 @@ export async function migrate(connectionString: string, { migrationsFolder = MIG
   const client = new pg.Client({ connectionString, options: "-c jit=off" });
   await client.connect();
   try {
-    await client.query("select pg_advisory_lock(hashtext('software-factory:migrate'))");
+    await takeMigrateLock(client);
     await client.query("select set_config('lock_timeout', $1, false)", [`${lockTimeoutMs}ms`]);
     for (let attempt = 1; ; attempt++) {
       try {
@@ -42,6 +42,20 @@ export async function migrate(connectionString: string, { migrationsFolder = MIG
     }
   } finally {
     await client.end();
+  }
+}
+
+const LOCK_POLL_MS = 100;
+
+/**
+ * Polls for the session lock instead of blocking on it: CREATE INDEX CONCURRENTLY waits for every open transaction, and a
+ * process blocked in `pg_advisory_lock` holds one, so the holder's concurrent build and the waiter would deadlock.
+ */
+async function takeMigrateLock(client: pg.Client): Promise<void> {
+  for (;;) {
+    const { rows } = await client.query<{ taken: boolean }>("select pg_try_advisory_lock(hashtext('software-factory:migrate')) as taken");
+    if (rows[0]?.taken) return;
+    await sleep(LOCK_POLL_MS);
   }
 }
 

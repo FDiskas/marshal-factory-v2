@@ -435,6 +435,20 @@
       "when": 1797260692578,
       "tag": "0061_pr_mergeable_backfill",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797266120381,
+      "tag": "0062_repo_secret_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1797266123733,
+      "tag": "0063_activity_secret_checks",
+      "breakpoints": true
     }
   ]
 }

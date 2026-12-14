@@ -138,11 +138,20 @@ function missingSecrets(recipe: Recipe, saved: readonly RepoSecret[]): SetupResu
   return { ok: false, exitCode: null, step: missingSecretsStep(missing), excerpt: excerpt.slice(0, SETUP_EXCERPT_MAX) };
 }
 
-/** The saved secrets the recipe's commands get (core `setupSecretNames`). */
+/** The saved secrets the recipe's commands could get (core `setupSecretNames`). */
 export function recipeSecrets(recipe: Recipe, saved: readonly RepoSecret[]): RepoSecret[] {
   const names = setupSecretNames(recipe, saved.map((s) => s.name));
   return saved.filter((s) => names.includes(s.name));
 }
+
+/**
+ * Who runs the setup: a turn's setup runs before the agent starts, on code the agent has not touched; a checks run sets up
+ * the agent's commit, whose install scripts and checks are the agent's code. So checks get only the secrets the owner let
+ * them read.
+ */
+export type SetupScope = "turn" | "checks";
+
+export const givenSecrets = (recipe: Recipe, saved: readonly RepoSecret[], scope: SetupScope): RepoSecret[] => recipeSecrets(recipe, saved).filter((s) => scope === "turn" || s.checks);
 
 /** What setup needs from a run: a turn's run, or a runChecks run in a sandbox of its own. */
 export type SetupDeps = Pick<TurnDeps, "db" | "sandboxes" | "driver" | "workspace" | "repoSecrets" | "timings" | "clock"> & { crash: (point: "after-setup-launch") => void | Promise<void> };
@@ -155,16 +164,16 @@ export interface SetupTarget {
 
 /**
  * The pinned recipe's setup, detached from this run: a retried task or a zombie run launches it again and waits for the
- * same exit code, and a crash between the exec and the fact converges on the code the first launch wrote. The repo's
- * secrets reach the setup commands through a root-only file the script sources and removes; then every value is looked
- * for wherever the agent could read it.
+ * same exit code, and a crash between the exec and the fact converges on the code the first launch wrote. The secrets the
+ * scope is given reach the setup commands through a root-only file the script sources and removes; then every value is
+ * looked for wherever the agent could read it.
  */
-export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandboxId: SandboxId, pinned: RecipeHash): Promise<SetupResult> {
+export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandboxId: SandboxId, pinned: RecipeHash, scope: SetupScope = "turn"): Promise<SetupResult> {
   const recipe = await loadPinnedRecipe(deps.db, pinned);
   const saved = await deps.repoSecrets(target.repo);
   const missing = missingSecrets(recipe, saved);
   if (missing) return missing;
-  const secrets = recipeSecrets(recipe, saved);
+  const secrets = givenSecrets(recipe, saved, scope);
   const names = secrets.map((s) => s.name);
   const values = secrets.map((s) => s.value);
   const f = setupFiles(deps, target.key);

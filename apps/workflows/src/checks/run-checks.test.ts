@@ -1,5 +1,5 @@
 import { actorOf, type Recipe, RepoFullName, SandboxGroupId, type TaskAttempt } from "@factory/core";
-import { attemptStream, checksSandboxNameOf, claimJob, createDatabase, type Database, insertEvents, readStream, recipeHashOf, recordRecipeRead, saveRepoSecret, schema, sealingKeysFrom, seedRepo, unsealRepoSecrets } from "@factory/db";
+import { attemptStream, checksSandboxNameOf, claimJob, createDatabase, type Database, insertEvents, readStream, recipeHashOf, recordRecipeRead, saveRepoSecret, schema, sealingKeysFrom, seedRepo, setRepoSecretChecks, unsealRepoSecrets } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { sandboxReserved } from "@factory/events";
 import { baseProvision, type SandboxApi, SandboxClient } from "@factory/sandbox";
@@ -24,6 +24,15 @@ const RECIPES = {
     setup: ["echo ran >> .setup-ran"],
     checks: { test: "test -f README.md && test -f .setup-ran", lint: 'echo "lint saw $API_TOKEN"; exit 1' },
     env: [{ name: "API_TOKEN", purpose: "the test API", required: true }],
+  },
+  // Setup and the check print the names of the secrets they were given, never a value, and the check needs API_TOKEN.
+  env: {
+    setup: ['env | cut -d= -f1 | grep -E "^(API_TOKEN|OTHER_TOKEN)$" > .setup-names || true'],
+    checks: { test: 'echo "setup had: $(tr "\\n" " " < .setup-names)"; echo "check has: $(env | cut -d= -f1 | grep -E "^(API_TOKEN|OTHER_TOKEN)$" | tr "\\n" " ")"; test -n "${API_TOKEN:-}"' },
+    env: [
+      { name: "API_TOKEN", purpose: "the test API", required: true },
+      { name: "OTHER_TOKEN", purpose: "a deploy key", required: false },
+    ],
   },
   broken: { setup: ['echo "npm ERR! the registry said no"; exit 1'], checks: { test: "echo never ran > .test-ran" } },
   dirty: { setup: ["echo ran >> .setup-ran"], checks: { test: "echo edited >> README.md" } },
@@ -57,6 +66,8 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
     }
     await seedRepo(pg.db, RepoFullName.parse("acme/checks-none"));
     await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-mixed"), name: "API_TOKEN", value: TOKEN_SECRET, by: actorOf("owner1"), requestId: randomUUID() });
+    await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-mixed"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, true);
+    for (const name of ["API_TOKEN", "OTHER_TOKEN"]) await saveRepoSecret(pg.db, KEYS, { repo: RepoFullName.parse("acme/checks-env"), name, value: `${name}-${randomUUID()}`, by: actorOf("owner1"), requestId: randomUUID() });
   });
   afterAll(async () => {
     api?.dispose();
@@ -108,6 +119,7 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
 
   const finished = async (ref: { job: string; attempt: number }) =>
     (await readStream(pg.db, `attempt:${ref.job}#${ref.attempt}`)).filter((e) => e.type === "checks.finished").map((e) => e.payload as Record<string, unknown> & { checks: { name: string; passed: boolean; outputTail: string; exitCode: number | null }[] });
+  const lines = (tail: string | undefined) => (tail ?? "").split("\n").map((line) => line.trimEnd());
   const alive = async (ref: { job: string; attempt: number; sha: string }) => deps().deps.sandboxes.listFirstPage({ name: checksSandboxNameOf(ref.job as never, ref.attempt as never, ref.sha), status: ALIVE });
   const filesHolding = (value: string) =>
     [...new Bun.Glob("**/*").scanSync({ cwd: api.root, dot: true, onlyFiles: true })].filter((path) => {
@@ -180,6 +192,26 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
       expect(filesHolding(origin.token), "no file holds the token").toEqual([]);
       expect(api.execs.slice(execs).filter((command) => command.includes(origin.token)), "no command carries the token").toEqual([]);
       expect(filesHolding(TOKEN_SECRET), "the secrets file is gone").toEqual([]);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "setup and checks of the agent's commit get no secret until the owner lets checks read it, then only that one, and a failed check names those it did not get",
+    async () => {
+      const withheld = await pinned("env");
+      expect(await runChecks(deps().deps, withheld, run("trn-e1"))).toMatchObject({ kind: "recorded", passed: 0, failed: 1 });
+      const [none] = (await finished(withheld))[0]?.checks ?? [];
+      expect(lines(none?.outputTail)).toContain("setup had:");
+      expect(lines(none?.outputTail)).toContain("check has:");
+      expect(none?.outputTail).toContain('The checks ran without the secrets API_TOKEN, OTHER_TOKEN. If this check needs one, turn on "Also available to recipe checks" for it on /repos.');
+
+      await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-env"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, true);
+      const given = await pinned("env");
+      expect(await runChecks(deps().deps, given, run("trn-e2"))).toMatchObject({ kind: "recorded", passed: 1, failed: 0 });
+      const [one] = (await finished(given))[0]?.checks ?? [];
+      expect(lines(one?.outputTail)).toEqual(["setup had: API_TOKEN", "check has: API_TOKEN"]);
+      expect(one?.outputTail).not.toContain("OTHER_TOKEN");
     },
     TIMEOUT,
   );

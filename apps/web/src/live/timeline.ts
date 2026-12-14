@@ -844,6 +844,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "repo.enabled_changed":
     case "repo.secret_saved":
     case "repo.secret_removed":
+    case "repo.secret_checks_changed":
     case "identity.linked":
     case "identity.unlinked":
     case "source.saved":
