@@ -1,7 +1,7 @@
 import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
-import { boardColumnsOf, cardBeside, groupOf, groupRows, type ListedJob, listGroupsOf, type ListScope, listRowOf, listRowsOf, newJobsOf, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { boardColumnsOf, cardBeside, groupOf, groupRows, type ListedJob, listGroupsOf, type ListScope, listRowOf, listRowsOf, newJobsOf, rememberCards, takesNewJobs, shownCards, TERMINAL_LIMIT } from "./jobs-model";
 import { jobsHref, jobsLocationOf } from "./jobs-url";
 
 const AT = new Date("2026-12-01T12:00:00Z");
@@ -17,6 +17,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: AT,
+  claimedAt: AT,
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
@@ -135,7 +136,9 @@ describe("the list groups", () => {
 
 describe("the list's totals and live jobs", () => {
   const counts = { waiting: 3, active: 40, failed: 1, merged: 0, archived: 0 };
-  const everything: ListScope = { group: null, repo: null, harness: null, model: null, source: null, takesNew: true };
+  const READ = AT.getTime();
+  const everything: ListScope = { group: null, repo: null, harness: null, model: null, source: null, readAt: READ, takesNew: true };
+  const filedLater = (over: Partial<BoardCard> = {}) => card({ claimedAt: new Date(READ + 60_000), ...over });
 
   test("a group counts its jobs over every page, and a live move shifts the count by one", () => {
     const waiting = listed("waiting");
@@ -152,21 +155,34 @@ describe("the list's totals and live jobs", () => {
 
   test("a job filed since the read joins its group at the top, and counts", () => {
     const read = [listed("implementing")];
-    const filed = card({ stage: "queued", title: "Filed just now" });
-    const added = newJobsOf([filed, card({ id: read[0]!.id })], read, new Set(), everything);
+    const filed = filedLater({ stage: "queued", title: "Filed just now" });
+    const added = newJobsOf([filed, filedLater({ id: read[0]!.id })], read, everything);
     expect(added.map((job) => job.id)).toEqual([filed.id]);
     const { groups } = listGroupsOf(read, new Map(), null, counts, added);
     expect(groups[0]).toMatchObject({ group: "active", count: 41 });
     expect(groups[0]!.rows.map((row) => row.title)).toEqual(["Filed just now", "implementing job"]);
   });
 
-  test("a card the board already held at the read, or one outside the filters or the period, is not a new job", () => {
-    const old = card();
-    expect(newJobsOf([old], [], new Set([old.id]), everything)).toEqual([]);
-    expect(newJobsOf([card()], [], new Set(), { ...everything, repo: "acme/api" })).toEqual([]);
-    expect(newJobsOf([card()], [], new Set(), { ...everything, source: "github" })).toEqual([]);
-    expect(newJobsOf([card()], [], new Set(), { ...everything, takesNew: false })).toEqual([]);
-    expect(newJobsOf([card()], [], new Set(), { ...everything, source: "dashboard" })).toHaveLength(1);
+  test("a job claimed before the read is not new, even when it first shows on the board after it", () => {
+    const older = card({ claimedAt: new Date(READ - 86_400_000), stageAt: new Date(READ + 60_000), stage: "waiting" });
+    expect(newJobsOf([older], [], everything), "an older job moving into view joins nothing").toEqual([]);
+    expect(newJobsOf([filedLater()], [], everything)).toHaveLength(1);
+  });
+
+  test("a job filed since joins only a list whose filters it matches", () => {
+    expect(newJobsOf([filedLater()], [], { ...everything, repo: "acme/api" })).toEqual([]);
+    expect(newJobsOf([filedLater()], [], { ...everything, source: "github" })).toEqual([]);
+    expect(newJobsOf([filedLater()], [], { ...everything, takesNew: false })).toEqual([]);
+    expect(newJobsOf([filedLater()], [], { ...everything, source: "dashboard" })).toHaveLength(1);
+  });
+
+  test("a preset period runs up to now and takes new jobs; a custom range ended in the past, or a later page, does not", () => {
+    const now = new Date("2026-12-14T12:00:00Z");
+    expect(takesNewJobs({ after: null, choice: "7d", period: { to: now } }, now), "a preset ends exactly at the read").toBe(true);
+    expect(takesNewJobs({ after: null, choice: "all", period: null }, now)).toBe(true);
+    expect(takesNewJobs({ after: null, choice: "custom", period: { to: new Date("2026-12-15T00:00:00Z") } }, now), "a custom range through today").toBe(true);
+    expect(takesNewJobs({ after: null, choice: "custom", period: { to: new Date("2026-12-01T00:00:00Z") } }, now)).toBe(false);
+    expect(takesNewJobs({ after: { claimedUs: "1", id: "x" }, choice: "7d", period: { to: now } }, now)).toBe(false);
   });
 });
 

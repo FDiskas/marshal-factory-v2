@@ -15,6 +15,7 @@ export interface BoardState {
 const revive = (card: BoardCard): BoardCard => ({
   ...card,
   stageAt: new Date(card.stageAt),
+  claimedAt: new Date(card.claimedAt),
   live: card.live && { ...card.live, since: new Date(card.live.since) },
   attention:
     card.attention?.kind === "watching"

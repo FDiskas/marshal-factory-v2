@@ -49,6 +49,7 @@ describe("the owner's Merge while a required Bugbot has not reviewed", () => {
       repo: RepoFullName.parse("acme/web"),
       stage: "pr",
       stageAt: NOW,
+      claimedAt: NOW,
       stageCause: null,
       stageEventId: null,
       dismissedItem: null,

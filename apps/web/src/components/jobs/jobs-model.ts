@@ -81,25 +81,37 @@ export interface ListScope {
   harness: HarnessId | null;
   model: ModelFilter | null;
   source: Source | null;
-  /** False when the page's period ends before now, so a new job cannot fall inside it, or on any page after the first. */
+  /** When the page was read (ms). A job claimed after it was filed since. */
+  readAt: number;
+  /** False on any page after the first, or when the page's period ended before a new job could fall in it. */
   takesNew: boolean;
+}
+
+/**
+ * Whether a page takes jobs filed after it was read: only the first page, and only when its period still runs. A preset
+ * period means "up to now", so it stays open; a custom range ends at its last day.
+ */
+export function takesNewJobs(view: { after: unknown; choice: string; period: { to: Date } | null }, readAt: Date): boolean {
+  if (view.after !== null) return false;
+  return view.choice !== "custom" || view.period === null || view.period.to > readAt;
 }
 
 const modelMatches = (model: string | null, filter: ModelFilter | null) => filter === null || (filter.kind === "default" ? model === null : model === filter.model);
 
-/** A card the page never read: a job filed (or first seen) since, as a row the list can show. */
-const listedOf = (card: BoardCard): ListedJob => ({ id: card.id, key: card.key, title: card.title, repo: card.repo, harness: card.harness, model: card.model ?? null, stage: card.stage, archivedAt: null, claimedAt: card.stageAt, lastActivityAt: card.stageAt, spend: card.spend });
+/** A card the page never read: a job filed since, as a row the list can show. */
+const listedOf = (card: BoardCard): ListedJob => ({ id: card.id, key: card.key, title: card.title, repo: card.repo, harness: card.harness, model: card.model ?? null, stage: card.stage, archivedAt: null, claimedAt: card.claimedAt, lastActivityAt: card.stageAt, spend: card.spend });
 
 /**
- * The live cards the list should add: ones neither the page read nor the board held when the page was read, that match
- * the page's filters. They are jobs filed since, newest first, as the board orders them.
+ * The live cards the list should add: jobs claimed after the page was read, that match its filters, newest first. A job
+ * filed earlier that only now shows on the board (an older job moving into view) is not new, whatever the page missed.
  */
-export function newJobsOf(cards: readonly BoardCard[], read: readonly ListedJob[], known: ReadonlySet<JobId>, scope: ListScope): ListedJob[] {
+export function newJobsOf(cards: readonly BoardCard[], read: readonly ListedJob[], scope: ListScope): ListedJob[] {
   if (!scope.takesNew) return [];
   const onPage = new Set(read.map((job) => job.id));
   return cards
-    .filter((card) => !onPage.has(card.id) && !known.has(card.id))
+    .filter((card) => !onPage.has(card.id) && card.claimedAt.getTime() > scope.readAt)
     .filter((card) => (scope.repo === null || card.repo === scope.repo) && (scope.harness === null || card.harness === scope.harness) && modelMatches(card.model ?? null, scope.model) && (scope.source === null || sourceOf(card.id) === scope.source))
+    .sort((a, b) => b.claimedAt.getTime() - a.claimedAt.getTime())
     .map(listedOf);
 }
 

@@ -21,6 +21,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: new Date("2026-11-26T10:00:00Z"),
+  claimedAt: new Date("2026-11-26T10:00:00Z"),
   stageCause: null,
   stageEventId: null,
   attempt: 1,
@@ -101,7 +102,7 @@ describe("the board", () => {
   });
 
   test("the card carries no turn row, only live, attention, CI, evidence and the state jobActions reads", () => {
-    expect(Object.keys(boardCard(row())).sort()).toEqual(["acts", "attempt", "attention", "ci", "evidence", "id", "key", "live", "dismissedItem", "driver", "harness", "model", "pr", "repo", "spend", "stage", "stageAt", "stageCause", "stageEventId", "title"].sort());
+    expect(Object.keys(boardCard(row())).sort()).toEqual(["acts", "attempt", "attention", "ci", "claimedAt", "evidence", "id", "key", "live", "dismissedItem", "driver", "harness", "model", "pr", "repo", "spend", "stage", "stageAt", "stageCause", "stageEventId", "title"].sort());
   });
 
   test("the card carries the job's harness and model, so it words them as the job page does", () => {

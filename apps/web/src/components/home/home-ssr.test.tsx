@@ -18,6 +18,7 @@ function card(n: number, stage: Stage, extra: Partial<BoardCard> = {}): BoardCar
     repo: RepoFullName.parse("acme/web"),
     stage,
     stageAt: new Date(READ_AT - 5 * 60_000),
+    claimedAt: new Date(READ_AT - 5 * 60_000),
     stageCause: null,
     stageEventId: `move:${n}`,
     dismissedItem: null,

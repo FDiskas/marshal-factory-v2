@@ -175,17 +175,13 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
   return { content: own ?? lastGood ?? null, pending: shown !== null && own == null };
 }
 
-/**
- * Every card seen since the page was read, and the jobs the board already held at that read. A job the board shows
- * later and the page never read was filed since. A new read of the page starts over.
- */
+/** Every card seen since the page was read; a new read of the page starts over. */
 function useSeenCards(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
-  const [memory, setMemory] = useState(() => ({ jobs, cards, seen: rememberCards(new Map(), cards), known: new Set(cards.map((card) => card.id)) as ReadonlySet<JobId> }));
-  if (memory.jobs === jobs && memory.cards === cards) return memory;
-  const reread = memory.jobs !== jobs;
-  const next = { jobs, cards, seen: rememberCards(reread ? new Map() : memory.seen, cards), known: reread ? new Set(cards.map((card) => card.id)) : memory.known };
-  setMemory(next);
-  return next;
+  const [memory, setMemory] = useState(() => ({ jobs, cards, seen: rememberCards(new Map(), cards) }));
+  if (memory.jobs === jobs && memory.cards === cards) return memory.seen;
+  const seen = rememberCards(memory.jobs === jobs ? memory.seen : new Map(), cards);
+  setMemory({ jobs, cards, seen });
+  return seen;
 }
 
 export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filters, selected, panel, panelOk, loadPanel, pager, empty }: WorkspaceProps) {
@@ -199,8 +195,8 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filter
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<StageGroup>>(new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
-  const { seen, known } = useSeenCards(jobs, cards);
-  const { groups, movedOut } = listGroupsOf(jobs, seen, scope.group, counts, newJobsOf(cards, jobs, known, scope));
+  const seen = useSeenCards(jobs, cards);
+  const { groups, movedOut } = listGroupsOf(jobs, seen, scope.group, counts, newJobsOf(cards, jobs, scope));
   const boardColumns = layout === "board" ? boardColumnsOf(cards, boardFilter).map((column) => shownCards(column, expanded).cards.map((card) => card.id)) : [];
   const ids = layout === "list" ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id)) : boardColumns.flat();
 

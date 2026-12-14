@@ -30,6 +30,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
     repo: RepoFullName.parse("acme/web"),
     stage: "waiting",
     stageAt: new Date("2026-12-08T12:00:00Z"),
+    claimedAt: new Date("2026-12-08T12:00:00Z"),
     stageCause: null,
     stageEventId: null,
     attempt: 1,

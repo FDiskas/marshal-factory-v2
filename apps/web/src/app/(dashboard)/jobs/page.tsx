@@ -6,6 +6,7 @@ import { JobsHints, LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-he
 import { EmptyPane } from "@/components/empty-pane";
 import { jobsHref, jobsLocationOf } from "@/components/jobs/jobs-url";
 import { JobsLink, OpenJobHints } from "@/components/jobs/keep-job";
+import { takesNewJobs } from "@/components/jobs/jobs-model";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";
 import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
@@ -80,7 +81,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           harness: view.filter.harness,
           model: view.filter.model,
           source: view.filter.source,
-          takesNew: view.after === null && (period === null || period.to > now),
+          readAt: now.getTime(),
+          takesNew: takesNewJobs({ after: view.after, choice: view.choice, period }, now),
         }}
         filters={<AppliedFilters read={view.readParams} layout={location.layout} />}
         selected={location.job}
