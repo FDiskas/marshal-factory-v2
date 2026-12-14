@@ -5,7 +5,7 @@ export type StatTone = "default" | "accent";
 
 const TONE_CLASS: Record<StatTone, string> = {
   default: "",
-  accent: "text-primary",
+  accent: "text-primary-text",
 };
 
 export function Stat({ label, value, hint, tone = "default" }: { label: string; value: ReactNode; hint?: ReactNode; tone?: StatTone }) {
@@ -13,7 +13,7 @@ export function Stat({ label, value, hint, tone = "default" }: { label: string; 
     <div className="min-w-0 bg-background px-4 py-3.5" data-tone={tone}>
       <dt className="truncate text-muted-foreground text-xs">{label}</dt>
       <dd className={cn("mt-0.5 truncate font-semibold text-xl tabular-nums tracking-tight", TONE_CLASS[tone])}>{value}</dd>
-      {hint !== undefined && hint !== null && hint !== false && <dd className="mt-0.5 truncate text-muted-foreground/72 text-xs tabular-nums">{hint}</dd>}
+      {hint !== undefined && hint !== null && hint !== false && <dd className="mt-0.5 truncate text-faint-foreground text-xs tabular-nums">{hint}</dd>}
     </div>
   );
 }

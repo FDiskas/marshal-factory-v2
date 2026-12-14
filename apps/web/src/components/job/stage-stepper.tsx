@@ -54,7 +54,7 @@ const CURRENT: Record<PathStage, string> = {
 };
 
 const HALT = {
-  waiting: { dot: "bg-primary ring-primary/20", text: "text-primary", label: "Needs you" },
+  waiting: { dot: "bg-primary ring-primary/20", text: "text-primary-text", label: "Needs you" },
   failed: { dot: "bg-destructive ring-destructive/20", text: "text-destructive-foreground", label: "Failed" },
 } as const;
 
@@ -79,7 +79,7 @@ export function StageStepper({ stage, items }: { stage: Stage; items: readonly T
               ) : (
                 <span aria-hidden className={cn("mx-[3px] size-2 rounded-full", state === "current" ? cn("ring-4", haltHere ? HALT[haltHere].dot : CURRENT[s]) : "bg-muted-foreground/24")} />
               )}
-              <span className={cn(state === "current" ? "font-medium text-foreground" : "sr-only @2xl:not-sr-only", state === "done" && "text-muted-foreground", state === "upcoming" && "text-muted-foreground/60")}>
+              <span className={cn(state === "current" ? "font-medium text-foreground" : "sr-only @2xl:not-sr-only", state === "done" && "text-muted-foreground", state === "upcoming" && "text-faint-foreground")}>
                 {LABEL[s]}
                 {state !== "current" ? <span className="sr-only">{state === "done" ? ", done" : ", upcoming"}</span> : null}
               </span>

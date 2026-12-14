@@ -18,7 +18,7 @@ function Sandbox({ until, now }: { until: string | null; now: number }) {
       Sandbox kept until <LocalTime iso={until} format="day" />
     </span>
   ) : (
-    <span className="text-muted-foreground/70">Sandbox expired</span>
+    <span className="text-faint-foreground">Sandbox expired</span>
   );
 }
 

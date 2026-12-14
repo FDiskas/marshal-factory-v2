@@ -80,7 +80,7 @@ function FileText({ view }: { view: FileView }) {
       <div className="min-w-max py-1">
         {lines.map((line, i) => (
           <div key={i} className="flex">
-            <span className="w-12 shrink-0 pr-3 text-right text-muted-foreground/60 select-none">{i + 1}</span>
+            <span className="w-12 shrink-0 pr-3 text-right text-faint-foreground select-none">{i + 1}</span>
             <span className="pr-4 whitespace-pre">{line}</span>
           </div>
         ))}
