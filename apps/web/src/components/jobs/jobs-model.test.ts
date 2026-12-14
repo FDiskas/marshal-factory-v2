@@ -1,7 +1,7 @@
-import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
+import { type BoardCard, type CardCi, JobId, listGroupOf, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
-import { boardColumnsOf, cardBeside, groupOf, type ListedJob, type ListFilters, type LiveBoard, listRowOf, livePage, type PageRead, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { boardColumnsOf, cardBeside, type ListedJob, type ListFilters, type LiveBoard, listRowOf, livePage, type PageRead, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
 import { jobsHref, jobsLocationOf } from "./jobs-url";
 
 const AT = new Date("2026-12-01T12:00:00Z");
@@ -44,6 +44,7 @@ const listed = (stage: Stage, archived = false): ListedJob => ({
   model: null,
   stage,
   archivedAt: archived ? AT : null,
+  interrupted: false,
   claimedAt: AT,
   lastActivityAt: AT,
   spend: NO_JOB_SPEND,
@@ -223,9 +224,23 @@ describe("the live first page", () => {
     expect(livePage(read([job]), nowWaiting, { ...ALL, group: "active" }).movedOut, "the stage filter lost it").toBe(true);
   });
 
+  test("an interrupted job is under Needs you, on the list and the board, from the read or a live card", () => {
+    const interrupted = { kind: "interrupted", turn: TurnId.parse("turn_a") } as const;
+    const fromRead = { ...listed("implementing"), interrupted: true };
+    expect(livePage(read([fromRead]), board([], []), ALL).groups.map((g) => g.group)).toEqual(["waiting"]);
+    const job = listed("implementing");
+    const live = card({ id: job.id, stage: "implementing", attention: interrupted });
+    expect(livePage(read([job]), board([], [live]), ALL).groups.map((g) => g.group)).toEqual(["waiting"]);
+    expect(boardColumnsOf([live], { repo: null, harness: null, model: null }).find((column) => column.cards.length > 0)?.stage).toBe("waiting");
+  });
+
+  test("a failed job's chip gives its reason, as the Inbox does", () => {
+    expect(statusOf(card({ stage: "failed", stageCause: "stop" }))?.label).toBe("Stopped");
+  });
+
   test("an archived job stays in Archived whatever its stage", () => {
-    expect(groupOf("failed", true)).toBe("archived");
-    expect(groupOf("failed", false)).toBe("failed");
+    expect(listGroupOf({ stage: "failed", archived: true, interrupted: false })).toBe("archived");
+    expect(listGroupOf({ stage: "failed", archived: false, interrupted: false })).toBe("failed");
   });
 });
 

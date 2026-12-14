@@ -25,6 +25,8 @@ export interface JobListRow {
   model: string | null;
   stage: Stage;
   archivedAt: Date | null;
+  /** Interrupted and waiting on the owner, so listed under Needs you though its stage is active. */
+  interrupted: boolean;
   claimedAt: Date;
   lastActivityAt: Date;
   spend: JobSpend;
@@ -48,7 +50,21 @@ const claimedUs = sql<string>`(extract(epoch from ${jobs.claimedAt}) * 1000000):
 
 const when = <T>(value: T | null, condition: (value: T) => SQL | undefined) => (value === null ? undefined : condition(value));
 
-const inGroup = (group: StageGroup) => and(inArray(jobs.stage, [...STAGE_GROUPS[group].stages]), STAGE_GROUPS[group].archived ? isNotNull(jobs.archivedAt) : isNull(jobs.archivedAt));
+const ACTIVE_STAGES = [...STAGE_GROUPS.active.stages];
+
+/**
+ * core's `interruptedNeedsYou` in SQL, over `attentionOf`'s rule: an active-stage job with no stop asked and no driver,
+ * whose newest turn of the current attempt ended interrupted. The jobs list puts it under Needs you.
+ */
+const interruptedSql = sql<boolean>`coalesce(${inArray(jobs.stage, ACTIVE_STAGES)} and ${jobs.stopRequestedAt} is null and ${jobs.driver} is null and (select t.outcome from turns t where t.job = "jobs".id and t.attempt = "jobs".attempt order by t.n desc limit 1) = 'interrupted', false)`;
+
+function inGroup(group: StageGroup): SQL | undefined {
+  const archived = STAGE_GROUPS[group].archived ? isNotNull(jobs.archivedAt) : isNull(jobs.archivedAt);
+  const inStages = inArray(jobs.stage, [...STAGE_GROUPS[group].stages]);
+  if (group === "waiting") return and(or(inStages, interruptedSql), archived);
+  if (group === "active") return and(inStages, sql`not ${interruptedSql}`, archived);
+  return and(inStages, archived);
+}
 
 function whereOf(filter: JobListFilter, after: JobListCursor | null, groups: readonly StageGroup[] | null = null): SQL | undefined {
   return and(
@@ -82,6 +98,7 @@ export const jobListQuery = (db: Queryable, { filter, after, limit, groups = nul
       model: jobs.model,
       stage: jobs.stage,
       archivedAt: jobs.archivedAt,
+      interrupted: interruptedSql,
       attempt: jobs.attempt,
       claimedAt: jobs.claimedAt,
       claimedUs,
@@ -98,7 +115,7 @@ type Found = Awaited<ReturnType<typeof jobListQuery>>[number];
 
 async function withSpends(db: Queryable, found: readonly Found[]): Promise<JobListRow[]> {
   const spends = await jobSpends(db, found);
-  return found.map((r) => ({ id: r.id, title: r.title, repo: r.repo, harness: r.harness, model: r.model, stage: r.stage, archivedAt: r.archivedAt, claimedAt: r.claimedAt, lastActivityAt: r.lastActivityAt, spend: spends.get(r.id) ?? NO_JOB_SPEND }));
+  return found.map((r) => ({ id: r.id, title: r.title, repo: r.repo, harness: r.harness, model: r.model, stage: r.stage, archivedAt: r.archivedAt, interrupted: r.interrupted, claimedAt: r.claimedAt, lastActivityAt: r.lastActivityAt, spend: spends.get(r.id) ?? NO_JOB_SPEND }));
 }
 
 const pageOf = (found: readonly Found[], limit: number | null) => {
