@@ -66,7 +66,7 @@ const HEADING_CLASS = "-mx-1.5 min-w-0 truncate rounded-md px-1.5 py-0.5 text-sm
 function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "jobTitle" | "onClose"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
   const title = jobTitle ?? jobKey ?? "Job";
   return (
-    <div className="flex h-10 shrink-0 items-center gap-2 border-b ps-4 pe-2">
+    <div className="@container flex h-10 shrink-0 items-center gap-2 border-b ps-4 pe-2">
       {sheet ? (
         <SheetTitle ref={heading} tabIndex={-1} className={HEADING_CLASS} title={title}>
           {title}
@@ -76,11 +76,11 @@ function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelP
           {title}
         </h2>
       )}
-      {jobTitle && jobKey ? <span className="ms-1 hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">{jobKey}</span> : null}
+      {jobTitle && jobKey ? <span className="ms-1 hidden shrink-0 font-mono text-xs text-muted-foreground @lg:inline">{jobKey}</span> : null}
       <Button variant="ghost" size="sm" className="ms-auto shrink-0" title="Full screen" aria-keyshortcuts="F" render={<Link href={jobPath(job)} />}>
         <Maximize2Icon aria-hidden />
-        <span className="max-sm:sr-only">Full screen</span>
-        <Kbd aria-hidden className="ms-1 max-sm:hidden">
+        <span className="@max-lg:sr-only">Full screen</span>
+        <Kbd aria-hidden className="ms-1 @max-lg:hidden">
           F
         </Kbd>
       </Button>
