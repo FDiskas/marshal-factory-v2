@@ -34,7 +34,7 @@ describe("healthOf", () => {
     expect(levels({ ...HEALTHY, tick: { at: ago(HEALTH.tickDeadMs), steps: [] } }).reconcile).toBe("warn");
     expect(healthOf({ ...HEALTHY, tick: { at: ago(3 * 3_600_000), steps: [] } }, NOW).reconcile).toEqual({
       level: "error",
-      reasons: ["Reconcile has not ticked for 180 minutes. Check the factory-reconcile cron job on Render."],
+      reasons: ["Reconcile has not ticked for 180 minutes. Check the factory-reconcile Cron Job on Render."],
     });
   });
 
