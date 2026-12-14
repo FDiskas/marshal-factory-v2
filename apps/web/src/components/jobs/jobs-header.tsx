@@ -45,10 +45,13 @@ export function LayoutSwitch({ layout, hrefs }: { layout: JobsLayout; hrefs: Rec
   );
 }
 
-/** Jobs are filed from Home's composer, so this goes there and focuses the task box. `labelled` keeps the words at every width, as an empty state's one action. */
+/**
+ * Jobs are filed from Home's composer, so this goes there and focuses the task box. `labelled` keeps the words at every
+ * width, as an empty state's action; it is an outline there, so the header's blue button stays the page's one primary.
+ */
 export function NewJobButton({ labelled = false }: { labelled?: boolean }) {
   return (
-    <Button aria-label={labelled ? undefined : "New job"} size="sm" render={<Link href="/" onClick={() => requestAnimationFrame(focusComposer)} />}>
+    <Button aria-label={labelled ? undefined : "New job"} variant={labelled ? "outline" : "default"} size="sm" render={<Link href="/" onClick={() => requestAnimationFrame(focusComposer)} />}>
       <PlusIcon />
       <span className={labelled ? undefined : "hidden md:inline"}>New job</span>
     </Button>

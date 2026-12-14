@@ -16,6 +16,7 @@ describe("goToItems", () => {
       "/repos",
       "/settings",
       "/setup",
+      "/jobs?view=board",
       "/settings/harnesses",
       "/settings/members",
       "/settings/integrations",
@@ -24,9 +25,14 @@ describe("goToItems", () => {
     expect(hrefs(goToItems("owner", true))).not.toContain("/setup");
   });
 
+  test("board finds the Board view first", () => {
+    const groups = paletteGroups("board", { pages: goToItems("owner", true), jobs: [], actions: actionItems({ dark: false, collapsed: false }) });
+    expect(groups[0]?.items[0]).toMatchObject({ label: "Board", href: "/jobs?view=board" });
+  });
+
   test("a member gets no owner-only page, and still gets their account", () => {
     for (const setupDone of [false, true]) {
-      expect(hrefs(goToItems("member", setupDone))).toEqual(["/", "/inbox", "/jobs", "/activity", "/spend", "/health", "/settings/account"]);
+      expect(hrefs(goToItems("member", setupDone))).toEqual(["/", "/inbox", "/jobs", "/activity", "/spend", "/health", "/jobs?view=board", "/settings/account"]);
     }
   });
 });
