@@ -368,7 +368,7 @@ describeDb("migrations one deploy at a time", () => {
       await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
       const migrated = createDatabase(database.url, 1);
       try {
-        expect(await drainBoardFacts(migrated.db), "db:migrate refolds the attempt whose PR facts 0060 flagged").toEqual({ repaired: 1, busy: 0 });
+        expect(await drainBoardFacts(migrated.db), "db:migrate refolds the attempt whose PR facts 0060 flagged").toEqual({ repaired: 1, busy: 0, left: 0 });
       } finally {
         await migrated.end();
       }

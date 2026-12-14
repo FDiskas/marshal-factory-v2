@@ -24,8 +24,8 @@ switch (command) {
       const initial = { ...DEFAULT_SETTINGS, maxRunning: maxRunningJobs(process.env) };
       if (await seedSettings(database.db, initial)) console.log(`settings created with ${initial.maxRunning} running jobs`);
       try {
-        const { repaired, busy } = await drainBoardFacts(database.db);
-        if (repaired > 0 || busy > 0) console.log(`board facts refolded for ${repaired} streams, ${busy} busy streams left to reconcile`);
+        const { repaired, busy, left } = await drainBoardFacts(database.db);
+        if (repaired > 0 || busy > 0 || left > 0) console.log(`board facts refolded for ${repaired} streams; ${busy + left} left to reconcile`);
       } catch (error) {
         console.error(`board facts not all refolded; reconcile retries them: ${String(error)}`);
       }

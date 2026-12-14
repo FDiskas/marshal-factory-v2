@@ -110,6 +110,12 @@ const isLockBusy = (error: unknown): boolean => {
  * a stream already at its head is not listed, and a refold that races a new event leaves a gap the next run closes.
  */
 export async function repairBoardFacts(db: Db, limit = 100): Promise<{ repaired: number; busy: number }> {
+  const { repaired, busy } = await refoldStreams(db, await staleStreams(db, limit));
+  return { repaired, busy };
+}
+
+/** Streams whose facts_version trails their head, in random order so a stream that keeps failing cannot starve the rest. */
+async function staleStreams(db: Db, limit: number | null): Promise<string[]> {
   const { rows } = await db.execute<{ stream: string }>(sql`
     select stream from (
       (select 'job:' || j.id as stream from ${jobs} j
@@ -118,10 +124,17 @@ export async function repairBoardFacts(db: Db, limit = 100): Promise<{ repaired:
       (select 'attempt:' || a.job || '#' || a.n as stream from ${attempts} a
         where a.facts_version < coalesce((select max(e.stream_version) from ${events} e where e.stream = 'attempt:' || a.job || '#' || a.n), 0))
     ) stale order by random() limit ${limit}`);
+  return rows.map((row) => row.stream);
+}
+
+async function refoldStreams(db: Db, streams: readonly string[], stopAt = Number.POSITIVE_INFINITY, clock: () => number = Date.now): Promise<{ repaired: number; busy: number; left: number }> {
   let repaired = 0;
   let busy = 0;
+  let done = 0;
   const failed: string[] = [];
-  for (const { stream } of rows) {
+  for (const stream of streams) {
+    if (clock() >= stopAt) break;
+    done++;
     const key = parseStream(stream);
     if (key.kind !== "job" && key.kind !== "attempt") continue;
     try {
@@ -133,15 +146,17 @@ export async function repairBoardFacts(db: Db, limit = 100): Promise<{ repaired:
     }
   }
   if (failed.length > 0) throw new Error(`repairBoardFacts refolded ${repaired} streams and failed ${failed.length}: ${failed.slice(0, 3).join("; ")}`);
-  return { repaired, busy };
+  return { repaired, busy, left: streams.length - done };
 }
 
-/** repairBoardFacts until a run refolds nothing. db:migrate runs it after migrating, so a migration that flags streams for a refold leaves none stale once the new build starts. */
-export async function drainBoardFacts(db: Db, perRun = 500): Promise<{ repaired: number; busy: number }> {
-  let repaired = 0;
-  for (;;) {
-    const run = await repairBoardFacts(db, perRun);
-    repaired += run.repaired;
-    if (run.repaired === 0) return { repaired, busy: run.busy };
-  }
+export const DRAIN_BUDGET_MS = 60_000;
+
+/**
+ * One bounded pass for db:migrate: it refolds the streams that were stale when it started, and stops at the budget.
+ * An older build that keeps appending during the deploy makes new streams stale, and reconcile heals those, so a
+ * pre-deploy step always finishes.
+ */
+export async function drainBoardFacts(db: Db, budgetMs = DRAIN_BUDGET_MS, clock: () => number = Date.now): Promise<{ repaired: number; busy: number; left: number }> {
+  const stopAt = clock() + budgetMs;
+  return refoldStreams(db, await staleStreams(db, null), stopAt, clock);
 }

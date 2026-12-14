@@ -3,13 +3,13 @@ import { commandEnded, commandRequested, type ParsedLine, prDispatched, prFailed
 import { describeDb, freshDatabase, type TestDatabase, NO_LIMIT, started } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
 import { loadJobProgress, recordJobFact } from "./job-progress";
 import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
-import { boardFactsProjection, repairBoardFacts } from "./board-facts";
+import { boardFactsProjection, drainBoardFacts, repairBoardFacts } from "./board-facts";
 import { NO_PR_FOLD } from "./pr-fold";
 import { checkRebuild, project, PROJECTIONS, rebuild } from "./projections";
 import { seedRepo } from "./repos";
@@ -331,6 +331,39 @@ describeDb("the board's projected facts", () => {
     await repairBoardFacts(pg.db);
     expect(await repairBoardFacts(pg.db)).toEqual({ repaired: 0, busy: 0 });
     expect((await loadBoardRow(pg.db, a.job))?.prPushing).toBe(true);
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+  });
+
+  test("drainBoardFacts refolds only the streams stale when it starts and stops at its budget, while an older build keeps making streams stale", async () => {
+    const claimed = [await claim("Drain one"), await claim("Drain two"), await claim("Drain three")];
+    const ids = claimed.map((c) => c.job);
+    const makeStale = () => Promise.all([pg.db.update(attempts).set({ factsVersion: 0 }).where(inArray(attempts.job, ids)), pg.db.update(jobs).set({ factsVersion: 0 }).where(inArray(jobs.id, ids))]);
+    await makeStale();
+    let writing = true;
+    const olderBuild = (async () => {
+      while (writing) {
+        await makeStale();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })();
+    try {
+      const started = performance.now();
+      const drained = await drainBoardFacts(pg.db, 5_000);
+      expect(performance.now() - started, "one pass over the start's stale streams, however many the writer makes stale meanwhile").toBeLessThan(5_000);
+      expect(drained.repaired + drained.busy + drained.left).toBeGreaterThanOrEqual(ids.length * 2);
+      expect(drained.left).toBe(0);
+    } finally {
+      writing = false;
+      await olderBuild;
+    }
+
+    await makeStale();
+    let now = 0;
+    const tick = () => (now += 1_000);
+    const bounded = await drainBoardFacts(pg.db, 2_500, tick);
+    expect(bounded.repaired + bounded.busy, "the budget stops the pass, and reconcile takes the rest").toBe(2);
+    expect(bounded.left).toBeGreaterThan(0);
+    await drainBoardFacts(pg.db);
     expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
   });
 
