@@ -1,7 +1,7 @@
 import type { Stage } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import type { TimelineItem } from "../../live/timeline";
-import { stagePath } from "./stage-stepper";
+import { stagePath } from "./stage-path";
 
 const move = (from: Stage, to: Stage, n: number): TimelineItem => ({ key: `100-${n}`, at: new Date(1_700_000_000_000 + n).toISOString(), kind: "stage", from, to, cause: "report" });
 const states = (stage: Stage, items: TimelineItem[] = []) => Object.fromEntries(stagePath(stage, items).steps.map((s) => [s.stage, s.state]));
