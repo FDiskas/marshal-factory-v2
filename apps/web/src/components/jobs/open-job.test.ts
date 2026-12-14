@@ -1,6 +1,6 @@
 import { JobId } from "@factory/core";
 import { expect, test } from "bun:test";
-import { openJobReducer, openJobStart, shownJob, type OpenJobEvent } from "./open-job";
+import { markedOpened, openedHere, openJobReducer, openJobStart, panelEntryState, shownJob, type OpenJobEvent } from "./open-job";
 
 const A = JobId.parse("dashboard:a");
 const B = JobId.parse("dashboard:b");
@@ -33,4 +33,14 @@ test("closing is a write too, and Back lands on the URL's job", () => {
   const back = openJobReducer(closed, { type: "popstate", job: B });
   expect(shownJob(back, B)).toBe(B);
   expect(back.landed).toEqual({ job: B });
+});
+
+test("only a person's open marks a history entry; a walk keeps the entry's mark, and closing drops it", () => {
+  const next = { __NA: true };
+  expect(openedHere(panelEntryState(A, "person", null)), "a click or Enter marks it").toBe(true);
+  expect(openedHere(panelEntryState(B, "walk", null)), "J/K on a panel a link opened leaves it unmarked").toBe(false);
+  expect(openedHere(panelEntryState(B, "walk", panelEntryState(A, "person", null))), "J/K after a person's open keeps the mark").toBe(true);
+  expect(panelEntryState(null, "person", markedOpened(null)), "closing drops it").toBeNull();
+  expect(markedOpened(next), "F marks the entry and keeps Next's keys").toMatchObject(next);
+  expect(openedHere(markedOpened(next))).toBe(true);
 });
