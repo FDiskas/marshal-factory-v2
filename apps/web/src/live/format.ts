@@ -202,6 +202,18 @@ export function formatRange(from: Date, to: Date, now: Date, timeZone?: string):
   return `${start} to ${end}`;
 }
 
+/** Whole UTC days, both included: "Jan 1 – Feb 1, 2020", "Dec 1 – 14, 2026", "Dec 30, 2025 – Jan 2, 2026". */
+export function formatDayRange(firstDay: Date, lastDay: Date): string {
+  const utc = (options: Intl.DateTimeFormatOptions) => dateFormat(options, "UTC");
+  const year = (at: Date) => utc({ year: "numeric" }).format(at);
+  if (year(firstDay) !== year(lastDay)) return `${formatDate(firstDay, "UTC")} – ${formatDate(lastDay, "UTC")}`;
+  if (utc({ month: "short" }).format(firstDay) === utc({ month: "short" }).format(lastDay)) {
+    if (firstDay.getUTCDate() === lastDay.getUTCDate()) return formatDate(firstDay, "UTC");
+    return `${utc({ month: "short", day: "numeric" }).format(firstDay)} – ${lastDay.getUTCDate()}, ${year(lastDay)}`;
+  }
+  return `${utc({ month: "short", day: "numeric" }).format(firstDay)} – ${formatDate(lastDay, "UTC")}`;
+}
+
 /** A time the server renders, which cannot know the viewer's zone: "Dec 13, 23:25 UTC". */
 export const formatUtc = (at: Date, now: Date) => `${formatDateTime(at, now, "UTC")} UTC`;
 

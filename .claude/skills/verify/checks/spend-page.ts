@@ -74,7 +74,7 @@ try {
   assert(/Turns 0/.test(emptyTotals) && emptyTotals.includes("Model spend $0.00") && !emptyTotals.includes("unpriced"), `a range before any job costs $0.00 and calls nothing unpriced: ${emptyTotals}`);
   const range = await page.getByRole("main").locator("header p").first().innerText();
   note({ step: "custom range header", range });
-  assert(range.includes("from Jan 1, 2020, 00:00 to Feb 1, 2020, 00:00 UTC"), `the header names the custom range in UTC days, whatever the browser's zone: ${range}`);
+  assert(range.includes("Jan 1 – 31, 2020 (UTC days)"), `the header names the custom range's UTC days, both included, whatever the browser's zone: ${range}`);
 
   await page.goto("/spend?period=month");
   await totals.waitFor();

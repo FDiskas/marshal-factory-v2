@@ -300,7 +300,17 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
     <MotionConfig reducedMotion="user">
       <PaletteProvider role={role} setupDone={setup === null} collapsed={collapsed} onToggleSidebar={() => setCollapsed((c) => !c)}>
         <Shell value={{ openNav: () => setNavOpen(true) }}>
-          <a href={`#${CONTENT_ID}`} className="fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-[13px] font-medium shadow-xs/5 ring-2 ring-ring transition-transform focus-visible:translate-y-0 motion-reduce:transition-none">
+          <a
+            href={`#${CONTENT_ID}`}
+            onClick={(event) => {
+              // Focus the page without writing #content into the URL, history and copied links.
+              const content = document.getElementById(CONTENT_ID);
+              if (!content) return;
+              event.preventDefault();
+              content.focus({ preventScroll: true });
+              window.scrollTo({ top: 0 });
+            }}
+            className="fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-[13px] font-medium shadow-xs/5 ring-2 ring-ring transition-transform focus-visible:translate-y-0 motion-reduce:transition-none">
             Skip to content
           </a>
           <div className="flex min-h-dvh w-full bg-background">

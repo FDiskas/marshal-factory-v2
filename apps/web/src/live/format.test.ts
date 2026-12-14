@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeText, estimateUsd, formatAge, formatAgo, formatClock, formatDate, formatDateTime, formatDuration, formatFullTime, formatRange, formatTokens, formatUsd, formatUtc, meteringText, missingLabel, missingOf, modelSpendText, outcomeText, spendText, turnEndLine, turnEndText, unpricedText } from "./format";
+import { computeText, estimateUsd, formatAge, formatAgo, formatClock, formatDate, formatDateTime, formatDayRange, formatDuration, formatFullTime, formatRange, formatTokens, formatUsd, formatUtc, meteringText, missingLabel, missingOf, modelSpendText, outcomeText, spendText, turnEndLine, turnEndText, unpricedText } from "./format";
 
 const tokens = { input: 12_000, output: 300, cacheRead: 0, cacheWrite: 0 };
 
@@ -115,4 +115,12 @@ test("an ended turn reads one line in the header, the activity and the trace, a 
   expect(turnEndText(1, "cancelled", null)).toBe("Turn 1 ended: stopped");
   expect(turnEndText(1, "failed_agent", null)).toBe("Turn 1 ended: the agent failed");
   expect(turnEndText(1, "failed_github_not_installed", "acme/web")).toBe(turnEndLine(1, outcomeText("failed_github_not_installed", "acme/web")));
+});
+
+test("a custom range names its whole UTC days, both included, without the next midnight", () => {
+  const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
+  expect(formatDayRange(day("2020-01-01"), day("2020-02-01"))).toBe("Jan 1 – Feb 1, 2020");
+  expect(formatDayRange(day("2026-12-01"), day("2026-12-14"))).toBe("Dec 1 – 14, 2026");
+  expect(formatDayRange(day("2025-12-30"), day("2026-01-02"))).toBe("Dec 30, 2025 – Jan 2, 2026");
+  expect(formatDayRange(day("2026-12-14"), day("2026-12-14"))).toBe("Dec 14, 2026");
 });
