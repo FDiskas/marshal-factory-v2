@@ -1,9 +1,10 @@
 "use client";
 
 import { knownSpendUsd, type SpendLine } from "@factory/core";
-import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon } from "lucide-react";
+import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, ReceiptIcon } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
+import { EmptyPane } from "@/components/empty-pane";
 import { ComputePrice, ModelPrice, Tokens } from "@/components/spend-cells";
 import { spendText } from "@/live/format";
 import { cn } from "@/lib/utils";
@@ -180,7 +181,7 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
           <h2 className="font-medium text-sm" id={headingId}>
             {title}
           </h2>
-          <p className="text-muted-foreground text-xs">{byUsd ? "Trend of the model spend plus the compute estimate" : "Trend of the turns, since nothing here has a price"}</p>
+          {rows.length > 0 ? <p className="text-muted-foreground text-xs">{byUsd ? "Trend of the model spend plus the compute estimate" : "Trend of the turns, since every turn here is unpriced"}</p> : null}
         </div>
         <div className="flex items-center gap-3 text-muted-foreground text-xs tabular-nums">
           {unmetered > 0 ? (
@@ -208,7 +209,7 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
         </div>
         <LayoutGroup>
           <div role="rowgroup">
-            {sorted.length === 0 ? <p className="py-6 text-center text-[13px] text-muted-foreground">Nothing ran in this period.</p> : null}
+            {sorted.length === 0 ? <EmptyPane size="inline" icon={ReceiptIcon} title="Nothing ran in this period" body="Rows show up once a turn ends in the period." /> : null}
             {sorted.map((r) => (
               <motion.div
                 className={cn(cols, "relative -mx-2 min-h-11 rounded-lg px-2 py-1.5 text-[13px] transition-colors duration-150 hover:bg-accent/60")}

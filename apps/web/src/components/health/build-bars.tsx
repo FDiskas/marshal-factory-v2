@@ -30,7 +30,7 @@ type Mark = "ready" | "building" | "failed" | "none";
 
 const MARK: Record<Mark, { bar: string; label: string }> = {
   ready: { bar: "bg-success", label: "Ready" },
-  building: { bar: "bg-info", label: "Building" },
+  building: { bar: "bg-warning", label: "Building" },
   failed: { bar: "bg-destructive", label: "Failed" },
   none: { bar: "bg-muted-foreground/20", label: "No build" },
 };
