@@ -4,6 +4,8 @@ Status: living reference. Last verified against package.json files on 2026-12-07
 
 Companion to [prd.md](../prd.md) and [architecture.md](architecture.md). The baseline is V1's stack, with Neon, Vercel, Modal and T3 replaced by Render.
 
+Render runs the whole factory: Sandboxes and their snapshots for the agents, Workflows for the pipeline, a Web Service for the dashboard, a Cron Job for `reconcile`, and Postgres for state. [Render platform](#render-platform) lists how the code reaches each one.
+
 This page names version families, not pins. The `package.json` files at the root, in `apps/` and in `packages/` are the source of truth for versions. Every dependency there is pinned exactly, with no `^` or `~` range. The root `package.json` pins Bun in its `packageManager` field. `packages/sandbox/provision/base.sh` pins the tools in the sandbox base snapshot.
 
 ## Runtime and tooling

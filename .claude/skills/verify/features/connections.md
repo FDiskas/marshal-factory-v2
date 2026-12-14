@@ -8,7 +8,7 @@ The Harnesses settings page (`/settings/harnesses`) lists the harnesses a job ca
 - `conn-token` saves a Claude setup token, refuses an API key pasted in its place, and shows `Subscription · token ending <last 4>`. A Claude job then records `credential: subscription` on `turn.started`, `cost_usd` null on `turn.ended`. The job page shows `Subscription`, and the turn, header, board card, the `/jobs` panel and `/spend` show its tokens or `not metered`, never a dollar amount. Local.
 - `conn-key` saves an API key and marks the provider connected. Local.
 - `conn-form` enables the harness in the job form's `Harness` combobox once its provider is connected. Local.
-- `conn-login` runs a device-code or browser sign-in (`Sign in with ChatGPT`, `Sign in with Cursor`, `Sign in with Grok`) through the `connectLogin` task. Render only.
+- `conn-login` runs a device-code or browser sign-in (`Sign in with ChatGPT`, `Sign in with Cursor`, `Sign in with Grok`) through the `connectLogin` task. The card's line reads `Sign in once with your <harness> account in a Render sign-in sandbox.` unless the provider has its own note. Render only.
 
 ## How to get to it (user POV)
 
