@@ -7,6 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { requireCan } from "../../../principal";
 import { setupSteps } from "../../../setup-steps";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Setup");
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +32,7 @@ function StepList({ steps, offset = 0 }: { steps: readonly SetupStep[]; offset?:
           <StepMark step={step} index={offset + index} />
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             {step.href ? (
-              <Link href={step.href} className={cn("w-fit font-medium underline-offset-4 hover:underline", step.state === "done" && "text-muted-foreground")}>
+              <Link href={step.href} className={cn("-my-0.5 inline-flex min-h-6 w-fit items-center font-medium underline-offset-4 hover:underline", step.state === "done" && "text-muted-foreground")}>
                 {step.title}
               </Link>
             ) : (

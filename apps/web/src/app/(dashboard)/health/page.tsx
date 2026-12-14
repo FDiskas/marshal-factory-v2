@@ -1,6 +1,6 @@
 import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type HookReading, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
 import { type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
-import { ArrowUpRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
+import { ChevronRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BaseSnapshotCard } from "@/components/base-snapshot-card";
@@ -14,6 +14,9 @@ import { healthReadings } from "../../../health-readings";
 import { tickSummary, warmLabel, warmLine } from "../../../health-view";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Health");
 
 export const dynamic = "force-dynamic";
 
@@ -54,7 +57,7 @@ const Rows = ({ children }: { children: ReactNode }) => <dl className="grid grid
 const FixLink = ({ href, children }: { href: string; children: ReactNode }) => (
   <Button className="press w-full justify-between" data-fix={href} render={<Link href={href} />} size="sm" variant="ghost">
     {children}
-    <ArrowUpRightIcon className="text-muted-foreground" />
+    <ChevronRightIcon className="text-muted-foreground" />
   </Button>
 );
 

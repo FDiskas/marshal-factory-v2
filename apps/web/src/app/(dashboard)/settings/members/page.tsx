@@ -5,26 +5,25 @@ import type { ReactNode } from "react";
 import { InviteForm, MemberMenu, NewLink, RevokeButton, SeatList, SeatRow } from "@/components/members/member-forms";
 import { SettingsHeader } from "@/components/kit/settings";
 import { settingsSection } from "@/components/settings/sections";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { authConfig } from "../../../../auth";
 import { requireCan } from "../../../../principal";
 import { db } from "../../../../services";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Members", "Settings");
 
 export const dynamic = "force-dynamic";
 
 const DateOnly = ({ at }: { at: Date }) => <time dateTime={at.toISOString()}>{at.toISOString().slice(0, 10)}</time>;
-
-const initials = (login: string) => login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
 
 const grid = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_8rem_6.5rem_2rem]";
 
 function Person({ login, note }: { login: string; note: ReactNode }) {
   return (
     <div className="flex min-w-0 items-center gap-3">
-      <Avatar className="size-8">
-        <AvatarFallback className="bg-foreground font-medium text-background text-xs">{initials(login)}</AvatarFallback>
-      </Avatar>
+      <UserAvatar login={login} />
       <div className="min-w-0">
         <p className="truncate font-medium text-sm">{login}</p>
         <p className="truncate text-muted-foreground text-xs">{note}</p>

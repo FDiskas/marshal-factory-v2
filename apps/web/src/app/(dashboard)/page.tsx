@@ -10,6 +10,9 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { requirePrincipal } from "../../principal";
 import { db } from "../../services";
 import { NewJobForm } from "./new-job-form";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Home");
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +30,7 @@ export default async function Home() {
         ) : (
           <>
             <Greeting login={me.login} />
-            <Empty className="rounded-2xl border">
+            <Empty className="rounded-xl border">
               <EmptyHeader>
                 <EmptyMedia variant="icon">
                   <GitBranchIcon />

@@ -4,6 +4,9 @@ import { settingsSection } from "@/components/settings/sections";
 import { SettingsForm } from "@/components/settings/settings-form";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("General", "Settings");
 
 export const dynamic = "force-dynamic";
 
