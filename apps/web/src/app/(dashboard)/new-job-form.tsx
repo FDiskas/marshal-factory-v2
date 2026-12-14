@@ -225,8 +225,8 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               </div>
             )}
           </div>
-          <div className="flex items-center gap-1 p-2 ps-2.5">
-            <div className="flex min-w-0 flex-auto shrink-[0.01] items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1 p-2 ps-2.5">
+            <div className="flex min-w-0 max-w-full flex-auto flex-wrap items-center gap-1">
               <RadioGroup
                 name="harness"
                 value={harness}
@@ -238,7 +238,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
                 aria-label="Harness"
                 aria-describedby={unconnected.length > 0 ? "harness-unconnected" : undefined}
                 readOnly={pending}
-                className="flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none]"
+                className="flex min-w-0 max-w-full flex-wrap items-center gap-1"
               >
                 {HARNESS_IDS.map((id) => {
                   const ready = usable(id, connected);
@@ -269,7 +269,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               </span>
             ) : null}
             <Select name="model" items={models} value={model} readOnly={pending} onValueChange={(value) => setModel(typeof value === "string" ? value : "")}>
-              <SelectTrigger aria-label="Model" size="sm" className="w-auto min-w-0 shrink-[4] border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
+              <SelectTrigger aria-label="Model" size="sm" className="ms-auto w-auto min-w-0 max-w-48 shrink-0 border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
                 <SelectValue />
               </SelectTrigger>
               <SelectPopup align="end">
