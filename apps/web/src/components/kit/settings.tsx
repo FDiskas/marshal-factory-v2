@@ -1,17 +1,13 @@
 import { type ReactNode, useId } from "react";
+import { PageHeading } from "@/components/shell/page";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 const present = (node: ReactNode) => node !== undefined && node !== null && node !== false;
 
-/** A settings page's h1 and the line under it. */
+/** A settings page's h1 and the line under it. The band carries the Settings crumb, so this is the page's `PageHeading`. */
 export function SettingsHeader({ title, description }: { title: ReactNode; description?: ReactNode }) {
-  return (
-    <div>
-      <h1 className="text-balance font-semibold text-2xl tracking-tight">{title}</h1>
-      {present(description) && <p className="mt-1 text-pretty text-muted-foreground text-sm">{description}</p>}
-    </div>
-  );
+  return <PageHeading lede={present(description) ? description : undefined}>{title}</PageHeading>;
 }
 
 export function SettingsSection({ title, description, action, children, className }: { title: ReactNode; description?: ReactNode; action?: ReactNode; children: ReactNode; className?: string }) {

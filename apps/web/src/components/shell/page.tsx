@@ -10,7 +10,11 @@ import { NavButton } from "./nav-button";
 
 const WIDTH = { "2xl": "max-w-2xl", "3xl": "max-w-3xl", "5xl": "max-w-5xl", "6xl": "max-w-6xl", full: "" } as const;
 
-/** `title` becomes the page's h1. `crumb` names a page whose content renders its own h1, such as a job's title. */
+/**
+ * Every page names itself once, in the band. `title` makes that name the page's h1, and the content opens with a plain
+ * muted lede, never a second large title. `crumb` is for a page whose h1 is something the content names (a job's
+ * title, a settings section); that h1 is a `PageHeading`, the one size an in-content page title takes.
+ */
 type Heading = { title: string; crumb?: never } | { crumb: string; title?: never };
 
 type PageProps = Heading & {
@@ -25,6 +29,16 @@ type PageProps = Heading & {
   bleed?: boolean;
   children: ReactNode;
 };
+
+/** A page's h1 when the band carries a `crumb`, with an optional lede under it. */
+export function PageHeading({ children, lede }: { children: ReactNode; lede?: ReactNode }) {
+  return (
+    <div>
+      <h1 className="text-balance font-medium text-base">{children}</h1>
+      {lede ? <p className="mt-1 text-pretty text-muted-foreground text-sm">{lede}</p> : null}
+    </div>
+  );
+}
 
 /** The bands pin only on a viewport tall enough to keep most of it for content, so 200% zoom on a laptop still shows the page. */
 export function Page({ title, crumb, parent, actions, trail, summary, width = "3xl", center = false, bleed = false, children }: PageProps) {
