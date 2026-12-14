@@ -1,4 +1,4 @@
-import { computeUsd, type CredentialSource, type FailureCause, formatRate, knownSpendUsd, type ModelSpend, type SpendLine, SCREENSHOT_LIMITS, type ScreenshotRejection, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
+import { computeUsd, type CredentialSource, type FailureCause, formatRate, knownSpendUsd, type ModelSpend, type SpendLine, SCREENSHOT_LIMITS, type Stage, type ScreenshotRejection, totalTokens, type TurnMetering, type TurnOutcome, type TurnState, type TurnTokens } from "@factory/core";
 
 const usd2 = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -240,3 +240,22 @@ export const SCREENSHOT_REJECTION_TEXT: Readonly<Record<ScreenshotRejection, str
   secret: "it looked like it held a secret",
   store_refused: "GitHub refused to store it",
 };
+
+/** What the job page and an Inbox card both know about an open Retry job. */
+export interface RetryFacts {
+  stage: Stage;
+  attempt: number;
+  retrying: boolean;
+  /** The attempt dispatched a PR for some turn, or holds one. */
+  prDispatched: boolean;
+}
+
+/**
+ * What an open Retry job waits for, said the same in the header's pill, the retry card and the Inbox. An attempt that
+ * dispatched a PR waits on GitHub first: the reactor reads the branch's PR, and closes an open one as superseded,
+ * before attempt n + 1 starts.
+ */
+export function retryWaitOf({ stage, attempt, retrying, prDispatched }: RetryFacts): string | null {
+  if (stage !== "failed" || !retrying) return null;
+  return prDispatched ? "Waiting on GitHub" : `Starting attempt ${attempt + 1}`;
+}

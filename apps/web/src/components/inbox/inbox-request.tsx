@@ -18,7 +18,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, type ControlFormState, controlJob, type DismissState, dismissItem, type MergeFormState, approveMerge, type RetryJobState, type RevertFormState, retryJob, retryRevert } from "../../jobs/actions";
 import { NO_TEXT } from "../../jobs/refusals";
-import { FAILURE_TEXT, formatAge, outcomeText } from "../../live/format";
+import { FAILURE_TEXT, formatAge, outcomeText, retryWaitOf } from "../../live/format";
 import { keyLabel, KEYS } from "../palette/shortcuts";
 import { KIND, reasonOf, shortcutsOf, TONE_TINT, toneOf } from "./inbox-meta";
 
@@ -234,7 +234,7 @@ function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts
       body: (
         <p className="flex items-center gap-2 text-muted-foreground text-xs" aria-live="polite">
           <Spinner className="size-3.5" />
-          Starting attempt {card.attempt + 1}
+          {retryWaitOf({ stage: card.stage, attempt: card.attempt, retrying: card.acts.retryOpen, prDispatched: card.prDispatched || card.pr !== null })}
         </p>
       ),
       actions: null,

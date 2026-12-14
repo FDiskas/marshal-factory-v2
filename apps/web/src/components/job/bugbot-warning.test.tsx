@@ -55,6 +55,7 @@ describe("the owner's Merge while a required Bugbot has not reviewed", () => {
       stageCause: null,
       stageEventId: null,
       dismissedItem: null,
+      prDispatched: false,
       driver: null,
       attempt: 1,
       spend: NO_JOB_SPEND,

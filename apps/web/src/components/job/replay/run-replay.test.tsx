@@ -180,7 +180,7 @@ describe("the run replay", () => {
     expect(text(outputOf(render(withSandbox))), "a stopped job is a failed one, whose sandbox the reactor keeps").toContain("Its Render sandbox is kept for 3 days.");
   });
 
-  test("after Retry job, the pill and the retry card say the same wait: GitHub once the attempt asked for a PR, the next attempt otherwise", () => {
+  test("after Retry job, the pill and the retry card say the same wait: GitHub once the attempt dispatched a PR, the next attempt otherwise", () => {
     const ended = () => [
       at({ type: "turn.ended", payload: { turn_id: TURN, outcome: "interrupted", last_seq: 6, cost_usd: null } }),
       at({ type: "job.stage_changed", payload: { from: "implementing", to: "failed", cause: "stop", move_id: "m:stop", at: new Date(T0).toISOString() } }, "job"),
@@ -195,7 +195,7 @@ describe("the run replay", () => {
     expect(pill(plain)).not.toContain("Stopped");
     expect(card(plain)).toContain("Starting attempt 2");
 
-    const asked = foldFeed(EMPTY_VIEW, [...running(), at({ type: "pr.requested", payload: { title: "Add hello.txt", body: "" } } as never), ...ended(), retry()]);
+    const asked = foldFeed(EMPTY_VIEW, [...running(), at({ type: "pr.requested", payload: { title: "Add hello.txt", body: "" } } as never), ...ended(), at({ type: "pr.dispatched", payload: { turn_id: TURN, request_seq: null, run_id: "trn-pr" } }), retry()]);
     expect(pill(asked)).toContain("Waiting on GitHub");
     expect(card(asked)).toMatch(/Waiting on GitHub .*reads the branch's PR on GitHub/);
   });

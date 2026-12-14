@@ -59,7 +59,7 @@ import type { FeedEvent } from "@factory/db";
 import { type Activity, activityOf, clip, clockEventOf, clockFactsOf, driverTokens, isRetriablePrFailure, type PrEvidence, type PrRequest, prFailureQuestion, type StageReport, type StoredPrFailure } from "@factory/events";
 import { type RetryClose, retryRefusedText, type RetryRefusal } from "../jobs/refusals";
 import { type AttemptTrace, EMPTY_TRACE, traceCallEnded, traceWith } from "./attempt-trace";
-import { outcomeText } from "./format";
+import { outcomeText, type RetryFacts } from "./format";
 
 export type TurnMark = { phase: "requested"; prompt: string } | { phase: "started"; sandboxId: string; credential: CredentialSource | null } | { phase: "resumed"; generation: number } | { phase: "ended"; outcome: TurnOutcome; text: string; metering: TurnMetering };
 
@@ -370,14 +370,7 @@ export const isStopping = (view: JobView): boolean => stopOf(view) !== null && v
 
 export const CANCEL_DEADLINE_TEXT = "The agent did not stop in time, so the factory ended the turn.";
 
-/**
- * What an open Retry job waits for, said the same in the header's pill and the retry card. An attempt that asked for a
- * PR waits on GitHub first: the reactor reads the branch's PR, and closes an open one as superseded, before attempt n + 1 starts.
- */
-export function retryWaitOf(view: JobView): string | null {
-  if (view.stage !== "failed" || !view.retry) return null;
-  return view.pr || view.prRequest ? "Waiting on GitHub" : `Starting attempt ${view.retry.from + 1}`;
-}
+export const retryFactsOf = (view: JobView): RetryFacts => ({ stage: view.stage, attempt: view.attempt, retrying: view.retry !== null, prDispatched: view.pr !== null || view.turns.some((t) => t.pr !== null) });
 
 /** What the message box does in this state, as the reactor routes it (contract §3.1). Null: the job takes no message. */
 export type MessageRoute = "steer" | "continue" | "send_back";

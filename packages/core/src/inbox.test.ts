@@ -50,6 +50,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   commands: NO_COMMANDS,
   sandboxLive: true,
   prPushing: false,
+  prDispatched: false,
   setupFailure: null,
   evidence: null,
   prHead: null,

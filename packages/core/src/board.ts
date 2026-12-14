@@ -80,6 +80,8 @@ export interface BoardRow {
   commands: CommandsView;
   sandboxLive: boolean;
   prPushing: boolean;
+  /** The current attempt dispatched a PR for some turn, so a Retry job reads the branch's PR on GitHub before attempt n + 1 starts. */
+  prDispatched: boolean;
   /** The current attempt's failed setup, from its workspace.set_up fact. */
   setupFailure: SetupFailure | null;
   /** jobs.evidence: the attempt's latest checks.finished, and jobs.pr_head to hold it against. */

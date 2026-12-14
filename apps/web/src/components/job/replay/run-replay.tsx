@@ -15,12 +15,12 @@ import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { useHydrated } from "@/components/kit/use-form-action";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatUsd, modelSpendText, STATE_TEXT, turnEndText } from "../../../live/format";
-import { actsOf, driverOfView, idleAfterInterrupt, interruptOf, isStopping, jobComputeSeconds, jobModel, type JobView, latestTurn, retryWaitOf, stopOf } from "../../../live/timeline";
+import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatUsd, modelSpendText, retryWaitOf, STATE_TEXT, turnEndText } from "../../../live/format";
+import { actsOf, driverOfView, idleAfterInterrupt, interruptOf, isStopping, jobComputeSeconds, jobModel, type JobView, latestTurn, retryFactsOf, stopOf } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
 import { useNow } from "../../../live/use-now";
 import { ChecksPill } from "../checks";
-import { DriverBar } from "../driver-bar";
+import { DriverBar, useHoldFocus } from "../driver-bar";
 import type { JobTab } from "../job-tab";
 import { NextAction } from "../next-action";
 import { ActivityRow } from "./activity";
@@ -354,7 +354,7 @@ function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
   // At Queued, before the agent's first stage report, the turn's work reads Starting, as the list row and the Plan say.
   if (turn && !isTerminalTurn(turn.state) && view.stage === "queued") return { label: STARTING, tone: "info", live: true };
   if (turn && !isTerminalTurn(turn.state)) return { label: `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`, tone: "info", live: true };
-  const retrying = retryWaitOf(view);
+  const retrying = retryWaitOf(retryFactsOf(view));
   if (retrying) return { label: retrying, tone: "info", live: true };
   const halt = haltOf(view);
   if (halt === "waiting") return { label: STAGE_META.waiting.label, tone: "primary", live: true };
@@ -431,6 +431,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
   // A job that is over runs no turn again in this attempt, so it keeps no clock slot.
   const over = view.stage === "failed" || view.stage === "merged";
   const [error, setError] = useState<string | null>(null);
+  useHoldFocus(job, view);
   return (
     <header className="relative flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
       <HeaderError message={error} onDismiss={() => setError(null)} />

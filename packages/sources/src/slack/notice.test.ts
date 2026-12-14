@@ -38,6 +38,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
     attempt: 1,
     harness: "claude",
     model: null,
+    prDispatched: false,
     spend: NO_JOB_SPEND,
     pr: null,
     dismissedItem: null,

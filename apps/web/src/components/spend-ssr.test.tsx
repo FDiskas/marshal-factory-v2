@@ -30,6 +30,7 @@ const card: BoardCard = {
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
+  prDispatched: false,
   driver: null,
   attempt: 1,
   spend: { ...NO_JOB_SPEND, awake: [{ from: READ_AT - 20 * MIN, to: null }] },

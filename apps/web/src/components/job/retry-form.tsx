@@ -12,8 +12,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { type RetryJobState, retryJob } from "../../jobs/actions";
 import { NO_TEXT, retryRefusedText } from "../../jobs/refusals";
-import { FAILURE_TEXT, outcomeText } from "../../live/format";
-import { actsOf, type JobView, latestTurn, retryAnswered, retryWaitOf } from "../../live/timeline";
+import { FAILURE_TEXT, outcomeText, retryWaitOf } from "../../live/format";
+import { actsOf, type JobView, latestTurn, retryAnswered, retryFactsOf } from "../../live/timeline";
 import { AgentText } from "./replay/agent-text";
 
 function failureLine(view: JobView): string {
@@ -25,7 +25,7 @@ function failureLine(view: JobView): string {
 function retryPlan(view: JobView, next: number): string {
   const start = `starts attempt ${next} from main on a fresh branch.`;
   if (view.pr) return `The factory closes PR #${view.pr.number} on GitHub as superseded, then ${start}`;
-  if (view.prRequest) return `The attempt asked for a PR, so the factory first reads the branch's PR on GitHub and closes an open one as superseded. Then it ${start}`;
+  if (retryFactsOf(view).prDispatched) return `The attempt asked for a PR, so the factory first reads the branch's PR on GitHub and closes an open one as superseded. Then it ${start}`;
   return `The factory ${start}`;
 }
 
@@ -34,7 +34,7 @@ function RetryUnderWay({ view, retry }: { view: JobView; retry: NonNullable<JobV
     <section aria-label="Retry job" aria-live="polite" className="flex flex-col gap-2 rounded-xl border px-3.5 py-2.5 text-[13px]">
       <p className="flex items-center gap-2 font-medium">
         <Spinner className="size-3.5" />
-        {retryWaitOf(view)}
+        {retryWaitOf(retryFactsOf(view))}
       </p>
       <p className="text-pretty text-muted-foreground">
         <Who actor={retry.by} /> pressed Retry job. {retryPlan(view, retry.from + 1)}
