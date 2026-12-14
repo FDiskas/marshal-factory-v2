@@ -31,10 +31,13 @@ type PageProps = Heading & {
 };
 
 /** A page's h1 when the band carries a `crumb`, with an optional lede under it. */
-export function PageHeading({ children, lede }: { children: ReactNode; lede?: ReactNode }) {
+/** `className` shapes the h1 where it shares a row, as the job header's title does beside its repo chip; `title` is its hover text. */
+export function PageHeading({ children, lede, className, title }: { children: ReactNode; lede?: ReactNode; className?: string; title?: string }) {
   return (
-    <div>
-      <h1 className="text-balance font-medium text-base">{children}</h1>
+    <div className="min-w-0">
+      <h1 className={cn("text-balance font-medium text-base", className)} title={title}>
+        {children}
+      </h1>
       {lede ? <p className="mt-1 text-pretty text-muted-foreground text-sm">{lede}</p> : null}
     </div>
   );

@@ -7,6 +7,7 @@ import { ComputeRateProvider } from "@/components/compute-rate";
 import { MeProvider } from "@/components/me";
 import { AppShell, type SetupProgress } from "@/components/shell/app-shell";
 import { SIDEBAR_COOKIE } from "@/components/shell/nav";
+import { ToastProvider } from "@/components/ui/toast";
 import { BoardProvider } from "../../live/board-provider";
 import { requirePrincipal } from "../../principal";
 import { db } from "../../services";
@@ -30,7 +31,9 @@ export default async function DashboardLayout({ children }: { children: ReactNod
       <BoardProvider initial={cards} readAt={readAt.getTime()}>
         <AppShell role={me.role} login={me.login} setup={setup} defaultCollapsed={collapsed}>
           <MeProvider me={{ actor: me.actor, role: me.role }}>
-            <ActorNamesProvider names={{ ...drivers, [me.actor]: me.login }}>{children}</ActorNamesProvider>
+            <ActorNamesProvider names={{ ...drivers, [me.actor]: me.login }}>
+              <ToastProvider>{children}</ToastProvider>
+            </ActorNamesProvider>
           </MeProvider>
         </AppShell>
       </BoardProvider>

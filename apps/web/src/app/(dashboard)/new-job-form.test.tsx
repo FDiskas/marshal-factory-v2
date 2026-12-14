@@ -252,3 +252,20 @@ test("an owner gets a Connect link naming the harnesses that are not connected; 
   );
   expect(document.querySelector('a[href="/settings/harnesses"]'), "a member cannot connect one").toBeNull();
 });
+
+test("an empty or blank task shows the inline reason without a request, and blank text keeps the starting points", async () => {
+  held = { calls: 0, release: () => {} };
+  render(<Composer />);
+  const reason = () => document.querySelector('[role="alert"]')?.textContent ?? null;
+  const starters = () => document.querySelector<HTMLElement>('[role="group"][aria-label="Starting points"]')!;
+  expect(task().hasAttribute("required"), "no native bubble").toBe(false);
+  await press("Enter", task());
+  expect(reason()).toBe("Describe the task first.");
+  expect(task().getAttribute("aria-invalid")).toBe("true");
+  await type("   ");
+  expect(reason(), "typing clears the reason").toBeNull();
+  expect(starters().inert, "blank text is no task, so the starters stay").toBe(false);
+  await press("Enter", task());
+  expect(reason()).toBe("Describe the task first.");
+  expect(held.calls, "nothing was sent").toBe(0);
+});

@@ -18,6 +18,8 @@ export interface ListRow {
   lastActivityAt: Date;
   status: JobStatus | null;
   live: boolean;
+  /** Failed because a person stopped it: no error, so it takes the neutral tone. */
+  stopped: boolean;
 }
 
 /** What needs the owner first, then work in flight, then the finished: STAGE_GROUPS's order. */
@@ -37,6 +39,7 @@ export function listRowOf(job: ListedJob, card: BoardCard | undefined): ListRow 
     lastActivityAt: card && card.lastActivityAt > job.lastActivityAt ? card.lastActivityAt : job.lastActivityAt,
     status: card ? statusOf(card) : null,
     live: card?.live?.state === "running",
+    stopped: (card?.stage ?? job.stage) === "failed" && card?.stageCause === "stop",
   };
 }
 

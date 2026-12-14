@@ -1,6 +1,6 @@
 "use client";
 
-import { type CredentialSource, type ExternalSource, JobId, sourceRefOf } from "@factory/core";
+import { type CredentialSource, type ExternalSource, JobId, sourceRefOf, type StoredCause } from "@factory/core";
 import { PR_FAILURE_HINTS, PR_FAILURE_TEXT, type PrEvidence, shortShas } from "@factory/events";
 import {
   ArrowRightIcon,
@@ -421,7 +421,9 @@ function DriverChange({ entry, item }: { entry: Entry; item: Of<"driver"> }) {
   return (
     <Line entry={entry} icon={item.driver !== null ? HandIcon : UndoDotIcon}>
       <span className="text-muted-foreground">{text}</span>
-      {item.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 break-words whitespace-pre-wrap text-foreground">{item.note}</blockquote> : null}
+      {item.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 break-words whitespace-pre-wrap text-foreground">
+          <AgentText text={item.note} />
+        </blockquote> : null}
     </Line>
   );
 }
@@ -429,7 +431,21 @@ function DriverChange({ entry, item }: { entry: Entry; item: Of<"driver"> }) {
 /** How a turn's start names the model key it billed, in words, not as the header's short label. */
 const CREDENTIAL_USE: Record<CredentialSource, string> = { subscription: "using a Claude subscription", api_key: "using your API key", proxy: "using the factory's model key" };
 
-const CAUSE_TEXT: Record<string, string> = { report: "reported by the agent", turn_failed: "the turn failed", pr_result: "after the PR step", retry: "a new attempt", stop: FAILURE_TEXT.stop };
+const CAUSE_TEXT: Readonly<Record<StoredCause, string>> = {
+  report: "reported by the agent",
+  resume: "to resume the session",
+  conflict: "to resolve a merge conflict",
+  merged: "the PR was merged",
+  stop: FAILURE_TEXT.stop,
+  closed: "the PR was closed on GitHub",
+  pr_result: "after the PR step",
+  changes: "changes were requested",
+  ci_failed: "CI failed",
+  turn_failed: "the turn failed",
+  retry: "for the new attempt",
+  watchdog: FAILURE_TEXT.watchdog,
+  reclaim: FAILURE_TEXT.reclaim,
+};
 
 function AttemptDivider({ item }: { item: Of<"attempt"> }) {
   const ended = item.failure === "turn_failed" && item.outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(item.outcome, null)}` : FAILURE_TEXT[item.failure];
@@ -453,7 +469,9 @@ function AttemptDivider({ item }: { item: Of<"attempt"> }) {
           ) : null}{" "}
           The new attempt starts from main on a fresh branch.
         </p>
-        {item.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 break-words whitespace-pre-wrap text-foreground">{item.note}</blockquote> : null}
+        {item.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 break-words whitespace-pre-wrap text-foreground">
+          <AgentText text={item.note} />
+        </blockquote> : null}
       </div>
     </section>
   );
@@ -468,17 +486,29 @@ export function ActivityRow({ entry, job }: { entry: Entry; job: string }) {
     case "queued":
       return (
         <Line entry={entry} icon={CircleDotIcon}>
-          <span className="text-muted-foreground">Queued</span>
+          <span className="text-muted-foreground">Claimed and queued</span>
         </Line>
       );
     case "stage":
       return (
-        <Line entry={entry} icon={ArrowRightIcon} tone={item.to === "failed" && item.cause !== "stop" ? "destructive" : "muted"}>
-          <span className="flex flex-wrap items-center gap-2">
-            <StageBadge stage={item.to} />
-            <span className="text-muted-foreground">{CAUSE_TEXT[item.cause] ?? item.cause}</span>
-          </span>
-        </Line>
+        item.to === "failed" && item.cause === "stop" ? (
+          // A person's stop is never an error: the row names the stop in the neutral tone, as the pill and the Plan do.
+          <Line entry={entry} icon={SquareIcon}>
+            <span className="flex flex-wrap items-center gap-2">
+              <Badge variant="outline">
+                <SquareIcon aria-hidden className="size-2.5 text-muted-foreground" fill="currentColor" strokeWidth={0} />
+                {FAILURE_TEXT.stop}
+              </Badge>
+            </span>
+          </Line>
+        ) : (
+          <Line entry={entry} icon={ArrowRightIcon} tone={item.to === "failed" ? "destructive" : "muted"}>
+            <span className="flex flex-wrap items-center gap-2">
+              <StageBadge stage={item.to} />
+              <span className="text-muted-foreground">{CAUSE_TEXT[item.cause]}</span>
+            </span>
+          </Line>
+        )
       );
     case "stage_refused":
       return (

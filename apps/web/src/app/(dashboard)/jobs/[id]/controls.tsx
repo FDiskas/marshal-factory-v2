@@ -1,9 +1,9 @@
 "use client";
 
-import { ANSWER_TEXT_MAX, answerText, type CardQuestion, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
+import { ANSWER_TEXT_MAX, answerText, type CardQuestion, type QuestionId, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
 import { PR_FAILURE_HINTS } from "@factory/events";
 import { CircleDotIcon, GitMergeIcon, MessageCircleQuestionIcon, RotateCcwIcon, SendIcon, SquareIcon, Undo2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -22,16 +22,17 @@ import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { toastManager } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, approveMerge, type ControlFormState, controlJob, type MergeFormState, type RevertFormState, retryPr, retryRevert } from "../../../../jobs/actions";
-import { actsOf, canInterrupt, type GivenAnswer, idleAfterInterrupt, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
+import { actsOf, canInterrupt, type GivenAnswer, idleAfterInterrupt, interruptOf, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
 
 function RetryPr({ turn }: { turn: string }) {
   const { state, pending, form } = useFormAction(retryPr, { error: null }, fieldError, { typed: false });
   return (
     <form {...form} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="turn" value={turn} />
-      <Button type="submit" variant="outline" size="sm" disabled={pending} className="press">
+      <Button type="submit" variant="outline" disabled={pending} className="press">
         {pending ? <Spinner /> : <RotateCcwIcon />}
         Retry PR
       </Button>
@@ -84,9 +85,55 @@ export function AnswerStatus({ question, state, recorded }: { question: CardQues
   }
 }
 
-export function QuestionCard({ job, question, answered, blocked = null }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null }) {
+/** Says that an answer typed here was not sent, once per question however many cards held it, with a way to copy it. */
+function toastUnsentAnswer(question: string, text: string) {
+  toastManager.add({
+    id: `answered-elsewhere:${question}`,
+    title: "This question was answered elsewhere. Your answer was not sent.",
+    type: "warning",
+    actionProps: { children: "Copy answer", onClick: () => void navigator.clipboard?.writeText(text).catch(() => {}) },
+  });
+}
+
+/** What the page knows as the card leaves: the question open now, and the answers recorded so far with their request ids. */
+export interface QuestionPage {
+  open: string | null;
+  answers: JobView["answers"];
+}
+
+/**
+ * When the card leaves because its question closed, and it still holds text, it says the text was not sent, unless the
+ * answer that closed the question carries this card's own request id. That decides by identity, so an answer of ours
+ * that closes the question before its action returns never reads as someone else's. A card that leaves while its
+ * question stays open, as on a tab switch or leaving the page, says nothing.
+ */
+function useUnsentAnswerNotice(question: string, text: string, submitted: string | null, page: RefObject<QuestionPage> | undefined) {
+  const latest = useRef({ text, submitted });
+  useEffect(() => {
+    latest.current = { text, submitted };
+  }, [text, submitted]);
+  useEffect(
+    () => () => {
+      if (!page || page.current.open === question) return;
+      const closer = page.current.answers[question as QuestionId]?.requestId ?? null;
+      const ours = closer !== null && closer === latest.current.submitted;
+      if (!ours && latest.current.text.trim() !== "") toastUnsentAnswer(question, latest.current.text);
+    },
+    [question, page],
+  );
+}
+
+/** `page`: what the page knows as the card leaves, which tells it whether its question closed and by whose answer. */
+export function QuestionCard({ job, question, answered, blocked = null, page }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null; page?: RefObject<QuestionPage> }) {
   const [requestId] = useState(() => crypto.randomUUID());
   const { state, pending, form: answerForm } = useFormAction(answerQuestion, { kind: "idle" }, kindError);
+  const [text, setText] = useState("");
+  const [submitted, setSubmitted] = useState<string | null>(null);
+  const recorded = state.kind === "recorded";
+  useUnsentAnswerNotice(question.id, text, submitted, page);
+  useEffect(() => {
+    if (recorded) setText("");
+  }, [recorded]);
   const done = answered !== undefined || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const locked = pending || done || blocked !== null;
   const unreachable = useUnreachable();
@@ -96,7 +143,7 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
         <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary-text" />
         <span className="min-w-0 break-words whitespace-pre-wrap">{question.text}</span>
       </p>
-      <form {...answerForm} className="flex flex-col gap-3">
+      <form {...answerForm} onSubmitCapture={() => setSubmitted(requestId)} className="flex flex-col gap-3">
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="question" value={question.id} />
         <input type="hidden" name="requestId" value={requestId} />
@@ -113,6 +160,8 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
           name="text"
           rows={2}
           className="bg-background"
+          value={text}
+          onChange={(event) => setText(event.target.value)}
           data-question-answer=""
           maxLength={ANSWER_TEXT_MAX}
           disabled={locked}
@@ -131,11 +180,16 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
   );
 }
 
-const ROUTE_TEXT: Record<MessageRoute, { label: string; hint: string; button: string }> = {
+type RouteText = { label: string; hint: string; button: string };
+
+const ROUTE_TEXT: Record<MessageRoute, RouteText> = {
   steer: { label: "Steer the agent", hint: "The agent gets this in its current turn.", button: "Steer" },
   continue: { label: "Continue with a message", hint: "Starts a new turn in the same session.", button: "Continue" },
   send_back: { label: "Send back to the agent", hint: "Moves the job back to Implementing with your message.", button: "Send back" },
 };
+
+/** A steer before the turn runs waits for it: the reactor hands it over when the turn starts. */
+const BEFORE_TURN_TEXT: RouteText = { label: "Message the agent", hint: "The agent gets this when its turn starts.", button: "Send" };
 
 function ControlError({ state }: { state: ControlFormState }) {
   return state.kind === "error" ? (
@@ -145,7 +199,7 @@ function ControlError({ state }: { state: ControlFormState }) {
   ) : null;
 }
 
-function MessageBox({ job, route, blocked, beside }: { job: string; route: MessageRoute; blocked: No | null; beside: ReactNode }) {
+function MessageBox({ job, copy, blocked, beside }: { job: string; copy: RouteText; blocked: No | null; beside: ReactNode }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [text, setText] = useState("");
   const { state, pending, form: messageForm } = useFormAction(
@@ -160,13 +214,13 @@ function MessageBox({ job, route, blocked, beside }: { job: string; route: Messa
     { kind: "idle" },
     kindError,
   );
-  const { label, hint, button } = ROUTE_TEXT[route];
+  const { label, hint, button } = copy;
   const field = useId();
   const unreachable = useUnreachable();
   return (
     <>
       <div className="flex items-start justify-between gap-3">
-        <label htmlFor={field} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
+        <label htmlFor={field} className="flex min-w-0 flex-col gap-0.5 text-[13px] font-medium">
           {label}
           <span className="text-xs font-normal text-muted-foreground">{hint}</span>
         </label>
@@ -202,23 +256,26 @@ function useControl(job: string, action: "interrupt" | "stop") {
   return { state, form, pending, fields };
 }
 
-function InterruptButton({ job, blocked }: { job: string; blocked: No | null }) {
+function InterruptButton({ job, blocked, ending }: { job: string; blocked: No | null; ending: boolean }) {
   const { state, form, pending, fields } = useControl(job, "interrupt");
   const unreachable = useUnreachable();
   return (
     <form {...form} className="flex flex-col items-end gap-1">
       {fields}
-      <Button type="submit" variant="outline" size="sm" disabled={pending || blocked !== null || unreachable !== null} title={unreachable ?? undefined} className="press">
-        {pending ? <Spinner /> : <CircleDotIcon />}
-        Interrupt
+      <Button type="submit" variant="outline" disabled={pending || ending || blocked !== null || unreachable !== null} title={unreachable ?? undefined} className="press">
+        {pending || ending ? <Spinner /> : <CircleDotIcon />}
+        {ending ? "Interrupting" : "Interrupt"}
       </Button>
       {blocked ? <Reason no={blocked} className="max-w-56 text-right" /> : <ControlError state={state} />}
     </form>
   );
 }
 
-/** Stop in the job's header. A failed stop says so inside its dialog, which stays open with focus on Stop job, so the header keeps its shape. */
-export function StopButton({ job, pr = false }: { job: string; pr?: boolean }) {
+/**
+ * Stop in the job's header, and in the Inbox. A failed stop says so inside its dialog, which stays open with focus on
+ * Stop job, so the header keeps its shape. `size`: `sm` in the header's band of actions, the default beside other content buttons.
+ */
+export function StopButton({ job, pr = false, size = "sm" }: { job: string; pr?: boolean; size?: "sm" | "default" }) {
   const { state, form, pending, fields } = useControl(job, "stop");
   const unreachable = useUnreachable();
   const confirm = useRef<HTMLButtonElement>(null);
@@ -227,7 +284,7 @@ export function StopButton({ job, pr = false }: { job: string; pr?: boolean }) {
   }, [state]);
   return (
     <AlertDialog>
-      <AlertDialogTrigger render={<Button variant="outline" size="sm" disabled={pending} className="press hover:border-destructive/32 hover:text-destructive-foreground" />}>
+      <AlertDialogTrigger render={<Button variant="outline" size={size} disabled={pending} className="press hover:border-destructive/32 hover:text-destructive-foreground" />}>
         {pending ? <Spinner /> : <SquareIcon />}
         Stop job
       </AlertDialogTrigger>
@@ -269,14 +326,15 @@ export function JobControls({ job, view }: { job: string; view: JobView }) {
     return (
       <p className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] text-muted-foreground" aria-live="polite">
         <Spinner className="size-3.5" />
-        Stopping. The turn ends, then the job fails and its sandbox is released.
+        Stopping. The turn ends, then the job stops and its sandbox is released.
       </p>
     );
   }
   const route = messageRoute(view);
   const steer = heldOr(can.steer, route !== null);
   const interrupt = heldOr(can.interrupt, canInterrupt(view));
-  const interruptButton = interrupt !== "hidden" ? <InterruptButton key={latestTurn(view)?.id} job={job} blocked={interrupt} /> : null;
+  const ending = interruptOf(view) !== null;
+  const interruptButton = interrupt !== "hidden" ? <InterruptButton key={latestTurn(view)?.id} job={job} blocked={interrupt} ending={ending} /> : null;
   if (!route || steer === "hidden") {
     return interruptButton ? (
       <section aria-label="Controls" className="flex justify-end rounded-xl border px-3.5 py-2.5">
@@ -288,7 +346,8 @@ export function JobControls({ job, view }: { job: string; view: JobView }) {
   return (
     <section aria-label="Controls" className={cn("flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3", idle && "border-primary/24 bg-primary/5")}>
       {idle ? <p className="text-[13px] text-pretty">The turn was interrupted. Nothing runs until you write to the agent.</p> : null}
-      <MessageBox job={job} route={route} blocked={steer} beside={interruptButton} />
+      {ending ? <p className="text-[13px] text-pretty text-muted-foreground" aria-live="polite">Interrupting. The turn ends shortly.</p> : null}
+      <MessageBox job={job} copy={route === "steer" && latestTurn(view)?.state !== "running" ? BEFORE_TURN_TEXT : ROUTE_TEXT[route]} blocked={steer} beside={interruptButton} />
     </section>
   );
 }
