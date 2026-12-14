@@ -67,9 +67,22 @@ export function isTyping(target: EventTarget | null): boolean {
   return target.isContentEditable || target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
 }
 
-// A dialog, menu or listbox owns its own keys.
+const LAYER = '[role="dialog"],[role="alertdialog"],[role="menu"],[aria-modal="true"]';
+
+/** A listbox some open trigger controls, such as a select's popup. A listbox laid out on the page is not one. */
+function isPopupListbox(listbox: Element): boolean {
+  return listbox.id !== "" && listbox.ownerDocument.querySelector(`[aria-expanded="true"][aria-controls~="${CSS.escape(listbox.id)}"]`) !== null;
+}
+
+/**
+ * A dialog, menu or popup listbox floats above the page and owns its own keys. A listbox that is part of the page,
+ * such as Health's checks, does not, so the global keys (⌘K, `?`, `[`) still work while one of its options has focus.
+ */
 export function insideLayer(target: EventTarget | null): boolean {
-  return target instanceof Element && target.closest('[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],[aria-modal="true"]') !== null;
+  if (!(target instanceof Element)) return false;
+  if (target.closest(LAYER) !== null) return true;
+  const listbox = target.closest('[role="listbox"]');
+  return listbox !== null && isPopupListbox(listbox);
 }
 
 // The browser already activates a focused link or button on Enter.
