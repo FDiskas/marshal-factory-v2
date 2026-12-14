@@ -83,6 +83,18 @@ describe("the plan", () => {
     expect(byStage.pr).toMatchObject({ status: "pending", tools: 0, ms: 0 });
   });
 
+  test("an answer turn that moves the job back to Queued keeps the attempt's progress, and its work counts at the furthest stage", () => {
+    const resumed: TimelineItem = { ...at(3628), kind: "stage", from: "waiting", to: "queued", cause: "resume" as never };
+    const items = [...job(), resumed, tool(3630, 3632)];
+    const now = T0 + 3640_000;
+    const byStage = Object.fromEntries(planOf("queued", items, entriesOf(items, now, "queued"), now).map((s) => [s.stage, s]));
+    expect(byStage.queued?.status).toBe("done");
+    expect(byStage.triage?.status).toBe("skipped");
+    expect(byStage.implementing?.status).toBe("done");
+    expect(byStage.verifying).toMatchObject({ status: "running", tools: 2 });
+    expect(byStage.pr?.status).toBe("pending");
+  });
+
   test("the current stage names the tool call the agent is in", () => {
     const items = [queued(0), requested(1), report(2, "implementing"), tool(3, null)];
     const plan = planOf("implementing", items, entriesOf(items, T0 + 5000, "queued"), T0 + 5000);

@@ -1,6 +1,6 @@
 import type { Stage, TurnOutcome } from "@factory/core";
-import { type PathStage, pathStageAfter, type TimelineItem } from "../../../live/timeline";
-import { stagePath } from "../stage-stepper";
+import { MAIN_PATH, type PathStage, pathStageAfter, type TimelineItem } from "../../../live/timeline";
+import { stagePath } from "../stage-path";
 import { turnEndLine } from "../../../live/format";
 
 export type { PathStage };
@@ -87,7 +87,7 @@ function currentAttempt(entries: readonly Entry[]): Entry[] {
   return at < 0 ? [...entries] : entries.slice(at);
 }
 
-export type StepStatus = "done" | "running" | "waiting" | "failed" | "pending";
+export type StepStatus = "done" | "skipped" | "running" | "waiting" | "failed" | "pending";
 
 export interface PlanStep {
   stage: PathStage;
@@ -99,20 +99,50 @@ export interface PlanStep {
   calling: string | null;
 }
 
+/** Whether the attempt's agent has begun: its turn started, or it already did something. The job has then left the queue. */
+const begun = (attempt: readonly Entry[]) => attempt.some((e) => (e.item.kind === "turn" && e.item.mark.phase === "started") || e.item.kind === "tool" || e.item.kind === "message" || e.item.kind === "report");
+
+/**
+ * The main path as the attempt walked it. A stage counts from the furthest one the attempt reached, so a resume turn,
+ * which moves the job back to Queued until the agent reports again, keeps its progress, and its work counts at that stage.
+ * Stages the attempt passed over without doing anything there are skipped, not done.
+ */
 export function planOf(stage: Stage, items: readonly TimelineItem[], entries: readonly Entry[], now: number): PlanStep[] {
   const { steps, halt } = stagePath(stage, items);
-  const attempt = currentAttempt(entries);
+  let furthest = 0;
+  const attempt = currentAttempt(entries).map((e) => {
+    furthest = Math.max(furthest, MAIN_PATH.indexOf(e.stage));
+    return { ...e, stage: MAIN_PATH[furthest]! };
+  });
   const spans = turnSpansOf(
     attempt.map((e) => e.item),
     now,
   );
   const segments = segmentsOf(attempt, now);
-  return steps.map(({ stage: s, state }) => {
+  const merged = stage === "merged";
+  const reached = Math.max(furthest, steps.findIndex((s) => s.state === "current"));
+  const left = begun(attempt);
+  return steps.map(({ stage: s }, i) => {
     const tools = attempt.filter((e) => e.stage === s && e.item.kind === "tool");
+    const visited = i === 0 || attempt.some((e) => e.stage === s);
     const running = tools.findLast((e) => e.item.kind === "tool" && e.item.status === "running");
+    const status: StepStatus =
+      merged || i < reached
+        ? visited
+          ? "done"
+          : "skipped"
+        : i > reached
+          ? "pending"
+          : halt === "waiting"
+            ? "waiting"
+            : halt === "failed"
+              ? "failed"
+              : i === 0 && left
+                ? "done"
+                : "running";
     return {
       stage: s,
-      status: state === "done" ? "done" : state === "upcoming" ? "pending" : halt === "waiting" ? "waiting" : halt === "failed" ? "failed" : "running",
+      status,
       tools: tools.length,
       ms: segments.filter((g) => g.stage === s).reduce((ms, g) => ms + turnTime(spans, g.from, g.to), 0),
       calling: running?.item.kind === "tool" ? running.item.title : null,
