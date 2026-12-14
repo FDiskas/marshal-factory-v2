@@ -64,7 +64,7 @@ export function NewJobButton({ labelled = false }: { labelled?: boolean }) {
 export function JobsHints({ layout, listRows, filter }: { layout: JobsLayout; listRows: number; filter: BoardFilter }) {
   const { cards } = useBoard();
   const initial = layout === "list" ? listRows : boardColumnsOf(cards, filter).reduce((n, column) => n + column.cards.length, 0);
-  const { items } = useLiveSummary({ total: 0, items: initial });
+  const { items } = useLiveSummary({ total: 0, listed: 0, items: initial });
   if (items < 2) return null;
   return (
     <span className="hidden items-center gap-4 lg:flex">

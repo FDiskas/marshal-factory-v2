@@ -63,7 +63,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         }
         summary={
           <span className="flex items-center gap-4">
-            {list ? <JobsTotal initial={{ total, items: rows.length }} laterPage={view.after !== null} /> : null}
+            {list ? <JobsTotal initial={{ total, listed: rows.length }} laterPage={view.after !== null} /> : null}
             <JobsHints layout={location.layout} listRows={rows.length} filter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }} />
             <span className="hidden items-center gap-4 lg:flex">
               <OpenJobHints />
