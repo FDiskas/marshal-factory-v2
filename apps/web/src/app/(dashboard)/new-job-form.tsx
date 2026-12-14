@@ -35,6 +35,9 @@ const spring = { type: "spring", duration: 0.3, bounce: 0 } as const;
 const softSpring = { type: "spring", duration: 0.4, bounce: 0 } as const;
 const fade = { duration: 0.2, ease: easeOut } as const;
 
+/** The server's own refusal for a blank task, in `start-job.ts`. */
+const BLANK_TASK = "Describe the task first.";
+
 const PLACEHOLDERS = [
   "Describe a change, and an agent turns it into a PR…",
   "Add a /health route that returns the build's commit sha",
@@ -64,6 +67,9 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const preset = presetOf(repo);
   const [harness, setHarness] = useState<HarnessId>(preset.harness);
   const [task, setTask] = useState("");
+  // An empty or blank task never leaves the browser: it says why in the same place a refused submit does.
+  const [blank, setBlank] = useState(false);
+  const typed = task.trim() !== "";
   const [model, setModel] = useState(preset.model ?? "");
   const [placeholder, setPlaceholder] = useState(0);
   // A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
@@ -75,6 +81,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     }, fieldError),
     { error: null },
   );
+  const error = blank ? BLANK_TASK : state.error;
   const form = useRef<HTMLFormElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
   const starter = useRef<{ timer: ReturnType<typeof setInterval>; text: string } | null>(null);
@@ -143,11 +150,18 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     if (pending) return;
     finishStarter();
     const data = new FormData(event.currentTarget);
+    if (String(data.get("task") ?? "").trim() === "") {
+      setBlank(true);
+      textarea.current?.focus();
+      return;
+    }
+    setBlank(false);
     startTransition(() => action(data));
   };
 
   const editTask = (value: string) => {
     stopStarter();
+    setBlank(false);
     setTask(value);
   };
 
@@ -206,7 +220,6 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               id="task"
               name="task"
               rows={1}
-              required
               maxLength={TASK_MAX}
               value={task}
               readOnly={pending}
@@ -223,8 +236,8 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               onBlur={() => {
                 composing.current = false;
               }}
-              aria-invalid={state.error ? true : undefined}
-              aria-describedby={state.error ? "task-error" : undefined}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={error ? "task-error" : undefined}
               className="field-sizing-content block max-h-44 min-h-22 w-full resize-none bg-transparent px-4 pt-3.5 text-foreground text-sm/6 outline-none"
             />
             {task ? null : (
@@ -265,7 +278,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
                         "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 font-medium text-xs",
                         "data-checked:border-primary/24 data-checked:bg-primary/8 data-checked:text-primary dark:data-checked:text-foreground dark:data-checked:bg-primary/20 dark:data-checked:border-primary/40",
                         "data-unchecked:border-transparent data-unchecked:text-muted-foreground data-unchecked:hover:bg-accent data-unchecked:hover:text-foreground",
-                        "data-disabled:hidden data-disabled:cursor-not-allowed data-disabled:opacity-48 @lg:data-disabled:inline-flex",
+                        "data-disabled:hidden data-disabled:cursor-not-allowed data-disabled:border-dashed data-disabled:border-input data-disabled:hover:bg-transparent data-disabled:hover:text-muted-foreground @lg:data-disabled:inline-flex",
                       )}
                     >
                       {HARNESSES[id].label}
@@ -346,13 +359,13 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
             ) : null}
           </div>
         </div>
-        {state.error ? (
+        {error ? (
           <FormError id="task-error" className="mt-3 px-1">
-            {state.error}
+            {error}
           </FormError>
         ) : null}
         {/* The column is centered, so the starters keep their space while hidden or the composer would jump. */}
-        <div role="group" aria-label="Starting points" inert={task !== ""} style={task !== "" ? { marginBottom: -growth } : undefined} className={cn("mt-6 flex flex-wrap justify-center gap-2 transition-[opacity,visibility] duration-150 ease-out", task !== "" && "invisible opacity-0")}>
+        <div role="group" aria-label="Starting points" inert={typed} style={typed ? { marginBottom: -growth } : undefined} className={cn("mt-6 flex flex-wrap justify-center gap-2 transition-[opacity,visibility] duration-150 ease-out", typed && "invisible opacity-0")}>
           {STARTERS.map((starter, i) => (
             <motion.button
               key={starter.label}
