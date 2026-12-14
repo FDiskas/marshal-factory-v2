@@ -10,6 +10,7 @@ export function baseSnapshotPhase(state: SnapshotBuildState | null): BaseSnapsho
 
 export interface SetupFacts {
   passkey: boolean;
+  keyBackedUp: boolean;
   gitHubApp: boolean;
   webhookSecret: boolean;
   providerConnected: boolean;
@@ -24,7 +25,7 @@ export interface SetupFacts {
 /** A source connection as setup sees it: never saved, saved and being checked, refused, or working. */
 export type SourceSetupState = "none" | "connecting" | "connected" | "failed";
 
-export type SetupStepId = "sign_in" | "passkey" | "github_app" | "install_app" | "provider" | "base_snapshot" | "repo" | "first_job" | "linear" | "slack";
+export type SetupStepId = "sign_in" | "passkey" | "backup_key" | "github_app" | "install_app" | "provider" | "base_snapshot" | "repo" | "first_job" | "linear" | "slack";
 export type SetupStepState = "done" | "todo";
 
 export interface SetupStep {
@@ -71,13 +72,21 @@ const LINEAR: Record<SourceSetupState, Progress> = {
 const STEPS: readonly { id: SetupStepId; title: string; href?: string; action?: string; optional?: boolean; progress: (facts: SetupFacts) => Progress }[] = [
   { id: "sign_in", title: "Sign in as the owner", progress: () => ({ state: "done" }) },
   { id: "passkey", title: "Add a passkey", href: "/settings/account", action: "Add passkey", progress: (facts) => doneWhen(facts.passkey, "It signs you in when GitHub is unavailable.") },
+  {
+    id: "backup_key",
+    title: "Back up the encryption key",
+    href: "/setup/encryption-key",
+    action: "Back up key",
+    progress: (facts) => doneWhen(facts.keyBackedUp, "Render keeps the only copy. Without it, every sealed credential is lost."),
+  },
   { id: "github_app", title: "Create the GitHub App", href: "/setup/github-app", action: "Create GitHub App", progress: (facts) => doneWhen(facts.gitHubApp, "The factory pushes branches and opens PRs as this App.") },
   {
     id: "install_app",
-    title: "Install the App and configure the webhook",
+    title: "Install the App on repositories",
     href: "/setup/github-app",
     action: "Install App",
-    progress: (facts) => (facts.gitHubApp ? doneWhen(facts.webhookSecret, "Install it on the repositories the factory may work on, then configure the webhook.") : { state: "todo", detail: "Create the GitHub App first.", blocked: true }),
+    // The manifest has GitHub create the webhook, pointed here with a secret the callback stores, so the owner configures nothing.
+    progress: (facts) => (facts.gitHubApp ? doneWhen(facts.webhookSecret, "Pick the repositories the factory may work on.") : { state: "todo", detail: "Create the GitHub App first.", blocked: true }),
   },
   {
     id: "provider",

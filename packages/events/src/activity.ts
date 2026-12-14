@@ -23,6 +23,7 @@ export const ACTIVITY_ACTIONS = [
   "joined",
   "removed",
   "changed_settings",
+  "confirmed_key_backup",
   "changed_repo_policy",
   "added_repo",
   "enabled_repo",
@@ -84,6 +85,7 @@ export const ACTIVITY = {
   "repo.secret_removed": (p) => ({ actor: p.by, action: "removed_secret", attempt: null, detail: p.name }),
   "repo.secret_checks_changed": (p) => ({ actor: p.by, action: p.checks ? "exposed_secret_to_checks" : "withheld_secret_from_checks", attempt: null, detail: p.name }),
   "identity.linked": (p) => ({ actor: p.by, action: "linked_account", attempt: null, detail: `${PROVIDER_LABEL[p.provider]} · ${p.display_name}` }),
+  "key_backup.confirmed": (p) => ({ actor: p.by, action: "confirmed_key_backup", attempt: null, detail: "" }),
   "identity.unlinked": (p) => ({ actor: p.by, action: "unlinked_account", attempt: null, detail: PROVIDER_LABEL[p.provider] }),
   "source.saved": (p) => ({ actor: p.by, action: "saved_source", attempt: null, detail: "" }),
 } satisfies { [T in StoredEvent["type"]]?: (payload: PayloadOf<T>, source: string) => Described | null };

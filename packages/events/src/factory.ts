@@ -588,6 +588,12 @@ export const identityLinked = defineEvent(
   z.strictObject({ by: ActorId, request_id: z.string().regex(/^[0-9a-f]{64}$/, "expected a sha256 hex digest"), provider, display_name: name, moved_from: ActorId.nullable() }),
 );
 
+/**
+ * The owner confirms on /setup/encryption-key that they saved FACTORY_ENCRYPTION_KEY outside Render, on `account:<user id>`.
+ * It names no part of the key. Once per factory: key `key_backup.confirmed`.
+ */
+export const keyBackupConfirmed = defineEvent("account", "key_backup.confirmed", 1, z.strictObject({ by: ActorId, request_id: z.uuid() }));
+
 /** A person disconnects their linked account on /account, on `account:<user id>`. Key `identity.unlinked:<user id>:<provider>:<request_id>`. */
 export const identityUnlinked = defineEvent("account", "identity.unlinked", 1, z.strictObject({ by: ActorId, request_id: z.uuid(), provider }));
 

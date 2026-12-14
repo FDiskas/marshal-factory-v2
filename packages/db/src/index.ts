@@ -31,6 +31,7 @@ export { type AddRepoResult, addRepo, disableRepos, enabledRepo, isEnabledRepo, 
 export { listRepoRecipes, loadPinnedRecipe, loadRepoRecipe, noRecipeReadHolds, recipeHashOf, recordRecipeRead, type RepoRecipe, unreadRecipeRepos } from "./recipes";
 export { deleteRepoSecret, listRepoSecrets, type RepoSecret, type RepoSecretChecksResult, type RepoSecretInfo, type RepoSecretRequest, resealRepoSecrets, saveRepoSecret, setRepoSecretChecks, unsealRepoSecrets } from "./repo-secrets";
 export { loadSetupFacts } from "./setup";
+export { confirmKeyBackup, keyBackupConfirmedAt } from "./key-backup";
 export { isPruned, JobPruned, loadPrunedJob, loadRetentionCursor, type PrunedJob, pruneDeliveries, retainJob, retentionCandidates, type RetentionCursor, type RetentionOutcome, saveRetentionCursor } from "./retention";
 export { changeSettings, loadSettings, seedSettings, type SettingsChange, type SettingsResult, loadSettingsRevision } from "./settings";
 export { moveStage } from "./stage";
