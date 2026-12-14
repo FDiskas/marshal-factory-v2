@@ -40,13 +40,14 @@ export default async function SlackSetup() {
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
-      title="Slack"
+      crumb="Slack"
       actions={
         <Badge variant={state.variant} data-slack-badge={connection?.state ?? "none"}>
           {state.label}
         </Badge>
       }
     >
+      <h1 className="sr-only">Slack</h1>
       <LiveRefresh active={connection?.state === "connecting"} />
       <p className="text-pretty text-muted-foreground text-sm">
         File jobs with <code className="font-mono text-[13px]">/factory</code> or a message&apos;s <em>Send to factory</em>, and get questions, reviews and failures as messages you can act on.

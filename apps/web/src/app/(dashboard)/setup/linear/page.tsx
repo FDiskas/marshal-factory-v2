@@ -28,7 +28,7 @@ export default async function LinearSetup() {
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
-      title="Linear"
+      crumb="Linear"
       actions={
         state ? (
           <Badge variant={state.variant} data-linear-state={info?.state}>
@@ -41,6 +41,7 @@ export default async function LinearSetup() {
         )
       }
     >
+      <h1 className="sr-only">Linear</h1>
       <LiveRefresh active={info?.state === "connecting"} />
       <header className="flex flex-col gap-1">
         <p className="text-sm text-muted-foreground">

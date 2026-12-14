@@ -86,7 +86,8 @@ export default async function SetupPage() {
   const optional = steps.filter((step) => step.optional);
   const done = required.length - remaining;
   return (
-    <Page title="Setup">
+    <Page crumb="Setup">
+      <h1 className="sr-only">Setup</h1>
       <header className="flex flex-col gap-3">
         <div className="flex items-baseline justify-between gap-4">
           <p className="text-pretty text-muted-foreground text-sm" data-setup-remaining={remaining}>
