@@ -45,7 +45,8 @@ function ProviderForm({ action, provider, label, children }: { action: (form: Fo
   );
 }
 
-export function LinkedAccounts({ rows, notice }: { rows: LinkRow[]; notice: string | null }) {
+/** Always shown, so the Slack page's link to it lands somewhere: empty, it says what has to happen first. */
+export function LinkedAccounts({ rows, notice, owner }: { rows: LinkRow[]; notice: string | null; owner: boolean }) {
   return (
     <div id="linked-accounts" className="scroll-mt-16">
       <SettingsSection title="Linked accounts" description="A linked account acts as you when you file, answer or act from that tool. It never signs you in to the factory.">
@@ -54,7 +55,12 @@ export function LinkedAccounts({ rows, notice }: { rows: LinkRow[]; notice: stri
             {notice}
           </p>
         )}
-        <ul aria-label="Linked accounts" className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs/5">
+        {rows.length === 0 ? (
+          <p className="rounded-xl border bg-card px-4 py-6 text-center text-muted-foreground text-sm">
+            {owner ? "Nothing to link yet. Connect Slack or Linear under Integrations first." : "Nothing to link yet. The owner connects Slack or Linear first."}
+          </p>
+        ) : null}
+        <ul aria-label="Linked accounts" className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs/5 empty:hidden">
           {rows.map((row) => {
             const label = LABELS[row.provider];
             const offerLink = row.connection === "linkable" && !row.link?.inConnectedWorkspace;

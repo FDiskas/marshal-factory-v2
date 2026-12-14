@@ -37,7 +37,7 @@ let member: Dashboard | undefined;
 let visitor: Dashboard | undefined;
 try {
   await owner.page.goto("/settings/account");
-  expect((await owner.page.getByRole("heading", { name: "Linked accounts" }).count()) === 0, "with nothing connected, /account shows no Linked accounts card");
+  expect((await owner.page.getByText("Nothing to link yet. Connect Slack or Linear under Integrations first.").count()) === 1, "with nothing connected, /account says what to connect first");
   await owner.capture("01-owner-nothing-connected", "main");
 
   await seedConnection("slack", { oauth: true });
