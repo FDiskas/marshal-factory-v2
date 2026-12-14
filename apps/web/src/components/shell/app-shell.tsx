@@ -24,6 +24,7 @@ import { useBoard } from "../../live/board-provider";
 import { badgeOf } from "../../live/use-board-feed";
 import { useNow } from "../../live/use-now";
 import { activeHref, CONTENT_ID, type NavBadge, navFor, SIDEBAR_COOKIE } from "./nav";
+import { NAV_MARK, navItemTone } from "./nav-item";
 import { NavPending } from "./nav-pending";
 
 export type SetupProgress = { done: number; total: number };
@@ -54,15 +55,16 @@ function useInboxCount() {
   return badgeOf(board, new Date(useNow() ?? board.readAt));
 }
 
-const railDot = <span aria-hidden className="absolute top-1.5 left-6 size-1.5 rounded-full bg-primary ring-2 ring-background" />;
+// Blue marks what needs the owner (the Inbox); setup progress is neutral.
+const railDot = (tone: "primary" | "neutral") => <span aria-hidden className={cn("absolute top-1.5 left-6 size-1.5 rounded-full ring-2 ring-background", tone === "primary" ? "bg-primary" : "bg-muted-foreground")} />;
 
 /** Expanded, the setup row below the nav shows the progress, so only the collapsed rail marks the Setup item. */
 export function NavItemBadge({ source, collapsed }: { source: NavBadge; collapsed: boolean }) {
   const count = useInboxCount();
-  if (source === "setup") return collapsed ? railDot : null;
+  if (source === "setup") return collapsed ? railDot("neutral") : null;
   if (count === 0) return null;
   return collapsed ? (
-    railDot
+    railDot("primary")
   ) : (
     <span data-inbox-badge={count} className="text-xs font-medium text-primary-text tabular-nums">
       {count}
@@ -142,7 +144,7 @@ function SetupRow({ setup, onNavigate }: { setup: SetupProgress; onNavigate?: ((
           </span>
         </span>
         <span aria-hidden className="h-0.5 overflow-hidden rounded-full bg-muted">
-          <span className="block h-full rounded-full bg-primary" style={{ width: `${percent}%` }} />
+          <span className="block h-full rounded-full bg-muted-foreground" style={{ width: `${percent}%` }} />
         </span>
       </Link>
       <Button aria-label="Hide setup progress" onClick={hide} size="icon-xs" variant="ghost" className="absolute end-1 text-muted-foreground opacity-0 group-hover/setup:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100">
@@ -230,10 +232,10 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
                     aria-label={name}
                     className={cn(
                       "relative flex h-7 items-center gap-2 overflow-hidden rounded-md px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-                      on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+                      navItemTone(on),
                     )}
                   >
-                    {on ? <motion.span layoutId="sidebar-active" transition={spring} className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary" /> : null}
+                    {on ? <motion.span layoutId="sidebar-active" transition={spring} className={NAV_MARK} /> : null}
                     <Icon aria-hidden className="size-4 shrink-0" />
                     <span className={cn("min-w-0 flex-1 truncate", fade)}>{label}</span>
                     {badge ? <NavItemBadge source={badge} collapsed={collapsed} /> : null}

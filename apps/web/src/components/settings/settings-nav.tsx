@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
+import { NAV_MARK, navItemTone } from "@/components/shell/nav-item";
 import { settingsSectionsFor } from "./sections";
 
 /** The settings frame: a grouped section rail beside the content from lg up, a row of pills above it below that, where the app sidebar and a rail would leave the form too narrow. Hidden when a person has one section. */
@@ -39,12 +40,13 @@ export function SettingsShell({ role, children }: { role: Role; children: ReactN
                       <Link
                         aria-current={current ? "page" : undefined}
                         className={cn(
-                          "flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
-                          current ? "bg-accent font-medium text-foreground" : "text-foreground/80 hover:bg-accent/60",
+                          "relative flex h-8 items-center gap-2 rounded-md px-2 text-left text-sm outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground",
+                          navItemTone(current),
                         )}
                         href={href}
                         key={href}
                       >
+                        {current ? <span aria-hidden className={NAV_MARK} /> : null}
                         <Icon aria-hidden />
                         <span className="truncate">{label}</span>
                       </Link>
@@ -71,7 +73,7 @@ export function SettingsShell({ role, children }: { role: Role; children: ReactN
                     aria-current={current ? "page" : undefined}
                     className={cn(
                       "flex h-7 items-center rounded-full px-3 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
-                      current ? "bg-foreground font-medium text-background" : "bg-muted text-muted-foreground hover:text-foreground",
+                      navItemTone(current),
                     )}
                     href={href}
                     key={href}
