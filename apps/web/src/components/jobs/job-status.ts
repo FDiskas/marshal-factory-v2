@@ -50,13 +50,14 @@ const evidenceStatus = (evidence: NonNullable<BoardCard["evidence"]>) => status(
  * passing or running CI never hides a recipe problem, since the chip is the list's only status. A turn at work comes last.
  * Null when nothing is worth a chip.
  */
-export function statusOf(card: Pick<BoardCard, "attention" | "ci" | "evidence" | "live">): JobStatus | null {
+export function statusOf(card: Pick<BoardCard, "attention" | "ci" | "evidence" | "live"> & Partial<Pick<BoardCard, "stage">>): JobStatus | null {
   if (card.attention) return withDetail(ATTENTION_STATUS[card.attention.kind], attentionDetail(card.attention));
   if (card.ci?.state === "failed") return withDetail({ label: "CI failed", tone: "error" }, card.ci.names.join(", ") || null);
   if (card.evidence && (card.evidence.tone === "destructive" || card.evidence.tone === "warning")) return evidenceStatus(card.evidence);
   if (card.ci?.state === "running") return status({ label: "CI running", tone: "secondary", busy: true });
   if (card.ci?.state === "passed") return status({ label: "CI passed", tone: "success" });
   if (card.evidence) return evidenceStatus(card.evidence);
-  if (card.live?.state === "running") return status({ label: "Working", tone: "secondary", busy: true });
+  // A turn runs before the agent's first report moves the job out of Queued, so the Queued column says it is starting.
+  if (card.live?.state === "running") return status({ label: card.stage === "queued" ? "Starting" : "Working", tone: "secondary", busy: true });
   return null;
 }

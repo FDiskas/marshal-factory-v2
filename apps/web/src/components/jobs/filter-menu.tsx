@@ -3,7 +3,8 @@ import { FilterSelect, PeriodFields } from "@/components/list-filters";
 import { Button } from "@/components/ui/button";
 import { NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import type { PeriodChoice } from "../../list-query";
-import { FilterPopover } from "./filter-popover";
+import { XIcon } from "lucide-react";
+import { FilterForm, FilterPopover } from "./filter-popover";
 import { jobsHref, type JobsLocation } from "./jobs-url";
 import { JobsLink, OpenJobField } from "./keep-job";
 
@@ -13,25 +14,81 @@ const BOARD = ["repo", "harness", "model"] as const;
 
 const SOURCE_LABEL: Record<(typeof SOURCES)[number], string> = { dashboard: "Dashboard", github: "GitHub", linear: "Linear", slack: "Slack", onboarding: "Onboarding" };
 
+const PERIOD_KEYS = ["period", "from", "to"];
+
+/** One removable pill per filter on screen: what it narrows to, and the URL without it. */
+export interface AppliedFilter {
+  key: string;
+  label: string;
+  value: string;
+  href: string;
+}
+
+export function appliedFilterPills(read: URLSearchParams, layout: JobsLocation["layout"]): AppliedFilter[] {
+  const value = (key: string) => read.get(key);
+  const without = (keys: readonly string[]) => {
+    const params = new URLSearchParams(read);
+    for (const key of [...keys, "after"]) params.delete(key);
+    return jobsHref(params, { layout });
+  };
+  const labelOf = (key: string): [string, string] | null => {
+    const v = value(key);
+    if (v === null) return null;
+    switch (key) {
+      case "stage":
+        return ["Stage", STAGE_GROUPS[v as StageGroup].label];
+      case "repo":
+        return ["Repository", v];
+      case "harness":
+        return ["Harness", harnessLabel(v)];
+      case "model":
+        return ["Model", v === "default" ? "Default model" : modelLabel(v)];
+      case "source":
+        return ["Source", SOURCE_LABEL[v as (typeof SOURCES)[number]]];
+      case "period": {
+        if (v !== "custom") return ["Period", PERIOD_PRESETS[v as keyof typeof PERIOD_PRESETS].label];
+        const [from, to] = [value("from"), value("to")];
+        return from && to ? ["Period", `${from} to ${to}`] : null;
+      }
+      default:
+        return null;
+    }
+  };
+  return appliedFilters(read, layout).flatMap((key) => {
+    const label = labelOf(key);
+    return label ? [{ key, label: label[0], value: label[1], href: without(key === "period" ? PERIOD_KEYS : [key]) }] : [];
+  });
+}
+
 /** The header's crumb after Jobs: what the filters on screen narrow the jobs to, or All. */
 export function filterScope(read: URLSearchParams, layout: JobsLocation["layout"]): string {
-  const value = (key: string) => read.get(key);
-  const list = layout === "list";
-  const stage = value("stage");
-  const model = value("model");
-  const source = value("source") as (typeof SOURCES)[number] | null;
-  const period = value("period");
-  const harness = value("harness");
-  const [from, to] = [value("from"), value("to")];
-  const parts = [
-    list && stage ? STAGE_GROUPS[stage as StageGroup].label : null,
-    value("repo"),
-    harness ? harnessLabel(harness) : null,
-    model ? (model === "default" ? "Default model" : modelLabel(model)) : null,
-    list && source ? SOURCE_LABEL[source] : null,
-    list && period ? (period !== "custom" ? PERIOD_PRESETS[period as keyof typeof PERIOD_PRESETS].label : from && to ? `${from} to ${to}` : null) : null,
-  ].filter((part) => part !== null);
-  return parts.length > 0 ? parts.join(" · ") : "All";
+  const pills = appliedFilterPills(read, layout);
+  return pills.length > 0 ? pills.map((pill) => pill.value).join(" · ") : "All";
+}
+
+/** The applied filters as pills above the jobs, each with an x that drops it, and Clear for all of them. */
+export function AppliedFilters({ read, layout }: { read: URLSearchParams; layout: JobsLocation["layout"] }) {
+  const pills = appliedFilterPills(read, layout);
+  if (pills.length === 0) return null;
+  const kept = layout === "list" ? new URLSearchParams() : new URLSearchParams([...read].filter(([key]) => (LIST_ONLY as readonly string[]).includes(key)));
+  return (
+    <div aria-label="Applied filters" role="group" className="flex min-h-10 flex-wrap items-center gap-1.5 border-b px-4 py-1.5 md:px-5">
+      {pills.map((pill) => (
+        <span key={pill.key} data-filter={pill.key} className="inline-flex h-6 max-w-full items-center gap-1 rounded-full border bg-card ps-2.5 pe-0.5 text-xs">
+          <span className="text-muted-foreground">{pill.label}</span>
+          <span className="min-w-0 truncate font-medium">{pill.value}</span>
+          <JobsLink href={pill.href} aria-label={`Remove the ${pill.label.toLowerCase()} filter`} className="flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+            <XIcon className="size-3" />
+          </JobsLink>
+        </span>
+      ))}
+      {pills.length > 1 ? (
+        <Button variant="ghost" size="xs" className="text-muted-foreground" render={<JobsLink href={jobsHref(kept, { layout })} />}>
+          Clear all
+        </Button>
+      ) : null}
+    </div>
+  );
 }
 
 /**
@@ -55,7 +112,7 @@ export function FilterMenu({ location, read, choice, repos }: { location: JobsLo
   const applied = appliedFilters(read, location.layout);
   return (
     <FilterPopover active={applied.length}>
-      <form action="/jobs" aria-label="Filters" className="flex flex-col gap-2">
+      <FilterForm action="/jobs">
         {list ? null : <input type="hidden" name="view" value={location.layout} />}
         {kept.map(([key, held]) => (
           <input key={key} type="hidden" name={key} value={held} />
@@ -125,7 +182,7 @@ export function FilterMenu({ location, read, choice, repos }: { location: JobsLo
             Apply
           </Button>
         </div>
-      </form>
+      </FilterForm>
     </FilterPopover>
   );
 }

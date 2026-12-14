@@ -1,7 +1,7 @@
 import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
-import { boardColumnsOf, groupOf, groupRows, type ListedJob, listGroupsOf, listRowOf, listRowsOf, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { boardColumnsOf, cardBeside, groupOf, groupRows, type ListedJob, listGroupsOf, type ListScope, listRowOf, listRowsOf, newJobsOf, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
 import { jobsHref, jobsLocationOf } from "./jobs-url";
 
 const AT = new Date("2026-12-01T12:00:00Z");
@@ -75,6 +75,12 @@ describe("statusOf", () => {
     expect(statusOf(card({ ci: { state: "failed", names: [] }, evidence: failed }))?.label).toBe("CI failed");
   });
 
+  test("a running turn on a job still in Queued reads Starting, so the Queued column never says Working", () => {
+    const live = { kind: "start" as const, state: "running" as const, since: AT };
+    expect(statusOf(card({ stage: "queued", live }))?.label).toBe("Starting");
+    expect(statusOf(card({ stage: "triage", live }))?.label).toBe("Working");
+  });
+
   test("an interrupted turn is a short label, not the sentence", () => {
     expect(statusOf(card({ attention: { kind: "interrupted", turn: TurnId.parse("turn_a") } }))?.line).toBe("Interrupted");
   });
@@ -124,6 +130,61 @@ describe("the list groups", () => {
   test("an archived job stays in Archived whatever its stage", () => {
     expect(groupOf("failed", true)).toBe("archived");
     expect(groupOf("failed", false)).toBe("failed");
+  });
+});
+
+describe("the list's totals and live jobs", () => {
+  const counts = { waiting: 3, active: 40, failed: 1, merged: 0, archived: 0 };
+  const everything: ListScope = { group: null, repo: null, harness: null, model: null, source: null, takesNew: true };
+
+  test("a group counts its jobs over every page, and a live move shifts the count by one", () => {
+    const waiting = listed("waiting");
+    const active = listed("implementing");
+    const read = [waiting, active];
+    expect(groupRows(listRowsOf(read, new Map(), null), read, counts).map((g) => [g.group, g.rows.length, g.count])).toEqual([
+      ["waiting", 1, 3],
+      ["active", 1, 40],
+    ]);
+    const answered = card({ id: waiting.id, stage: "implementing" });
+    const { groups } = listGroupsOf(read, new Map([[waiting.id, answered]]), null, counts);
+    expect(groups.map((g) => [g.group, g.rows.length, g.count]), "a group the page shows no row of leaves the list").toEqual([["active", 2, 41]]);
+  });
+
+  test("a job filed since the read joins its group at the top, and counts", () => {
+    const read = [listed("implementing")];
+    const filed = card({ stage: "queued", title: "Filed just now" });
+    const added = newJobsOf([filed, card({ id: read[0]!.id })], read, new Set(), everything);
+    expect(added.map((job) => job.id)).toEqual([filed.id]);
+    const { groups } = listGroupsOf(read, new Map(), null, counts, added);
+    expect(groups[0]).toMatchObject({ group: "active", count: 41 });
+    expect(groups[0]!.rows.map((row) => row.title)).toEqual(["Filed just now", "implementing job"]);
+  });
+
+  test("a card the board already held at the read, or one outside the filters or the period, is not a new job", () => {
+    const old = card();
+    expect(newJobsOf([old], [], new Set([old.id]), everything)).toEqual([]);
+    expect(newJobsOf([card()], [], new Set(), { ...everything, repo: "acme/api" })).toEqual([]);
+    expect(newJobsOf([card()], [], new Set(), { ...everything, source: "github" })).toEqual([]);
+    expect(newJobsOf([card()], [], new Set(), { ...everything, takesNew: false })).toEqual([]);
+    expect(newJobsOf([card()], [], new Set(), { ...everything, source: "dashboard" })).toHaveLength(1);
+  });
+});
+
+describe("the board's column keys", () => {
+  const [a1, a2, a3, b1, c1, c2] = ["a1", "a2", "a3", "b1", "c1", "c2"].map((k) => JobId.parse(`dashboard:${k}`)) as [JobId, JobId, JobId, JobId, JobId, JobId];
+  const columns = [[a1, a2, a3], [], [b1], [c1, c2]];
+
+  test("step to the next column with a card, keeping the row or taking its last", () => {
+    expect(cardBeside(columns, a3, 1)).toBe(b1);
+    expect(cardBeside(columns, b1, 1)).toBe(c1);
+    expect(cardBeside(columns, c2, -1)).toBe(b1);
+    expect(cardBeside(columns, b1, -1)).toBe(a1);
+  });
+
+  test("stop at the edges, and start on the first card when nothing is active", () => {
+    expect(cardBeside(columns, c1, 1)).toBeNull();
+    expect(cardBeside(columns, a1, -1)).toBeNull();
+    expect(cardBeside(columns, null, 1)).toBe(a1);
   });
 });
 

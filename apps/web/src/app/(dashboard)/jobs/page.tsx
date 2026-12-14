@@ -1,13 +1,12 @@
 import { cursorText } from "@factory/core";
-import { jobKeyOf, listJobs, listRepos } from "@factory/db";
-import { ChevronDownIcon, ListIcon } from "lucide-react";
-import { FilterMenu, filterScope } from "@/components/jobs/filter-menu";
-import { LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-header";
+import { jobKeyOf, listJobGroups, listRepos } from "@factory/db";
+import { ChevronDownIcon, FunnelXIcon, ListIcon } from "lucide-react";
+import { AppliedFilters, appliedFilters, FilterMenu, filterScope } from "@/components/jobs/filter-menu";
+import { JobsHints, LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-header";
 import { EmptyPane } from "@/components/empty-pane";
 import { jobsHref, jobsLocationOf } from "@/components/jobs/jobs-url";
 import { JobsLink, OpenJobHints } from "@/components/jobs/keep-job";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";
-import { KbdHint } from "@/components/kit/kbd-hint";
 import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { jobsViewOf, type SearchParams } from "../../../list-query";
@@ -19,6 +18,7 @@ import { loadJobPanel } from "./panel-action";
 export const dynamic = "force-dynamic";
 
 const PAGE = 50;
+const NO_COUNTS = { waiting: 0, active: 0, failed: 0, merged: 0, archived: 0 };
 
 export default async function JobsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   await requirePrincipal();
@@ -27,8 +27,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const view = jobsViewOf(search, now);
   const location = jobsLocationOf(search);
   const list = location.layout === "list";
-  const [page, repos, panel] = await Promise.all([
-    list ? listJobs(db().db, { filter: view.filter, after: view.after, limit: PAGE }) : null,
+  const [read, repos, panel] = await Promise.all([
+    list ? listJobGroups(db().db, { filter: view.filter, after: view.after, limit: PAGE }) : null,
     listRepos(db().db),
     location.job ? jobPanelContent(location.job, now) : null,
   ]);
@@ -39,7 +39,11 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     if (after !== null) params.set("after", after);
     return jobsHref(params, {});
   };
-  const rows = page?.rows ?? [];
+  const rows = read ? [...read.unpaged, ...read.paged] : [];
+  const counts = read?.counts ?? { ...NO_COUNTS };
+  const total = Object.values(counts).reduce((n, count) => n + count, 0);
+  const filtered = appliedFilters(view.readParams, location.layout).length > 0;
+  const period = view.filter.activity;
   return (
     <Page
       title="Jobs"
@@ -54,10 +58,9 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       }
       summary={
         <span className="flex items-center gap-4">
-          {list ? <span>{rows.length === 1 ? "1 job" : `${rows.length} jobs`} on this page</span> : null}
+          {list ? <span className="tabular-nums">{total === 1 ? "1 job" : `${total} jobs`}</span> : null}
+          <JobsHints layout={location.layout} listRows={rows.length} filter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }} />
           <span className="hidden items-center gap-4 lg:flex">
-            <KbdHint keys={["J", "K"]} label="move" />
-            <KbdHint keys={["Enter"]} label="open" />
             <OpenJobHints />
           </span>
         </span>
@@ -66,29 +69,47 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       <JobsWorkspace
         layout={location.layout}
         jobs={rows.map((row) => ({ ...row, key: jobKeyOf(row.id) }))}
+        counts={counts}
         boardFilter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }}
-        stageGroup={view.filter.group}
+        scope={{
+          group: view.filter.group,
+          repo: view.filter.repo,
+          harness: view.filter.harness,
+          model: view.filter.model,
+          source: view.filter.source,
+          takesNew: view.after === null && (period === null || period.to > now),
+        }}
+        filters={<AppliedFilters read={view.readParams} layout={location.layout} />}
         selected={location.job}
         panel={panel?.body ?? null}
         panelOk={panel?.ok ?? false}
         loadPanel={loadJobPanel}
-        listFooter={
-          rows.length === 0 ? (
+        empty={
+          filtered ? (
             <EmptyPane
-              icon={ListIcon}
-              title="No jobs match"
-              body={view.readParams.size > 0 ? "Clear a filter or pick a longer period." : "Jobs show up here once they are filed."}
-              action={view.readParams.size > 0 ? null : <NewJobButton />}
+              icon={FunnelXIcon}
+              title="No jobs match these filters"
+              body={period !== null ? "Clear a filter or pick a longer period." : "Clear a filter to see more jobs."}
+              action={
+                <Button variant="outline" size="sm" render={<JobsLink href="/jobs" />}>
+                  Clear filters
+                </Button>
+              }
             />
-          ) : view.after !== null || page?.next ? (
+          ) : (
+            <EmptyPane icon={ListIcon} title="No jobs yet" body="Jobs show up here once they are filed." action={<NewJobButton labelled />} />
+          )
+        }
+        pager={
+          view.after !== null || read?.next ? (
             <nav aria-label="Pages" className="flex justify-center gap-2 py-3">
               {view.after !== null ? (
                 <Button variant="ghost" size="sm" render={<JobsLink href={listHref(null)} />}>
                   Newest
                 </Button>
               ) : null}
-              {page?.next ? (
-                <Button variant="ghost" size="sm" render={<JobsLink href={listHref(cursorText(page.next))} />}>
+              {read?.next ? (
+                <Button variant="ghost" size="sm" render={<JobsLink href={listHref(cursorText(read.next))} />}>
                   <ChevronDownIcon />
                   Older
                 </Button>

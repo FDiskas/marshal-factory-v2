@@ -48,12 +48,22 @@ describe("listKeysReducer items", () => {
     expect(listKeysReducer(at("b"), { type: "items", ids: ["b", "x", "a"] })).toEqual(at("b", ["b", "x", "a"]));
   });
 
-  test("falls to the item now at the removed item's index", () => {
+  test("falls to the next item that is still listed", () => {
     expect(listKeysReducer(at("b"), { type: "items", ids: ["a", "c"] }).activeId).toBe("c");
   });
 
-  test("falls to the last item when the list got shorter than the old index", () => {
+  test("hiding the active item's group lands on the first row after the group, not on the old index", () => {
+    const ids = ["w1", "w2", "w3", "a1", "a2", "a3"];
+    expect(listKeysReducer(at("w2", ids), { type: "items", ids: ["a1", "a2", "a3"] }).activeId).toBe("a1");
+  });
+
+  test("falls back to the item before when nothing after it is still listed", () => {
     expect(listKeysReducer(at("c"), { type: "items", ids: ["a"] }).activeId).toBe("a");
+  });
+
+  test("a list with none of the old items falls to the old index, or the last item", () => {
+    expect(listKeysReducer(at("b"), { type: "items", ids: ["x", "y", "z"] }).activeId).toBe("y");
+    expect(listKeysReducer(at("c"), { type: "items", ids: ["x"] }).activeId).toBe("x");
   });
 
   test("clears when the list empties, and stays clear when nothing was active", () => {

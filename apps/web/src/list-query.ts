@@ -14,13 +14,18 @@ type PeriodQuery = z.infer<typeof PeriodQuery>;
 
 export type PeriodChoice = PeriodPreset | "custom" | "all";
 
-function periodOf(query: PeriodQuery, now: Date, fallback: PeriodPreset | null): { choice: PeriodChoice; period: Period | null } {
+/**
+ * A custom range applies only with both days. Days typed the wrong way round are swapped, and the swapped days are what
+ * the page reads back, so the screen says the range it applied.
+ */
+function periodOf(query: PeriodQuery, now: Date, fallback: PeriodPreset | null): { choice: PeriodChoice; period: Period | null; from: string | undefined; to: string | undefined } {
   if (query.period === "custom" && query.from && query.to) {
-    const [first, last] = [query.from, query.to].sort();
-    return { choice: "custom", period: dayPeriod(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`)) };
+    const [first, last] = [query.from, query.to].sort() as [string, string];
+    return { choice: "custom", period: dayPeriod(new Date(`${first}T00:00:00Z`), new Date(`${last}T00:00:00Z`)), from: first, to: last };
   }
   const preset = query.period === "custom" ? fallback : (query.period ?? fallback);
-  return preset === null ? { choice: "all", period: null } : { choice: preset, period: presetPeriod(preset, now) };
+  const days = { from: query.from, to: query.to };
+  return preset === null ? { choice: "all", period: null, ...days } : { choice: preset, period: presetPeriod(preset, now), ...days };
 }
 
 const JobsQuery = z.object({
@@ -42,10 +47,11 @@ export interface JobsView {
 
 export function jobsViewOf(search: SearchParams, now: Date): JobsView {
   const query = JobsQuery.parse(search);
-  const { choice, period } = periodOf(query, now, null);
+  const { choice, period, from, to } = periodOf(query, now, null);
+  const read = { ...query, from, to };
   const readParams = new URLSearchParams();
   for (const key of ["stage", "repo", "harness", "model", "source", "period", "from", "to"] as const) {
-    const value = query[key];
+    const value = read[key];
     if (value) readParams.set(key, value);
   }
   return {
@@ -74,6 +80,6 @@ export interface SpendView {
 
 export function spendViewOf(search: SearchParams, now: Date): SpendView {
   const query = PeriodQuery.parse(search);
-  const { choice, period } = periodOf(query, now, SPEND_DEFAULT_PERIOD);
-  return { choice, period: period ?? presetPeriod(SPEND_DEFAULT_PERIOD, now), from: query.from, to: query.to };
+  const { choice, period, from, to } = periodOf(query, now, SPEND_DEFAULT_PERIOD);
+  return { choice, period: period ?? presetPeriod(SPEND_DEFAULT_PERIOD, now), from, to };
 }

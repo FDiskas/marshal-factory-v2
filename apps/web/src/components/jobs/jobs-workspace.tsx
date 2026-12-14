@@ -1,8 +1,9 @@
 "use client";
 
 import { type BoardCard, JobId, jobPath, type Stage, type StageGroup } from "@factory/core";
+import type { JobGroupCounts } from "@factory/db";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { Board } from "@/components/board/board";
 import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
 import { Button } from "@/components/ui/button";
@@ -11,16 +12,18 @@ import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { insidePanelBody, JobPanel, PanelMessage } from "./job-panel";
 import { JobsList, MovedOutState } from "./jobs-list";
-import { type BoardFilter, boardColumnsOf, type ListedJob, listGroupsOf, rememberCards, shownCards } from "./jobs-model";
+import { type BoardFilter, boardColumnsOf, cardBeside, type ListedJob, listGroupsOf, type ListScope, newJobsOf, rememberCards, shownCards } from "./jobs-model";
 import type { JobsNav } from "./jobs-nav";
 import { jobsHref, type JobsLayout } from "./jobs-url";
 
 interface WorkspaceProps {
   layout: JobsLayout;
   jobs: readonly ListedJob[];
+  /** Each group's total over every page, as the page's read counted it. */
+  counts: JobGroupCounts;
   boardFilter: BoardFilter;
-  /** The stage group the page's read filtered on, applied again to rows whose live card moved. */
-  stageGroup: StageGroup | null;
+  /** What the page's read filtered on, applied again to rows whose live card moved and to jobs filed since. */
+  scope: ListScope;
   /** The job the request's URL opened, and the server's render of its panel. */
   selected: JobId | null;
   panel: ReactNode;
@@ -28,8 +31,12 @@ interface WorkspaceProps {
   panelOk: boolean;
   /** A server action that renders the panel for a job the request did not open. */
   loadPanel: LoadPanel;
-  /** Shown under the list: the pager, or the empty state when no job matches. */
-  listFooter: ReactNode;
+  /** The applied filters, above the list or the board. */
+  filters: ReactNode;
+  /** Shown under the list's rows. */
+  pager: ReactNode;
+  /** Shown in place of the list while it has no row, the live ones included. */
+  empty: ReactNode;
 }
 
 type LoadPanel = (job: JobId) => Promise<{ ok: boolean; body: ReactNode }>;
@@ -56,6 +63,29 @@ function usePanelKeys(job: JobId | null, fullScreen: (job: JobId) => void) {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [job, fullScreen]);
+}
+
+const COLUMN_BY_KEY: Readonly<Record<string, 1 | -1>> = { h: -1, H: -1, ArrowLeft: -1, l: 1, L: 1, ArrowRight: 1 };
+
+/** H/L and Left/Right step between the board's columns, under the same guards as J/K. */
+function useColumnKeys(enabled: boolean, step: (by: 1 | -1) => void) {
+  const latest = useRef(step);
+  useEffect(() => {
+    latest.current = step;
+  });
+  useEffect(() => {
+    if (!enabled) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || isTyping(event.target) || insideLayer(event.target) || insidePanelBody(event.target)) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const by = COLUMN_BY_KEY[event.key];
+      if (by === undefined) return;
+      event.preventDefault();
+      if (!event.repeat) latest.current(by);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [enabled]);
 }
 
 const jobIn = (search: string) => {
@@ -145,16 +175,20 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
   return { content: own ?? lastGood ?? null, pending: shown !== null && own == null };
 }
 
-/** Every card seen since the page was read; a new read of the page starts over. */
+/**
+ * Every card seen since the page was read, and the jobs the board already held at that read. A job the board shows
+ * later and the page never read was filed since. A new read of the page starts over.
+ */
 function useSeenCards(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
-  const [memory, setMemory] = useState(() => ({ jobs, cards, seen: rememberCards(new Map(), cards) }));
-  if (memory.jobs === jobs && memory.cards === cards) return memory.seen;
-  const seen = rememberCards(memory.jobs === jobs ? memory.seen : new Map(), cards);
-  setMemory({ jobs, cards, seen });
-  return seen;
+  const [memory, setMemory] = useState(() => ({ jobs, cards, seen: rememberCards(new Map(), cards), known: new Set(cards.map((card) => card.id)) as ReadonlySet<JobId> }));
+  if (memory.jobs === jobs && memory.cards === cards) return memory;
+  const reread = memory.jobs !== jobs;
+  const next = { jobs, cards, seen: rememberCards(reread ? new Map() : memory.seen, cards), known: reread ? new Set(cards.map((card) => card.id)) : memory.known };
+  setMemory(next);
+  return next;
 }
 
-export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected, panel, panelOk, loadPanel, listFooter }: WorkspaceProps) {
+export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filters, selected, panel, panelOk, loadPanel, pager, empty }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
@@ -165,12 +199,10 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<StageGroup>>(new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
-  const seen = useSeenCards(jobs, cards);
-  const { groups, movedOut } = listGroupsOf(jobs, seen, stageGroup);
-  const ids =
-    layout === "list"
-      ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id))
-      : boardColumnsOf(cards, boardFilter).flatMap((column) => shownCards(column, expanded).cards.map((card) => card.id));
+  const { seen, known } = useSeenCards(jobs, cards);
+  const { groups, movedOut } = listGroupsOf(jobs, seen, scope.group, counts, newJobsOf(cards, jobs, known, scope));
+  const boardColumns = layout === "board" ? boardColumnsOf(cards, boardFilter).map((column) => shownCards(column, expanded).cards.map((card) => card.id)) : [];
+  const ids = layout === "list" ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id)) : boardColumns.flat();
 
   // Opening pushes, so Back closes the panel; walking and closing replace, so Back never replays the walk.
   const [focusKey, setFocusKey] = useState(0);
@@ -186,7 +218,7 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
     },
     [open],
   );
-  const { setActiveId, getItemProps } = useListKeys({
+  const { activeId, setActiveId, moveTo, getItemProps } = useListKeys({
     ids,
     onOpen: openByKey,
     onEscape: shown === null ? undefined : close,
@@ -203,6 +235,11 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
   useEffect(() => {
     if (landed.job !== null) setActiveId(landed.job);
   }, [landed, setActiveId]);
+
+  useColumnKeys(layout === "board", (by) => {
+    const next = cardBeside(boardColumns, activeId, by);
+    if (next !== null) moveTo(next);
+  });
 
   const nav: JobsNav = {
     selected: shown,
@@ -223,11 +260,12 @@ export function JobsWorkspace({ layout, jobs, boardFilter, stageGroup, selected,
   return (
     <div className={cn("-mx-4 -my-8 grid h-[calc(100dvh-5.25rem)] min-h-0", shown !== null && "md:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
       <div className="flex min-h-0 min-w-0 flex-col">
+        {filters}
         {layout === "list" ? (
           <div className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
             {groups.length > 0 ? <JobsList groups={groups} collapsed={collapsed} onToggle={(group) => setCollapsed((s) => toggled(s, group))} now={now} nav={nav} /> : null}
             {movedOut ? <MovedOutState /> : null}
-            {listFooter}
+            {groups.length > 0 ? pager : movedOut ? null : empty}
           </div>
         ) : (
           <div className="flex min-h-0 flex-1">

@@ -30,6 +30,11 @@ describe("jobsViewOf", () => {
     expect(jobsViewOf({ period: "custom", from: "2026-12-05" }, now)).toMatchObject({ choice: "all", filter: { activity: null } });
   });
 
+  test("an inverted custom range reads back swapped, so the screen names the range that applies", () => {
+    expect(jobsViewOf({ period: "custom", from: "2026-12-20", to: "2026-12-01" }, now).readParams.toString()).toBe("period=custom&from=2026-12-01&to=2026-12-20");
+    expect(spendViewOf({ period: "custom", from: "2026-11-30", to: "2026-11-01" }, now)).toMatchObject({ from: "2026-11-01", to: "2026-11-30" });
+  });
+
   test("a page cursor names the claim's microsecond and the job", () => {
     expect(jobsViewOf({ after: "1796730273651123.github:acme/web#42" }, now).after).toEqual({ claimedUs: "1796730273651123", id: JobId.parse("github:acme/web#42") });
   });

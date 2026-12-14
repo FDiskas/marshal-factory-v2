@@ -292,9 +292,8 @@ function Header({ job, view, status, now, liveSince }: { job: string; view: JobV
           <h1 className="truncate font-medium" title={view.title ?? undefined}>
             {view.title}
           </h1>
-          {view.repo ? <span className="hidden truncate rounded-md bg-muted px-1.5 font-mono text-[11px] text-muted-foreground @md:inline">{view.repo}</span> : null}
         </div>
-        <p className="flex min-w-0 items-center gap-x-2 overflow-hidden text-xs whitespace-nowrap text-muted-foreground [&>*]:shrink-0 [&>*+*]:before:me-2 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs whitespace-nowrap text-muted-foreground [&>*+*]:before:me-2 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
           <span data-credential={turn?.credential ?? undefined}>
             {harnessLabel(view.harness.harness)}
             {view.harnessFrom ? ` · ${HARNESS_FROM_TEXT[view.harnessFrom]}` : null}
@@ -309,7 +308,7 @@ function Header({ job, view, status, now, liveSince }: { job: string; view: JobV
             </span>
           ) : null}
           <Spend model={total} computeSeconds={jobComputeSeconds(view, now)} suffix={view.attempt > 1 && total.usd !== null ? " in total" : undefined} />
-          {view.repo ? <span className="font-mono @md:hidden">{view.repo}</span> : null}
+          {view.repo ? <span className="min-w-0 truncate font-mono">{view.repo}</span> : null}
           {view.pr ? (
             <a href={view.pr.url} target="_blank" rel="noreferrer" className="flex items-center gap-1 font-medium text-foreground underline-offset-4 hover:underline">
               <GitPullRequestIcon aria-hidden className="size-3.5" />

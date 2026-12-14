@@ -1,5 +1,5 @@
-import { BOARD_COLUMNS, type BoardCard, harnessLine, type HarnessId, type JobId, type Stage, STAGE_GROUPS, type StageGroup } from "@factory/core";
-import type { JobListRow, ModelFilter } from "@factory/db";
+import { BOARD_COLUMNS, type BoardCard, harnessLine, type HarnessId, type JobId, type Source, sourceOf, type Stage, STAGE_GROUPS, StageGroup } from "@factory/core";
+import type { JobGroupCounts, JobListRow, ModelFilter } from "@factory/db";
 import { type JobStatus, statusOf } from "./job-status";
 
 /** A page row from listJobs, with the job key the list shows. */
@@ -17,8 +17,8 @@ export interface ListRow {
   live: boolean;
 }
 
-/** What needs the owner first, then work in flight, then the finished. */
-export const LIST_GROUPS: readonly StageGroup[] = ["waiting", "active", "failed", "merged", "archived"];
+/** What needs the owner first, then work in flight, then the finished: STAGE_GROUPS's order. */
+export const LIST_GROUPS: readonly StageGroup[] = StageGroup.options;
 
 export function groupOf(stage: Stage, archived: boolean): StageGroup {
   if (archived) return "archived";
@@ -59,19 +59,56 @@ export function listRowsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId, 
 export interface RowGroup {
   group: StageGroup;
   rows: ListRow[];
+  /** Every job in the group over all pages, as the page counted it, moved by what the live feed has shown since. */
+  count: number;
 }
 
-/** Non-empty groups in LIST_GROUPS order; rows keep the page's newest-claim-first order. */
-export function groupRows(rows: readonly ListRow[]): RowGroup[] {
-  return LIST_GROUPS.map((group) => ({ group, rows: rows.filter((row) => groupOf(row.stage, row.archived) === group) })).filter((g) => g.rows.length > 0);
+const NO_COUNTS: JobGroupCounts = { waiting: 0, active: 0, failed: 0, merged: 0, archived: 0 };
+
+/** Non-empty groups in LIST_GROUPS order; rows keep their order. `counts` are the page's totals, which a live move shifts by one. */
+export function groupRows(rows: readonly ListRow[], read: readonly ListedJob[] = [], counts: JobGroupCounts = NO_COUNTS): RowGroup[] {
+  const readIn = (group: StageGroup) => read.filter((job) => groupOf(job.stage, job.archivedAt !== null) === group).length;
+  return LIST_GROUPS.map((group) => {
+    const inGroup = rows.filter((row) => groupOf(row.stage, row.archived) === group);
+    return { group, rows: inGroup, count: Math.max(inGroup.length, counts[group] + inGroup.length - readIn(group)) };
+  }).filter((g) => g.rows.length > 0);
+}
+
+/** What the page read filtered on, so a job filed while the page is open joins only a list it belongs in. */
+export interface ListScope {
+  group: StageGroup | null;
+  repo: string | null;
+  harness: HarnessId | null;
+  model: ModelFilter | null;
+  source: Source | null;
+  /** False when the page's period ends before now, so a new job cannot fall inside it, or on any page after the first. */
+  takesNew: boolean;
+}
+
+const modelMatches = (model: string | null, filter: ModelFilter | null) => filter === null || (filter.kind === "default" ? model === null : model === filter.model);
+
+/** A card the page never read: a job filed (or first seen) since, as a row the list can show. */
+const listedOf = (card: BoardCard): ListedJob => ({ id: card.id, key: card.key, title: card.title, repo: card.repo, harness: card.harness, model: card.model ?? null, stage: card.stage, archivedAt: null, claimedAt: card.stageAt, lastActivityAt: card.stageAt, spend: card.spend });
+
+/**
+ * The live cards the list should add: ones neither the page read nor the board held when the page was read, that match
+ * the page's filters. They are jobs filed since, newest first, as the board orders them.
+ */
+export function newJobsOf(cards: readonly BoardCard[], read: readonly ListedJob[], known: ReadonlySet<JobId>, scope: ListScope): ListedJob[] {
+  if (!scope.takesNew) return [];
+  const onPage = new Set(read.map((job) => job.id));
+  return cards
+    .filter((card) => !onPage.has(card.id) && !known.has(card.id))
+    .filter((card) => (scope.repo === null || card.repo === scope.repo) && (scope.harness === null || card.harness === scope.harness) && modelMatches(card.model ?? null, scope.model) && (scope.source === null || sourceOf(card.id) === scope.source))
+    .map(listedOf);
 }
 
 /**
  * The list's groups. `movedOut` marks a page that read rows when every one of them has since left the filtered
  * stage group, which the list says instead of showing an empty table.
  */
-export function listGroupsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId, BoardCard>, group: StageGroup | null): { groups: RowGroup[]; movedOut: boolean } {
-  const groups = groupRows(listRowsOf(jobs, seen, group));
+export function listGroupsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId, BoardCard>, group: StageGroup | null, counts: JobGroupCounts = NO_COUNTS, added: readonly ListedJob[] = []): { groups: RowGroup[]; movedOut: boolean } {
+  const groups = groupRows(listRowsOf([...added, ...jobs], seen, group), jobs, counts);
   return { groups, movedOut: jobs.length > 0 && groups.length === 0 };
 }
 
@@ -80,8 +117,6 @@ export interface BoardFilter {
   harness: HarnessId | null;
   model: ModelFilter | null;
 }
-
-const modelMatches = (model: string | null, filter: ModelFilter | null) => filter === null || (filter.kind === "default" ? model === null : model === filter.model);
 
 export interface BoardColumn {
   stage: Stage;
@@ -103,4 +138,20 @@ const TERMINAL: ReadonlySet<Stage> = new Set(["merged", "failed"]);
 export function shownCards(column: BoardColumn, expanded: ReadonlySet<Stage>): { cards: BoardCard[]; hidden: number } {
   if (!TERMINAL.has(column.stage) || expanded.has(column.stage) || column.cards.length <= TERMINAL_LIMIT) return { cards: column.cards, hidden: 0 };
   return { cards: column.cards.slice(0, TERMINAL_LIMIT), hidden: column.cards.length - TERMINAL_LIMIT };
+}
+
+/**
+ * The card H/L or Left/Right lands on: the nearest column that way holding a card, at the same row or its last row.
+ * Null at the edge, or when the active card is not on the board.
+ */
+export function cardBeside(columns: readonly (readonly JobId[])[], active: JobId | null, by: 1 | -1): JobId | null {
+  if (active === null) return columns.find((column) => column.length > 0)?.[0] ?? null;
+  const at = columns.findIndex((column) => column.includes(active));
+  if (at === -1) return null;
+  const row = columns[at]!.indexOf(active);
+  for (let i = at + by; i >= 0 && i < columns.length; i += by) {
+    const column = columns[i]!;
+    if (column.length > 0) return column[Math.min(row, column.length - 1)] ?? null;
+  }
+  return null;
 }
