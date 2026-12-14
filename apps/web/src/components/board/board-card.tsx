@@ -42,7 +42,7 @@ function TakenOver({ by }: { by: string }) {
 /** The card's one status, as devl's dot and label. The recipe's checks have their own mark beside it, so the line leaves them out. */
 function Status({ card }: { card: Card }) {
   if (card.attention?.kind === "taken_over") return <TakenOver by={card.attention.by} />;
-  const status = statusOf({ attention: card.attention, ci: card.ci, live: card.live, evidence: null, stage: card.stage });
+  const status = statusOf({ attention: card.attention, ci: card.ci, live: card.live, evidence: null, stage: card.stage, stageCause: card.stageCause });
   if (!status) return null;
   return (
     <span data-status={status.tone} aria-live={status.busy ? "polite" : undefined} className="min-w-0">

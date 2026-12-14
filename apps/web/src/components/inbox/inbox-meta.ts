@@ -1,4 +1,5 @@
-import { FAILURE_CAUSES, type FailureCause, type InboxItem, type InboxKind, type JobActions } from "@factory/core";
+import type { InboxItem, InboxKind, JobActions } from "@factory/core";
+import { failedReasonOf } from "../jobs/job-status";
 import { CircleAlertIcon, GitPullRequestIcon, HandIcon, type LucideIcon, MessageCircleQuestionIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 
 export type Tone = "neutral" | "primary" | "info" | "warning" | "destructive";
@@ -22,23 +23,12 @@ export const TONE_TINT: Readonly<Record<Tone, string>> = {
   destructive: "bg-destructive/12 text-destructive-foreground",
 };
 
-const FAILED_REASON: Readonly<Record<FailureCause, string>> = {
-  stop: "Stopped",
-  closed: "PR closed",
-  turn_failed: "Turn failed",
-  report: "Agent gave up",
-  watchdog: "Given up",
-  reclaim: "Given up",
-};
-
-const isFailureCause = (cause: string | null): cause is FailureCause => (FAILURE_CAUSES as readonly string[]).includes(cause ?? "");
-
 /** The row's chip: a few words on why the item is here. The full sentence waits in the expanded row. */
 export function reasonOf(item: InboxItem): string {
   const attention = item.card.attention;
   switch (item.kind) {
     case "question":
-      return attention?.kind === "pr_failed" ? "No PR" : "Needs answer";
+      return attention?.kind === "pr_failed" ? "No PR" : "Question";
     case "review":
       return attention?.kind === "would_merge" ? "Would merge" : "Handed over";
     case "revert_failed":
@@ -48,10 +38,7 @@ export function reasonOf(item: InboxItem): string {
     case "held_idle":
       return "Hold idle";
     case "failed":
-      if (attention?.kind === "failed" && attention.setup) return "Setup failed";
-      if (isFailureCause(item.card.stageCause)) return FAILED_REASON[item.card.stageCause];
-      if (attention?.kind === "closed") return "PR closed";
-      return attention?.kind === "failed" ? "Turn failed" : "Failed";
+      return failedReasonOf(item.card);
   }
 }
 

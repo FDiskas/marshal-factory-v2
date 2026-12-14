@@ -101,7 +101,7 @@ describe("the inbox desk", () => {
     expect(chip("Asking job").getAttribute("aria-current")).toBe("true");
     expect(card().getAttribute("aria-label")).toBe("Asking job");
     expect(within(card()).getByRole("region", { name: "Question" }).textContent).toContain("Which branch?");
-    expect(desk().textContent).toContain("2 waiting");
+    expect(desk().textContent).toContain("2 need you");
     expect(within(desk()).queryByRole("form", { name: "Retry job" })).toBeNull();
   });
 
@@ -269,11 +269,18 @@ describe("the inbox desk", () => {
   });
 
   test("a crowded queue folds its chips past the limit, always keeping the current one", () => {
-    const items = Array.from({ length: CHIP_LIMIT + 5 }, (_, i) => ({ key: `k${i}` }));
+    const items = Array.from({ length: CHIP_LIMIT + 5 }, (_, i) => ({ key: `k${i}`, kind: "question" }));
     expect(shownChips(items, "k0", false)).toMatchObject({ folded: 5 });
     const { shown, folded } = shownChips(items, `k${CHIP_LIMIT + 3}`, false);
     expect([shown.length, folded, shown.at(-1)?.key]).toEqual([CHIP_LIMIT + 1, 4, `k${CHIP_LIMIT + 3}`]);
-    expect(shownChips(items, null, true).folded).toBe(0);
+    expect(shownChips(items, null, true)).toMatchObject({ folded: 0, foldable: 5 });
+  });
+
+  test("the folded row keeps the first item of every kind, so a failure last in the queue still shows", () => {
+    const items = [...Array.from({ length: CHIP_LIMIT + 5 }, (_, i) => ({ key: `q${i}`, kind: "question" })), { key: "f0", kind: "failed" }, { key: "f1", kind: "failed" }];
+    const { shown, folded } = shownChips(items, null, false);
+    expect(shown.at(-1)?.key).toBe("f0");
+    expect(folded).toBe(6);
   });
 
   test("an empty inbox reads Inbox zero", () => {

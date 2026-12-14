@@ -32,11 +32,16 @@ function pressShortcut(root: HTMLElement, key: string): boolean {
 /** Past this many chips the rest fold into "+N more", so a crowded queue stays one or two rows. */
 export const CHIP_LIMIT = 12;
 
-/** The chips to show: the most urgent, plus the current item wherever it sits, unless the person asked for all. */
-export function shownChips<T extends { key: string }>(items: readonly T[], current: string | null, all: boolean): { shown: T[]; folded: number } {
-  if (all || items.length <= CHIP_LIMIT) return { shown: [...items], folded: 0 };
-  const shown = items.filter((item, i) => i < CHIP_LIMIT || item.key === current);
-  return { shown, folded: items.length - shown.length };
+/**
+ * The chips to show: the most urgent, the first item of every kind (so a failure behind sixty questions still shows), and
+ * the current item wherever it sits, unless the person asked for all. `foldable` is how many the folded row hides.
+ */
+export function shownChips<T extends { key: string; kind: string }>(items: readonly T[], current: string | null, all: boolean): { shown: T[]; folded: number; foldable: number } {
+  if (items.length <= CHIP_LIMIT) return { shown: [...items], folded: 0, foldable: 0 };
+  const firstOfKind = new Set(items.filter((item, i) => items.findIndex((other) => other.kind === item.kind) === i).map((item) => item.key));
+  const folded = items.filter((item, i) => i < CHIP_LIMIT || firstOfKind.has(item.key) || item.key === current);
+  const foldable = items.length - folded.length;
+  return all ? { shown: [...items], folded: 0, foldable } : { shown: folded, folded: foldable, foldable };
 }
 
 const itemInUrl = () => new URLSearchParams(window.location.search).get("item");
@@ -183,7 +188,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
         <div className="flex items-center justify-between gap-3 px-4 pt-4">
           <h2 className="font-medium text-sm">Needs you</h2>
           <p className="text-muted-foreground text-xs tabular-nums">
-            {items.length} waiting · oldest {formatAge((now ?? readAt) - oldest)}
+            {items.length} need you · oldest {formatAge((now ?? readAt) - oldest)}
           </p>
         </div>
 
@@ -197,7 +202,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
                 return (
                   <motion.li
                     animate={{ opacity: 1, scale: 1 }}
-                    className={cn("flex h-6 items-center rounded-full text-[11px]", active ? "bg-muted text-foreground ring-1 ring-border ring-inset" : "text-muted-foreground")}
+                    className={cn("flex h-6 items-center rounded-full text-[11px] max-sm:h-8", active ? "bg-muted text-foreground ring-1 ring-border ring-inset" : "text-muted-foreground")}
                     data-item={item.key}
                     data-kind={item.kind}
                     exit={{ opacity: 0, scale: 0.8 }}
@@ -241,10 +246,16 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
                 );
               })}
             </AnimatePresence>
-            {chips.folded > 0 ? (
-              <li className="flex h-6 items-center">
-                <button type="button" onClick={() => setAllChips(true)} className="h-full rounded-full px-1.5 text-[11px] text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                  +{chips.folded} more
+            {chips.foldable > 0 ? (
+              <li className="flex h-6 items-center max-sm:h-8">
+                <button
+                  type="button"
+                  aria-expanded={allChips}
+                  aria-label={allChips ? "Show fewer items" : `Show ${chips.foldable} more items`}
+                  onClick={() => setAllChips((all) => !all)}
+                  className="h-full rounded-full px-1.5 text-[11px] text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {allChips ? "Show fewer" : `+${chips.foldable} more`}
                 </button>
               </li>
             ) : null}
