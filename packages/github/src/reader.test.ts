@@ -62,18 +62,18 @@ test("required checks join the rulesets and classic branch protection, which the
   expect(await reader().requiredChecks(repo, "main"), "an unprotected branch requires nothing").toEqual({ kind: "read", names: ["test"] });
 });
 
-test("a refusal on one read uses what the other read, and refusals on both read unreadable", async () => {
+test("a refusal on one read keeps what the other read as partial, and refusals on both read unreadable", async () => {
   github.rules = { refused: "Resource not accessible by integration" };
   github.protection = { contexts: ["ci/buildkite"], checks: [] };
-  expect(await reader().requiredChecks(repo, "main"), "rulesets refused, classic read").toEqual({ kind: "read", names: ["ci/buildkite"] });
+  expect(await reader().requiredChecks(repo, "main"), "rulesets refused, classic read").toEqual({ kind: "partial", names: ["ci/buildkite"], detail: expect.stringContaining("rules/branches/main returned 403") });
   github.rules = { required: ["test"] };
   github.branchRefusal = { status: 403, message: "Resource not accessible by integration" };
-  expect(await reader().requiredChecks(repo, "main"), "classic refused, rulesets read").toEqual({ kind: "read", names: ["test"] });
+  expect(await reader().requiredChecks(repo, "main"), "classic refused, rulesets read").toEqual({ kind: "partial", names: ["test"], detail: expect.stringContaining("/branches/main returned 403") });
   github.rules = { refused: "Resource not accessible by integration" };
   expect(await reader().requiredChecks(repo, "main")).toEqual({ kind: "unreadable", detail: expect.stringContaining("returned 403") });
   github.branchRefusal = null;
   github.rules = { required: [] };
-  expect(await reader().requiredChecks(repo, "gone"), "a missing branch, with no ruleset").toEqual({ kind: "read", names: [] });
+  expect(await reader().requiredChecks(repo, "gone"), "a missing branch, with no ruleset").toEqual({ kind: "partial", names: [], detail: expect.stringContaining("returned 404") });
 });
 
 test("an outage on either read throws, even when the other is refused", async () => {

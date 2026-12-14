@@ -31,7 +31,7 @@ export interface PrReader {
   openPullOf(repo: RepoFullName, branch: string): Promise<BranchPr | null>;
   /** One page of each list; `runsTotal` and `statuses.totalCount` say whether there are more. */
   checks(repo: RepoFullName, sha: string): Promise<Readable<{ runs: CheckRunFact[]; runsTotal: number; statuses: CommitStatuses }>>;
-  /** The branch's required checks from its rulesets and its classic protection; `unreadable` when GitHub refuses either read. */
+  /** The branch's required checks from its rulesets and its classic protection; `partial` when GitHub refuses one read, `unreadable` when it refuses both. */
   requiredChecks(repo: RepoFullName, branch: string): Promise<RequiredChecks>;
   reviews(repo: RepoFullName, number: number): Promise<Review[]>;
   /** The first SNAPSHOT_LIMITS.files changed files; the pull's changedFiles says whether there are more. */
@@ -258,8 +258,10 @@ export function prReader(credentials: AppCredentials, fetchFn: Fetch = fetch, re
       // An outage on either read throws, so a refusal on the other never hides it and nothing unreadable is recorded for the head.
       for (const read of reads) if (read.status === "rejected" && !refused(read.reason)) throw read.reason;
       const read = reads.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-      if (read.length === 0) return { kind: "unreadable", detail: clipText(reads.map((r) => (r.status === "rejected" ? (r.reason as Error).message : "")).join("; "), 500) };
-      return { kind: "read", names: [...new Set(read.flat().map(label))].slice(0, NAMES_MAX) };
+      const detail = clipText(reads.flatMap((r) => (r.status === "rejected" ? [(r.reason as Error).message] : [])).join("; "), 500);
+      const names = [...new Set(read.flat().map(label))].slice(0, NAMES_MAX);
+      if (read.length === 0) return { kind: "unreadable", detail };
+      return read.length < reads.length ? { kind: "partial", names, detail } : { kind: "read", names };
     },
     async reviews(repo, number) {
       const reviews = await get(repo, "prRead", `/pulls/${number}/reviews?per_page=${PAGE}`, Reviews);

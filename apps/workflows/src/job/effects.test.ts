@@ -225,6 +225,24 @@ describeDb("the merge, revert and comment effects", () => {
       expect(branchReads(github), "read once for the head").toBe(2);
     });
 
+    test("classic protection requiring A with the rulesets refused: A passing at 20 s stays pending until the settle", async () => {
+      const { c, github, reader } = await withGreenPr();
+      github.rules = { refused: "Resource not accessible by integration" };
+      github.protection = { contexts: [], checks: ["A"] };
+      github.checkRuns.set(HEAD, [{ id: 5, name: "A", status: "completed", conclusion: "success", app: "github-actions" }]);
+      const seen = new Date();
+      const early = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, seen]]), now: () => new Date(seen.getTime() + 20_000) });
+      expect(early).toMatchObject({ checks: { kind: "read", value: { kind: "pending", names: [] } }, required: { kind: "partial", names: ["A"] } });
+      expect((await verdictOf(c, early, new Date(seen.getTime() + 20_000))).outcome, "the rulesets may require more").toBe("pending");
+      const settled = new Date(seen.getTime() + DEFAULT_NO_CI_GRACE_MS);
+      const required = { headSha: HEAD, baseRef: "main", checks: early.required ?? { kind: "unreadable" as const, detail: "" } };
+      const before = branchReads(github);
+      const green = await observePr(reader(), repo, 1, { seenAt: new Map([[HEAD, seen]]), required, now: () => settled });
+      expect(branchReads(github), "the recorded partial list is reused for the head").toBe(before);
+      expect(green).toMatchObject({ checks: { kind: "read", value: { kind: "success", names: ["A"] } }, required: { kind: "partial", names: ["A"] } });
+      expect((await verdictOf(c, green, settled)).outcome).toBe("merge");
+    });
+
     test("protection GitHub will not show settles like a base with no required check", async () => {
       const { c, github, reader } = await withGreenPr();
       github.rules = { refused: "Resource not accessible by integration" };

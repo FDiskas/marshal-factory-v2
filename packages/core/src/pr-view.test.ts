@@ -67,6 +67,15 @@ describe("classifyChecks", () => {
     }
   });
 
+  test("a partial list requires its checks and still settles, since the side GitHub refused may require more", () => {
+    const partial: RequiredChecks = { kind: "partial", names: ["A"], detail: "GitHub GET /repos/o/r/rules/branches/main returned 403" };
+    expect(classifyChecks({ runs: [], statuses: noStatuses }, partial, seen, at(DEFAULT_NO_CI_GRACE_MS * 10)), "a check it lists is required").toEqual({ kind: "pending", names: ["A"] });
+    const passed = { runs: [run("A", "completed", "success")], statuses: noStatuses };
+    expect(classifyChecks(passed, partial, seen, at(20_000))).toEqual({ kind: "pending", names: [] });
+    expect(classifyChecks(passed, partial, seen, at(DEFAULT_NO_CI_GRACE_MS))).toEqual({ kind: "success", names: ["A"] });
+    expect(classifyChecks(passed, requires("A"), seen, at(20_000)), "a complete list needs no settle").toEqual({ kind: "success", names: ["A"] });
+  });
+
   test("statuses with total_count 0 are ignored", () => {
     const passed = [run("test", "completed", "success")];
     // GitHub's combined status reads pending with no statuses; a phantom pending would hold a green head forever.

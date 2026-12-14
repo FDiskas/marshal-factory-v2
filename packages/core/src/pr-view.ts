@@ -44,11 +44,12 @@ export type ChecksAtHead = z.infer<typeof ChecksAtHead>;
 export const ReadableChecks = z.union([z.strictObject({ kind: z.literal("read"), value: ChecksAtHead }), MissingPermission]);
 
 /**
- * The status checks the base branch requires, from its rulesets and its classic branch protection. `unreadable` when
- * GitHub would not show either, so the factory cannot know what is required.
+ * The status checks the base branch requires, from its rulesets and its classic branch protection. `partial` when GitHub
+ * showed only one of them, so other checks may be required too. `unreadable` when it showed neither.
  */
 export const RequiredChecks = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("read"), names: z.array(name).max(NAMES_MAX) }),
+  z.strictObject({ kind: z.literal("partial"), names: z.array(name).max(NAMES_MAX), detail: z.string().max(500) }),
   z.strictObject({ kind: z.literal("unreadable"), detail: z.string().max(500) }),
 ]);
 export type RequiredChecks = z.infer<typeof RequiredChecks>;
@@ -171,18 +172,19 @@ export const requiredDecides = (report: CheckReport, headSeenAt: Date, now: Date
 
 /**
  * A PR head's checks against what its base requires. A required check that has not reported is pending, never passed.
- * With no required check, or none the factory could read (`required` unreadable or null), CI has the grace from when the
- * head was first seen to report: a lone early pass stays pending until then, so slower CI that starts within the grace
- * gates the merge too.
+ * Only a complete list of required checks is trusted. With none required, or a list the factory could not read in full
+ * (`required` partial, unreadable or null), CI has the grace from when the head was first seen to report: a lone early
+ * pass stays pending until then, so slower CI that starts within the grace gates the merge too. A partial list's names
+ * are required as well.
  */
 export function classifyChecks(report: CheckReport, required: RequiredChecks | null, headSeenAt: Date, now: Date, graceMs = DEFAULT_NO_CI_GRACE_MS): ChecksAtHead {
   const reported = classifyReported(report, headSeenAt, now, graceMs);
   if (reported.kind === "failure") return reported;
-  const requiredNames = required?.kind === "read" ? required.names : [];
+  const requiredNames = required?.kind === "read" || required?.kind === "partial" ? required.names : [];
   const seen = new Set([...report.runs.map((run) => run.name), ...(report.statuses.totalCount > 0 ? report.statuses.statuses.map((s) => s.context) : [])]);
   const missing = requiredNames.filter((name) => !seen.has(name));
   if (missing.length > 0) return { kind: "pending", names: [...new Set([...(reported.kind === "pending" ? reported.names : []), ...missing])].slice(0, NAMES_MAX) };
-  if (reported.kind !== "success" || requiredNames.length > 0) return reported;
+  if (reported.kind !== "success" || (required?.kind === "read" && requiredNames.length > 0)) return reported;
   return now.getTime() - headSeenAt.getTime() >= graceMs ? reported : { kind: "pending", names: [] };
 }
 
