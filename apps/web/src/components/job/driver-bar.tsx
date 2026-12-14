@@ -54,30 +54,32 @@ function useDriverForm(action: typeof takeOver, typed: boolean) {
   return { requestId, state, form, waiting: pending || state.kind === "recorded" };
 }
 
-/**
- * Take over and Hand back each unmount the button that was pressed, which drops keyboard focus to the page. The press
- * names the control that replaces it, and that control takes focus when it mounts, if focus is still lost by then.
- */
+type Hold = "mine" | "other" | "free";
 type FocusTarget = "hand_back" | "take_over";
-const focusNext = new Map<string, FocusTarget>();
 
-function useFocusOnArrival(job: string, target: FocusTarget) {
-  const ref = useRef<HTMLButtonElement>(null);
+const holdOf = (view: JobView, me: string): Hold => {
+  const holder = driverOfView(view);
+  return holder === null ? "free" : holder.by === me ? "mine" : "other";
+};
+
+/**
+ * Taking the job, plainly or by force, and handing it back each swap the pressed button for another, which drops
+ * focus to the page. When the hold changes to yours, Hand back takes focus, and when you let it go, Take over does,
+ * if focus is lost by then. A page that opens on a hold moves nothing. Call it once per job view, in a component that
+ * lives through the swap.
+ */
+export function useHoldFocus(job: string, view: JobView) {
+  const hold = holdOf(view, useMe().actor);
+  const previous = useRef<Hold | null>(null);
   useEffect(() => {
-    if (focusNext.get(job) !== target) return;
-    focusNext.delete(job);
+    const from = previous.current;
+    previous.current = hold;
+    if (from === null || from === hold) return;
+    const target: FocusTarget | null = hold === "mine" ? "hand_back" : from === "mine" && hold === "free" ? "take_over" : null;
+    if (!target) return;
     const lost = document.activeElement === null || document.activeElement === document.body;
-    if (lost) ref.current?.focus();
-  }, [job, target]);
-  return ref;
-}
-
-/** The press names `target` before its action returns, since the feed can swap the controls first. A failure takes it back. */
-function useFocusHandoff(job: string, state: DriverFormState, target: FocusTarget) {
-  useEffect(() => {
-    if (state.kind === "error" && focusNext.get(job) === target) focusNext.delete(job);
-  }, [job, state, target]);
-  return () => focusNext.set(job, target);
+    if (lost) document.querySelector<HTMLElement>(`[data-hold-focus="${target}"][data-job="${CSS.escape(job)}"]`)?.focus();
+  }, [job, hold]);
 }
 
 /** Where a header button reports its failure, so the header shows one error in its own slot instead of under each button. */
@@ -94,8 +96,6 @@ function FormError({ state }: { state: DriverFormState }) {
 function TakeOverButton({ job, offer, holder, onError }: { job: string; offer: JobActions["takeOver"]; holder: DriverView | null; onError?: ReportError }) {
   const { requestId, state, form, waiting } = useDriverForm(takeOver, false);
   const unreachable = useUnreachable();
-  const button = useFocusOnArrival(job, "take_over");
-  const handOff = useFocusHandoff(job, state, "hand_back");
   useEffect(() => {
     if (!onError) return;
     onError(state.kind === "error" ? state.message : null);
@@ -146,9 +146,9 @@ function TakeOverButton({ job, offer, holder, onError }: { job: string; offer: J
     );
   }
   return (
-    <form {...form} onSubmitCapture={handOff} className="flex flex-col items-end gap-1">
+    <form {...form} className="flex flex-col items-end gap-1">
       {fields}
-      <Button ref={button} type="submit" variant="outline" size="sm" disabled={offer !== true || waiting || unreachable !== null} title={unreachable ?? undefined} className="press">
+      <Button data-hold-focus="take_over" data-job={job} type="submit" variant="outline" size="sm" disabled={offer !== true || waiting || unreachable !== null} title={unreachable ?? undefined} className="press">
         {icon}
         Take over
       </Button>
@@ -161,8 +161,6 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
   const atQuestion = acts.stage === "waiting";
   const { requestId, state, form, waiting } = useDriverForm(handBack, !atQuestion);
   const notice = commandsNotice(acts);
-  const trigger = useFocusOnArrival(job, "hand_back");
-  const handOff = useFocusHandoff(job, state, "take_over");
   const confirm = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (state.kind === "error") confirm.current?.focus();
@@ -170,7 +168,7 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
   return (
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
-        <AlertDialogTrigger ref={trigger} render={<Button size="sm" variant={quiet ? "outline" : "default"} disabled={waiting} className="press" />}>
+        <AlertDialogTrigger data-hold-focus="hand_back" data-job={job} render={<Button size="sm" variant={quiet ? "outline" : "default"} disabled={waiting} className="press" />}>
           {waiting ? <Spinner /> : <UndoDotIcon />}
           Hand back
         </AlertDialogTrigger>
@@ -179,7 +177,7 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
             <AlertDialogTitle>{forced ? <>Hand back <Who actor={holder} className="" />&rsquo;s hold?</> : "Hand the job back to the factory?"}</AlertDialogTitle>
             <AlertDialogDescription>The factory picks the job up from its current stage. If CI failed, the agent gets a round to fix it, and a merge the repository allows goes ahead.</AlertDialogDescription>
           </AlertDialogHeader>
-          <form {...form} onSubmitCapture={handOff} className="flex flex-col">
+          <form {...form} className="flex flex-col">
             <input type="hidden" name="job" value={job} />
             <input type="hidden" name="requestId" value={requestId} />
             <div className="flex flex-col gap-4 px-6 pb-6">
