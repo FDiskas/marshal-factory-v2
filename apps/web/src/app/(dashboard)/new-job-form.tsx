@@ -268,25 +268,27 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
                 {listed(unconnected)} {unconnected.length === 1 ? "is" : "are"} not connected.
               </span>
             ) : null}
-            <Select name="model" items={models} value={model} readOnly={pending} onValueChange={(value) => setModel(typeof value === "string" ? value : "")}>
-              <SelectTrigger aria-label="Model" size="sm" className="ms-auto w-auto min-w-0 max-w-48 shrink-0 border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup align="end">
-                {models.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-            <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
-              <AnimatePresence initial={false} mode="popLayout">
-                <motion.span key={pending ? "pending" : "send"} className="flex" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={fade}>
-                  {pending ? <Spinner /> : <ArrowUpIcon />}
-                </motion.span>
-              </AnimatePresence>
-            </Button>
+            <div className="ms-auto flex min-w-0 max-w-full shrink-0 items-center gap-1">
+              <Select name="model" items={models} value={model} readOnly={pending} onValueChange={(value) => setModel(typeof value === "string" ? value : "")}>
+                <SelectTrigger aria-label="Model" size="sm" className="w-auto min-w-0 max-w-48 shrink border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup align="end">
+                  {models.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
+                <AnimatePresence initial={false} mode="popLayout">
+                  <motion.span key={pending ? "pending" : "send"} className="flex" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={fade}>
+                    {pending ? <Spinner /> : <ArrowUpIcon />}
+                  </motion.span>
+                </AnimatePresence>
+              </Button>
+            </div>
           </div>
         </div>
         <div className="-mt-3 rounded-b-2xl border border-t-0 bg-muted/48 px-3 pt-5.5 pb-2.5">
