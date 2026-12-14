@@ -31,7 +31,7 @@ function RetryPr({ turn }: { turn: string }) {
   return (
     <form {...form} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="turn" value={turn} />
-      <Button type="submit" variant="outline" size="sm" disabled={pending} className="press">
+      <Button type="submit" variant="outline" disabled={pending} className="press">
         {pending ? <Spinner /> : <RotateCcwIcon />}
         Retry PR
       </Button>
@@ -263,7 +263,7 @@ function InterruptButton({ job, blocked, ending }: { job: string; blocked: No | 
   return (
     <form {...form} className="flex flex-col items-end gap-1">
       {fields}
-      <Button type="submit" variant="outline" size="sm" disabled={pending || ending || blocked !== null || unreachable !== null} title={unreachable ?? undefined} className="press">
+      <Button type="submit" variant="outline" disabled={pending || ending || blocked !== null || unreachable !== null} title={unreachable ?? undefined} className="press">
         {pending || ending ? <Spinner /> : <CircleDotIcon />}
         {ending ? "Interrupting" : "Interrupt"}
       </Button>
@@ -272,8 +272,11 @@ function InterruptButton({ job, blocked, ending }: { job: string; blocked: No | 
   );
 }
 
-/** Stop in the job's header. A failed stop says so inside its dialog, which stays open with focus on Stop job, so the header keeps its shape. */
-export function StopButton({ job, pr = false }: { job: string; pr?: boolean }) {
+/**
+ * Stop in the job's header, and in the Inbox. A failed stop says so inside its dialog, which stays open with focus on
+ * Stop job, so the header keeps its shape. `size`: `sm` in the header's band of actions, the default beside other content buttons.
+ */
+export function StopButton({ job, pr = false, size = "sm" }: { job: string; pr?: boolean; size?: "sm" | "default" }) {
   const { state, form, pending, fields } = useControl(job, "stop");
   const unreachable = useUnreachable();
   const confirm = useRef<HTMLButtonElement>(null);
@@ -282,7 +285,7 @@ export function StopButton({ job, pr = false }: { job: string; pr?: boolean }) {
   }, [state]);
   return (
     <AlertDialog>
-      <AlertDialogTrigger render={<Button variant="outline" size="sm" disabled={pending} className="press hover:border-destructive/32 hover:text-destructive-foreground" />}>
+      <AlertDialogTrigger render={<Button variant="outline" size={size} disabled={pending} className="press hover:border-destructive/32 hover:text-destructive-foreground" />}>
         {pending ? <Spinner /> : <SquareIcon />}
         Stop job
       </AlertDialogTrigger>

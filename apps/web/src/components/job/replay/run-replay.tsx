@@ -350,6 +350,8 @@ function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
   const turn = latestTurn(view);
   if (isStopping(view)) return { label: "Stopping", tone: "muted", live: true };
   if (interruptOf(view) !== null) return { label: "Interrupting", tone: "info", live: true };
+  // At Queued, before the agent's first stage report, the turn's work reads Starting, as the list row and the Plan say.
+  if (turn && !isTerminalTurn(turn.state) && view.stage === "queued") return { label: STARTING, tone: "info", live: true };
   if (turn && !isTerminalTurn(turn.state)) return { label: `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`, tone: "info", live: true };
   const halt = haltOf(view);
   if (halt === "waiting") return { label: STAGE_META.waiting.label, tone: "primary", live: true };
@@ -598,13 +600,12 @@ function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab:
               setCopied(true);
             }}
             className={cn(press, "min-w-22")}
-            size="sm"
             variant="outline"
           >
             {copied ? <CheckIcon /> : <CopyIcon />}
             {copied ? "Copied" : "Copy"}
           </Button>
-          <Button className={press} onClick={() => onTab("diff")} size="sm" variant="ghost">
+          <Button className={press} onClick={() => onTab("diff")} variant="ghost">
             <FileDiffIcon />
             Open diff
           </Button>

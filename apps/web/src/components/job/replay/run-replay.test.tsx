@@ -208,6 +208,12 @@ describe("the run replay", () => {
     expect(output).toMatch(/<button[^>]*disabled=""[^>]*>.*?Interrupting<\/button>/);
   });
 
+  test("a turn at Queued, before its first stage report, reads Starting in the pill, as the list row does", () => {
+    const view = foldFeed(EMPTY_VIEW, running().slice(0, 3));
+    expect(text(header(view))).toMatch(/\bStarting\b/);
+    expect(text(header(foldFeed(EMPTY_VIEW, running())))).toContain("Turn 1 running");
+  });
+
   test("the harness line names the model as the list does, and the source moves to its hover title", () => {
     const view = foldFeed(EMPTY_VIEW, [at({ type: "job.claimed", payload: { key: "d-abc", title: "Create hello.txt", repo: RepoFullName.parse("acme/web"), harness: "claude", model: null, harness_from: "picked" } }, "job")]);
     const head = header(view);
