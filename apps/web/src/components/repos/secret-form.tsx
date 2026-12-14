@@ -111,8 +111,8 @@ export function SecretForm({ repo, name }: { repo: string; name: string | null }
           className="h-8 w-56 font-mono text-xs"
           {...refusalProps(state, "value", errorId)}
         />
-        {/* aria-disabled, not disabled: a disabled button drops focus to the page, and focus stays on Save through a save. */}
-        <Button type="submit" variant="outline" size="sm" className="press aria-disabled:opacity-64" aria-disabled={pending || undefined} aria-label={`Save ${label} of ${repo}`}>
+        {/* aria-busy, not disabled: a disabled button drops focus to the page, and focus stays on Save through a save. */}
+        <Button type="submit" variant="outline" size="sm" className="press aria-busy:opacity-64" aria-busy={pending || undefined} aria-label={`Save ${label} of ${repo}`}>
           {pending ? <Spinner /> : null}
           Save
         </Button>

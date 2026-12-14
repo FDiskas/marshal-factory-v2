@@ -47,6 +47,8 @@ async function save(owner: Dashboard, values: { autonomy?: string; maxRunning?: 
   const outcome = form.locator("[role=status]:not(svg), [role=alert]").filter({ hasNotText: /^(Saving…|Unsaved changes)$/ }).first();
   await outcome.waitFor();
   page.off("request", listen);
+  const focused = await page.evaluate("document.activeElement?.getAttribute('aria-label')");
+  if (focused !== `Save policy of ${repo}`) throw new Error(`a policy save dropped focus from its Save button to ${String(focused)}`);
   return { outcome: await outcome.innerText(), post };
 }
 

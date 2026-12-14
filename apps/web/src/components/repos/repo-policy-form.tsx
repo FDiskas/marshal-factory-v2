@@ -102,7 +102,18 @@ export function RepoPolicyForm({ repo, policy, revision, connected }: { repo: st
   const stale = state.kind === "stale" && !pending;
   const status = pending ? "Saving…" : refusal ? (refusal.field ? "Not saved." : null) : stale ? null : dirty ? "Unsaved changes" : STATUS[state.kind];
   return (
-    <form ref={formRef} {...form} onInput={remeasure} onChange={remeasure} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
+    <form
+      ref={formRef}
+      {...form}
+      onSubmit={(event) => {
+        if (pending) event.preventDefault();
+        else form.onSubmit(event);
+      }}
+      onInput={remeasure}
+      onChange={remeasure}
+      aria-label={`Policy of ${repo}`}
+      className="flex flex-col gap-3"
+    >
       <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
       <input type="hidden" name="requestId" value={requestId} />
@@ -196,7 +207,8 @@ export function RepoPolicyForm({ repo, policy, revision, connected }: { repo: st
             {status}
           </span>
         ) : null}
-        <Button type="submit" size="sm" variant={dirty ? "default" : "outline"} className="press" disabled={pending} aria-label={`Save policy of ${repo}`}>
+        {/* aria-busy, not disabled: a disabled button drops focus to the page, and focus stays on Save through a save. */}
+        <Button type="submit" size="sm" variant={dirty ? "default" : "outline"} className="press aria-busy:opacity-64" aria-busy={pending || undefined} aria-label={`Save policy of ${repo}`}>
           {pending ? <Spinner /> : null}
           Save
         </Button>
