@@ -57,7 +57,7 @@ export const RETRY = {
   slackSync: { maxRetries: 0, waitDurationMs: 1_000, backoffScaling: 1 },
 } as const satisfies Record<TaskName, RetryPolicy>;
 
-/** Tasks that run again on their own within minutes; a run that misses the schema leaves the next tick to catch up. */
+/** Tasks a schedule runs again; a run that misses the schema leaves the next scheduled run to catch up. */
 const SCHEDULED: ReadonlySet<TaskName> = new Set(["reconcile", "pollSources", "retention", "slackSync"]);
 
 /** Long enough to cover web's build and pre-deploy migrate after the Workflow service goes live first. */
