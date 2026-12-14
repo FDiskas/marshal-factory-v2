@@ -8,7 +8,11 @@ test("a press waits until its own run's recorded result, whatever the stored sec
 });
 
 test("a run that failed or found no hook says so, with its reason", () => {
-  expect(webhookRunNote(true, { outcome: "failed", detail: "GitHub answered 502" }, false)).toEqual({ waiting: false, failed: true, text: "The rotation failed, so the secret GitHub signs with is unchanged: GitHub answered 502" });
+  expect(webhookRunNote(true, { outcome: "failed", detail: "GitHub answered 502." }, false), "a failure claims nothing about which secret GitHub holds").toEqual({
+    waiting: false,
+    failed: true,
+    text: "The webhook was not configured: GitHub answered 502. Run it again; GitHub may still sign with the previous secret until it succeeds.",
+  });
   expect(webhookRunNote(false, { outcome: "no_hook", detail: "The App has no webhook yet." }, false)).toMatchObject({ waiting: false, failed: true, text: expect.stringContaining("no webhook yet") as string });
 });
 

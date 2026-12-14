@@ -15,7 +15,8 @@ export function webhookRunNote(rotate: boolean, result: WebhookRunResult | null,
     return { text: rotate ? "Secret rotated. GitHub signs every delivery with the new one." : "Webhook configured. GitHub signs every delivery with the stored secret.", waiting: false, failed: false };
   }
   if (result?.outcome === "no_hook") return { text: "Nothing changed: the App has no webhook yet. Follow the step below, then press the button again.", waiting: false, failed: true };
-  if (result?.outcome === "failed") return { text: `${rotate ? "The rotation" : "Configuring the webhook"} failed, so the secret GitHub signs with is unchanged: ${result.detail}`, waiting: false, failed: true };
+  // A run can fail after it sealed the new secret, so the copy promises nothing about which secret GitHub holds.
+  if (result?.outcome === "failed") return { text: `The webhook was not configured: ${result.detail.replace(/[.\s]+$/, "")}. Run it again; GitHub may still sign with the previous secret until it succeeds.`, waiting: false, failed: true };
   if (late) return { text: "No result from the webhook task yet. It may have stopped: read the workflow logs, then try again.", waiting: false, failed: true };
   return { text: rotate ? "Rotating the secret. This card updates when the task finishes." : "Configuring the webhook. This card updates when the task finishes.", waiting: true, failed: false };
 }
