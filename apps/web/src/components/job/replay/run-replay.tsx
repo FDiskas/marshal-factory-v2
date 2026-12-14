@@ -6,6 +6,7 @@ import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, FileDiffI
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { STAGE_META } from "@/components/board/stage-meta";
+import { PageHeading } from "@/components/shell/page";
 import { useMe } from "@/components/me";
 import { Spend } from "@/components/spend";
 import { Badge } from "@/components/ui/badge";
@@ -429,9 +430,9 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
       <div className="min-w-48 flex-1">
         {titled ? (
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 font-medium break-words @max-md:line-clamp-2 @md:truncate" title={view.title ?? undefined}>
+            <PageHeading className="break-words @max-md:line-clamp-2 @md:truncate" title={view.title ?? undefined}>
               {view.title}
-            </h1>
+            </PageHeading>
             {view.repo ? <span className="hidden max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 font-mono text-[11px] text-muted-foreground @md:inline" title={view.repo}>{view.repo}</span> : null}
           </div>
         ) : null}
