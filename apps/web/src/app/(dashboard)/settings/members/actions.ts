@@ -33,10 +33,10 @@ export async function invite(_previous: InviteState, form: FormData): Promise<In
   if (!input.success) return { kind: "error", message: "The invite form is incomplete." };
   const { ownerLogin } = authConfig(process.env);
   const result = await inviteMember(db().db, { login: input.data.login, by: owner.actor, requestId: input.data.requestId, ownerLogin, now: new Date(), basedOn: input.data.version });
+  // A stale page keeps what it shows, so the refusal stays beside the row it is about until the owner reloads.
+  if (result.kind === "stale") return { kind: "stale", message: staleSeat(input.data.login) };
   revalidatePath(MEMBERS_PATH);
   switch (result.kind) {
-    case "stale":
-      return { kind: "stale", message: staleSeat(input.data.login) };
     case "invited":
       return { kind: "invited", login: result.login, path: invitePath(result.token), expiresAt: result.expiresAt.toISOString() };
     case "repeated":
@@ -61,8 +61,8 @@ export async function remove(_previous: RemoveState, form: FormData): Promise<Re
   if (!input.success) return { kind: "error", message: "The remove form is incomplete." };
   const { requestId } = input.data;
   const result = await removeMember(db().db, { login: input.data.login, by: owner.actor, requestId, now: new Date(), basedOn: input.data.version });
-  revalidatePath(MEMBERS_PATH);
   if (result.kind === "stale") return { kind: "stale", message: staleSeat(input.data.login) };
+  revalidatePath(MEMBERS_PATH);
   if (result.kind === "refused") return { kind: "error", message: "That login has no seat." };
   await kickBestEffort(result.handedBack, requestId);
   return { kind: "removed" };

@@ -43,7 +43,8 @@ async function save(owner: Dashboard, values: { autonomy?: string; maxRunning?: 
   };
   page.on("request", listen);
   await form.getByRole("button", { name: `Save policy of ${repo}` }).click();
-  const outcome = form.locator("[role=status]:not(svg), [role=alert]");
+  // The status reads Unsaved changes before the click and Saving… during it; the outcome is what follows.
+  const outcome = form.locator("[role=status]:not(svg), [role=alert]").filter({ hasNotText: /^(Saving…|Unsaved changes)$/ }).first();
   await outcome.waitFor();
   page.off("request", listen);
   return { outcome: await outcome.innerText(), post };
@@ -132,7 +133,7 @@ try {
 
   await page.goto("/settings/members");
   await page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
   const link = await page.getByTestId("invite-link").inputValue();
   const joined = await signIn("hubot", HUBOT_STATE, new URL(link).pathname.split("/").at(-1) ?? "");
   expect(joined.ok, "hubot joins as a member through an invite", { output: joined.output });

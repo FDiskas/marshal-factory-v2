@@ -26,7 +26,7 @@ async function inviteOnMembersPage(owner: Dashboard, login: string, step: string
   const { page, capture } = owner;
   await page.goto("/settings/members");
   await page.getByRole("textbox", { name: "GitHub login" }).fill(login);
-  await page.getByRole("button", { name: "Invite" }).click();
+  await page.getByRole("button", { name: "Invite", exact: true }).click();
   const link = await page.getByTestId("invite-link").inputValue();
   await capture(step, "main");
   return link;
