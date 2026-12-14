@@ -226,7 +226,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
             )}
           </div>
           <div className="flex items-center gap-1 p-2 ps-2.5">
-            <div className="flex min-w-0 flex-auto shrink-[0.2] items-center gap-1">
+            <div className="flex min-w-0 flex-auto shrink-[0.01] items-center gap-1">
               <RadioGroup
                 name="harness"
                 value={harness}
