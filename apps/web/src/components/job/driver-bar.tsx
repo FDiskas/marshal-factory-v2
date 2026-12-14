@@ -2,7 +2,7 @@
 
 import { type ActionState, jobActions, type JobActions, MESSAGE_TEXT_MAX } from "@factory/core";
 import { HandIcon, TerminalIcon, UndoDotIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useActorName, Who } from "@/components/activity/actor-names";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { LocalTime } from "@/components/local-time";
@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { type DriverFormState, handBack, takeOver } from "../../jobs/actions";
 import { noText } from "../../jobs/refusals";
 import { actsOf, type DriverView, driverOfView, type JobView } from "../../live/timeline";
+import { useUnreachable } from "./feed-reach";
 import { Reason } from "./reason";
 
 const TAKE_OVER_HINT = "Taking over stops the factory from starting turns or merges on its own. Turns already running finish.";
@@ -47,11 +48,14 @@ function CommandsNotice({ text }: { text: string }) {
   );
 }
 
-function useDriverForm(action: typeof takeOver) {
+function useDriverForm(action: typeof takeOver, typed: boolean) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const { state, pending, form } = useFormAction<DriverFormState>(action, { kind: "idle" }, kindError);
+  const { state, pending, form } = useFormAction<DriverFormState>(action, { kind: "idle" }, kindError, { typed });
   return { requestId, state, form, waiting: pending || state.kind === "recorded" };
 }
+
+/** Where a header button reports its failure, so the header shows one error in its own slot instead of under each button. */
+export type ReportError = (message: string) => void;
 
 function FormError({ state }: { state: DriverFormState }) {
   return state.kind === "error" ? (
@@ -61,8 +65,12 @@ function FormError({ state }: { state: DriverFormState }) {
   ) : null;
 }
 
-function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions["takeOver"]; holder: DriverView | null }) {
-  const { requestId, state, form, waiting } = useDriverForm(takeOver);
+function TakeOverButton({ job, offer, holder, onError }: { job: string; offer: JobActions["takeOver"]; holder: DriverView | null; onError?: ReportError }) {
+  const { requestId, state, form, waiting } = useDriverForm(takeOver, false);
+  const unreachable = useUnreachable();
+  useEffect(() => {
+    if (onError && state.kind === "error") onError(state.message);
+  }, [state, onError]);
   const fields = (
     <>
       <input type="hidden" name="job" value={job} />
@@ -92,32 +100,36 @@ function TakeOverButton({ job, offer, holder }: { job: string; offer: JobActions
               {fields}
               <AlertDialogFooter>
                 <AlertDialogClose render={<Button variant="outline" />}>Keep their hold</AlertDialogClose>
-                <Button type="submit" disabled={waiting} className="press">
+                <Button type="submit" disabled={waiting || unreachable !== null} className="press">
                   Take over
                 </Button>
               </AlertDialogFooter>
+              {state.kind === "error" ? (
+                <p role="alert" className="px-6 pb-4 text-sm text-destructive-foreground">
+                  {state.message}
+                </p>
+              ) : null}
             </form>
           </AlertDialogPopup>
         </AlertDialog>
-        <FormError state={state} />
       </div>
     );
   }
   return (
     <form {...form} className="flex flex-col items-end gap-1">
       {fields}
-      <Button type="submit" variant="outline" size="sm" disabled={offer !== true || waiting} className="press">
+      <Button type="submit" variant="outline" size="sm" disabled={offer !== true || waiting || unreachable !== null} title={unreachable ?? undefined} className="press">
         {icon}
         Take over
       </Button>
-      <FormError state={state} />
+      {onError ? null : <FormError state={state} />}
     </form>
   );
 }
 
 export function HandBackButton({ job, acts, holder, forced, quiet = false }: { job: string; acts: ActionState; holder: string; forced: boolean; quiet?: boolean }) {
-  const { requestId, state, form, waiting } = useDriverForm(handBack);
   const atQuestion = acts.stage === "waiting";
+  const { requestId, state, form, waiting } = useDriverForm(handBack, !atQuestion);
   const notice = commandsNotice(acts);
   return (
     <div className="flex flex-col items-end gap-1">
@@ -166,20 +178,20 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
   );
 }
 
-function FreeDriver({ job, offer }: { job: string; offer: JobActions["takeOver"] }) {
+function FreeDriver({ job, offer, onError }: { job: string; offer: JobActions["takeOver"]; onError?: ReportError }) {
   const refusal = offer === true || offer === "force" ? null : offer;
   const name = useActorName(refusal?.by ?? "");
   const hint = refusal ? noText(refusal, refusal.by ? name : null) : TAKE_OVER_HINT;
   return (
     <section aria-label="Driver" className="flex items-center gap-2" title={hint}>
       {refusal ? <span className="max-w-56 text-pretty text-right text-xs text-muted-foreground">{hint}</span> : <span className="sr-only">{hint}</span>}
-      <TakeOverButton job={job} offer={offer} holder={null} />
+      <TakeOverButton job={job} offer={offer} holder={null} onError={onError} />
     </section>
   );
 }
 
 /** Nobody holds the job: one Take over button for the header. Held: a slim strip that says who drives and offers Hand back. */
-export function DriverBar({ job, view }: { job: string; view: JobView }) {
+export function DriverBar({ job, view, onError }: { job: string; view: JobView; onError?: ReportError }) {
   const me = useMe();
   const acts = actsOf(view);
   const can = jobActions(acts, me);
@@ -188,7 +200,7 @@ export function DriverBar({ job, view }: { job: string; view: JobView }) {
   if (!holder) {
     const offer = can.takeOver;
     if (offer !== true && offer !== "force" && offer.no === "terminal") return null;
-    return <FreeDriver key={key} job={job} offer={offer} />;
+    return <FreeDriver key={key} job={job} offer={offer} onError={onError} />;
   }
   const mine = holder.by === me.actor;
   const notice = mine ? commandsNotice(acts) : null;
