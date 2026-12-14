@@ -80,6 +80,7 @@ describe("absolute times", () => {
 
   test("drop the date for today and the year for this year", () => {
     expect(formatDateTime(at, new Date("2026-12-13T23:59:00Z"), "UTC")).toBe("23:25");
+    expect(formatDateTime(at, new Date("2026-12-13T23:59:00Z"), "UTC", true), "the end of a range keeps its day").toBe("Dec 13, 23:25");
     expect(formatDateTime(at, new Date("2026-12-20T10:00:00Z"), "UTC")).toBe("Dec 13, 23:25");
     expect(formatDateTime(at, new Date("2027-01-02T10:00:00Z"), "UTC")).toBe("Dec 13, 2026, 23:25");
     expect(formatDateTime(at, new Date("2026-12-14T00:10:00Z"), "Asia/Dubai"), "today in the viewer's zone, though not in UTC").toBe("03:25");

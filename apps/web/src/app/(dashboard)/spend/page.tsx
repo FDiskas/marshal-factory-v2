@@ -41,7 +41,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="font-semibold text-xl tracking-tight">Spend</h1>
           <p className="text-muted-foreground text-[13px] tabular-nums">
-            Model spend and the compute estimate, from {formatDateTime(view.period.from, now, "UTC")} to {formatDateTime(until, now, "UTC")} UTC.
+            Model spend and the compute estimate, from {formatDateTime(view.period.from, now, "UTC", true)} to {formatDateTime(until, now, "UTC", true)} UTC.
           </p>
         </div>
         <PeriodControl path="/spend" choice={view.choice} from={view.from ?? utcDay(view.period.from)} to={view.to ?? utcDay(lastDay < view.period.from ? view.period.from : lastDay)} />

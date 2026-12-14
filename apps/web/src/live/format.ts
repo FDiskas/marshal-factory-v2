@@ -163,9 +163,9 @@ export const formatClock = (at: Date, timeZone?: string) => dateFormat({ hour: "
 
 export const formatDate = (at: Date, timeZone?: string) => dateFormat({ month: "short", day: "numeric", year: "numeric" }, timeZone).format(at);
 
-/** "14:05" today, "Dec 13, 23:25" this year, "Dec 13, 2025, 23:25" before. */
-export function formatDateTime(at: Date, now: Date, timeZone?: string): string {
-  if (formatDate(at, timeZone) === formatDate(now, timeZone)) return formatClock(at, timeZone);
+/** "14:05" today, "Dec 13, 23:25" this year, "Dec 13, 2025, 23:25" before. `withDay` keeps the day on today too, for the ends of a range. */
+export function formatDateTime(at: Date, now: Date, timeZone?: string, withDay = false): string {
+  if (!withDay && formatDate(at, timeZone) === formatDate(now, timeZone)) return formatClock(at, timeZone);
   const sameYear = dateFormat({ year: "numeric" }, timeZone).format(at) === dateFormat({ year: "numeric" }, timeZone).format(now);
   const day = sameYear ? dateFormat({ month: "short", day: "numeric" }, timeZone).format(at) : formatDate(at, timeZone);
   return `${day}, ${formatClock(at, timeZone)}`;
