@@ -2,12 +2,15 @@ import { $ } from "bun";
 import { join } from "node:path";
 import { openDashboard } from "../scripts/drive";
 import { seedEnabledRepo, serveFakeLinear } from "../scripts/fake-linear";
+import { clearSources, setSeededRepo } from "../scripts/fresh-state";
 
 const db = join(import.meta.dir, "../scripts/db.sh");
 const rows = async (query: string) => (await $`${db} rows ${query}`.text()).trim();
 const REPO = "acme/linear-verify";
 const API_KEY = "lin_api_verify";
 
+await clearSources(["linear"]);
+const savedBefore = Number(await rows("select count(*) from events where stream = 'source:linear' and type = 'source.saved'"));
 const { fake, deliver, stop } = await serveFakeLinear(API_KEY);
 const owner = await openDashboard("linear-setup");
 const failures: string[] = [];
@@ -39,10 +42,11 @@ async function save(fields: { apiKey?: string; defaultRepo?: string }) {
 
 try {
   await seedEnabledRepo(REPO);
+  await setSeededRepo(REPO, true);
   await page.goto("/setup");
   expect(await remainingCountsOnlyRequiredSteps(), "the steps left count no optional step while Connect Linear is to do");
   const step = page.locator('[data-step="linear"]');
-  expect((await step.getAttribute("data-state")) === "todo" && (await step.innerText()).includes("Optional"), "setup lists Connect Linear as an optional step to do");
+  expect((await step.getAttribute("data-state")) === "todo" && (await step.getAttribute("data-optional")) !== null, "setup lists Connect Linear as an optional step to do");
   await owner.capture("01-setup-linear-optional", "main");
 
   await step.getByRole("link", { name: "Connect Linear" }).click();
@@ -82,9 +86,9 @@ try {
 
   const alice = fake.addUser("Alice Member");
   const issue = fake.seedIssue({ title: "Verify the Linear webhook" });
-  const delivered = await deliver(fake.issueDelivery(issue.id, "update", alice, fake.label(issue.id, "factory", alice).updatedFrom), "verify-delivery-1");
+  const delivered = await deliver(fake.issueDelivery(issue.id, "update", alice, fake.label(issue.id, "factory", alice).updatedFrom), `verify-delivery-${Date.now()}`);
   expect(delivered.status === 200, "a signed delivery is accepted", { status: delivered.status });
-  const forged = fake.sign(fake.issueDelivery(issue.id, "update", alice), "verify-forged", "not-the-secret");
+  const forged = fake.sign(fake.issueDelivery(issue.id, "update", alice), `verify-forged-${Date.now()}`, "not-the-secret");
   const refused = await fetch(new URL("/api/linear/webhook", owner.base), { method: "POST", headers: forged.headers, body: forged.body });
   expect(refused.status === 401, "a delivery signed with another secret is refused", { status: refused.status });
   await page.reload();
@@ -109,7 +113,7 @@ try {
   await owner.capture("06-setup-linear-done", "main");
 
   const savedFacts = await rows("select payload->>'by' from events where stream = 'source:linear' and type = 'source.saved' order by stream_version");
-  expect(savedFacts.split("\n").length === 4, "each of the four key saves is one source.saved on source:linear", { savedFacts });
+  expect(savedFacts.split("\n").length - savedBefore === 4, "each of the four key saves is one source.saved on source:linear", { savedFacts });
   expect((await rows("select count(*) from events where stream = 'source:linear' and payload::text like '%lin_api%'")) === "0", "no source.saved names the key");
   await page.goto("/activity");
   const activity = (await page.getByRole("list", { name: "Activity" }).innerText()).split("\n");
@@ -121,4 +125,6 @@ try {
 } finally {
   await owner.close();
   await stop();
+  await clearSources(["linear"]);
+  await setSeededRepo(REPO, false);
 }

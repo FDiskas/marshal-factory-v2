@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type Dashboard, openDashboard } from "../scripts/drive";
+import { freshSeat } from "../scripts/fresh-state";
 import { serveFakeGitHub } from "../scripts/fake-github";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
@@ -23,6 +24,7 @@ async function signIn(who: string, out: string, invite: string | null): Promise<
 
 const database = createDatabase(env.DATABASE_URL ?? "", 1);
 const served = await serveFakeGitHub({});
+await freshSeat("hubot");
 const owner = await openDashboard("health");
 const failures: string[] = [];
 const expect = (ok: boolean, what: string, fact: Record<string, unknown> = {}) => {
@@ -93,15 +95,14 @@ try {
   expect((await level(owner, "Sandboxes")) === "ok", "one of four live is ok, and the older write did not replace it", { text: await (await section(owner, "Sandboxes")).innerText() });
   expect((await level(owner, "Reconcile")) === "ok", "a fresh tick with no failed step is ok", { reasons: await reasons(owner, "Reconcile") });
 
-  const active = (await rows("select count(*) from members where login = 'hubot' and state = 'active'")) === "1";
-  const invite = active ? null : await (async () => {
+  const invite = await (async () => {
     await owner.page.goto("/settings/members");
     await owner.page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
     await owner.page.getByRole("button", { name: "Invite" }).click();
     return new URL(await owner.page.getByTestId("invite-link").inputValue()).pathname.split("/").at(-1) ?? "";
   })();
   const joined = await signIn("hubot", join(RUN_DIR, "hubot.json"), invite);
-  expect(joined.ok, active ? "hubot, already a member, signs in" : "hubot joins through the invite link", { output: joined.output });
+  expect(joined.ok, "hubot joins through the invite link", { output: joined.output });
   member = await openDashboard("health-hubot", { as: "hubot" });
   await member.page.goto("/");
   await member.page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Health" }).click();
@@ -150,4 +151,5 @@ try {
   await owner.close();
   await served.stop();
   await database.end();
+  await freshSeat("hubot");
 }

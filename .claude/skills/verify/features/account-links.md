@@ -42,4 +42,4 @@ Steps the check takes, each paired with `db.sh rows` on `identity_links`:
 
 - A link starts with a POST. Hydrated, Next follows the action's redirect with a hard navigation; before hydration the browser follows a 303, which `form-action` must allow.
 - The fake leaves Slack tokens live, as Slack does; the factory never stores them. Only Linear's are revoked.
-- The check invites `hubot`, so run it on a fresh run or before `members.ts`, which expects `hubot` uninvited.
+- The check clears the Slack and Linear connections, the linked accounts and hubot's seat before it starts and again at the end (`scripts/fresh-state.ts`), so it runs in any order.

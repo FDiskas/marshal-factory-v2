@@ -65,7 +65,7 @@ Read-only. Run it first whenever anything looks wrong. It checks that the contai
 
 Sign-in is already done. `up.sh` signs in as the GitHub user `octocat` (`FACTORY_OWNER_GITHUB_LOGIN`) through Better Auth with GitHub's responses faked in-process (`apps/web/src/test-sign-in.ts`). The session is a real row in the run's database, and `.verify/current/owner.json` holds the cookie as Playwright storage state. `sign-in.ts <file> hubot`, run with `.verify/current/env` loaded, tries a second GitHub user and exits 1 with `not_invited`; `sign-in.ts <file> hubot <token>` signs hubot in through an invite link, and `openDashboard(check, { as: "hubot" })` then drives as hubot. After `Sign out`, run `sign-in.ts .verify/current/owner.json` the same way to sign the owner back in.
 
-Ready-made checks. Each exits 0 only when every assertion held, and prints its evidence folder.
+Ready-made checks. Each exits 0 only when every assertion held, and prints its evidence folder. Apart from `setup.ts`, which needs a fresh run, they run in any order on one factory: a check that touches shared state (hubot's seat, the workspace settings, the Slack and Linear connections, linked accounts, the owner's passkeys) clears it before it starts and again when it ends, with `scripts/fresh-state.ts`.
 
 ```sh
 bun .claude/skills/verify/checks/new-job.ts    # composer → job page → live timeline → reload → turn ends → Home's Inbox link counts it → Inbox lists it; no repeated stream versions

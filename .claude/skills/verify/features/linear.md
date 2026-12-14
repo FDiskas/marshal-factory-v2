@@ -4,7 +4,7 @@ The owner connects Linear on `/setup/linear`: a personal API key, a default repo
 
 ## Sub-features
 
-- `linear-optional-step` shows `Connect Linear` on `/setup` with an `Optional` badge, `data-state="todo"` until connected and `done` after, and never changes `data-setup-remaining`. Local.
+- `linear-optional-step` shows `Connect Linear` on `/setup` under `Optional` (`data-optional`), `data-state="todo"` until connected and `done` after, and never changes `data-setup-remaining`. Local.
 - `linear-saved-activity` records each save of an API key as one `source.saved` on `source:linear`, which names no key, and `/activity` lists `octocat saved the connection to Linear`. Local.
 - `linear-connect-refused` ends in `Failed` with `Linear refused the API key` when the fake rejects the key. Local.
 - `linear-connect` ends in `Connected`, names the workspace and the webhook URL, creates one webhook and the three labels in the fake, stores the default repo and keeps the key sealed. Local.
@@ -15,7 +15,7 @@ The owner connects Linear on `/setup/linear`: a personal API key, a default repo
 ## How to get to it (user POV)
 
 - Open `/setup` and choose `Connect Linear`, or go to `/setup/linear`.
-- Paste the API key, pick the default repository, and choose `Connect Linear` (or `Save` once a connection exists). Reload until the badge reads `Connected` or `Failed`.
+- Paste the API key, pick the default repository, and choose `Connect Linear` (or `Save` once a connection exists). The page re-reads itself while the key is being checked, until the badge reads `Connected` or `Failed`. A key that does not start `lin_api_` is refused on the field before anything is saved.
 
 ## Driving it with Playwright
 

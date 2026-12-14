@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDashboard } from "../scripts/drive";
+import { freshPasskeys } from "../scripts/fresh-state";
 
 const SCRIPTS = join(import.meta.dir, "../scripts");
 const NAME = `verify ${new Date().toISOString()}`;
@@ -34,6 +35,7 @@ const signOut = async () => {
   await page.waitForURL((url) => url.pathname === "/sign-in");
 };
 
+await freshPasskeys("octocat");
 try {
   const cdp = await context.newCDPSession(page);
   await cdp.send("WebAuthn.enable");
@@ -70,6 +72,8 @@ try {
 
   await page.goto("/settings/account");
   await page.getByRole("button", { name: `Remove ${NAME}` }).click();
+  assert((await page.getByRole("alertdialog").innerText()).includes("stops signing you in"), "Remove asks first");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
   await page.getByText("No passkeys yet.").waitFor();
   await capture("account-removed", "main");
   assert(passkeysOfOctocat() === "0", "removing the passkey deletes its row");

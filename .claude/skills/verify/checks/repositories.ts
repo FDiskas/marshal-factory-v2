@@ -33,7 +33,7 @@ try {
 
   await page.getByRole("button", { name: `Add ${added}` }).click();
   await page.getByRole("status").getByText(`${added} added.`).waitFor();
-  await registered.getByRole("listitem", { name: added }).getByText("Enabled").waitFor();
+  await registered.getByRole("listitem", { name: added }).getByText("Enabled", { exact: true }).waitFor();
   check((await available.getByRole("listitem", { name: added }).count()) === 0, `${added} is still offered after it was added`);
   check((await enabledInDb(added)) === "t", `repos row for ${added} is not enabled after Add`);
   await capture("02-added", "main");
@@ -45,7 +45,7 @@ try {
   await page.goto("/repos");
   await page.getByRole("button", { name: `Disable ${added}` }).click();
   await page.getByRole("status").getByText(`${added} disabled.`).waitFor();
-  await registered.getByRole("listitem", { name: added }).getByText("Disabled").waitFor();
+  await registered.getByRole("listitem", { name: added }).getByText("Disabled", { exact: true }).waitFor();
   check((await enabledInDb(added)) === "f", `repos row for ${added} is still enabled after Disable`);
   await capture("03-disabled", "main");
   note({ step: "disabled", row: await enabledInDb(added) });
@@ -56,7 +56,7 @@ try {
   await page.goto("/repos");
   await page.getByRole("button", { name: `Enable ${added}` }).click();
   await page.getByRole("status").getByText(`${added} enabled.`).waitFor();
-  await registered.getByRole("listitem", { name: added }).getByText("Enabled").waitFor();
+  await registered.getByRole("listitem", { name: added }).getByText("Enabled", { exact: true }).waitFor();
   check((await enabledInDb(added)) === "t", `repos row for ${added} is not enabled after Enable`);
   await capture("04-enabled", "main");
   note({ step: "enabled", row: await enabledInDb(added) });
@@ -84,7 +84,7 @@ try {
 
   await page.goto("/repos");
   const lost = registered.getByRole("listitem", { name: added });
-  await lost.getByText("Disabled").waitFor();
+  await lost.getByText("Disabled", { exact: true }).waitFor();
   await lost.getByText("GitHub App has no access").waitFor();
   check((await enabledInDb(added)) === "f", `repos row for ${added} is still enabled after the removal webhook`);
   await capture("05-access-removed", "main");

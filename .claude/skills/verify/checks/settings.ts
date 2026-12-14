@@ -2,6 +2,7 @@ import { $ } from "bun";
 import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { composerPreset, type Dashboard, openDashboard } from "../scripts/drive";
+import { freshSeat, freshSettings } from "../scripts/fresh-state";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
 const RUN_DIR = realpathSync(process.env.VERIFY_RUN_DIR ?? join(REPO_ROOT, ".verify/current"));
@@ -30,11 +31,12 @@ async function save(owner: Dashboard, values: { harness?: string; model?: string
   if (values.maxRunning !== undefined) await form.getByRole("spinbutton", { name: "Max running jobs" }).fill(values.maxRunning);
   if (values.rate !== undefined) await form.getByRole("spinbutton", { name: "Compute rate (USD an hour)" }).fill(values.rate);
   await form.getByRole("button", { name: "Save" }).click();
-  const outcome = form.locator("[data-save-bar] [role=status]:not(svg)").filter({ hasNotText: /unsaved changes/i });
+  const outcome = form.locator("[data-save-bar] [role=status]:not(svg)").filter({ hasNotText: /unsaved changes|^Saving/i });
   await outcome.waitFor();
   return outcome.innerText();
 }
 
+await Promise.all([freshSeat("hubot"), freshSettings()]);
 const owner = await openDashboard("settings");
 const failures: string[] = [];
 const expect = (ok: boolean, what: string, fact: Record<string, unknown> = {}) => {
@@ -45,7 +47,7 @@ let member: Dashboard | undefined;
 try {
   const { page } = owner;
   const before = await settingsRow();
-  expect(before === "claude|-|3|0.158", "up.sh's db:migrate created the row from FACTORY_MAX_RUNNING_JOBS=3 and the default rate", { before });
+  expect(before === "claude|-|3|0.158", "the check starts from the row up.sh's db:migrate seeds: 3 running jobs and the default rate", { before });
   const factsBefore = await settingsFacts();
 
   await page.goto("/");
@@ -140,5 +142,6 @@ try {
 } finally {
   await member?.close();
   await owner.close();
-  await $`rm -f ${HUBOT_STATE}`.quiet();
+  await freshSeat("hubot");
+  await freshSettings();
 }
