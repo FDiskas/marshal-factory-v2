@@ -331,7 +331,7 @@ function NoPrRequest(props: KindProps) {
     <Frame
       {...props}
       actions={
-        <Button className={cn(press, "max-sm:flex-1")} render={<Link href={jobPath(card.id)} />} size="sm">
+        <Button className={cn(press, "max-sm:flex-1")} render={<Link href={jobPath(card.id)} />}>
           Retry the PR on the job page
           <ChevronRightIcon />
         </Button>

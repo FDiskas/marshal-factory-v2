@@ -179,7 +179,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
     <MotionConfig reducedMotion="user">
       <section
         aria-label="Inbox items"
-        className="group/review w-full max-w-[460px] self-center rounded-2xl border bg-card text-card-foreground shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:mt-10 lg:max-w-[560px]"
+        className="group/review w-full max-w-[460px] self-center rounded-xl border bg-card text-card-foreground shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:mt-10 lg:max-w-[560px]"
         onKeyDown={onKeyDown}
         ref={root}
         tabIndex={-1}

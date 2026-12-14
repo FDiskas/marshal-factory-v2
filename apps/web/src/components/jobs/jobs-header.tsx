@@ -23,12 +23,12 @@ export function LayoutSwitch({ layout, hrefs }: { layout: JobsLayout; hrefs: Rec
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup id={group}>
-        <nav aria-label="Layout" className="flex items-center rounded-md border p-0.5">
+        <nav aria-label="Layout" className="flex h-8 items-center rounded-md border p-0.5 sm:h-7">
           {(["list", "board"] as const).map((v) => (
             <JobsLink
               aria-current={layout === v ? "page" : undefined}
               className={cn(
-                "relative flex h-6 cursor-pointer items-center rounded-[calc(var(--radius)*0.5)] px-2 text-xs capitalize outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "relative flex h-full cursor-pointer items-center rounded-[calc(var(--radius)*0.5)] px-2 text-xs capitalize outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 layout === v ? "text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
               href={hrefs[v]}
