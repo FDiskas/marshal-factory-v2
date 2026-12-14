@@ -24,7 +24,7 @@ test("the App's webhook reads as here, elsewhere, missing or unknown, and a fail
 });
 
 test("the setup page shows the operator's first step only when the App has no webhook, and names a hook pointed elsewhere", () => {
-  const view: WebhookView = { origin: ORIGIN, slug: "marshal-factory-x", secretStored: false, events: [], hook: { kind: "missing" }, deliveries: [] };
+  const view: WebhookView = { origin: ORIGIN, slug: "marshal-factory-x", secretStored: false, secretMark: null, events: [], hook: { kind: "missing" }, deliveries: [] };
   const page = (h: HookState) => renderToStaticMarkup(WebhookSection({ ...view, hook: h }));
   expect(page({ kind: "missing" })).toContain(`data-hook="missing"`);
   const text = (html: string) => html.replace(/<[^>]+>/g, "");

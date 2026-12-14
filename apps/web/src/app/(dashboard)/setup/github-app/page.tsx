@@ -1,7 +1,7 @@
 import { type GitHubAppInfo, recentDeliveries, storedGitHubApp, webhookSecret } from "@factory/db";
 import { PERMISSION_LABELS } from "@factory/core";
 import { type AppConfig, appManifest, type Installations, installUrl, MANIFEST_FORM_URL, missingPermissions, REQUIRED_APP_CONFIG } from "@factory/github";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { authConfig } from "../../../../auth";
 import { MANIFEST_STATE_FLOW } from "../../../../github-app";
 import { issueState } from "../../../../oauth-state";
@@ -105,11 +105,14 @@ const origin = () => new URL(authConfig(process.env).baseURL).origin;
 const installedOn = (installations: Installations) => installations.map((installation) => installation.account?.login ?? `installation ${installation.id}`).join(", ");
 
 async function StoredApp({ app, installations }: { app: GitHubAppInfo; installations: InstallationCheck }) {
-  const secretStored = (await webhookSecret(db().db, sealingKey())) !== null;
+  const secret = await webhookSecret(db().db, sealingKey());
+  const secretStored = secret !== null;
+  const secretMark = secret === null ? null : createHash("sha256").update(secret).digest("hex").slice(0, 12);
   const webhook = {
     origin: origin(),
     slug: app.slug,
     secretStored,
+    secretMark,
     events: installations.kind === "listed" ? installations.app.events : null,
     hook: installations.kind === "listed" ? installations.hook : ({ kind: "unknown", error: installations.error } as const),
     deliveries: await recentDeliveries(db().db, "github", 10),

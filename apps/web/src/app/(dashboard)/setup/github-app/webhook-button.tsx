@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, type ReactNode, use, useState } from "react";
+import { createContext, type ReactNode, use, useEffect, useState } from "react";
 import { FormError } from "@/components/form-error";
 import { LiveRefresh } from "@/components/kit/live-refresh";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
@@ -8,17 +8,17 @@ import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFoote
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { configureWebhook, type WebhookState } from "./actions";
-import { webhookButton } from "./webhook-copy";
+import { WEBHOOK_WAIT_MS, webhookButton, webhookRunNote } from "./webhook-copy";
 
 type Run = ReturnType<typeof useRun>;
 
 function useRun() {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const run = useFormAction<WebhookState>(
+  const run = useFormAction<WebhookState & { at?: number }>(
     async (previous, data) => {
       const result = await configureWebhook(previous, data);
       setRequestId(crypto.randomUUID());
-      return result;
+      return { ...result, at: Date.now() };
     },
     { kind: "idle" },
     kindError,
@@ -44,7 +44,7 @@ const useRunContext = () => {
  * The first press configures at once. A rotate breaks GitHub's signed deliveries until GitHub holds the new secret, so it
  * asks first.
  */
-export function WebhookButton({ secretStored }: { secretStored: boolean }) {
+export function WebhookButton({ secretStored, mark }: { secretStored: boolean; mark: string | null }) {
   const { form, pending, requestId } = useRunContext();
   const [confirming, setConfirming] = useState(false);
   const verb = webhookButton(secretStored);
@@ -52,6 +52,7 @@ export function WebhookButton({ secretStored }: { secretStored: boolean }) {
     <>
       <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="rotate" value={String(secretStored)} />
+      <input type="hidden" name="mark" value={mark ?? ""} />
     </>
   );
   if (!secretStored) {
@@ -96,20 +97,26 @@ export function WebhookButton({ secretStored }: { secretStored: boolean }) {
   );
 }
 
-/** The last press's result, inside the Webhook card. While a run is under way the page re-reads until the secret is stored. */
-export function WebhookResult({ secretStored }: { secretStored: boolean }) {
+/**
+ * The last press's result, inside the Webhook card. While a run is under way the page re-reads until its secret lands,
+ * which `mark` shows, or until WEBHOOK_WAIT_MS has passed.
+ */
+export function WebhookResult({ mark }: { mark: string | null }) {
   const { state } = useRunContext();
+  const at = state.kind === "started" ? (state.at ?? 0) : 0;
+  const [lateFor, setLateFor] = useState(0);
+  useEffect(() => {
+    if (at === 0) return;
+    const timer = setTimeout(() => setLateFor(at), Math.max(0, at + WEBHOOK_WAIT_MS - Date.now()));
+    return () => clearTimeout(timer);
+  }, [at]);
   if (state.kind === "error") return <FormError className="text-xs">{state.message}</FormError>;
   if (state.kind !== "started") return null;
-  const waiting = !state.rotate && !secretStored;
+  const note = webhookRunNote(state, mark, lateFor === at);
   return (
-    <p role="status" className="text-pretty text-muted-foreground text-xs" data-webhook-run={waiting ? "waiting" : "started"}>
-      <LiveRefresh active={waiting} />
-      {state.rotate
-        ? "Rotating the secret. Deliveries pass their signature check again once GitHub holds the new one."
-        : waiting
-          ? "Configuring the webhook. The secret shows as stored once GitHub accepts it."
-          : "Webhook configured. GitHub signs every delivery with the stored secret."}
+    <p role="status" className={note.failed ? "text-pretty text-destructive-foreground text-xs" : "text-pretty text-muted-foreground text-xs"} data-webhook-run={note.waiting ? "waiting" : note.failed ? "late" : "landed"}>
+      <LiveRefresh active={note.waiting} forMs={WEBHOOK_WAIT_MS} />
+      {note.text}
     </p>
   );
 }
