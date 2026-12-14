@@ -34,13 +34,13 @@ describe("the board card", () => {
     const card = boardCard({ n: 3, title: "Fix the login race", stage: "waiting", minutesAgo: 5 });
     const html = render({
       ...card,
-      attention: { kind: "question", id: QuestionId.parse("q:turn_a:pr"), text: "No PR: the turn ran in a scratch workspace.", options: [] },
+      attention: { kind: "question", id: QuestionId.parse("q:turn_a:pr"), text: "No PR: the workspace has no GitHub remote.", options: [] },
       evidence: { text: "Verified at abc1234 · 2/2 checks", tone: "success" },
       spend: { ...card.spend, awake: [{ from: Date.now() - 20 * 60_000, to: null }] },
     });
     expect(html).toContain(">Question<");
     expect(html).toContain('title="Verified at abc1234 · 2/2 checks"');
     expect(html).toContain("~$0.05 compute");
-    expect(html).not.toContain("No PR: the turn ran");
+    expect(html).not.toContain("No PR: the workspace");
   });
 });

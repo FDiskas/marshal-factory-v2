@@ -203,3 +203,52 @@ test("a refused submit shows the reason and keeps the chosen harness and task", 
   expect(postedHarness()).toBe("codex");
   expect(task().value).toBe("Add a health route");
 });
+
+const type = (text: string) =>
+  act(async () => {
+    const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    setValue.call(task(), text);
+    task().dispatchEvent(new Event("input", { bubbles: true }));
+  });
+
+test("the task box is read-only while a start is pending, and editable again after a refusal", async () => {
+  held = { calls: 0, release: () => {}, result: { error: "Pick a repository." } };
+  render(<Composer />);
+  await type("Add a health route");
+  expect(task().readOnly).toBe(false);
+  await press("Enter", task());
+  expect(task().readOnly, "typing during the pending start would be dropped").toBe(true);
+  await act(async () => held?.release());
+  await act(async () => {});
+  expect(task().readOnly).toBe(false);
+});
+
+test("typing hides the starting points without removing them, so the centered composer keeps its place", async () => {
+  render(<Composer />);
+  const starters = () => document.querySelector<HTMLElement>('[role="group"][aria-label="Starting points"]');
+  expect(starters()?.inert).toBe(false);
+  await type("A");
+  expect(starters(), "the group keeps its space").not.toBeNull();
+  expect(starters()!.inert, "hidden starters leave the tab order").toBe(true);
+  await type("");
+  expect(starters()!.inert).toBe(false);
+});
+
+test("an owner gets a Connect link naming the harnesses that are not connected; everyone hears why they are disabled", async () => {
+  const props = { submissionId: crypto.randomUUID(), login: "octocat", repos: [{ fullName: "acme/web", preset: { harness: "claude" as const, model: null } }], connected: { claude: "api_key" as const }, preset: { harness: "claude" as const, model: null } };
+  const { rerender } = render(
+    <BoardProvider initial={[]} readAt={0}>
+      <NewJobForm {...props} configure />
+    </BoardProvider>,
+  );
+  const connect = document.querySelector<HTMLAnchorElement>('a[href="/settings/harnesses"]');
+  expect(connect?.getAttribute("aria-label")).toMatch(/^Connect Codex, .+ and .+$/);
+  const group = document.querySelector('[role="radiogroup"][aria-label="Harness"]')!;
+  expect(document.getElementById(group.getAttribute("aria-describedby")!)?.textContent).toMatch(/^Codex, .+ are not connected\.$/);
+  rerender(
+    <BoardProvider initial={[]} readAt={0}>
+      <NewJobForm {...props} />
+    </BoardProvider>,
+  );
+  expect(document.querySelector('a[href="/settings/harnesses"]'), "a member cannot connect one").toBeNull();
+});
