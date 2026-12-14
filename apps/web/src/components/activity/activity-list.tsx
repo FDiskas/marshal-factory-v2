@@ -28,8 +28,11 @@ import {
   Undo2Icon,
 } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { type ListItemProps, useListKeys } from "@/components/kit/use-list-keys";
 import { LocalTime } from "@/components/local-time";
 import { jobPath } from "@factory/core";
+import { cn } from "@/lib/utils";
 import { Who } from "./actor-names";
 
 const ACTION: Record<ActivityAction, { verb: string; icon: LucideIcon }> = {
@@ -83,28 +86,52 @@ function Subject({ entry }: { entry: ActivityEntry }) {
   );
 }
 
-function Row({ entry }: { entry: ActivityEntry }) {
+function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
   const { verb, icon: Icon } = ACTION[entry.action];
   const subject = <Subject entry={entry} />;
   const detail = entry.action === "filed" && entry.subject !== undefined ? "" : entry.detail;
   return (
-    <li className="flex gap-3 py-2.5" data-key={entry.key}>
+    <li {...item} className={cn("flex gap-3 py-2.5 outline-none", item && "-mx-2 scroll-mt-12 scroll-mb-12 rounded-md px-2 data-active:bg-accent/60")} data-key={entry.key}>
       <span aria-hidden className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
         <Icon className="size-3.5" />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <p className="text-sm text-muted-foreground">
+        <p className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
           <Who actor={entry.actor} /> {verb} {subject}
           {entry.attempt !== null && entry.attempt > 1 ? <span> (attempt {entry.attempt})</span> : null}
         </p>
-        {detail ? <p className="line-clamp-2 text-xs break-words whitespace-pre-wrap text-muted-foreground">{detail}</p> : null}
+        {detail ? <p className="line-clamp-2 text-xs whitespace-pre-wrap text-muted-foreground [overflow-wrap:anywhere]">{detail}</p> : null}
       </div>
       <LocalTime iso={entry.at} className="shrink-0 whitespace-nowrap pt-0.5 text-xs text-muted-foreground tabular-nums" />
     </li>
   );
 }
 
-export function ActivityList({ entries, label }: { entries: readonly ActivityEntry[]; label: string }) {
+const jobOf = (entry: ActivityEntry) => (entry.subject?.kind === "job" ? entry.subject.job : null);
+
+/** The feed with J/K and the arrows moving through it, and Enter opening the job a row is about. */
+function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; label: string }) {
+  const router = useRouter();
+  const { getItemProps } = useListKeys({
+    ids: entries.map((entry) => entry.key),
+    onOpen: (key) => {
+      const entry = entries.find((e) => e.key === key);
+      const job = entry ? jobOf(entry) : null;
+      if (job) router.push(jobPath(job));
+    },
+  });
+  return (
+    <ol aria-label={label} className="flex flex-col divide-y">
+      {entries.map((entry) => (
+        <Row key={entry.key} entry={entry} item={getItemProps(entry.key)} />
+      ))}
+    </ol>
+  );
+}
+
+/** `keys` turns on J/K and Enter, for the Activity page; a job page's own feed sits among other keys and leaves them off. */
+export function ActivityList({ entries, label, keys = false }: { entries: readonly ActivityEntry[]; label: string; keys?: boolean }) {
+  if (keys) return <KeyedActivity entries={entries} label={label} />;
   return (
     <ol aria-label={label} className="flex flex-col divide-y">
       {entries.map((entry) => (
