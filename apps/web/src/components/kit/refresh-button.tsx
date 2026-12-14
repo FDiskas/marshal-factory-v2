@@ -11,7 +11,7 @@ export function RefreshButton({ children = "Try again" }: { children?: string })
   const router = useRouter();
   const [pending, start] = useTransition();
   return (
-    <Button type="button" size="sm" variant="outline" className="press" disabled={pending} onClick={() => start(() => router.refresh())}>
+    <Button type="button" variant="outline" className="press" disabled={pending} onClick={() => start(() => router.refresh())}>
       {pending ? <Spinner /> : <RotateCwIcon />}
       {children}
     </Button>

@@ -1,12 +1,13 @@
 import { INVITE_TOKEN, inviteByToken } from "@factory/db";
+import type { Metadata } from "next";
 import Link from "next/link";
+import { cache } from "react";
 import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
 import { Button } from "@/components/ui/button";
 import { db } from "../../../../services";
 import { signInWithGitHub } from "../../actions";
 import { pageTitle } from "@/lib/page-title";
 
-export const metadata = pageTitle("Join");
 
 export const dynamic = "force-dynamic";
 
@@ -28,17 +29,31 @@ function UnusableInvite({ title, body }: { title: string; body: string }) {
   );
 }
 
+type Landing = { kind: "unusable"; title: string; body: string } | { kind: "invited"; login: string };
+
+/** Read once per request, so the tab title and the page agree on the invite. */
+const landingOf = cache(async (token: string): Promise<Landing> => {
+  const invite = INVITE_TOKEN.test(token) ? await inviteByToken(db().db, token) : null;
+  if (invite === null) return { kind: "unusable", ...NOT_VALID };
+  if (invite.expiresAt <= new Date()) return { kind: "unusable", ...EXPIRED };
+  return { kind: "invited", login: invite.login };
+});
+
+export async function generateMetadata({ params }: { params: Promise<{ token: string }> }): Promise<Metadata> {
+  const landing = await landingOf((await params).token);
+  return pageTitle(landing.kind === "unusable" ? landing.title : "Join");
+}
+
 export default async function InviteLanding({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
-  const invite = INVITE_TOKEN.test(token) ? await inviteByToken(db().db, token) : null;
-  if (invite === null) return <UnusableInvite {...NOT_VALID} />;
-  if (invite.expiresAt <= new Date()) return <UnusableInvite {...EXPIRED} />;
+  const landing = await landingOf(token);
+  if (landing.kind === "unusable") return <UnusableInvite title={landing.title} body={landing.body} />;
   return (
     <StandalonePage>
       <StandaloneHeading title="Join Marshal Factory">
         You are invited as the GitHub account{" "}
         <strong data-testid="invited-login" className="font-mono font-medium text-foreground">
-          {invite.login}
+          {landing.login}
         </strong>
         . Sign in to GitHub as that account to join.
       </StandaloneHeading>

@@ -16,7 +16,7 @@ import { insidePanelBody, JobPanel, PanelMessage } from "./job-panel";
 import { JobsList, MovedOutState } from "./jobs-list";
 import { type BoardFilter, boardColumnsOf, cardBeside, type ListedJob, type ListFilters, livePage, rememberCards, shownCards } from "./jobs-model";
 import type { JobsNav } from "./jobs-nav";
-import { openJobReducer, openJobStart, shownJob } from "./open-job";
+import { markedOpened, openedHere, openJobReducer, openJobStart, panelEntryState, shownJob } from "./open-job";
 import { jobsHref, type JobsLayout } from "./jobs-url";
 
 interface WorkspaceProps {
@@ -106,6 +106,11 @@ const jobIn = (search: string) => {
   return parsed.success ? parsed.data : null;
 };
 
+/** F or the Full screen link is a person acting on this entry's panel, so Back to it focuses the heading. */
+const markFullScreen = () => window.history.replaceState(markedOpened(window.history.state), "");
+
+const cameBackToPanel = () => openedHere(window.history.state) && jobIn(window.location.search) !== null;
+
 /**
  * The open job is `?job=` in the URL, read through the router, so a reload, a link, Back and Forward, and Next's
  * restore of a cached render all land on the job their URL names. Opening and walking write the URL through the
@@ -126,11 +131,12 @@ function useOpenJob() {
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
   }, []);
-  const go = useCallback((next: JobId | null, history: "push" | "replace") => {
+  const go = useCallback((next: JobId | null, history: "push" | "replace", by: "person" | "walk" = "person") => {
     const url = jobsHref(new URLSearchParams(window.location.search), { job: next });
     dispatch({ type: "write", write: { search: new URL(url, window.location.origin).searchParams.toString(), job: next } });
-    if (history === "push") window.history.pushState(null, "", url);
-    else window.history.replaceState(null, "", url);
+    const state = panelEntryState(next, by, window.history.state);
+    if (history === "push") window.history.pushState(state, "", url);
+    else window.history.replaceState(state, "", url);
   }, []);
   return { shown: shownJob(state, urlJob), landed: state.landed, go };
 }
@@ -203,7 +209,13 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
   const now = useNow() ?? readAt;
   const { shown, landed, go } = useOpenJob();
   const { content, pending } = usePanelContent(shown, selected, panel, panelOk, loadPanel);
-  const fullScreen = useCallback((job: JobId) => router.push(jobPath(job)), [router]);
+  const fullScreen = useCallback(
+    (job: JobId) => {
+      markFullScreen();
+      router.push(jobPath(job));
+    },
+    [router],
+  );
   usePanelKeys(shown, fullScreen);
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<StageGroup>>(new Set());
@@ -216,7 +228,9 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
   usePublishSummary({ total, listed: groups.reduce((n, g) => n + g.rows.length, 0), items: ids.length });
 
   // Opening pushes, so Back closes the panel; walking and closing replace, so Back never replays the walk.
-  const [focusKey, setFocusKey] = useState(0);
+  // Back to an entry where a person opened the panel focuses its heading. Read before the first render, so the narrow
+  // screen's sheet, which places its own focus as it opens, opens on the heading too. The server render has no history.
+  const [focusKey, setFocusKey] = useState(() => (typeof window !== "undefined" && cameBackToPanel() ? 1 : 0));
   const open = useCallback((job: JobId) => go(job, shown === null ? "push" : "replace"), [go, shown]);
   const focusActiveRow = useRef<() => void>(() => {});
   const close = useCallback(() => {
@@ -238,7 +252,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
     initialActiveId: shown,
     // Only J/K changes the open job. The list changing under it, from a collapsed group, a new page or the live feed, leaves the panel alone.
     onMove: (job) => {
-      if (shown !== null) go(job, "replace");
+      if (shown !== null) go(job, "replace", "walk");
     },
     // A held key moves once; its repeats are swallowed so the page does not scroll under the list.
     moveOnRepeat: false,
@@ -293,7 +307,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
           </div>
         )}
       </div>
-      {shown !== null ? <JobPanel job={shown} jobKey={jobKey} jobTitle={jobTitle} content={content} pending={pending} onClose={close} focusKey={focusKey} /> : null}
+      {shown !== null ? <JobPanel job={shown} jobKey={jobKey} jobTitle={jobTitle} content={content} pending={pending} onClose={close} onFullScreen={markFullScreen} focusKey={focusKey} /> : null}
     </div>
   );
 }

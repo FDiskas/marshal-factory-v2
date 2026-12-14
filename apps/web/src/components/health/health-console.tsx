@@ -25,7 +25,8 @@ export interface ConsoleCheck {
   level: HealthLevel;
   /** One line for the row. */
   reading: ReactNode;
-  updated: ReactNode;
+  /** Null for a check with no time to show, such as configuration nobody has saved. */
+  updated: ReactNode | null;
   reasons: string[];
   detail: ReactNode;
   fix: ReactNode;
@@ -125,7 +126,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
                         {!calm && <span className={cn("shrink-0 text-xs", level.text)}>{level.label}</span>}
                       </span>
                       <span className="hidden min-w-0 flex-1 truncate text-[13px] text-muted-foreground @xl:block">{check.reading}</span>
-                      <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums">{check.updated}</span>
+                      <span className="w-24 shrink-0 text-right text-muted-foreground text-xs tabular-nums">{check.updated ?? "–"}</span>
                     </button>
                   );
                 })}
@@ -165,7 +166,7 @@ function CheckDetail({ check, on }: { check: ConsoleCheck; on: boolean }) {
             <Icon className="size-3" />
             {level.label}
           </span>
-          <span className="ms-auto tabular-nums">Updated {check.updated}</span>
+          {check.updated === null ? null : <span className="ms-auto tabular-nums">Updated {check.updated}</span>}
         </div>
         <h2 className="text-pretty font-medium leading-snug">{check.title}</h2>
         <p className="text-pretty text-muted-foreground text-xs">{check.description}</p>

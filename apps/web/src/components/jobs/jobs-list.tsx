@@ -5,7 +5,7 @@ import { ArchiveIcon, ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, Circle
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { STAGE_META } from "@/components/board/stage-meta";
+import { failedToneOf, STAGE_META } from "@/components/board/stage-meta";
 import { formatAge, formatUtc } from "@/live/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -77,8 +77,7 @@ function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
 
 function Group({ group, rows, count, collapsed, onToggle, now, nav }: RowGroup & { collapsed: boolean; onToggle: () => void; now: number; nav: JobsNav }) {
   const { icon: Icon, tone: groupTone } = GROUP_ICON[group];
-  // A person's stop is no error, so a Failed group that holds only stopped jobs drops the red.
-  const tone = group === "failed" && rows.length > 0 && rows.length === count && rows.every((row) => row.stopped) ? "text-muted-foreground" : groupTone;
+  const tone = group === "failed" ? failedToneOf(rows.map((row) => row.stopped), count) : groupTone;
   const label = STAGE_GROUPS[group].label;
   return (
     <section data-group={group}>

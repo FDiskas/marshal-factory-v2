@@ -1,4 +1,4 @@
-import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type HookReading, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
+import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
 import { type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
 import { ChevronRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
 import Link from "next/link";
@@ -23,13 +23,8 @@ export const dynamic = "force-dynamic";
 
 const SOURCE_LABEL: Record<Source, string> = { dashboard: "Dashboard", github: "GitHub", linear: "Linear", slack: "Slack", onboarding: "Onboarding" };
 
-const HOOK: Record<Exclude<HookReading, "not_asked">, string> = {
-  no_app: "No GitHub App is set up.",
-  here: "The GitHub App sends its webhooks to this factory.",
-  elsewhere: "The GitHub App sends its webhooks to another URL.",
-  missing: "The GitHub App has no webhook.",
-  unknown: "GitHub did not answer, so the webhook state is unknown.",
-};
+/** Every other webhook state is a problem, which the detail already lists above its readings. */
+const HOOK_HERE = "The GitHub App sends its webhooks to this factory.";
 
 const METHOD = { api_key: "API key", subscription: "Subscription" } as const;
 const METHOD_ON = { api_key: "an API key", subscription: "a subscription" } as const;
@@ -73,8 +68,8 @@ function Sources({ r, now }: { r: HealthReadings; now: Date }) {
         ))}
       </ul>
       {r.hook === "not_asked" ? null : (
-        <p className="text-muted-foreground" data-hook={r.hook}>
-          {HOOK[r.hook]}
+        <p className="text-muted-foreground empty:hidden" data-hook={r.hook}>
+          {r.hook === "here" ? HOOK_HERE : null}
         </p>
       )}
     </>
@@ -247,7 +242,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       ...health.connections,
       reading: connectionsReading(r),
       // Provider connections are configuration: with only the server's key nothing was ever saved, which is not a missing reading.
-      updated: lastSaved ? <When at={lastSaved} now={now} /> : "Not saved",
+      updated: lastSaved ? <When at={lastSaved} now={now} /> : null,
       detail: <Connections r={r} now={now} />,
       fix: fix("/settings/harnesses", "Open Harnesses"),
     },

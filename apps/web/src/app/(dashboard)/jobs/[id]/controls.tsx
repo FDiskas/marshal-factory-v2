@@ -285,7 +285,7 @@ export function StopButton({ job, pr = false, size = "sm" }: { job: string; pr?:
   return (
     <AlertDialog>
       <AlertDialogTrigger render={<Button variant="outline" size={size} disabled={pending} className="press hover:border-destructive/32 hover:text-destructive-foreground" />}>
-        {pending ? <Spinner /> : <SquareIcon />}
+        {pending ? <Spinner /> : <SquareIcon className="fill-current" />}
         Stop job
       </AlertDialogTrigger>
       <AlertDialogPopup>

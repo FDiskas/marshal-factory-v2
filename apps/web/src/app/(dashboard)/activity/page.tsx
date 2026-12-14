@@ -36,7 +36,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         page.entries.length > 1 ? (
           <span className="hidden items-center gap-4 lg:flex">
             <KbdHint shortcut={KEYS.activity.move} />
-            <KbdHint shortcut={KEYS.activity.open} />
+            <KbdHint shortcut={KEYS.activity.open} className="[body:has(li[data-no-target][data-active])_&]:hidden" />
           </span>
         ) : null
       }
