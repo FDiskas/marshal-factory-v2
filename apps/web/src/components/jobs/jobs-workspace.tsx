@@ -107,6 +107,14 @@ const jobIn = (search: string) => {
 };
 
 /**
+ * Marks a history entry whose panel the workspace opened. Back to it from the job page mounts a new workspace with the
+ * panel open, which then takes focus on its heading as a keyboard open does. A link or a fresh visit carries no mark.
+ */
+const PANEL_SHOWN = "jobsPanelShown";
+
+const cameBackToPanel = () => (window.history.state as Record<string, unknown> | null)?.[PANEL_SHOWN] === true && jobIn(window.location.search) !== null;
+
+/**
  * The open job is `?job=` in the URL, read through the router, so a reload, a link, Back and Forward, and Next's
  * restore of a cached render all land on the job their URL names. Opening and walking write the URL through the
  * History API, which skips a server render; Next syncs useSearchParams with each write a beat later, too late to steer
@@ -129,8 +137,9 @@ function useOpenJob() {
   const go = useCallback((next: JobId | null, history: "push" | "replace") => {
     const url = jobsHref(new URLSearchParams(window.location.search), { job: next });
     dispatch({ type: "write", write: { search: new URL(url, window.location.origin).searchParams.toString(), job: next } });
-    if (history === "push") window.history.pushState(null, "", url);
-    else window.history.replaceState(null, "", url);
+    const state = next === null ? null : { [PANEL_SHOWN]: true };
+    if (history === "push") window.history.pushState(state, "", url);
+    else window.history.replaceState(state, "", url);
   }, []);
   return { shown: shownJob(state, urlJob), landed: state.landed, go };
 }
@@ -248,6 +257,10 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
   useEffect(() => {
     focusActiveRow.current = focusActive;
   });
+
+  useEffect(() => {
+    if (cameBackToPanel()) setFocusKey((key) => key + 1);
+  }, []);
 
   useEffect(() => {
     if (landed.job !== null) setActiveId(landed.job);

@@ -7,7 +7,7 @@ import { shownCards } from "@/components/jobs/jobs-model";
 import type { JobsNav } from "@/components/jobs/jobs-nav";
 import { cn } from "@/lib/utils";
 import { BoardCard } from "./board-card";
-import { STAGE_META } from "./stage-meta";
+import { failedToneOf, STAGE_META } from "./stage-meta";
 
 export function Column({ column, expanded, onExpand, now, movedAt, nav }: { column: BoardColumn; expanded: ReadonlySet<Stage>; onExpand: (stage: Stage) => void; now: number; movedAt: ReadonlyMap<JobId, number>; nav: JobsNav | undefined }) {
   const { stage } = column;
@@ -16,7 +16,7 @@ export function Column({ column, expanded, onExpand, now, movedAt, nav }: { colu
   return (
     <section data-column={stage} aria-label={meta.label} className="flex min-h-0 w-[85%] shrink-0 snap-start flex-col gap-1.5 p-2 sm:w-auto sm:min-w-64 sm:max-w-sm sm:flex-1 sm:basis-0">
       <header className="flex h-8 shrink-0 items-center gap-2 px-2">
-        <meta.icon aria-hidden className={cn("size-3.5", meta.tone)} />
+        <meta.icon aria-hidden className={cn("size-3.5", stage === "failed" ? failedToneOf(column.cards.map((card) => card.stageCause === "stop")) : meta.tone)} />
         <h2 className="font-medium">{meta.label}</h2>
         <span className="text-muted-foreground text-xs tabular-nums">{column.cards.length}</span>
       </header>
