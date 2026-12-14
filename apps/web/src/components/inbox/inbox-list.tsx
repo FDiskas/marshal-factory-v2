@@ -60,6 +60,8 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
   const { items, at, now, readAt } = useInboxQueue();
   const ids = items.map((item) => item.key);
   const [allChips, setAllChips] = useState(false);
+  // Back restores the page from the router's cache, rendered for the request before `?item=` was written, so the browser's URL wins.
+  const [startItem] = useState(() => (typeof window === "undefined" ? initialItem : (itemInUrl() ?? initialItem)));
   const reduce = useReducedMotion() ?? false;
   const uid = useId();
   const root = useRef<HTMLElement>(null);
@@ -68,7 +70,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
 
   const { activeId, getItemProps, setActiveId } = useListKeys({
     ids,
-    initialActiveId: (initialItem as ItemKey | null) ?? ids[0] ?? null,
+    initialActiveId: (startItem as ItemKey | null) ?? ids[0] ?? null,
     // The card's title link opens the job, so Enter goes through the same client navigation as a click.
     onOpen: () => openCurrent(),
   });

@@ -224,7 +224,9 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
                 transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 40 }}
               >
                 <div className="min-w-0" role="cell">
-                  <span className={cn("block truncate text-foreground", mono ? "font-mono text-xs" : "font-medium")}>{r.name}</span>
+                  <span className={cn("line-clamp-2 text-foreground [overflow-wrap:anywhere] @min-[48rem]:line-clamp-1", mono ? "font-mono text-xs" : "font-medium")} title={r.name}>
+                    {r.name}
+                  </span>
                 </div>
                 <div className="hidden @min-[28rem]:block" role="cell">
                   <Sparkline name={r.name} trend={trendOf(r)} />

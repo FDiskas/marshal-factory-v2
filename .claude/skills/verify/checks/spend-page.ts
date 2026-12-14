@@ -43,7 +43,7 @@ try {
   note({ step: "By model", modelRows });
   assert(modelRows.some((row) => row.startsWith("Claude Code · Default")), `By model lists the default model: ${modelRows.join(" | ")}`);
   assert(modelTurns.reduce((sum, n) => sum + n, 0) === turns && modelRows.every((row) => / 0$/.test(row)), `By model splits every turn across the Claude Code models, none not metered: ${modelRows.join(" | ")}`);
-  const sorted = await page.getByRole("table", { name: "By harness" }).getByRole("columnheader", { name: "Spend" }).getAttribute("aria-sort");
+  const sorted = await page.getByRole("table", { name: "By harness" }).getByRole("columnheader", { name: "Spend", exact: true }).getAttribute("aria-sort");
   note({ step: "default sort", sorted });
   assert(sorted === "descending", `the default sort column says so before any click: ${sorted}`);
   const repo = (await $`${db} rows ${`select repo from jobs where id = '${job}'`}`.text()).trim();
