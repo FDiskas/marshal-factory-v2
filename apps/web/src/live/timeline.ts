@@ -101,6 +101,14 @@ export interface PrRequestFact {
   title: string | null;
 }
 
+/** The agent's newest assistant message of the attempt, as it streamed in so far. */
+export interface LatestMessage {
+  turn: TurnId;
+  messageId: string;
+  text: string;
+  clipped: boolean;
+}
+
 export type TimelineItem = { key: string; at: string } & (
   | { kind: "queued"; title: string; repo: string }
   | { kind: "stage"; from: Stage; to: Stage; cause: StoredCause }
@@ -161,6 +169,8 @@ export interface ControlView {
   phase: ControlPhase;
   /** How a steer was applied: inside its turn, or as a turn of its own after its turn ended without it. */
   appliedAs: "prompt" | "turn" | null;
+  /** The attempt's newest turn when the control was recorded: the turn an interrupt is aimed at. Null before any turn. */
+  turn: TurnId | null;
 }
 
 export type TurnPrResult = { kind: "failed"; reason: StoredPrFailure } | { kind: "opened" };
@@ -221,7 +231,8 @@ const NO_SANDBOX: SandboxFacts = { attached: false, prepared: false, released: f
 
 export type OpenQuestion = Omit<Question, "askedAt">;
 
-export type GivenAnswer = Omit<Answer, "questionId">;
+/** An answer as recorded, with the request id of the intent that gave it, which tells a tab whether the answer was its own. */
+export type GivenAnswer = Omit<Answer, "questionId"> & { requestId: string | null };
 
 /** The job-wide fields and the current attempt's. attempt.started resets every field of the current attempt (contract §0). */
 export interface JobView {
@@ -270,6 +281,8 @@ export interface JobView {
   prRequest: PrRequestFact | null;
   /** The current attempt's turns, stage stretches, tool calls and trace marks, folded over every row, loaded or not. */
   trace: AttemptTrace;
+  /** The attempt's newest assistant message, folded over every row, so it holds after its row leaves the window. */
+  latestMessage: LatestMessage | null;
   cursor: string;
   events: number;
   rowKeyBySlot: Record<string, string>;
@@ -286,9 +299,9 @@ export interface MergeView {
 
 const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watch: null };
 
-const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, trace: EMPTY_TRACE });
+const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, trace: EMPTY_TRACE, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -373,6 +386,17 @@ export const idleAfterInterrupt = (view: JobView, turn: TurnSummary | null = lat
   turn?.outcome === "interrupted" && stopOf(view) === null && driverOfView(view) === null && view.stage !== "failed" && view.stage !== "merged" && view.stage !== "waiting";
 
 export const canInterrupt = (view: JobView): boolean => messageRoute(view) !== null && latestTurn(view)?.state === "running";
+
+/**
+ * The interrupt the running turn is ending from: one recorded while this turn was the attempt's newest, not yet settled.
+ * Null when no turn runs, so an interrupt aimed at an earlier turn never counts.
+ */
+export function interruptOf(view: JobView): ControlView | null {
+  const turn = latestTurn(view);
+  if (turn?.state !== "running" || stopOf(view) !== null) return null;
+  const ending = (c: ControlView) => c.kind === "interrupt" && c.turn === turn.id && (c.phase === "recorded" || c.phase === "delivered" || c.phase === "applied");
+  return Object.values(view.controls).find(ending) ?? null;
+}
 
 const sessionReportBefore = (turns: readonly TurnSummary[], turn: TurnSummary, sessionId: string): number =>
   turns.findLast((t) => t.n < turn.n && t.session?.id === sessionId && t.session.reportedUsd !== null)?.session?.reportedUsd ?? 0;
@@ -564,14 +588,14 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "pr_retry.requested":
       return add({ key, at, kind: "notice", turn: event.payload.turn_id, level: "info", actor: event.payload.by, text: "asked to retry the PR." });
     case "answer.recorded": {
-      const { question_id, option, text, by } = event.payload;
-      view.answers[question_id] = { option, text, by };
+      const { question_id, option, text, by, request_id } = event.payload;
+      view.answers[question_id] = { option, text, by, requestId: request_id };
       const asked = view.question?.id === question_id ? view.question : null;
       return add({ key, at, kind: "answer", by, text: asked ? answerText(asked, { option, text }) : text });
     }
     case "control.requested": {
       const { control_id, kind, text, by, reason } = event.payload;
-      const control: ControlView = { id: control_id, kind, text, by, reason, phase: "recorded", appliedAs: null };
+      const control: ControlView = { id: control_id, kind, text, by, reason, phase: "recorded", appliedAs: null, turn: latestTurn(view)?.id ?? null };
       view.controls[control_id] = control;
       return add({ key, at, kind: "control", control }, `control:${control_id}`);
     }
@@ -656,6 +680,10 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       if (!turn) return;
       const { message_id, role, text } = event.payload;
       const slot = `message:${turn}:${message_id}`;
+      if (role === "assistant") {
+        const latest = view.latestMessage;
+        view.latestMessage = grow(latest && latest.turn === turn && latest.messageId === message_id ? latest : { turn, messageId: message_id, text: "", clipped: false }, text);
+      }
       if (update(slot, (item) => (item.kind === "message" ? grow(item, text) : item))) return;
       return add(grow({ key, at, kind: "message" as const, turn, messageId: message_id, role, text: "", clipped: false }, text), slot);
     }

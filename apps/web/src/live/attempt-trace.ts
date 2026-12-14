@@ -52,9 +52,12 @@ export interface AttemptTrace {
 
 export const EMPTY_TRACE: AttemptTrace = { turns: [], stretches: [], tools: {}, calling: [], marks: [], lastAt: null };
 
-/** A new group of rows begins at the attempt, at a stage move, and at each turn's request, so a resumed job's rows are timed from their own turn. */
+/**
+ * A new group of rows begins at the attempt, at a stage move, and at each later turn's request, so a resumed job's rows
+ * are timed from their own turn. The first turn's request stays in the attempt's opening group with the claim.
+ */
 export const startsGroup = (before: PathStage, after: PathStage, item: TimelineItem): boolean =>
-  item.kind === "attempt" || before !== after || (item.kind === "turn" && item.mark.phase === "requested");
+  item.kind === "attempt" || before !== after || (item.kind === "turn" && item.mark.phase === "requested" && item.n > 1);
 
 const callKey = (turn: TurnId, callId: string) => `${turn}:${callId}`;
 

@@ -1,7 +1,8 @@
 "use client";
 
 import { type JobActions, jobActions } from "@factory/core";
-import { JobControls, MergePanel, PrControls, QuestionCard } from "@/app/(dashboard)/jobs/[id]/controls";
+import { type RefObject, useLayoutEffect, useRef } from "react";
+import { JobControls, type QuestionPage, MergePanel, PrControls, QuestionCard } from "@/app/(dashboard)/jobs/[id]/controls";
 import { useMe } from "@/components/me";
 import { actsOf, canInterrupt, driverOfView, isStopping, type JobView, latestTurn, messageRoute, openQuestion } from "../../live/timeline";
 import { DriverBar } from "./driver-bar";
@@ -30,21 +31,27 @@ export function focusOf(view: JobView, can: JobActions): Focus | null {
 export function NextAction({ job, view }: { job: string; view: JobView }) {
   const can = jobActions(actsOf(view), useMe());
   const focus = focusOf(view, can);
+  // Kept after the render that closes a question and before the leaving card's cleanup reads it.
+  const page = useRef<QuestionPage>({ open: null, answers: {} });
+  const questionId = openQuestion(view)?.id ?? null;
+  useLayoutEffect(() => {
+    page.current = { open: questionId, answers: view.answers };
+  }, [questionId, view.answers]);
   const held = driverOfView(view) !== null;
   if (!held && focus === null) return null;
   return (
     <div className="flex flex-col gap-2">
       {held ? <DriverBar job={job} view={view} /> : null}
-      <FocusPanel job={job} view={view} focus={focus} can={can} />
+      <FocusPanel job={job} view={view} focus={focus} can={can} page={page} />
     </div>
   );
 }
 
-function FocusPanel({ job, view, focus, can }: { job: string; view: JobView; focus: Focus | null; can: JobActions }) {
+function FocusPanel({ job, view, focus, can, page }: { job: string; view: JobView; focus: Focus | null; can: JobActions; page: RefObject<QuestionPage> }) {
   switch (focus) {
     case "question": {
       const question = openQuestion(view)!;
-      return <QuestionCard key={question.id} job={job} question={question} answered={view.answers[question.id]} blocked={can.answer !== true && can.answer.no === "held_by" ? can.answer : null} />;
+      return <QuestionCard key={question.id} job={job} question={question} answered={view.answers[question.id]} blocked={can.answer !== true && can.answer.no === "held_by" ? can.answer : null} page={page} />;
     }
     case "merge":
       return <MergePanel job={job} view={view} />;

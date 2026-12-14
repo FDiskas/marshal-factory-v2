@@ -14,6 +14,7 @@ import { type RetryJobState, retryJob } from "../../jobs/actions";
 import { NO_TEXT, retryRefusedText } from "../../jobs/refusals";
 import { FAILURE_TEXT, outcomeText } from "../../live/format";
 import { actsOf, type JobView, latestTurn, retryAnswered } from "../../live/timeline";
+import { AgentText } from "./replay/agent-text";
 
 function failureLine(view: JobView): string {
   if (!view.failedBy) return "The job failed";
@@ -34,7 +35,9 @@ function RetryUnderWay({ view }: { view: JobView }) {
         <Who actor={retry.by} /> pressed Retry job.{" "}
         {view.pr ? `The factory closes PR #${view.pr.number} as superseded, then starts attempt ${next} from main on a fresh branch.` : `The factory starts attempt ${next} from main on a fresh branch.`}
       </p>
-      {retry.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 whitespace-pre-wrap break-words">{retry.note}</blockquote> : null}
+      {retry.note ? <blockquote className="border-l-2 border-foreground/20 pl-3 whitespace-pre-wrap break-words">
+          <AgentText text={retry.note} />
+        </blockquote> : null}
     </section>
   );
 }

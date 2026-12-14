@@ -89,10 +89,9 @@ describe("questions", () => {
     const id = QuestionId.parse(`q:${TURN}:${report.streamVersion}`);
     expect(openQuestion(asked)).toEqual({ id, source: "agent", text: "Which name?", options: ["max_items", "limit"], turn: TURN });
 
-    const answered = foldFeed(asked, [
-      at({ type: "answer.recorded", payload: { question_id: id, option: 1, text: "keep it short", by: "owner", request_id: crypto.randomUUID() } }, "job"),
-    ]);
-    expect(answered.answers[id]).toEqual({ option: 1, text: "keep it short", by: "owner" });
+    const requestId = crypto.randomUUID();
+    const answered = foldFeed(asked, [at({ type: "answer.recorded", payload: { question_id: id, option: 1, text: "keep it short", by: "owner", request_id: requestId } }, "job")]);
+    expect(answered.answers[id], "the answering intent's request id says whose answer closed the question").toEqual({ option: 1, text: "keep it short", by: "owner", requestId });
     expect(answered.items.at(-1)).toMatchObject({ kind: "answer", by: "owner", text: "limit: keep it short" });
     expect(openQuestion(foldFeed(answered, [move("waiting", "queued", "resume")]))).toBeNull();
   });

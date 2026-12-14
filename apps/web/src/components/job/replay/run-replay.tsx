@@ -1,11 +1,12 @@
 "use client";
 
-import { HARNESS_FROM_TEXT, harnessLabel, harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, modelLabel, parseCursor, totalTokens } from "@factory/core";
+import { HARNESS_FROM_TEXT, harnessLine, isAfter, isTerminalTurn, JOB_START, jobActions, modelLabel, parseCursor, totalTokens } from "@factory/core";
 import { AnimatePresence, MotionConfig, motion, useReducedMotion, useSpring, useTransform } from "motion/react";
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, CopyIcon, FileDiffIcon, GitPullRequestIcon, HandIcon, MinusIcon, SquareIcon, XIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useTransition } from "react";
 import { StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { STAGE_META } from "@/components/board/stage-meta";
+import { PageHeading } from "@/components/shell/page";
 import { useMe } from "@/components/me";
 import { Spend } from "@/components/spend";
 import { Badge } from "@/components/ui/badge";
@@ -15,7 +16,7 @@ import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { useHydrated } from "@/components/kit/use-form-action";
 import { cn } from "@/lib/utils";
 import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatUsd, modelSpendText, STATE_TEXT, turnEndText } from "../../../live/format";
-import { actsOf, driverOfView, idleAfterInterrupt, jobComputeSeconds, jobModel, type JobView, latestTurn, stopOf } from "../../../live/timeline";
+import { actsOf, driverOfView, idleAfterInterrupt, interruptOf, isStopping, jobComputeSeconds, jobModel, type JobView, latestTurn, stopOf } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
 import { useNow } from "../../../live/use-now";
 import { ChecksPill } from "../checks";
@@ -134,7 +135,8 @@ const STEP_TEXT: Record<StepStatus, string> = { done: "done", skipped: "skipped"
 /** Queued reads as Starting once a turn worked there, before the agent's first stage report. */
 const stepLabel = (step: PlanStep) => (step.stage === "queued" && step.ms > 0 ? STARTING : STAGE_META[step.stage].label);
 
-function stepDetail(step: PlanStep, live: boolean): string {
+function stepDetail(step: PlanStep, live: boolean, slotWait: boolean): string {
+  if (slotWait && step.stage === "queued" && step.status === "running") return "Waiting for a slot";
   const calls = step.tools > 0 ? `${step.tools} tool call${step.tools > 1 ? "s" : ""} · ${formatDuration(step.ms)}` : step.ms > 0 ? formatDuration(step.ms) : null;
   switch (step.status) {
     case "running":
@@ -156,7 +158,8 @@ function stepDetail(step: PlanStep, live: boolean): string {
   }
 }
 
-function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; footer: ReactNode }) {
+/** `slotWait`: the attempt has no turn yet and waits in Queued for a free slot, so its first step says so and holds still. */
+function Plan({ steps, live, slotWait, footer }: { steps: PlanStep[]; live: boolean; slotWait: boolean; footer: ReactNode }) {
   const [planOpen, setPlanOpen] = useState(false);
   const doneCount = steps.filter(settledStep).length;
   const notCurrent = (s: PlanStep) => settledStep(s) || s.status === "pending";
@@ -168,7 +171,7 @@ function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; foote
         <div className="mb-2 flex items-baseline justify-between">
           <h2 className="font-medium">Plan</h2>
           <span className="text-xs text-muted-foreground tabular-nums">
-            {doneCount} of {steps.length}
+            Step {activeStep + 1} of {steps.length}
           </span>
         </div>
         <div className="h-1 overflow-hidden rounded-full bg-muted">
@@ -197,7 +200,7 @@ function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; foote
                   <span aria-hidden>{stepLabel(s)}</span>
                   <span className="sr-only">{`${stepLabel(s)}, ${STEP_TEXT[s.status]}`}</span>
                 </div>
-                <div className="truncate text-xs text-muted-foreground tabular-nums">{stepDetail(s, live)}</div>
+                <div className="truncate text-xs text-muted-foreground tabular-nums">{stepDetail(s, live, slotWait)}</div>
               </div>
             </li>
           );
@@ -230,7 +233,7 @@ function Stats({ view, computeSeconds }: { view: JobView; computeSeconds: number
         { label: "Tokens", node: tokens === null ? "—" : <Rolling format={(n) => Math.round(n).toLocaleString("en-US")} value={tokens} />, title: undefined },
         { label: "Cost", node: cost.text, title: cost.title ?? undefined },
         { label: "Tool calls", node: <Rolling format={(n) => String(Math.round(n))} value={toolCalls} />, title: undefined },
-        { label: "Model", node: <span className="font-mono text-[11px]">{view.harness.model === null ? "Default" : modelLabel(view.harness.model)}</span>, title: harness },
+        { label: "Model", node: view.harness.model === null ? "Default" : modelLabel(view.harness.model), title: harness },
       ].map((s) => (
         <div className={cn("flex min-w-0 flex-col gap-0.5 @3xl:flex-row @3xl:justify-between", s.label === "Model" && "hidden @3xl:flex")} key={s.label}>
           <dt className="text-muted-foreground">{s.label}</dt>
@@ -257,12 +260,12 @@ const MARK: Record<MarkKind, { label: string; dot: string }> = {
 
 const barLabel = (stage: PathStage) => (stage === "queued" ? STARTING : STAGE_META[stage].label);
 
-/** What the strip's colours and dots stand for: the stages its bars show and the kinds of marks on it, each once. It keeps one row, so it never pushes the page down. */
+/** What the strip's colours and dots stand for: the stages its bars show and the kinds of marks on it, each once. It wraps on a narrow screen, so every entry stays readable. */
 function TraceLegend({ trace }: { trace: Trace }) {
   const stages = [...new Set(trace.bars.map((bar) => bar.stage))];
   const kinds = [...new Set(trace.marks.map((mark) => mark.kind))];
   return (
-    <ul aria-label="Legend" className="flex h-4 items-center gap-x-3 overflow-hidden text-[11px] whitespace-nowrap text-muted-foreground mask-r-from-90% @md:mask-none">
+    <ul aria-label="Legend" className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] leading-4 whitespace-nowrap text-muted-foreground">
       {stages.map((stage) => (
         <li key={stage} className="flex shrink-0 items-center gap-1.5">
           <span aria-hidden className={cn("h-2 w-3 rounded-[2px]", STAGE_META[stage].dot)} />
@@ -281,6 +284,8 @@ function TraceLegend({ trace }: { trace: Trace }) {
 
 /** devl's trace strip as the attempt's turns: each turn's stretch at a stage in that stage's color, idle stretches shrunk to a gap, and what people and the factory did as dots. */
 function TraceStrip({ trace, starting }: { trace: Trace; starting: boolean }) {
+  // Bars already there at the first render draw at once, so the server's page shows them; only later bars grow in.
+  const grow = useHydrated();
   const summary = trace.turns === 0 || (trace.turns === 1 && starting) ? "No turns yet" : `${trace.turns} ${trace.turns === 1 ? "turn" : "turns"} · ${formatDuration(trace.ms)}`;
   return (
     <div className="flex flex-col gap-1.5 border-b px-4 py-2.5">
@@ -293,7 +298,7 @@ function TraceStrip({ trace, starting }: { trace: Trace; starting: boolean }) {
             <motion.span
               animate={{ opacity: 1, scaleY: 1 }}
               className={cn("absolute top-1/2 h-2.5 -translate-y-1/2 rounded-[calc(var(--radius)*0.3)]", STAGE_META[bar.stage].dot, bar.live && "animate-pulse motion-reduce:animate-none")}
-              initial={{ opacity: 0, scaleY: 0.4 }}
+              initial={grow ? { opacity: 0, scaleY: 0.4 } : false}
               key={bar.key}
               style={{ left: `calc(${bar.from * 100}% + 1px)`, width: `max(3px, calc(${(bar.to - bar.from) * 100}% - 2px))` }}
               title={`Turn ${bar.turn} · ${barLabel(bar.stage)} · ${formatDuration(bar.ms)}`}
@@ -344,7 +349,11 @@ function haltOf(view: JobView): Halt {
 
 function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
   const turn = latestTurn(view);
-  if (turn && !isTerminalTurn(turn.state) && stopOf(view) === null) return { label: `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`, tone: "info", live: true };
+  if (isStopping(view)) return { label: "Stopping", tone: "muted", live: true };
+  if (interruptOf(view) !== null) return { label: "Interrupting", tone: "info", live: true };
+  // At Queued, before the agent's first stage report, the turn's work reads Starting, as the list row and the Plan say.
+  if (turn && !isTerminalTurn(turn.state) && view.stage === "queued") return { label: STARTING, tone: "info", live: true };
+  if (turn && !isTerminalTurn(turn.state)) return { label: `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`, tone: "info", live: true };
   const halt = haltOf(view);
   if (halt === "waiting") return { label: STAGE_META.waiting.label, tone: "primary", live: true };
   if (halt === "stopped") return { label: FAILURE_TEXT.stop, tone: "muted", live: false };
@@ -357,7 +366,7 @@ function statusOf(view: JobView): { label: string; tone: Tone; live: boolean } {
 /** When the turn under way was requested, for the header's clock and the working header's. */
 function liveSinceOf(view: JobView): number | null {
   const turn = latestTurn(view);
-  if (!turn || isTerminalTurn(turn.state)) return null;
+  if (!turn || isTerminalTurn(turn.state) || stopOf(view) !== null) return null;
   const requested = view.trace.turns.findLast((t) => t.turn === turn.id);
   return requested ? Date.parse(requested.start) : null;
 }
@@ -374,10 +383,12 @@ export function ReplayHeader({ job, view, status, readAt, titled = true }: { job
 /**
  * A meta line that wraps. Each item draws its separator in the padding before it, and the line starts that far left of
  * its clipping box, so a wrapped line never begins with a separator. A visually hidden item, such as the live
- * connection status while Live, takes no separator. The separators have empty alt text, so a screen reader skips them.
+ * connection status while Live, takes no separator. A screen reader reads each separator as a comma, so the items do not run together.
+ * Below the container's md width the line holds three lines from the start, so a cost or sandbox that arrives later
+ * never pushes the tabs down, and it leaves out how the last turn ended, which the pill and the activity already say.
  */
 const META =
-  "-ms-3 flex min-w-0 flex-wrap items-center gap-y-0.5 text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·'_/_'']";
+  "-ms-3 flex min-w-0 flex-wrap content-start items-center gap-y-0.5 @max-md:min-h-[3.25rem] text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·'_/_',_']";
 
 /**
  * The header's one error: the latest failed header action, floating under the header's actions so the header keeps
@@ -405,6 +416,8 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
   const can = jobActions(acts, useMe());
   const sandbox = acts.sandbox;
   const state = statusOf(view);
+  // A job that is over runs no turn again in this attempt, so it keeps no clock slot.
+  const over = view.stage === "failed" || view.stage === "merged";
   const [error, setError] = useState<string | null>(null);
   return (
     <header className="relative flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-2.5">
@@ -417,17 +430,16 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
       <div className="min-w-48 flex-1">
         {titled ? (
           <div className="flex min-w-0 items-center gap-2">
-            <h1 className="min-w-0 truncate font-medium" title={view.title ?? undefined}>
+            <PageHeading className="break-words @max-md:line-clamp-2 @md:truncate" title={view.title ?? undefined}>
               {view.title}
-            </h1>
+            </PageHeading>
             {view.repo ? <span className="hidden max-w-[40%] shrink-0 truncate rounded-md bg-muted px-1.5 font-mono text-[11px] text-muted-foreground @md:inline" title={view.repo}>{view.repo}</span> : null}
           </div>
         ) : null}
         <div className="overflow-hidden">
           <p className={META}>
-            <span data-credential={turn?.credential ?? undefined}>
-              {harnessLabel(view.harness.harness)}
-              {view.harnessFrom ? ` · ${HARNESS_FROM_TEXT[view.harnessFrom]}` : null}
+            <span data-credential={turn?.credential ?? undefined} title={view.harnessFrom ? `Harness ${HARNESS_FROM_TEXT[view.harnessFrom]}` : undefined}>
+              {harnessLine(view.harness)}
               {turn?.credential ? ` · ${CREDENTIAL_TEXT[turn.credential]}` : null}
             </span>
             <span className="tabular-nums">Attempt {view.attempt}</span>
@@ -435,7 +447,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
             {!turn && view.stage === "queued" ? (
               <WaitingForSlot />
             ) : turn && isTerminalTurn(turn.state) ? (
-              <span className={cn(turn.state === "failed" && "text-destructive-foreground")}>
+              <span className={cn("@max-md:hidden", turn.state === "failed" && "text-destructive-foreground")}>
                 {turn.outcome ? turnEndText(turn.n, turn.outcome, view.repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
               </span>
             ) : null}
@@ -452,17 +464,18 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
         </div>
       </div>
       <div className="flex w-full flex-col items-start gap-2 @2xl:ms-auto @2xl:w-auto @2xl:flex-row @2xl:items-center">
-        <div className="flex items-center gap-2">
-        <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full ps-1.5 pe-2.5 text-xs font-medium whitespace-nowrap", PILL[state.tone])}>
-          <LiveDot live={state.live} tone={state.tone} />
-          <AnimatePresence initial={false} mode="wait">
-            <motion.span animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} initial={{ opacity: 0, y: 6 }} key={state.label} transition={enter}>
-              {state.label}
-            </motion.span>
-          </AnimatePresence>
-        </span>
-        <time aria-hidden={liveSince === null} className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{liveSince !== null ? formatDuration(now - liveSince) : null}</time>
-        {view.checks ? <ChecksPill checks={view.checks} className="hidden @2xl:flex" /> : null}
+        {/* The pill and clock sit at the far end, so a header action that comes or goes never moves them. */}
+        <div className="flex items-center gap-2 @2xl:order-last">
+          {view.checks ? <ChecksPill checks={view.checks} className="hidden @2xl:flex" /> : null}
+          <span className={cn("inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full ps-1.5 pe-2.5 text-xs font-medium whitespace-nowrap", PILL[state.tone])}>
+            <LiveDot live={state.live} tone={state.tone} />
+            <AnimatePresence initial={false} mode="wait">
+              <motion.span animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} initial={{ opacity: 0, y: 6 }} key={state.label} transition={enter}>
+                {state.label}
+              </motion.span>
+            </AnimatePresence>
+          </span>
+          {over ? null : <time aria-hidden={liveSince === null} className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{liveSince !== null ? formatDuration(now - liveSince) : null}</time>}
         </div>
         <div className="flex items-start gap-2 empty:hidden">
           {driverOfView(view) === null ? <DriverBar job={job} view={view} onError={setError} /> : null}
@@ -524,7 +537,7 @@ function Clamped({ children, narrow }: { children: ReactNode; narrow: string }) 
         <div>{children}</div>
       </div>
       {over || open ? (
-        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="mt-1 cursor-pointer rounded-sm text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className="-ms-1.5 mt-0.5 inline-flex h-6 min-w-12 cursor-pointer items-center rounded-md px-1.5 text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
           {open ? "Show less" : "Show all"}
         </button>
       ) : null}
@@ -534,8 +547,7 @@ function Clamped({ children, narrow }: { children: ReactNode; narrow: string }) 
 
 /** devl's output card as what the job has produced: its PR and the agent's latest message. Below the widest layout the message keeps to a few lines. */
 function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab: (tab: JobTab) => void }) {
-  const message = view.items.findLast((item) => item.kind === "message" && item.role === "assistant");
-  const text = message?.kind === "message" ? message.text : null;
+  const text = view.latestMessage?.text || null;
   const badge = prBadgeOf(view);
   const [copied, setCopied] = useState(false);
   useEffect(() => {
@@ -589,13 +601,12 @@ function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab:
               setCopied(true);
             }}
             className={cn(press, "min-w-22")}
-            size="sm"
             variant="outline"
           >
             {copied ? <CheckIcon /> : <CopyIcon />}
             {copied ? "Copied" : "Copy"}
           </Button>
-          <Button className={press} onClick={() => onTab("diff")} size="sm" variant="ghost">
+          <Button className={press} onClick={() => onTab("diff")} variant="ghost">
             <FileDiffIcon />
             Open diff
           </Button>
@@ -620,24 +631,42 @@ const WORKING_TEXT = { pending: "Starting the sandbox", running: "Agent working"
 function workingText(view: JobView, status: FeedStatus): string | null {
   const state = latestTurn(view)?.state;
   if (status !== "live" || stopOf(view) !== null) return null;
+  if (interruptOf(view) !== null) return "Interrupting";
   return state === "pending" || state === "running" ? WORKING_TEXT[state] : null;
 }
 
 const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
 
-/** A group's stage with the turn when a later turn opens it, else Starting for Queued once the attempt's first turn was requested. */
-export function groupLabel({ stage, item }: Entry, firstTurnAt: string | undefined): string {
-  const turn = item.kind === "turn" && item.mark.phase === "requested" ? item.n : null;
-  if (turn !== null && turn > 1) return `${STAGE_META[stage].label} · Turn ${turn}`;
-  if (stage === "queued" && firstTurnAt !== undefined && Date.parse(item.at) >= Date.parse(firstTurnAt)) return STARTING;
-  return STAGE_META[stage].label;
+/**
+ * Each group's heading, at the index of the row it sits above, by one rule that holds whatever comes later: a later turn
+ * that opens a group names its stage and turn, and a Queued group where the attempt's first turn was requested reads
+ * Starting. A first group the window cut reads Starting once it lies after the first turn's request. An attempt's card
+ * heads its group, so the heading sits under the card, above the group's next row.
+ */
+export function groupHeadings(entries: readonly Entry[], firstTurnAt: string | undefined): (string | null)[] {
+  const headings: (string | null)[] = entries.map(() => null);
+  let at = -1;
+  entries.forEach((entry, i) => {
+    const { stage, item } = entry;
+    const requested = item.kind === "turn" && item.mark.phase === "requested" ? item.n : null;
+    if (entry.heads) {
+      const cut = i === 0 && stage === "queued" && firstTurnAt !== undefined && Date.parse(item.at) > Date.parse(firstTurnAt);
+      at = item.kind === "attempt" ? -1 : i;
+      if (at >= 0) headings[at] = requested !== null && requested > 1 ? `${STAGE_META[stage].label} · Turn ${requested}` : cut ? STARTING : STAGE_META[stage].label;
+    } else if (at < 0) {
+      at = i;
+      headings[at] = STAGE_META[stage].label;
+    }
+    if (requested === 1 && stage === "queued") headings[at] = STARTING;
+  });
+  return headings;
 }
 
-function GroupHead({ entry, first, firstTurnAt }: { entry: Entry; first: boolean; firstTurnAt: string | undefined }) {
+function GroupHead({ entry, first, label }: { entry: Entry; first: boolean; label: string }) {
   return (
     <div className={cn("flex items-center gap-2 px-2 pb-1 text-xs text-muted-foreground", first ? "pt-0" : "pt-4")}>
       <span aria-hidden className={cn("size-2 rounded-full", STAGE_META[entry.stage].dot)} />
-      <span className="truncate font-medium">{groupLabel(entry, firstTurnAt)}</span>
+      <span className="truncate font-medium">{label}</span>
     </div>
   );
 }
@@ -662,6 +691,8 @@ export interface RunReplayProps {
 export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab, readAt, details }: RunReplayProps) {
   const now = Math.max(useNow() ?? readAt, ...view.items.slice(-1).map((item) => Date.parse(item.at)));
   const entries = useMemo(() => entriesOf(view.items, now, view.windowStage, view.trace.stretches), [view.items, now, view.windowStage, view.trace.stretches]);
+  const firstTurnAt = view.trace.turns[0]?.start;
+  const headings = useMemo(() => groupHeadings(entries, firstTurnAt), [entries, firstTurnAt]);
   const halt = haltOf(view);
   const steps = useMemo(() => planOf(view.stage === "merged", halt, view.path, view.trace, now), [view.stage, halt, view.path, view.trace, now]);
   const trace = useMemo(() => traceOf(view.trace, now), [view.trace, now]);
@@ -680,7 +711,7 @@ export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab,
           {/* The shell's header and footer stick only on windows at least 32rem tall, so below that the rail and output stick to the top. */}
           <aside aria-label="Plan" className="border-b [grid-area:rail] @3xl:border-e @3xl:border-b-0">
             <div className="flex flex-col gap-4 p-4 @3xl:sticky @3xl:top-0 @3xl:h-full @3xl:max-h-svh @3xl:overflow-y-auto @3xl:[@media(min-height:32rem)]:top-11 @3xl:[@media(min-height:32rem)]:max-h-[calc(100svh-5.25rem)]">
-              <Plan steps={steps} live={working !== null} footer={<Stats view={view} computeSeconds={computeSeconds} />} />
+              <Plan steps={steps} live={working !== null} slotWait={!latestTurn(view) && view.stage === "queued"} footer={<Stats view={view} computeSeconds={computeSeconds} />} />
             </div>
           </aside>
           <section aria-label="Output" className="border-b p-4 [grid-area:output] @6xl:border-s @6xl:border-b-0">
@@ -699,7 +730,7 @@ export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab,
             <ol className="flex flex-col" aria-label="Activity log" data-events={view.events}>
               {entries.map((entry, i) => (
                 <li key={entry.item.key} data-key={entry.item.key} className={arrivedLive(entry.item.key, lastInitialKey) ? "timeline-enter" : undefined}>
-                  {entry.heads && entry.item.kind !== "attempt" ? <GroupHead entry={entry} first={i === 0} firstTurnAt={view.trace.turns[0]?.start} /> : null}
+                  {headings[i] ? <GroupHead entry={entry} first={i === 0} label={headings[i]} /> : null}
                   <ActivityRow entry={entry} job={job} />
                 </li>
               ))}

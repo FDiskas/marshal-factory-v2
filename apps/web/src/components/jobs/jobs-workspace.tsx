@@ -5,7 +5,7 @@ import type { JobGroupCounts } from "@factory/db";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { Board } from "@/components/board/board";
-import { insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
+import { innermostLayer, insideLayer, isTyping, listCommandOf, useListKeys } from "@/components/kit/use-list-keys";
 import { KEYS, type KeyToken, pressedKey } from "@/components/palette/shortcuts";
 import { usePublishSummary } from "./jobs-summary";
 import { Button } from "@/components/ui/button";
@@ -66,7 +66,9 @@ function usePanelKeys(job: JobId | null, fullScreen: (job: JobId) => void) {
   useEffect(() => {
     if (job === null) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.isComposing || event.repeat || isTyping(event.target) || insideLayer(event.target)) return;
+      // The narrow screen's job sheet is a layer of its own, and F still means Full screen there; a layer inside it keeps its keys.
+      const inJobSheet = innermostLayer(event.target)?.hasAttribute("data-job-sheet") === true;
+      if (event.defaultPrevented || event.isComposing || event.repeat || isTyping(event.target) || (insideLayer(event.target) && !inJobSheet)) return;
       if (event.shiftKey || pressedKey(KEYS.jobs.fullScreen, event) === null) return;
       event.preventDefault();
       fullScreen(job);
@@ -275,7 +277,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
 
   // Page pads its main; this page runs edge to edge and fills the window between the h-11 header and h-10 footer bands.
   return (
-    <div className={cn("-mx-4 -my-8 grid h-[calc(100dvh-5.25rem)] min-h-0", shown !== null && "md:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
+    <div className={cn("-mx-4 -my-8 grid h-[calc(100dvh-5.25rem)] min-h-0", shown !== null && "lg:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
       <div className="flex min-h-0 min-w-0 flex-col">
         {appliedFilters}
         {layout === "list" ? (

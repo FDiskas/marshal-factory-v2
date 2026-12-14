@@ -79,6 +79,15 @@ function isPopupListbox(listbox: Element): boolean {
  * A dialog, menu or popup listbox floats above the page and owns its own keys. A listbox that is part of the page,
  * such as Health's checks, does not, so the global keys (⌘K, `?`, `[`) still work while one of its options has focus.
  */
+/** The open layer nearest the target, such as a dialog, sheet or menu, or null outside every layer. */
+export function innermostLayer(target: EventTarget | null): Element | null {
+  if (!(target instanceof Element)) return null;
+  for (let layer = target.closest(LAYER); layer !== null; layer = layer.parentElement?.closest(LAYER) ?? null) {
+    if (!layer.hasAttribute("data-closed")) return layer;
+  }
+  return null;
+}
+
 export function insideLayer(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
   // A layer playing its exit animation (`data-closed`) no longer owns keys, even while focus still sits in it, but an

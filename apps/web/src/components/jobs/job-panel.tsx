@@ -30,7 +30,8 @@ export function insidePanelBody(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-panel-body]") !== null;
 }
 
-const DESKTOP = "(min-width: 48rem)";
+/** Narrower than this, a panel beside the list leaves too little room for its title, tabs and close button, so it opens as a sheet. */
+const DESKTOP = "(min-width: 64rem)";
 
 function subscribeDesktop(onChange: () => void) {
   const query = window.matchMedia(DESKTOP);
@@ -38,7 +39,7 @@ function subscribeDesktop(onChange: () => void) {
   return () => query.removeEventListener("change", onChange);
 }
 
-/** The server renders the side panel; a narrow screen swaps it for a sheet once the client knows its width. */
+/** The server renders the side panel; a screen below 64rem swaps it for a sheet once the client knows its width. */
 export function useDesktop(): boolean {
   return useSyncExternalStore(
     subscribeDesktop,
@@ -76,10 +77,12 @@ function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelP
         </h2>
       )}
       {jobTitle && jobKey ? <span className="ms-1 hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">{jobKey}</span> : null}
-      <Button variant="ghost" size="sm" className="ms-auto shrink-0" title="Full screen" aria-keyshortcuts={sheet ? undefined : "F"} render={<Link href={jobPath(job)} />}>
+      <Button variant="ghost" size="sm" className="ms-auto shrink-0" title="Full screen" aria-keyshortcuts="F" render={<Link href={jobPath(job)} />}>
         <Maximize2Icon aria-hidden />
         <span className="max-sm:sr-only">Full screen</span>
-        {sheet ? null : <Kbd aria-hidden className="ms-1">F</Kbd>}
+        <Kbd aria-hidden className="ms-1 max-sm:hidden">
+          F
+        </Kbd>
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Close panel" title="Close (Esc)" onClick={onClose}>
         <XIcon aria-hidden />
@@ -116,7 +119,7 @@ export function JobPanel({ job, jobKey, jobTitle, content, pending, onClose, foc
     return (
       <Sheet open onOpenChange={(open) => (open ? undefined : onClose())}>
         {/* The sheet places focus itself after it opens, which would undo the effect above, so a keyboard open makes the heading its initial focus. */}
-        <SheetPopup side="right" showCloseButton={false} className="w-full max-w-xl" initialFocus={focusKey > 0 ? heading : undefined}>
+        <SheetPopup data-job-sheet="" side="right" showCloseButton={false} className="w-full max-w-xl" initialFocus={focusKey > 0 ? heading : undefined}>
           <Toolbar job={job} jobKey={jobKey} jobTitle={jobTitle} onClose={onClose} heading={heading} sheet />
           <Body content={content} pending={pending} />
         </SheetPopup>

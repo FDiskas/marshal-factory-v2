@@ -1,25 +1,42 @@
 import { Fragment, type ReactNode } from "react";
 
-/** A piece of agent text: prose, a code span, or a fenced block. */
-export type TextPart = { kind: "text"; text: string } | { kind: "code"; text: string } | { kind: "fence"; text: string };
+/** A piece of agent text: prose, bold prose, a link, a code span, or a fenced block. */
+export type TextPart = { kind: "text"; text: string } | { kind: "strong"; text: string } | { kind: "link"; text: string; href: string } | { kind: "code"; text: string } | { kind: "fence"; text: string };
 
 /** A fence opens only on a line of its own (``` plus an optional language, indented as in a list item), and closes only on a ``` line at that same indent, and closes on a line starting with ```. A ``` inside prose stays text. An open fence runs to the end, as a message still streaming. */
 const FENCE = /(?<=^|\n)([ \t]*)```[^\n`]*\n([\s\S]*?)(?:(?<=\n)\1```[^\n]*(?=\n|$)|$)/g;
 const SPAN = /`([^`\n]+)`/g;
+/** `[label](https://…)` with a web address only, and `**bold**` on one line, hugging its text as Markdown requires. */
+const INLINE = /\[([^\]\n]+)\]\((https?:\/\/[^\s()<>]+)\)|\*\*(?=\S)([^*\n]*?\S)\*\*/g;
 
-function spans(text: string): TextPart[] {
+function inline(text: string): TextPart[] {
   const parts: TextPart[] = [];
   let at = 0;
-  for (const match of text.matchAll(SPAN)) {
+  for (const match of text.matchAll(INLINE)) {
     if (match.index > at) parts.push({ kind: "text", text: text.slice(at, match.index) });
-    parts.push({ kind: "code", text: match[1]! });
+    parts.push(match[2] !== undefined ? { kind: "link", text: match[1]!, href: match[2] } : { kind: "strong", text: match[3]! });
     at = match.index + match[0].length;
   }
   if (at < text.length) parts.push({ kind: "text", text: text.slice(at) });
   return parts;
 }
 
-/** The two bits of Markdown agents write most, code spans and fenced blocks. Everything else stays text, so nothing in it can become markup. */
+function spans(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let at = 0;
+  for (const match of text.matchAll(SPAN)) {
+    if (match.index > at) parts.push(...inline(text.slice(at, match.index)));
+    parts.push({ kind: "code", text: match[1]! });
+    at = match.index + match[0].length;
+  }
+  if (at < text.length) parts.push(...inline(text.slice(at)));
+  return parts;
+}
+
+/**
+ * The Markdown agents and people write most: code spans, fenced blocks, bold, and links to web addresses. Everything
+ * else stays text, so nothing in it can become markup, and a link to anything but http or https stays as written.
+ */
 export function textParts(text: string): TextPart[] {
   const parts: TextPart[] = [];
   let at = 0;
@@ -34,17 +51,30 @@ export function textParts(text: string): TextPart[] {
   return parts;
 }
 
-/** Agent text with its code spans and fenced blocks drawn as code. */
+function Part({ part }: { part: TextPart }): ReactNode {
+  switch (part.kind) {
+    case "text":
+      return part.text;
+    case "strong":
+      return <strong className="font-semibold">{part.text}</strong>;
+    case "link":
+      return (
+        <a href={part.href} target="_blank" rel="noreferrer noopener" className="font-medium underline underline-offset-4 decoration-foreground/32 hover:decoration-foreground">
+          {part.text}
+        </a>
+      );
+    case "code":
+      return <code className="rounded bg-muted px-1 py-px font-mono text-[0.92em] not-italic">{part.text}</code>;
+    case "fence":
+      return <pre className="my-1 overflow-x-auto rounded-md bg-muted px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre not-italic">{part.text}</pre>;
+  }
+}
+
+/** Agent or person text with its code, bold and links drawn as such. */
 export function AgentText({ text }: { text: string }): ReactNode {
   return textParts(text).map((part, i) => (
     <Fragment key={i}>
-      {part.kind === "text" ? (
-        part.text
-      ) : part.kind === "code" ? (
-        <code className="rounded bg-muted px-1 py-px font-mono text-[0.92em] not-italic">{part.text}</code>
-      ) : (
-        <pre className="my-1 overflow-x-auto rounded-md bg-muted px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre not-italic">{part.text}</pre>
-      )}
+      <Part part={part} />
     </Fragment>
   ));
 }

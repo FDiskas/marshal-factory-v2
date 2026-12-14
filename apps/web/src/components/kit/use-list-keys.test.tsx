@@ -4,7 +4,7 @@ import { afterAll, afterEach, expect, jest, test } from "bun:test";
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, cleanup, render, within } = await import("@testing-library/react");
-const { insideLayer, useListKeys } = await import("./use-list-keys");
+const { innermostLayer, insideLayer, useListKeys } = await import("./use-list-keys");
 
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
@@ -144,6 +144,24 @@ test("a closing menu inside an open dialog leaves its keys to the dialog", () =>
     </div>,
   );
   expect(insideLayer(screen().getByRole("button", { name: "In a closing menu" }))).toBe(true);
+});
+
+test("the innermost open layer is the nearest one that is not closing", () => {
+  render(
+    <div role="dialog" data-testid="sheet">
+      <button type="button">In the sheet</button>
+      <div role="menu" data-testid="menu">
+        <button type="button">In a menu</button>
+      </div>
+      <div role="menu" data-closed="">
+        <button type="button">In a closing menu</button>
+      </div>
+    </div>,
+  );
+  const sheet = screen().getByTestId("sheet");
+  expect(innermostLayer(screen().getByRole("button", { name: "In the sheet" }))).toBe(sheet);
+  expect(innermostLayer(screen().getByRole("button", { name: "In a menu" }))).toBe(screen().getByTestId("menu"));
+  expect(innermostLayer(screen().getByRole("button", { name: "In a closing menu" }))).toBe(sheet);
 });
 
 test("a listbox on the page is not a layer, but an open popup listbox is", () => {

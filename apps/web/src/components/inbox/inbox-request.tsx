@@ -435,7 +435,7 @@ function IdleRequest(props: KindProps) {
       actions={
         <>
           {dismiss.actions}
-          {can.stop === true ? <StopButton job={item.card.id} pr={item.card.pr !== null} /> : null}
+          {can.stop === true ? <StopButton job={item.card.id} pr={item.card.pr !== null} size="default" /> : null}
           {message.actions}
         </>
       }
