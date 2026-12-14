@@ -1,5 +1,6 @@
 import { API_KEY_LIMITS, HARNESS_IDS, type HarnessId, LLM_TOKEN_PATTERN, type LoginProviderId, SETUP_TOKEN_PATTERN, TurnId } from "@factory/core";
 import { ID_MAX, MODEL_MAX, PrRequest, StageReport, TEXT_MAX } from "@factory/events";
+import { createHash } from "node:crypto";
 import { dirname } from "node:path";
 import { z } from "zod";
 
@@ -41,6 +42,9 @@ export interface TurnPaths {
 
 export const turnsDir = (root: string) => `${root}/turns`;
 
+/** Root-only, so a credential is never readable on its way into a turn dir. */
+export const stagingDir = (root: string) => `${root}/staging`;
+
 export function turnPaths(root: string, turn: TurnId): TurnPaths {
   const dir = `${turnsDir(root)}/${turn}`;
   return {
@@ -67,6 +71,7 @@ export const LOGIN_FILES: { readonly [P in LoginProviderId]: string } = { codex:
 const loginFilePath = (credsRoot: string, provider: LoginProviderId) => `${credsRoot}/${provider}/${LOGIN_FILES[provider]}`;
 
 const LOGIN_TEXT_MAX = 64 * 1024;
+const LOGIN_SECRET_MIN = 20;
 export const LoginText = z.string().min(1).max(LOGIN_TEXT_MAX);
 export const LOGIN_FILE_ABSENT = 3;
 
@@ -89,27 +94,91 @@ export const AUTH_KINDS: { readonly [H in HarnessId]: readonly TurnAuth["kind"][
   grok: ["api_key", "file"],
 };
 
-export const TurnInput = z
-  .strictObject({
-    protocol: z.literal(DRIVER_PROTOCOL),
-    turn_id: TurnId,
-    input_id: z.string().min(1).max(ID_MAX),
-    prompt: z.string().min(1).max(TEXT_MAX),
-    resume: z.strictObject({ session_id: z.string().min(1).max(ID_MAX) }).nullable(),
-    cwd: z.string().regex(/^\/workspace\/[\w.-]+$/, "expected /workspace/<name>"),
-    model: z.string().min(1).max(MODEL_MAX).nullable(),
-    harness: z.enum(HARNESS_IDS),
-    auth: TurnAuth,
-  })
-  .refine((input) => AUTH_KINDS[input.harness].includes(input.auth.kind), { message: "the harness does not take this kind of credential", path: ["auth", "kind"] });
+const TurnInputFields = z.strictObject({
+  protocol: z.literal(DRIVER_PROTOCOL),
+  turn_id: TurnId,
+  input_id: z.string().min(1).max(ID_MAX),
+  prompt: z.string().min(1).max(TEXT_MAX),
+  resume: z.strictObject({ session_id: z.string().min(1).max(ID_MAX) }).nullable(),
+  cwd: z.string().regex(/^\/workspace\/[\w.-]+$/, "expected /workspace/<name>"),
+  model: z.string().min(1).max(MODEL_MAX).nullable(),
+  harness: z.enum(HARNESS_IDS),
+});
+
+export const TurnInput = TurnInputFields.extend({ auth: TurnAuth }).refine((input) => AUTH_KINDS[input.harness].includes(input.auth.kind), {
+  message: "the harness does not take this kind of credential",
+  path: ["auth", "kind"],
+});
 export type TurnInput = z.infer<typeof TurnInput>;
 
-const LOGIN_SECRET_MIN = 20;
+const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 
-export const secretValuesOf = (input: TurnInput): string[] => authSecretValues(input.auth);
+/** Code points, never UTF-16 units, so the prefix's UTF-8 is always the first bytes of the value's. */
+const FINGERPRINT_PREFIX = 6;
 
-export function authSecretValues(auth: TurnAuth): string[] {
+const prefixOf = (value: string) => Array.from(value).slice(0, FINGERPRINT_PREFIX).join("");
+
+/** A login file holds at most this many strings long enough to be a secret, so a spent input never drops one. */
+const MAX_HANDED_SECRETS = Math.ceil(LOGIN_TEXT_MAX / LOGIN_SECRET_MIN);
+
+export const SecretFingerprint = z.strictObject({
+  prefix: z
+    .string()
+    .min(1)
+    .refine((prefix) => prefixOf(prefix) === prefix, `expected at most ${FINGERPRINT_PREFIX} code points`),
+  bytes: z.int().positive(),
+  sha256: Sha256,
+});
+
+export type SecretFingerprint = z.infer<typeof SecretFingerprint>;
+
+export const fingerprintOf = (value: string): SecretFingerprint => ({ prefix: prefixOf(value), bytes: Buffer.byteLength(value), sha256: createHash("sha256").update(value).digest("hex") });
+
+/**
+ * What `input.json` keeps once the driver has taken the credential: no secret, only fingerprints that `openPr` still
+ * scans a change set for, and the hash the write-back of a login file compares against.
+ */
+export const SpentAuth = z.strictObject({
+  kind: z.literal("spent"),
+  was: z.enum(["proxy", "api_key", "file", "oauth_token"]),
+  secrets: z.array(SecretFingerprint).max(MAX_HANDED_SECRETS),
+  login_sha256: Sha256.nullable(),
+});
+export type SpentAuth = z.infer<typeof SpentAuth>;
+
+/** `input.json` as it is on disk: the credential until the driver takes it, then its spent form. */
+export const StoredTurnInput = TurnInputFields.extend({ auth: z.union([TurnAuth, SpentAuth]) });
+export type StoredTurnInput = z.infer<typeof StoredTurnInput>;
+
+export const loginSha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Throws rather than drop a secret from the scan. */
+export const spentAuth = (auth: TurnAuth): SpentAuth =>
+  SpentAuth.parse({
+    kind: "spent",
+    was: auth.kind,
+    secrets: [...new Set(authSecretValues(auth))].map(fingerprintOf),
+    login_sha256: auth.kind === "file" ? loginSha256(auth.text) : null,
+  });
+
+/** What `openPr` scans a change set for: the credential while the sandbox still holds it, then its fingerprints. */
+export type HandedSecret = string | SecretFingerprint;
+
+export const handedSecretsOf = (input: StoredTurnInput): HandedSecret[] => (input.auth.kind === "spent" ? input.auth.secrets : authSecretValues(input.auth));
+
+/** The sha256 of the login file the turn was handed, whether or not the driver has taken it yet. */
+export function handedLoginSha256(auth: TurnAuth | SpentAuth): string | null {
+  if (auth.kind === "file") return loginSha256(auth.text);
+  return auth.kind === "spent" ? auth.login_sha256 : null;
+}
+
+
+export const secretValuesOf = (input: TurnInput | StoredTurnInput): string[] => authSecretValues(input.auth);
+
+export function authSecretValues(auth: TurnAuth | SpentAuth): string[] {
   switch (auth.kind) {
+    case "spent":
+      return [];
     case "proxy":
       return [auth.token];
     case "api_key":

@@ -19,12 +19,14 @@ export interface LlmLimits {
   maxOpenCallsPerTurn: number;
   maxBufferedBytes: number;
   maxBufferedBytesPerTurn: number;
+  bodyTimeoutMs: number;
+  bodyIdleTimeoutMs: number;
 }
 
 const MiB = 1024 * 1024;
 
 export const LLM_LIMITS: LlmLimits = {
-  maxBodyBytes: { messages: 30 * MiB, count_tokens: 8 * MiB },
+  maxBodyBytes: { messages: 15 * MiB, count_tokens: 8 * MiB },
   maxJsonItems: 400_000,
   maxJsonDepth: 64,
   headersTimeoutMs: 120_000,
@@ -32,7 +34,10 @@ export const LLM_LIMITS: LlmLimits = {
   totalTimeoutMs: 60 * 60_000,
   maxOpenCallsPerTurn: 10,
   maxBufferedBytes: 256 * MiB,
-  maxBufferedBytesPerTurn: 256 * MiB,
+  /** Half the budget, so one turn holding its whole share leaves room for any body another turn may send. */
+  maxBufferedBytesPerTurn: 128 * MiB,
+  bodyTimeoutMs: 60_000,
+  bodyIdleTimeoutMs: 15_000,
 };
 
 /**
@@ -173,9 +178,15 @@ type Read =
 async function readRequest(request: Request, endpoint: Endpoint, limits: LlmLimits, slot: Slot): Promise<Read> {
   const refused = (response: Response): Read => ({ kind: "refused", response });
   const maxBytes = limits.maxBodyBytes[endpoint];
-  let bytes = await readCapped(request.body, maxBytes, request.headers.get("content-length"), (n) => slot.hold(n * MEMORY_PER_BODY_BYTE.bytes));
-  if (!bytes && slot.refused) return refused(bufferRefusal(slot.refused));
-  if (!bytes) return refused(anthropicError(413, "request_too_large", `${endpoint} request bodies are capped at ${maxBytes} bytes`));
+  const received = await readCapped(request.body, maxBytes, {
+    declared: request.headers.get("content-length"),
+    hold: (n) => slot.hold(n * MEMORY_PER_BODY_BYTE.bytes),
+    within: { totalMs: limits.bodyTimeoutMs, idleMs: limits.bodyIdleTimeoutMs },
+  });
+  if (received.kind === "timed_out") return refused(anthropicError(408, "timeout_error", `the request body did not arrive within ${limits.bodyTimeoutMs / 1_000} s, or paused for ${limits.bodyIdleTimeoutMs / 1_000} s`));
+  if (received.kind === "over" && slot.refused) return refused(bufferRefusal(slot.refused));
+  if (received.kind === "over") return refused(anthropicError(413, "request_too_large", `${endpoint} request bodies are capped at ${maxBytes} bytes`));
+  let bytes: Uint8Array<ArrayBuffer> | null = received.bytes;
   if (!isUtf8(bytes)) return refused(invalid("the body is not UTF-8 JSON"));
   const scan = scanJson(bytes, { maxItems: limits.maxJsonItems, maxDepth: limits.maxJsonDepth });
   if (scan.kind === "too_deep") return refused(anthropicError(413, "request_too_large", `JSON nesting is capped at ${limits.maxJsonDepth} levels`));
@@ -338,12 +349,16 @@ async function forward(request: Request, deps: LlmProxyDeps, call: Call, body: U
 
   const headers = downstreamHeaders(upstream.headers);
   if (!upstream.ok) {
-    const text = await readCapped(upstream.body, MAX_ERROR_BODY_BYTES).catch(() => null);
+    const text = await readCapped(upstream.body, MAX_ERROR_BODY_BYTES)
+      .then(bytesOf)
+      .catch(() => null);
     settle("upstream_status", NOTHING_METERED, upstream.status);
     return new Response(text, { status: upstream.status, headers });
   }
   if (!(upstream.headers.get("content-type") ?? "").includes("text/event-stream")) {
-    const bytes = await readCapped(upstream.body, deps.limits.maxBodyBytes.messages).catch(() => null);
+    const bytes = await readCapped(upstream.body, deps.limits.maxBodyBytes.messages)
+      .then(bytesOf)
+      .catch(() => null);
     settle(bytes ? "complete" : (ended ?? "upstream_error"), bytes ? meteredMessage(new TextDecoder().decode(bytes)) : NOTHING_METERED, upstream.status);
     return bytes ? new Response(bytes, { status: upstream.status, headers }) : anthropicError(502, "api_error", "the Anthropic response was cut off or too large");
   }
@@ -438,21 +453,37 @@ function downstreamHeaders(upstream: Headers): Headers {
   return headers;
 }
 
-async function readCapped(body: ReadableStream<Uint8Array> | null, max: number, declared?: string | null, hold: (bytes: number) => Hold = () => "held"): Promise<Uint8Array<ArrayBuffer> | null> {
-  if (declared && Number(declared) > max) return null;
-  if (!body) return new Uint8Array();
+type Capped = { kind: "read"; bytes: Uint8Array<ArrayBuffer> } | { kind: "over" } | { kind: "timed_out" };
+
+const bytesOf = (capped: Capped) => (capped.kind === "read" ? capped.bytes : null);
+
+interface CapOptions {
+  declared?: string | null;
+  hold?: (bytes: number) => Hold;
+  /** A deadline for the whole body and for each pause in it, so a trickled body can't hold its charge. */
+  within?: { totalMs: number; idleMs: number };
+}
+
+async function readCapped(body: ReadableStream<Uint8Array> | null, max: number, { declared, hold = () => "held", within }: CapOptions = {}): Promise<Capped> {
+  if (declared && Number(declared) > max) return { kind: "over" };
+  if (!body) return { kind: "read", bytes: new Uint8Array() };
   const reader = body.getReader();
+  const endsAt = within ? Date.now() + within.totalMs : Infinity;
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > max || hold(value.byteLength) !== "held") {
+    const next = within ? await readWithin(reader, Math.min(within.idleMs, endsAt - Date.now())) : await reader.read();
+    if (next === "timed_out") {
       await reader.cancel().catch(() => {});
-      return null;
+      return { kind: "timed_out" };
     }
-    chunks.push(value);
+    if (next.done) break;
+    size += next.value.byteLength;
+    if (size > max || hold(next.value.byteLength) !== "held") {
+      await reader.cancel().catch(() => {});
+      return { kind: "over" };
+    }
+    chunks.push(next.value);
   }
   const out = new Uint8Array(size);
   let at = 0;
@@ -460,5 +491,16 @@ async function readCapped(body: ReadableStream<Uint8Array> | null, max: number, 
     out.set(chunk, at);
     at += chunk.byteLength;
   }
-  return out;
+  return { kind: "read", bytes: out };
+}
+
+async function readWithin(reader: ReadableStreamDefaultReader<Uint8Array>, ms: number): Promise<Awaited<ReturnType<typeof reader.read>> | "timed_out"> {
+  if (ms <= 0) return "timed_out";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timed_out">((resolve) => (timer = setTimeout(() => resolve("timed_out"), ms)));
+  try {
+    return await Promise.race([reader.read(), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

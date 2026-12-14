@@ -19,8 +19,10 @@ import {
   type ReapResult,
   ReapResult as ReapResultSchema,
   shellQuote as q,
+  stagingDir,
   type StartResult,
   StartResult as StartResultSchema,
+  StoredTurnInput,
   TurnInput,
   turnPaths,
   turnsDir,
@@ -30,7 +32,8 @@ import { z } from "zod";
 
 export { ChangeSetRefused };
 export type { ChangeLimits, ControlMessage, ReapResult, StartResult };
-export { authSecretValues, CHANGE_LIMITS, CREDS_ROOT, FACTORY_ROOT, LOGIN_FILE_ABSENT, LoginText, readLoginFileCommand, secretValuesOf, type TurnAuth, TurnInput, turnPaths } from "./protocol";
+export { authSecretValues, CHANGE_LIMITS, CREDS_ROOT, FACTORY_ROOT, fingerprintOf, handedLoginSha256, handedSecretsOf, LOGIN_FILE_ABSENT, loginSha256, LoginText, readLoginFileCommand, secretValuesOf, spentAuth, StoredTurnInput, type TurnAuth, TurnInput, turnPaths } from "./protocol";
+export type { HandedSecret } from "./protocol";
 export type HostStart = StartResult | { kind: "gone" };
 export { DRIVER_PROTOCOL, FOLLOW_SEGMENT_MS } from "./protocol";
 export type TurnInputFields = Omit<TurnInput, "protocol">;
@@ -78,9 +81,10 @@ export interface FollowOptions {
 
 export interface DriverHost {
   install(): Promise<void>;
+  /** Root-only from its first byte. A turn the driver has claimed keeps the input it took. */
   putInput(turn: TurnId, input: TurnInputFields): Promise<{ sha256: string }>;
-  /** The input the turn was handed, or null once the sandbox no longer has it. */
-  input(turn: TurnId): Promise<TurnInput | null>;
+  /** The input the turn was handed, or null once the sandbox no longer has it. Once the driver has started, its credential is spent. */
+  input(turn: TurnId): Promise<StoredTurnInput | null>;
   /** Idempotent: one driver per turn, ever. Only the driver's own answer is a result; a failed exec throws. */
   start(turn: TurnId): Promise<HostStart>;
   /** Calls `onLine` for each complete line after seq `after`, in order. */
@@ -166,16 +170,18 @@ export function driverHost(sandboxes: SandboxClient, sandboxId: SandboxId, opts:
     async putInput(turn, fields) {
       const t = turnPaths(root, turn);
       const bytes = JSON.stringify(TurnInput.parse({ protocol: 1, ...fields }));
-      await sh(`install -d -m 0755 ${q(t.dir)} ${q(t.control)}`);
-      const draft = await upload(t.input, bytes);
-      await sh(`chmod 0644 ${q(draft)} && mv -f ${q(draft)} ${q(t.input)}`);
+      const staging = stagingDir(root);
+      await sh(`install -d -m 0755 ${q(t.dir)} ${q(t.control)} && install -d -m 0700 ${q(staging)}`);
+      const draft = `${staging}/${turn}.input.${nonce()}`;
+      await sandboxes.writeFile(sandboxId, draft, bytes);
+      await sh(`chmod 0600 ${q(draft)} && if [ -e ${q(t.owner)} ]; then rm -f ${q(draft)}; else mv -f ${q(draft)} ${q(t.input)}; fi`);
       return { sha256: createHash("sha256").update(bytes).digest("hex") };
     },
 
     async input(turn) {
       const path = turnPaths(root, turn).input;
       if ((await sandboxes.exec(sandboxId, `test -f ${q(path)}`)).exitCode !== 0) return null;
-      return TurnInput.parse(JSON.parse(new TextDecoder().decode(await sandboxes.readFile(sandboxId, path))));
+      return StoredTurnInput.parse(JSON.parse(new TextDecoder().decode(await sandboxes.readFile(sandboxId, path))));
     },
 
     async start(turn) {
