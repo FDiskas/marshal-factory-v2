@@ -7,7 +7,7 @@ const { act, cleanup, fireEvent, render, within } = await import("@testing-libra
 const { renderToString } = await import("react-dom/server");
 const { hydrateRoot } = await import("react-dom/client");
 const { redirect } = await import("next/navigation");
-const { kindError, reachable, SERVER_FAILED, UNREACHABLE, useFormAction } = await import("./use-form-action");
+const { kindError, reachable, SERVER_FAILED, SERVER_FAILED_BARE, UNREACHABLE, UNREACHABLE_BARE, useFormAction } = await import("./use-form-action");
 
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
@@ -20,6 +20,13 @@ test("a request that never reached the server, or failed there, becomes the form
   const crashed = reachable<State, FormData>(async () => Promise.reject(new Error("digest 123")), kindError);
   expect(await offline(idle, new FormData())).toEqual({ kind: "error", message: UNREACHABLE });
   expect(await crashed(idle, new FormData())).toEqual({ kind: "error", message: SERVER_FAILED });
+});
+
+test("a form with nothing typed, such as a lone button, does not claim to keep any input", async () => {
+  const offline = reachable<State, FormData>(async () => Promise.reject(new TypeError("Failed to fetch")), kindError, { typed: false });
+  const crashed = reachable<State, FormData>(async () => Promise.reject(new Error("digest 123")), kindError, { typed: false });
+  expect(await offline(idle, new FormData())).toEqual({ kind: "error", message: UNREACHABLE_BARE });
+  expect(await crashed(idle, new FormData())).toEqual({ kind: "error", message: SERVER_FAILED_BARE });
 });
 
 test("a redirect still navigates instead of turning into an error", async () => {

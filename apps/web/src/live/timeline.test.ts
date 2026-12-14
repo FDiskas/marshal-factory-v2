@@ -494,7 +494,7 @@ describe("attempts", () => {
     const asked = foldFeed(failed, retried().slice(0, 1));
     expect(asked.retry).toEqual({ requestId, from: 1, note: "Use the v2 API this time.", by: "user:owner" });
     expect(actsOf(asked).retryOpen).toBe(true);
-    expect(asked.items.at(-1)).toMatchObject({ kind: "notice", actor: "user:owner", text: "pressed Retry job: “Use the v2 API this time.”" });
+    expect(asked.items.at(-1)).toMatchObject({ kind: "notice", actor: "user:owner", text: "pressed Retry job." });
 
     const refused = foldFeed(asked, [
       closeStarted(12),

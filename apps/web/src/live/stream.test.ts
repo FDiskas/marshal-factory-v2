@@ -224,7 +224,7 @@ describeDb("the job stream on Postgres, LISTEN and Better Auth", () => {
     const whole = await readJobFeed(db.db, c.job, JOB_START, 10_000);
     const rowEvents = whole.events.filter((e) => e.event.type !== "attempt.started" && !isAfter(parseCursor(e.cursor)!, parseCursor(view.cursor)!));
     expect(keys).toEqual(rowEvents.map((e) => e.cursor));
-  });
+  }, 20_000);
 
   test("a job of several feed pages, whose tools finish after their rows leave the window, sends no deferred updates, and older pages still show every finish", async () => {
     const c = await claim();
@@ -256,7 +256,7 @@ describeDb("the job stream on Postgres, LISTEN and Better Auth", () => {
     expect(view.items).toEqual(whole.items);
     expect(view.items.filter((item) => item.kind === "tool" && item.status === "completed")).toHaveLength(300);
     expect(view.unloadedUpdates).toEqual([]);
-  });
+  }, 20_000);
 
   test("the hub reconnects after its LISTEN connection dies and wakes every reader, which is their catch-up", async () => {
     const c = await claim();

@@ -83,7 +83,7 @@ try {
   await capture("01-repos-with-recipes", "main");
   note({ step: "both repos read", ok: okShort, fails: failsShort });
 
-  const timeline = page.getByRole("list", { name: "Timeline" });
+  const timeline = page.getByRole("list", { name: "Activity log" });
   const okJob = await startJob(repos.ok, `verify setup ok ${new Date().toISOString()}`);
   await timeline.getByText(`Pinned the repository's recipe ${okShort} for this attempt.`).waitFor({ timeout: 60_000 });
   await timeline.getByText("Ran the repository's setup.").waitFor({ timeout: 120_000 });

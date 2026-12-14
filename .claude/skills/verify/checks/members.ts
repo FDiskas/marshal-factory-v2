@@ -106,10 +106,10 @@ try {
   await question.getByRole("textbox", { name: "Your answer" }).fill("Continue as before.");
   await inbox.getByRole("button", { name: "Send answer" }).click();
   await page.goto(jobUrl);
-  await page.getByRole("list", { name: "Timeline" }).getByText("Turn 2 started").waitFor({ timeout: 60_000 });
+  await page.getByRole("list", { name: "Activity log" }).getByText("Turn 2 started").waitFor({ timeout: 60_000 });
   await member.capture("05-hubot-answered", "main");
 
-  await page.getByRole("list", { name: "Timeline" }).getByText(/Turn 2 ended/).waitFor({ timeout: TURN_BUDGET_MS });
+  await page.getByRole("list", { name: "Activity log" }).getByText(/Turn 2 ended/).waitFor({ timeout: TURN_BUDGET_MS });
   await page.getByRole("region", { name: "Driver" }).getByRole("button", { name: "Take over" }).click();
   await page.getByRole("region", { name: "Driver" }).getByText("Taken over by you.").waitFor();
   await member.capture("06-hubot-took-over", "main");

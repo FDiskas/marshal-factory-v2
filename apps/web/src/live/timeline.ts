@@ -58,6 +58,7 @@ import {
 import type { FeedEvent } from "@factory/db";
 import { type Activity, activityOf, clip, clockEventOf, clockFactsOf, driverTokens, isRetriablePrFailure, type PrEvidence, type PrRequest, prFailureQuestion, type StageReport, type StoredPrFailure } from "@factory/events";
 import { type RetryClose, retryRefusedText, type RetryRefusal } from "../jobs/refusals";
+import { type AttemptTrace, EMPTY_TRACE, traceCallEnded, traceWith } from "./attempt-trace";
 import { outcomeText } from "./format";
 
 export type TurnMark = { phase: "requested"; prompt: string } | { phase: "started"; sandboxId: string; credential: CredentialSource | null } | { phase: "resumed"; generation: number } | { phase: "ended"; outcome: TurnOutcome; text: string; metering: TurnMetering };
@@ -267,6 +268,8 @@ export interface JobView {
   path: PathStage[];
   /** The attempt's newest PR request, folded over every row, so it holds after its row leaves the window. */
   prRequest: PrRequestFact | null;
+  /** The current attempt's turns, stage stretches, tool calls and trace marks, folded over every row, loaded or not. */
+  trace: AttemptTrace;
   cursor: string;
   events: number;
   rowKeyBySlot: Record<string, string>;
@@ -283,9 +286,9 @@ export interface MergeView {
 
 const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watch: null };
 
-const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null });
+const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, trace: EMPTY_TRACE });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, trace: EMPTY_TRACE, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -455,7 +458,10 @@ function apply(view: JobView, feed: FeedEvent, before: JobCursor | undefined): A
   let applied: Applied = "applied";
   const add: Add = (item, slot) => {
     if (slot) view.rowKeyBySlot[slot] = item.key;
-    if (pathStageAfter(view.path.at(-1) ?? "queued", item) !== view.path.at(-1) || item.kind === "attempt") view.path = walkPath(view.path, item);
+    const stage = view.path.at(-1) ?? "queued";
+    const after = pathStageAfter(stage, item);
+    view.trace = traceWith(view.trace, item, stage, after);
+    if (after !== stage || item.kind === "attempt") view.path = walkPath(view.path, item);
     if (item.kind === "pr") view.prRequest = { turn: item.turn, title: item.request?.title ?? null };
     if (before === undefined || isAfter(before, cursorOf(item.key))) view.items.push(item);
   };
@@ -665,6 +671,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "tool.finished": {
       if (!turn) return;
       const { call_id, status, output, diffs } = event.payload;
+      view.trace = traceCallEnded(view.trace, turn, call_id);
       if (update(`tool:${turn}:${call_id}`, (item) => (item.kind === "tool" ? { ...item, status, output, diffs, endedAt: at } : item))) return;
       return add({ key, at, kind: "tool", turn, callId: call_id, title: call_id, toolKind: "other", status, input: "", output, diffs, endedAt: at }, `tool:${turn}:${call_id}`);
     }
@@ -728,7 +735,8 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       view.retry = { requestId: request_id, from, note, by };
       view.retryRefused = null;
       view.closing = null;
-      return add({ key, at, kind: "notice", turn: null, level: "info", actor: by, text: note ? `pressed Retry job: “${note}”` : "pressed Retry job." });
+      // The note shows once, in the retry panel and then the new attempt's card.
+      return add({ key, at, kind: "notice", turn: null, level: "info", actor: by, text: "pressed Retry job." });
     }
     case "attempt.retry_refused": {
       const close = view.closing && { number: view.closing.number, merged: view.closing.merged };

@@ -1,17 +1,17 @@
-import type { Stage, TurnOutcome } from "@factory/core";
+import type { TurnOutcome } from "@factory/core";
+import { type AttemptTrace, type MarkKind, startsGroup, type StretchFact } from "../../../live/attempt-trace";
 import { MAIN_PATH, type PathStage, pathStageAfter, type TimelineItem } from "../../../live/timeline";
-import { turnEndLine } from "../../../live/format";
 
 export type { PathStage };
 
 const time = (iso: string) => Date.parse(iso);
 
-/** One row of the activity log. Entries at one main-path stage in a row form a group, which the first of them heads. */
+/** One row of the activity log. Entries at one main-path stage in one turn form a group, which the first of them heads. */
 export interface Entry {
   item: TimelineItem;
   stage: PathStage;
   heads: boolean;
-  /** Milliseconds since the group's first entry. */
+  /** Milliseconds since the group began. */
   offset: number;
   /** The group's length in milliseconds: the scale of a tool's waterfall. */
   span: number;
@@ -21,18 +21,23 @@ export interface Entry {
 
 const endOf = (item: TimelineItem, now: number): number => (item.kind === "tool" ? (item.endedAt ? time(item.endedAt) : now) : time(item.at));
 
-/** `windowStage` is the main-path stage the first row started from, which the fold walks through every row its window dropped. */
-export function entriesOf(items: readonly TimelineItem[], now: number, windowStage: PathStage): Entry[] {
+/**
+ * `windowStage` is the main-path stage the first row started from, which the fold walks through every row its window
+ * dropped. `stretches` are the attempt's folded group starts, so a first group the window cut still counts from where it began.
+ */
+export function entriesOf(items: readonly TimelineItem[], now: number, windowStage: PathStage, stretches: readonly StretchFact[] = []): Entry[] {
   const entries: Entry[] = [];
   let stage = windowStage;
   let start = 0;
   let head = 0;
   items.forEach((item, i) => {
     const next = pathStageAfter(stage, item);
-    const heads = i === 0 || next !== stage || item.kind === "attempt";
+    const heads = i === 0 || startsGroup(stage, next, item);
     stage = next;
     if (heads) {
-      start = time(item.at);
+      // `stretches` cover only the current attempt, so a group cut inside an earlier one finds none and starts at its first loaded row.
+      const cut = i === 0 && !startsGroup(windowStage, next, item) ? stretches.findLast((s) => time(s.at) <= time(item.at)) : undefined;
+      start = cut?.stage === next ? time(cut.at) : time(item.at);
       head = entries.length;
     }
     const ms = item.kind === "tool" && item.endedAt ? Math.max(time(item.endedAt) - time(item.at), 0) : null;
@@ -52,41 +57,30 @@ export interface TurnSpan {
   outcome: TurnOutcome | null;
 }
 
-export function turnSpansOf(items: readonly TimelineItem[], now: number): TurnSpan[] {
-  const spans = new Map<string, TurnSpan>();
-  const windowStart = items[0] ? time(items[0].at) : now;
-  for (const item of items) {
-    if (item.kind !== "turn") continue;
-    const at = time(item.at);
-    const span = spans.get(item.turn) ?? { n: item.n, start: item.mark.phase === "requested" ? at : windowStart, end: now, live: true, outcome: null };
-    if (item.mark.phase === "ended") Object.assign(span, { end: at, live: false, outcome: item.mark.outcome });
-    spans.set(item.turn, span);
-  }
-  return [...spans.values()];
-}
+export const turnSpansOf = (trace: AttemptTrace, now: number): TurnSpan[] =>
+  trace.turns.map((t) => ({ n: t.n, start: time(t.start), end: t.end === null ? now : time(t.end), live: t.end === null, outcome: t.outcome }));
 
 /** Milliseconds of [from, to] that a turn covered: how long the agent worked in that window. */
 const turnTime = (spans: readonly TurnSpan[], from: number, to: number) => spans.reduce((ms, s) => ms + Math.max(0, Math.min(to, s.end) - Math.max(from, s.start)), 0);
 
-/** A run of entries at one stage, from its first entry to the next group's, or to now for the last one. */
+/** A stretch at one stage, from its start to the next stretch's, or to now for the last one. */
 interface Segment {
   stage: PathStage;
   from: number;
   to: number;
 }
 
-function segmentsOf(entries: readonly Entry[], now: number): Segment[] {
-  const heads = entries.filter((e) => e.heads);
-  return heads.map((e, i) => ({ stage: e.stage, from: time(e.item.at), to: heads[i + 1] ? time(heads[i + 1]!.item.at) : now }));
-}
+const segmentsOf = (trace: AttemptTrace, now: number): Segment[] =>
+  trace.stretches.map((s, i) => ({ stage: s.stage, from: time(s.at), to: trace.stretches[i + 1] ? time(trace.stretches[i + 1]!.at) : now }));
 
-/** The entries since the newest attempt began: what the plan and the trace describe. */
-function currentAttempt(entries: readonly Entry[]): Entry[] {
-  const at = entries.findLastIndex((e) => e.item.kind === "attempt");
-  return at < 0 ? [...entries] : entries.slice(at);
-}
+/**
+ * `revisit`: a stage after the current one that the attempt already worked in, as after a send-back or a resumed turn
+ * that reports an earlier stage again. It keeps its work and counts as progress.
+ */
+export type StepStatus = "done" | "skipped" | "running" | "waiting" | "stopped" | "failed" | "revisit" | "pending";
 
-export type StepStatus = "done" | "skipped" | "running" | "waiting" | "failed" | "pending";
+/** Why the job is halted at its current stage, if it is. */
+export type Halt = "waiting" | "stopped" | "failed" | null;
 
 export interface PlanStep {
   stage: PathStage;
@@ -98,26 +92,21 @@ export interface PlanStep {
   calling: string | null;
 }
 
+/** Steps that need nothing more from this attempt: what the Plan's count and bar measure, out of every step. */
+export const settledStep = (s: PlanStep) => s.status === "done" || s.status === "skipped" || s.status === "revisit";
+
 /**
- * The main path as the attempt walked it, read from the view's folded walk, so rows the window dropped still count.
- * The current step is the stage the job stands on: a send-back makes the stage it returned to current again, and the
- * stages after it upcoming again. Stages before the current one that the attempt never entered are skipped, not done,
- * and so are those of a merged job.
- * Tool calls and turn time come from the loaded rows, each counted at the stage it ran at.
+ * The main path as the attempt walked it, all from facts folded over every row, so the window never changes it.
+ * The current step is the stage the job stands on: a send-back makes the stage it returned to current again. Stages
+ * before it that the attempt never entered are skipped, not done, and so are those of a merged job.
  */
-export function planOf(stage: Stage, path: readonly PathStage[], entries: readonly Entry[], now: number): PlanStep[] {
+export function planOf(merged: boolean, halt: Halt, path: readonly PathStage[], trace: AttemptTrace, now: number): PlanStep[] {
   const at = MAIN_PATH.indexOf(path.at(-1) ?? "queued");
-  const halt = stage === "waiting" || stage === "failed" ? stage : null;
-  const merged = stage === "merged";
-  const attempt = currentAttempt(entries);
-  const spans = turnSpansOf(
-    attempt.map((e) => e.item),
-    now,
-  );
-  const segments = segmentsOf(attempt, now);
+  const spans = turnSpansOf(trace, now);
+  const segments = segmentsOf(trace, now);
   return MAIN_PATH.map((s, i) => {
-    const tools = attempt.filter((e) => e.stage === s && e.item.kind === "tool");
-    const running = tools.findLast((e) => e.item.kind === "tool" && e.item.status === "running");
+    const ms = segments.filter((g) => g.stage === s).reduce((total, g) => total + turnTime(spans, g.from, g.to), 0);
+    const tools = trace.tools[s] ?? 0;
     const status: StepStatus = merged
       ? s === "merged" || path.includes(s)
         ? "done"
@@ -127,21 +116,16 @@ export function planOf(stage: Stage, path: readonly PathStage[], entries: readon
           ? "done"
           : "skipped"
         : i > at
-          ? "pending"
-          : halt === "waiting"
-            ? "waiting"
-            : halt === "failed"
-              ? "failed"
-              : "running";
-    return {
-      stage: s,
-      status,
-      tools: tools.length,
-      ms: segments.filter((g) => g.stage === s).reduce((ms, g) => ms + turnTime(spans, g.from, g.to), 0),
-      calling: running?.item.kind === "tool" ? running.item.title : null,
-    };
+          ? path.includes(s) && (tools > 0 || ms > 0)
+            ? "revisit"
+            : "pending"
+          : (halt ?? "running");
+    return { stage: s, status, tools, ms, calling: trace.calling.findLast((c) => c.stage === s)?.title ?? null };
   });
 }
+
+/** Queued as the trace and the Plan show it once a turn worked there: the agent starting, before its first stage report. */
+export const STARTING = "Starting";
 
 /** A turn's stretch at one stage on the trace, placed in 0..1 of its width. */
 export interface TraceBar {
@@ -154,13 +138,11 @@ export interface TraceBar {
   live: boolean;
 }
 
-export type MarkTone = "primary" | "success" | "destructive" | "muted";
-
 export interface TraceMark {
   key: string;
   at: number;
-  tone: MarkTone;
-  label: string;
+  kind: MarkKind;
+  title: string;
 }
 
 export interface Trace {
@@ -180,42 +162,15 @@ const HEADROOM = 1.25;
 /** The share of the trace each idle gap between turns takes, so a day of waiting reads as a break, not as the whole bar. */
 const GAP_SHARE = 0.04;
 
-function markOf(item: TimelineItem): Omit<TraceMark, "key" | "at"> | null {
-  switch (item.kind) {
-    case "answer":
-      return { tone: "primary", label: "Answered" };
-    case "control":
-      return { tone: "primary", label: item.control.kind === "steer" ? "Message" : item.control.kind === "interrupt" ? "Interrupt" : "Stop" };
-    case "driver":
-      return { tone: "primary", label: item.driver === null ? "Handed back" : "Taken over" };
-    case "pr_opened":
-      return { tone: "success", label: `PR #${item.number} opened` };
-    case "pr_failed":
-      return { tone: "destructive", label: "PR failed" };
-    case "stage":
-      return item.to === "failed" ? { tone: "destructive", label: "Failed" } : item.to === "merged" ? { tone: "success", label: "Merged" } : null;
-    case "report":
-      return item.report.stage === "waiting" ? { tone: "primary", label: "Asked a question" } : { tone: "muted", label: "Stage report" };
-    case "turn":
-      return item.mark.phase === "ended" && item.mark.outcome !== "done" ? { tone: item.mark.outcome === "cancelled" || item.mark.outcome === "interrupted" ? "muted" : "destructive", label: turnEndLine(item.n, item.mark.text) } : null;
-    default:
-      return null;
-  }
-}
-
 /**
  * The attempt on one axis: turn time runs to scale and each idle stretch between turns shrinks to a fixed gap,
  * so the trace shows where the agent worked and where it waited.
  */
-export function traceOf(entries: readonly Entry[], now: number): Trace {
-  const attempt = currentAttempt(entries);
-  const spans = turnSpansOf(
-    attempt.map((e) => e.item),
-    now,
-  ).sort((a, b) => a.start - b.start);
+export function traceOf(trace: AttemptTrace, now: number): Trace {
+  const spans = turnSpansOf(trace, now).sort((a, b) => a.start - b.start);
   const ms = spans.reduce((total, s) => total + (s.end - s.start), 0);
-  const first = attempt[0] ? time(attempt[0].item.at) : now;
-  const last = attempt.reduce((t, e) => Math.max(t, time(e.item.at)), first);
+  const first = trace.stretches[0] ? time(trace.stretches[0].at) : now;
+  const last = Math.max(first, trace.lastAt ? time(trace.lastAt) : first);
   const gap = Math.max(ms * GAP_SHARE, 1);
   const leading = spans.length > 0 && first < spans[0]!.start;
   const trailing = spans.length > 0 && last > spans.at(-1)!.end;
@@ -237,7 +192,7 @@ export function traceOf(entries: readonly Entry[], now: number): Trace {
     }
     return 1;
   };
-  const bars = segmentsOf(attempt, now).flatMap((g) =>
+  const bars = segmentsOf(trace, now).flatMap((g) =>
     spans
       .filter((s) => Math.min(g.to, s.end) > Math.max(g.from, s.start))
       .map((s) => {
@@ -246,10 +201,6 @@ export function traceOf(entries: readonly Entry[], now: number): Trace {
         return { key: `${s.n}:${g.stage}:${from}`, stage: g.stage, turn: s.n, from: x(from), to: x(to), ms: to - from, live: s.live && to === s.end };
       }),
   );
-  const marks = attempt.flatMap((e) => {
-    const mark = markOf(e.item);
-    return mark ? [{ key: e.item.key, at: x(time(e.item.at)), ...mark }] : [];
-  });
+  const marks = trace.marks.map((m) => ({ key: m.key, at: x(time(m.at)), kind: m.kind, title: m.title }));
   return { bars, marks, ms, turns: spans.length, live, head: live ? x(now) : null };
 }
-

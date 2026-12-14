@@ -27,7 +27,7 @@ try {
   await page.getByRole("button", { name: "Start job" }).click();
   await page.waitForURL(/\/jobs\/[^/]+$/);
   const job = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? "");
-  const timeline = page.getByRole("list", { name: "Timeline" });
+  const timeline = page.getByRole("list", { name: "Activity log" });
   await timeline.getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
   const serverHtml = await (await page.request.get(page.url())).text();
   assert(SERVER_COMPUTE.test(serverHtml), "the server HTML of the job page already shows the compute estimate");

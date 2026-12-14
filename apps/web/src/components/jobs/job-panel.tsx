@@ -75,10 +75,10 @@ function Toolbar({ job, jobKey, jobTitle, onClose, sheet, heading }: Pick<PanelP
           {title}
         </h2>
       )}
-      {jobTitle && jobKey ? <span className="ms-1 shrink-0 font-mono text-xs text-muted-foreground">{jobKey}</span> : null}
-      <Button variant="ghost" size="sm" className="ms-auto shrink-0" aria-keyshortcuts={sheet ? undefined : "F"} render={<Link href={jobPath(job)} />}>
+      {jobTitle && jobKey ? <span className="ms-1 hidden shrink-0 font-mono text-xs text-muted-foreground sm:inline">{jobKey}</span> : null}
+      <Button variant="ghost" size="sm" className="ms-auto shrink-0" title="Full screen" aria-keyshortcuts={sheet ? undefined : "F"} render={<Link href={jobPath(job)} />}>
         <Maximize2Icon aria-hidden />
-        Full screen
+        <span className="max-sm:sr-only">Full screen</span>
         {sheet ? null : <Kbd aria-hidden className="ms-1">F</Kbd>}
       </Button>
       <Button variant="ghost" size="icon-sm" aria-label="Close panel" title="Close (Esc)" onClick={onClose}>

@@ -19,15 +19,15 @@ try {
   note({ step: "submit", job, msToJobPage: Date.now() - submittedAt });
 
   await page.getByRole("heading", { level: 1, name: task }).waitFor();
-  await page.getByRole("list", { name: "Timeline" }).getByText("Turn 1 started").waitFor({ timeout: 30_000 });
+  await page.getByRole("list", { name: "Activity log" }).getByText("Turn 1 started").waitFor({ timeout: 30_000 });
   await capture("02-turn-started", "main");
 
   await page.reload();
-  await page.getByRole("list", { name: "Timeline" }).getByText("Turn 1 started").waitFor();
-  note({ step: "reload mid-turn", timelineRows: await page.getByRole("list", { name: "Timeline" }).getByRole("listitem").count() });
+  await page.getByRole("list", { name: "Activity log" }).getByText("Turn 1 started").waitFor();
+  note({ step: "reload mid-turn", timelineRows: await page.getByRole("list", { name: "Activity log" }).getByRole("listitem").count() });
 
-  await page.getByRole("list", { name: "Timeline" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
-  const rows = await page.getByRole("list", { name: "Timeline" }).getByRole("listitem").count();
+  await page.getByRole("list", { name: "Activity log" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
+  const rows = await page.getByRole("list", { name: "Activity log" }).getByRole("listitem").count();
   await capture("03-turn-ended", "main");
   note({ step: "turn ended", timelineRows: rows });
 
