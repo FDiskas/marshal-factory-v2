@@ -279,6 +279,8 @@ export interface JobView {
   path: PathStage[];
   /** The attempt's newest PR request, folded over every row, so it holds after its row leaves the window. */
   prRequest: PrRequestFact | null;
+  /** The current attempt recorded a pr.dispatched, the fact the board row and the reactor read for a retry. */
+  prDispatched: boolean;
   /** The current attempt's turns, stage stretches, tool calls and trace marks, folded over every row, loaded or not. */
   trace: AttemptTrace;
   /** The attempt's newest assistant message, folded over every row, so it holds after its row leaves the window. */
@@ -299,9 +301,9 @@ export interface MergeView {
 
 const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watch: null };
 
-const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null });
+const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -370,7 +372,7 @@ export const isStopping = (view: JobView): boolean => stopOf(view) !== null && v
 
 export const CANCEL_DEADLINE_TEXT = "The agent did not stop in time, so the factory ended the turn.";
 
-export const retryFactsOf = (view: JobView): RetryFacts => ({ stage: view.stage, attempt: view.attempt, retrying: view.retry !== null, prDispatched: view.pr !== null || view.turns.some((t) => t.pr !== null) });
+export const retryFactsOf = (view: JobView): RetryFacts => ({ stage: view.stage, attempt: view.attempt, retrying: view.retry !== null, prDispatched: view.pr !== null || view.prDispatched });
 
 /** What the message box does in this state, as the reactor routes it (contract §3.1). Null: the job takes no message. */
 export type MessageRoute = "steer" | "continue" | "send_back";
@@ -582,6 +584,7 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     }
     case "pr.dispatched": {
       const { turn_id, generation = 1 } = event.payload;
+      if (feed.attempt === null || feed.attempt === view.attempt) view.prDispatched = true;
       setPr(turn_id, { dispatches: (summary(turn_id)?.pr?.dispatches ?? 0) + 1 });
       if (generation === 1) return;
       setPr(turn_id, { retrying: true });

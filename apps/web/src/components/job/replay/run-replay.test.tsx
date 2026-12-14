@@ -197,6 +197,16 @@ describe("the run replay", () => {
 
     const asked = foldFeed(EMPTY_VIEW, [...running(), at({ type: "pr.requested", payload: { title: "Add hello.txt", body: "" } } as never), ...ended(), at({ type: "pr.dispatched", payload: { turn_id: TURN, request_seq: null, run_id: "trn-pr" } }), retry()]);
     expect(pill(asked)).toContain("Waiting on GitHub");
+
+    const undispatched = foldFeed(EMPTY_VIEW, [
+      ...running(),
+      at({ type: "pr.requested", payload: { title: "Add hello.txt", body: "" } } as never),
+      at({ type: "pr.failed", payload: { turn_id: TURN, reason: "not_installed", detail: "install the App" } }),
+      ...ended(),
+      retry(),
+    ]);
+    expect(pill(undispatched), "a request and a failure with no pr.dispatched, as the board row reads them").toContain("Starting attempt 2");
+    expect(card(undispatched)).toContain("Starting attempt 2");
     expect(card(asked)).toMatch(/Waiting on GitHub .*reads the branch's PR on GitHub/);
   });
 
