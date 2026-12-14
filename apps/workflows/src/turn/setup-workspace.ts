@@ -1,5 +1,6 @@
 import {
   buildScript,
+  ENV_NAME,
   buildStepOf,
   missingEnv,
   missingSecretsStep,
@@ -39,7 +40,7 @@ const MATCHED_LINES_PER_FILE = 100;
  */
 export function setupFiles(deps: Pick<TurnDeps, "driver">, key: string) {
   const dir = `${deps.driver.root ?? FACTORY_ROOT}/setup`;
-  return { dir, script: `${dir}/${key}.sh`, log: `${dir}/${key}.log`, code: `${dir}/${key}.code`, lock: `${dir}/${key}.lock`, env: `${dir}/${key}.env`, scan: `${dir}/${key}.scan` };
+  return { dir, script: `${dir}/${key}.sh`, log: `${dir}/${key}.log`, code: `${dir}/${key}.code`, lock: `${dir}/${key}.lock`, env: `${dir}/${key}.env`, scan: `${dir}/${key}.scan`, given: `${dir}/${key}.given` };
 }
 
 type Files = ReturnType<typeof setupFiles>;
@@ -131,6 +132,18 @@ async function leftBehind(deps: SetupDeps, sandboxId: SandboxId, f: Files, check
   return { ok: false, exitCode: null, step: step.length <= 200 ? step : `${step.slice(0, 199)}…`, excerpt: excerpt.slice(0, SETUP_EXCERPT_MAX) };
 }
 
+/**
+ * Adds this launch's secret names to the sandbox's record of every name a launch handed over, and returns that union. The
+ * record lives in the sandbox, as any leftover does: a retry that reuses the sandbox finds the names an earlier launch
+ * gave, even after the owner took one back from checks, and a fresh sandbox, which holds no leftover, starts empty. Names
+ * are env names, so they are safe in the command; appending is atomic, so two runs at once lose neither's names.
+ */
+async function recordGiven(deps: SetupDeps, sandboxId: SandboxId, f: Files, names: readonly string[]): Promise<string[]> {
+  const append = names.length > 0 ? `printf '%s\\n' ${names.join(" ")} >> ${q(f.given)}` : "true";
+  const union = await deps.sandboxes.execOrThrow(sandboxId, ["set -e", append, `chmod 600 ${q(f.given)} 2>/dev/null || true`, `sort -u ${q(f.given)} 2>/dev/null || true`].join("\n"));
+  return union.split("\n").filter((name) => ENV_NAME.test(name));
+}
+
 function missingSecrets(recipe: Recipe, saved: readonly RepoSecret[]): SetupResult | null {
   const missing = missingEnv(recipe, saved.map((s) => s.name));
   if (missing.length === 0) return null;
@@ -165,9 +178,8 @@ export interface SetupTarget {
 /**
  * The pinned recipe's setup, detached from this run: a retried task or a zombie run launches it again and waits for the
  * same exit code, and a crash between the exec and the fact converges on the code the first launch wrote. The secrets the
- * scope is given reach the setup commands through a root-only file the script sources and removes; then every saved
- * value of the repo is looked for wherever the agent could read it, since a retry may find a sandbox a launch given more
- * secrets left behind.
+ * scope is given reach the setup commands through a root-only file the script sources and removes; then the value of
+ * every secret any launch in this sandbox was given (`recordGiven`) is looked for wherever the agent could read it.
  */
 export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandboxId: SandboxId, pinned: RecipeHash, scope: SetupScope = "turn"): Promise<SetupResult> {
   const recipe = await loadPinnedRecipe(deps.db, pinned);
@@ -181,6 +193,7 @@ export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandb
   const checkout = `${deps.workspace.rootInSandbox}/${target.key}`;
   const { setupMs } = deps.timings;
   await deps.sandboxes.execOrThrow(sandboxId, ["set -e", ...ownDir(f.dir, "0700")].join("\n"));
+  const given = await recordGiven(deps, sandboxId, f, names);
   const draft = `${f.script}.${randomBytes(6).toString("hex")}`;
   const script = buildScript(recipe, checkout, { checks: false, user: deps.workspace.user, secrets: secrets.length > 0 ? { file: f.env, names } : null });
   await deps.sandboxes.writeFile(sandboxId, draft, script);
@@ -203,8 +216,8 @@ export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandb
     if (answer !== "running") {
       const exitCode = Number(answer);
       if (!Number.isInteger(exitCode)) throw new Error(`setup's exit code file holds ${JSON.stringify(answer.slice(0, 100))}`);
-      // Every saved value, not only this scope's: a retry reuses the sandbox an earlier launch may have given more.
-      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, saved)) ?? { ok: true };
+      // Every secret any launch in this sandbox was given, not only this one's: a retry reuses the sandbox.
+      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, saved.filter((s) => given.includes(s.name)))) ?? { ok: true };
       const log = await deps.sandboxes.execOrThrow(sandboxId, logTail(f));
       return { ok: false, exitCode, step: buildStepOf(exitCode), excerpt: setupExcerpt(log, recipe, values) };
     }
