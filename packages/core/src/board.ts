@@ -8,7 +8,7 @@ import { STEER_STAGES } from "./job-steps";
 import type { DecisionOutcome } from "./merge-decision";
 import type { ChecksAtHead, Readable } from "./pr-view";
 import type { Question } from "./questions";
-import { isReactorStuck, type ReactorFailure, reactorFailureText } from "./reactor-failure";
+import { type ReactorFailures, reactorFailureText, shownFailure } from "./reactor-failure";
 import { MAX_ATTEMPTS, type RetryRow } from "./retry";
 import { type Stage, STAGES, type StoredCause } from "./stages";
 import { OUTCOMES, type TurnKind, type TurnOutcome, type TurnState } from "./turns";
@@ -88,8 +88,8 @@ export interface BoardRow {
   /** jobs.evidence: the attempt's latest checks.finished, and jobs.pr_head to hold it against. */
   evidence: EvidenceSummary | null;
   prHead: string | null;
-  /** jobs.reactor_failure: the attempt's newest reactor failure, until a run recovers. */
-  reactorFailure: ReactorFailure | null;
+  /** jobs.reactor_failure: the attempt's running reactor failures and its newest give-up. */
+  reactorFailure: ReactorFailures;
 }
 
 export interface SetupFailure {
@@ -327,8 +327,8 @@ function watchAttention(watch: WatchRow, now: Date): Attention | null {
 }
 
 export function attentionOf(row: BoardRow, now: Date): Attention | null {
-  const failure = row.reactorFailure;
-  if (failure && isReactorStuck(failure)) return { kind: "stuck", text: reactorFailureText(failure), since: failure.since, gaveUp: failure.retryAt === null };
+  const failure = shownFailure(row.reactorFailure);
+  if (failure) return { kind: "stuck", text: reactorFailureText(failure), since: failure.since, gaveUp: failure.retryAt === null };
   const outcome = row.turn?.outcome;
   const terminal = row.stage === "failed" || row.stage === "merged";
   if (row.stopRequested && !terminal) return { kind: "stopping" };

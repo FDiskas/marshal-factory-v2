@@ -1,4 +1,4 @@
-import { type JobId, type JobProgress, nextReactorFailure, type ReactorFailure, REACTOR_LIMITS } from "@factory/core";
+import { type JobId, type JobProgress, nextReactorFailure, type ReactorFailure, type ReactorFailures, REACTOR_LIMITS } from "@factory/core";
 import { reactorFailed, reactorRecovered } from "@factory/events";
 import { eq, sql } from "drizzle-orm";
 import type { z } from "zod";
@@ -8,8 +8,7 @@ import { jobs } from "./schema";
 import { insertEvents, isDeadlock, VersionConflict } from "./store";
 import { jobStream } from "./streams";
 
-/** jobs.reactor_failure as stored: the newest reactor.failed of the current attempt, until a reactor.recovered clears it. */
-export interface ReactorFailureRow {
+interface FailureRow {
   step: string;
   error: string;
   n: number;
@@ -18,17 +17,30 @@ export interface ReactorFailureRow {
   retryAt: string | null;
 }
 
-export const reactorFailureRow = (payload: z.infer<typeof reactorFailed.payload>, at: Date): ReactorFailureRow => ({
+/** jobs.reactor_failure as stored: the current attempt's running failures and its newest give-up (`ReactorFailures`). */
+export interface ReactorFailureRow {
+  running: FailureRow | null;
+  gaveUp: FailureRow | null;
+}
+
+export const reactorFailureOfPayload = (payload: z.infer<typeof reactorFailed.payload>, at: Date): ReactorFailure => ({
   step: payload.step,
   error: payload.error,
   n: payload.n,
-  since: new Date(payload.since).toISOString(),
-  at: at.toISOString(),
-  retryAt: payload.retry_at === null ? null : new Date(payload.retry_at).toISOString(),
+  since: new Date(payload.since),
+  at,
+  retryAt: payload.retry_at === null ? null : new Date(payload.retry_at),
 });
 
-export const reactorFailureOf = (row: ReactorFailureRow | null): ReactorFailure | null =>
-  row && { step: row.step, error: row.error, n: row.n, since: new Date(row.since), at: new Date(row.at), retryAt: row.retryAt === null ? null : new Date(row.retryAt) };
+const failureRow = (f: ReactorFailure | null): FailureRow | null =>
+  f && { step: f.step, error: f.error, n: f.n, since: f.since.toISOString(), at: f.at.toISOString(), retryAt: f.retryAt?.toISOString() ?? null };
+
+const failureOf = (row: FailureRow | null | undefined): ReactorFailure | null =>
+  row ? { step: row.step, error: row.error, n: row.n, since: new Date(row.since), at: new Date(row.at), retryAt: row.retryAt === null ? null : new Date(row.retryAt) } : null;
+
+export const reactorFailuresOf = (row: ReactorFailureRow | null): ReactorFailures => ({ running: failureOf(row?.running), gaveUp: failureOf(row?.gaveUp) });
+
+export const reactorFailureRow = (f: ReactorFailures): ReactorFailureRow | null => (f.running || f.gaveUp ? { running: failureRow(f.running), gaveUp: failureRow(f.gaveUp) } : null);
 
 /**
  * The only writer of a run's failure. Under the jobs row lock it counts the failure once per backoff window and moves the
@@ -38,7 +50,7 @@ export async function recordReactorFailure(db: Db, job: JobId, failed: { step: s
   return db.transaction(async (tx) => {
     const [row] = await tx.select({ attempt: jobs.attempt, failure: jobs.reactorFailure }).from(jobs).where(eq(jobs.id, job)).for("update");
     if (!row) return null;
-    const next = nextReactorFailure(reactorFailureOf(row.failure), failed, now);
+    const next = nextReactorFailure(reactorFailuresOf(row.failure).running, failed, now);
     const retryAt = next.kind === "rate_limited" ? next.retryAt : (next.failure.retryAt ?? now);
     if (next.kind === "record") {
       const { failure } = next;

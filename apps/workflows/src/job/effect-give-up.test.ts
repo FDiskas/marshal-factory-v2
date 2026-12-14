@@ -91,7 +91,7 @@ describeDb("an effect that keeps failing gives up (#123)", () => {
     expect(failed.map((f) => f.next_at === null)).toEqual([false, false, false, false, false, true]);
     expect(failed[0]?.error).toBe("TypeError: boom: a bug in the comment path");
     expect(await jobFacts(c, "reactor.failed")).toMatchObject([{ step: "pr_comment", n: EFFECT_RETRY.attempts, retry_at: null }]);
-    expect((await loadBoardRow(pg.db, c.job))?.reactorFailure).toMatchObject({ step: "pr_comment", retryAt: null });
+    expect((await loadBoardRow(pg.db, c.job))?.reactorFailure).toMatchObject({ running: null, gaveUp: { step: "pr_comment", retryAt: null } });
   }, 120_000);
 
   test("an effect whose last attempt's run was lost past its lease gives up instead of a seventh takeover", async () => {

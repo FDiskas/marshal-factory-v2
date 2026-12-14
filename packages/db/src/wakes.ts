@@ -26,13 +26,18 @@ export async function hintJob(tx: Tx, job: JobId): Promise<void> {
     on conflict (job) do update set wake_at = now(), hinted_at = now(), version = job_wakes.version + 1`);
 }
 
-/** `slot`: the run waits for a slot, so the job joins the slot queue (`slotQueue`) from now, or stays where it already was. */
-export async function scheduleWake(db: Queryable, p: Pick<JobProgress, "job" | "wake">, next: Date | null, { slot = false }: { slot?: boolean } = {}): Promise<"settled" | "moved"> {
+/**
+ * `slot`: true when the run ends waiting for a slot, so the job joins the slot queue (`slotQueue`) from now or keeps its
+ * place; false when it ends waiting on something else, so it leaves the queue. Left out, the job's place is kept: a wake
+ * that decided nothing about slots (the step budget) never drops a queued follow-up.
+ */
+export async function scheduleWake(db: Queryable, p: Pick<JobProgress, "job" | "wake">, next: Date | null, { slot }: { slot?: boolean } = {}): Promise<"settled" | "moved"> {
+  const want = slot ?? null;
   const { rows } = await db.execute(sql`
     insert into job_wakes as w (job, wake_at, version, slot_wanted_at)
-    select ${p.job.id}::text, ${next?.toISOString() ?? null}::timestamptz, ${p.wake.version + 1}::bigint, case when ${slot} then now() end
+    select ${p.job.id}::text, ${next?.toISOString() ?? null}::timestamptz, ${p.wake.version + 1}::bigint, case when ${want}::boolean then now() end
     where (select coalesce(max(stream_version), 0) from events where stream = ${jobStream(p.job.id)}) = ${p.job.version}
-    on conflict (job) do update set wake_at = excluded.wake_at, version = excluded.version, slot_wanted_at = case when ${slot} then coalesce(w.slot_wanted_at, now()) end
+    on conflict (job) do update set wake_at = excluded.wake_at, version = excluded.version, slot_wanted_at = case when ${want}::boolean is null then w.slot_wanted_at when ${want}::boolean then coalesce(w.slot_wanted_at, now()) end
       where w.version = ${p.wake.version}
     returning job`);
   return rows.length > 0 ? "settled" : "moved";

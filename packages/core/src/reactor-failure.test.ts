@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isReactorStuck, nextReactorFailure, REACTOR_BACKOFF, REACTOR_STUCK_AFTER, reactorFailureText, UNSTOPPED_COMMAND_STEP } from "./reactor-failure";
+import { foldReactorFailure, isReactorStuck, NO_REACTOR_FAILURES, shownFailure, nextReactorFailure, REACTOR_BACKOFF, REACTOR_STUCK_AFTER, reactorFailureText, UNSTOPPED_COMMAND_STEP } from "./reactor-failure";
 
 const T0 = new Date("2026-12-01T10:00:00Z");
 const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
@@ -27,8 +27,8 @@ describe("nextReactorFailure", () => {
     expect(nextReactorFailure(first.failure, failed, at(0.5))).toEqual({ kind: "rate_limited", retryAt: at(1) });
   });
 
-  test("a failure after an effect gave up starts a new count", () => {
-    const next = nextReactorFailure({ ...failed, n: 6, since: T0, at: T0, retryAt: null }, failed, at(5));
+  test("with no running failure the count starts at 1, whatever was given up before", () => {
+    const next = nextReactorFailure(null, failed, at(5));
     expect(next).toMatchObject({ kind: "record", failure: { n: 1, since: at(5), retryAt: at(6) } });
   });
 
@@ -45,4 +45,17 @@ test(`a job is stuck after ${REACTOR_STUCK_AFTER} failures in a row, or at once 
   expect(reactorFailureText({ step: "pr_comment", error: "TypeError: x", n: 6, retryAt: null })).toBe("The factory gave up on commenting on the pull request after 6 attempts: TypeError: x");
   expect(reactorFailureText({ step: UNSTOPPED_COMMAND_STEP, error: "stop-command kept failing.", n: 1, retryAt: null })).toBe("A command could not be stopped; the sandbox is left running: stop-command kept failing.");
   expect(reactorFailureText({ ...failed, n: 3, retryAt: T0 })).toBe("The factory keeps failing to advance this job: Error: 409 Conflict");
+});
+
+test("a give-up stays shown through later failures and recoveries; a stuck run shows only without one", () => {
+  const gaveUp = { step: "pr_comment", error: "TypeError: x", n: 6, since: T0, at: T0, retryAt: null };
+  const running = (n: number) => ({ ...failed, n, since: at(1), at: at(1), retryAt: at(2) });
+  let f = foldReactorFailure(NO_REACTOR_FAILURES, { kind: "failed", failure: gaveUp });
+  f = foldReactorFailure(f, { kind: "failed", failure: running(3) });
+  expect(f).toEqual({ running: running(3), gaveUp });
+  expect(shownFailure(f)).toEqual(gaveUp);
+  f = foldReactorFailure(f, { kind: "recovered" });
+  expect(f).toEqual({ running: null, gaveUp });
+  expect(shownFailure({ running: running(3), gaveUp: null })).toEqual(running(3));
+  expect(shownFailure({ running: running(2), gaveUp: null })).toBeNull();
 });

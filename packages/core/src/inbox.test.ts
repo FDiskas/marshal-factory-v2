@@ -8,6 +8,7 @@ import { mergeIdOf } from "./effects";
 import { INBOX_ACTIONS, INBOX_FAILED_MAX_AGE_MS, INBOX_KINDS, INBOX_RANK, inboxItemOf, inboxOf, type InboxKind, ItemKey, itemKey, itemKeyParts } from "./inbox";
 import { agentQuestionId } from "./questions";
 import { MAX_ATTEMPTS } from "./retry";
+import { NO_REACTOR_FAILURES } from "./reactor-failure";
 import { factoryEventId, FACTORY_CAUSES, reportMoveId } from "./stages";
 
 const JOB = JobId.parse("dashboard:00000000-0000-4000-8000-000000000007");
@@ -54,7 +55,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   setupFailure: null,
   evidence: null,
   prHead: null,
-  reactorFailure: null,
+  reactorFailure: NO_REACTOR_FAILURES,
   ...over,
 });
 
@@ -260,7 +261,7 @@ describe("the inbox", () => {
       revert_failed: boardCard(row({ stage: "merged", stageAt, watch: { at: stageAt, state: "revert_failed", detail: "FORBIDDEN", revertNumber: null, retried: false } }), NOW),
       idle: boardCard(row({ stageAt, turn: { ...ended, outcome: "interrupted" } }), NOW),
       held_idle: boardCard(row({ stageAt, driver: { by: ActorId.parse("user:alice"), since: stageAt, activeAt: stageAt } }), NOW),
-      stuck: boardCard(row({ stageAt, reactorFailure: { step: "deliver_control", error: "Error: 409", n: 3, since: stageAt, at: stageAt, retryAt: NOW } }), NOW),
+      stuck: boardCard(row({ stageAt, reactorFailure: { running: { step: "deliver_control", error: "Error: 409", n: 3, since: stageAt, at: stageAt, retryAt: NOW }, gaveUp: null } }), NOW),
     };
     for (const [kind, card] of Object.entries(cards)) expect(itemAt(card)?.kind, kind).toBe(kind as InboxKind);
   });

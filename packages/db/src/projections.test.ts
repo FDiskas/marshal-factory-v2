@@ -348,11 +348,15 @@ describeDb("jobs projection", () => {
     await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [failed(1, 1, now)]));
     expect((await row(id))?.reactorFailure, "attempt 2 never saw attempt 1's failure").toBeNull();
     await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [failed(2, 2, new Date(now.getTime() + 120_000))]));
-    expect((await row(id))?.reactorFailure).toMatchObject({ step: "release", n: 2, retryAt: "2026-12-01T10:02:00.000Z" });
+    expect((await row(id))?.reactorFailure).toMatchObject({ running: { step: "release", n: 2, retryAt: "2026-12-01T10:02:00.000Z" }, gaveUp: null });
     await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [{ type: reactorRecovered, source, payload: { attempt: 2, n: 2 } }]));
     expect((await row(id))?.reactorFailure).toBeNull();
     await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [failed(2, 6, null), { type: reactorRecovered, source, payload: { attempt: 2, n: 1 } }]));
-    expect((await row(id))?.reactorFailure, "a give-up outlives a recovery").toMatchObject({ n: 6, retryAt: null });
+    expect((await row(id))?.reactorFailure, "a give-up outlives a recovery").toMatchObject({ running: null, gaveUp: { n: 6, retryAt: null } });
+    await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [failed(2, 1, new Date(now.getTime() + 60_000))]));
+    expect((await row(id))?.reactorFailure, "a later failure runs beside the give-up and never replaces it").toMatchObject({ running: { n: 1 }, gaveUp: { n: 6, retryAt: null } });
+    await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [{ type: reactorRecovered, source, payload: { attempt: 2, n: 1 } }]));
+    expect((await row(id))?.reactorFailure).toMatchObject({ running: null, gaveUp: { n: 6 } });
     expect((await checkRebuild(pg.db)).tables.find((t) => t.table === "jobs")!.differing[id], "db:rebuild --check").toBeUndefined();
   });
 

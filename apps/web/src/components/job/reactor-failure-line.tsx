@@ -1,7 +1,8 @@
-import { isReactorStuck, type ReactorFailure, reactorFailureText } from "@factory/core";
+import { isReactorStuck, type ReactorFailure, type ReactorFailures, reactorFailureText } from "@factory/core";
 import { LocalTime } from "@/components/local-time";
 
-export const stuckFailure = (failure: ReactorFailure | null): ReactorFailure | null => (failure && isReactorStuck(failure) ? failure : null);
+/** The give-up, then a stuck run of failures: both show when both hold, so a later failure never hides a give-up. */
+export const shownFailures = (f: ReactorFailures): ReactorFailure[] => [f.gaveUp, f.running && isReactorStuck(f.running) ? f.running : null].filter((x): x is ReactorFailure => x !== null);
 
 /** The job page's line for a job the factory keeps failing to advance, or an effect it gave up on. */
 export function ReactorFailureLine({ failure }: { failure: ReactorFailure }) {

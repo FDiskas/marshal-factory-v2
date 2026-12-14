@@ -98,6 +98,20 @@ describeDb("job_wakes on Postgres", () => {
     expect(second).toHaveLength(38);
   }, 60_000);
 
+  test("scheduleWake keeps a queued job's slot place unless the run says it waits on something else", async () => {
+    const { job } = await runningTurn();
+    const slotAt = async () => (await wakeRow(job))?.slotWantedAt ?? null;
+    expect(await scheduleWake(pg.db, await loadJobProgress(pg.db, job, NO_LIMIT), new Date(), { slot: true })).toBe("settled");
+    const queued = await slotAt();
+    expect(queued).not.toBeNull();
+    expect(await scheduleWake(pg.db, await loadJobProgress(pg.db, job, NO_LIMIT), new Date()), "the step budget's wake decides nothing about slots").toBe("settled");
+    expect(await slotAt()).toEqual(queued);
+    expect(await scheduleWake(pg.db, await loadJobProgress(pg.db, job, NO_LIMIT), new Date(), { slot: true }), "a second slot wait keeps its first place").toBe("settled");
+    expect(await slotAt()).toEqual(queued);
+    expect(await scheduleWake(pg.db, await loadJobProgress(pg.db, job, NO_LIMIT), null, { slot: false })).toBe("settled");
+    expect(await slotAt()).toBeNull();
+  });
+
   test("a claim that finds no slot leaves its job due, so a lost first kick is not lost", async () => {
     const queued = await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: "No slot", repo: RepoFullName.parse("acme/web"), claimedBy: "owner" }, 0);
     expect(queued.turn).toBeNull();

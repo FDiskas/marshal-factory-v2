@@ -1,6 +1,7 @@
 import { actorOf, boardCard, COMMAND_STOP_DEADLINE_MS, inboxItemOf, JOB_LIMITS, reportMoveId, RepoFullName, type RunStatus, SandboxId, SnapshotId, type TaskStarter, type TurnId } from "@factory/core";
-import { type Claimed, claimJob, commandIdOf, createDatabase, type Database, dispatchTurn, loadBoardRow, loadJobProgress, loadTurnProgress, readStream, recordIntent, recordTurnFact, schema, seedRepo, type TurnFact } from "@factory/db";
+import { type Claimed, claimJob, commandIdOf, createDatabase, type Database, dispatchTurn, endLostTurn, insertEvents, loadBoardRow, loadJobProgress, loadTurnProgress, readStream, recordIntent, recordTurnFact, schema, seedRepo, type TurnFact } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
+import { reactorRecovered } from "@factory/events";
 import { moveStageNow } from "@factory/db/testing";
 import { describeDb, freshDatabase, NO_LIMIT, started, type Started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -81,6 +82,44 @@ describeDb("a stop that cannot finish has a deadline (#57)", () => {
     expect((await facts(`attempt:${c.job}#1`, "turn.ended")).map((f) => f.outcome)).toEqual(["cancelled"]);
     expect(await facts(`job:${c.job}`, "sandbox.released")).toHaveLength(1);
     expect(await jobRow(c)).toEqual({ stage: "failed", eventId: `stop:${c.job}#1` });
+  }, 60_000);
+
+  test("the turn is ended before its sandbox goes, so a runTurn follow that sees the sandbox gone cannot end it failed_sandbox", async () => {
+    const c = await claim();
+    const tasks = render(() => "running");
+    await dispatchTurn(pg.db, tasks, c.turn);
+    await record(c.turn, attached);
+    expect(await recordIntent(pg.db, OWNER, c.job, { kind: "stop", requestId: randomUUID(), reason: "owner" })).toMatchObject({ ok: true });
+    const endedAtTerminate: unknown[][] = [];
+    const followSeesGone = async () => {
+      endedAtTerminate.push((await facts(`attempt:${c.job}#1`, "turn.ended")).map((f) => f.outcome));
+      // What runTurn's follow does when the sandbox vanishes under it: end the turn as the sandbox's failure.
+      await endLostTurn(pg.db, c.turn, { settleMs: 0, otherwise: "failed_sandbox" });
+    };
+    const d = deps({ tasks, sandboxes: { terminate: followSeesGone }, deliverControl: async () => Promise.reject(new Error("PUT /files: 409 Conflict")) });
+    now = new Date(Date.now() + JOB_LIMITS.stoppedTurnAbandonMs + MINUTE);
+    await advanceJob(d, { job: c.job });
+    expect(endedAtTerminate, "the stop's outcome is on record when the sandbox goes").toEqual([["cancelled"]]);
+    expect((await facts(`attempt:${c.job}#1`, "turn.ended")).map((f) => f.outcome)).toEqual(["cancelled"]);
+  }, 60_000);
+
+  test("a sandbox.released fenced out by another job-stream write is written again, never left unrecorded", async () => {
+    const c = await claim();
+    const tasks = render(() => "running");
+    await dispatchTurn(pg.db, tasks, c.turn);
+    await record(c.turn, attached);
+    expect(await recordIntent(pg.db, OWNER, c.job, { kind: "stop", requestId: randomUUID(), reason: "owner" })).toMatchObject({ ok: true });
+    let raced = 0;
+    const racingWrite = async () => {
+      raced++;
+      await pg.db.transaction((tx) => insertEvents(tx, `job:${c.job}`, [{ type: reactorRecovered, source: "workflows", payload: { attempt: 1, n: 1 }, idempotencyKey: `race:${c.job}` }]));
+    };
+    const d = deps({ tasks, sandboxes: { terminate: racingWrite }, deliverControl: async () => Promise.reject(new Error("PUT /files: 409 Conflict")) });
+    now = new Date(Date.now() + JOB_LIMITS.stoppedTurnAbandonMs + MINUTE);
+    await advanceJob(d, { job: c.job });
+    expect(raced).toBe(1);
+    expect(await facts(`job:${c.job}`, "sandbox.released")).toHaveLength(1);
+    expect((await loadJobProgress(pg.db, c.job, NO_LIMIT)).attempt.released).toBe(true);
   }, 60_000);
 
   test("a lost command whose stop-command keeps failing ends lost and terminates the sandbox once the stop deadline passes", async () => {

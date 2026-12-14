@@ -1,7 +1,9 @@
 import {
   type ActionState,
   ActorId,
-  type ReactorFailure,
+  foldReactorFailure,
+  NO_REACTOR_FAILURES,
+  type ReactorFailures,
   REACTOR_STUCK_AFTER,
   reactorFailureText,
   addModelSpend,
@@ -288,8 +290,8 @@ export interface JobView {
   trace: AttemptTrace;
   /** The attempt's newest assistant message, folded over every row, so it holds after its row leaves the window. */
   latestMessage: LatestMessage | null;
-  /** The attempt's newest reactor.failed, until reactor.recovered clears it: what the job page's failure line says. */
-  reactorFailure: ReactorFailure | null;
+  /** The attempt's running reactor failures and newest give-up, folded as the projection folds them: what the job page's failure lines say. */
+  reactorFailure: ReactorFailures;
   cursor: string;
   events: number;
   rowKeyBySlot: Record<string, string>;
@@ -306,9 +308,9 @@ export interface MergeView {
 
 const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watch: null };
 
-const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null, reactorFailure: null });
+const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null, reactorFailure: NO_REACTOR_FAILURES });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null, reactorFailure: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, prDispatched: false, trace: EMPTY_TRACE, latestMessage: null, reactorFailure: NO_REACTOR_FAILURES, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -655,13 +657,14 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
     case "reactor.failed": {
       const { attempt, step, error, n, since, retry_at } = event.payload;
       if (attempt !== view.attempt) return;
-      view.reactorFailure = { step, error, n, since: new Date(since), at: new Date(at), retryAt: retry_at === null ? null : new Date(retry_at) };
-      const text = retry_at === null ? reactorFailureText(view.reactorFailure) : `A factory run failed at ${step} (${n} in a row), and the factory tries again later: ${error}`;
+      const failure = { step, error, n, since: new Date(since), at: new Date(at), retryAt: retry_at === null ? null : new Date(retry_at) };
+      view.reactorFailure = foldReactorFailure(view.reactorFailure, { kind: "failed", failure });
+      const text = retry_at === null ? reactorFailureText(failure) : `A factory run failed at ${step} (${n} in a row), and the factory tries again later: ${error}`;
       return add({ key, at, kind: "notice", turn: null, level: retry_at === null || n >= REACTOR_STUCK_AFTER ? "error" : "warn", text });
     }
     case "reactor.recovered": {
       if (event.payload.attempt !== view.attempt) return;
-      if (view.reactorFailure?.retryAt) view.reactorFailure = null;
+      view.reactorFailure = foldReactorFailure(view.reactorFailure, { kind: "recovered" });
       return add({ key, at, kind: "notice", turn: null, level: "info", text: `The factory advanced the job again after ${event.payload.n} failed ${event.payload.n === 1 ? "run" : "runs"}.` });
     }
     case "merge.recorded": {

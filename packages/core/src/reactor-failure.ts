@@ -21,6 +21,30 @@ export interface ReactorFailure {
   retryAt: Date | null;
 }
 
+/**
+ * What a job's reactor has on record for the current attempt, as two separate facts: `running`, the failures in a row that
+ * the next run may clear, and `gaveUp`, the newest thing the reactor gave up on for good, which stays until the next
+ * attempt or a dismiss. A new failure never replaces a give-up, and a recovery clears only `running`.
+ */
+export interface ReactorFailures {
+  running: ReactorFailure | null;
+  gaveUp: ReactorFailure | null;
+}
+
+export const NO_REACTOR_FAILURES: ReactorFailures = { running: null, gaveUp: null };
+
+/** Folds one reactor.failed or reactor.recovered into the record, the one rule the projection and the job page share. */
+export function foldReactorFailure(f: ReactorFailures, event: { kind: "failed"; failure: ReactorFailure } | { kind: "recovered" }): ReactorFailures {
+  if (event.kind === "recovered") return { ...f, running: null };
+  return event.failure.retryAt === null ? { ...f, gaveUp: event.failure } : { ...f, running: event.failure };
+}
+
+/** The failure a person sees: a give-up stays shown; a run of failures shows once it is stuck. */
+export function shownFailure(f: ReactorFailures): ReactorFailure | null {
+  if (f.gaveUp) return f.gaveUp;
+  return f.running && isReactorStuck(f.running) ? f.running : null;
+}
+
 export type ReactorFailureNext = { kind: "record"; failure: ReactorFailure } | { kind: "rate_limited"; retryAt: Date };
 
 export const reactorBackoffMs = (n: number) => Math.min(REACTOR_BACKOFF.maxMs, REACTOR_BACKOFF.firstMs * REACTOR_BACKOFF.factor ** (n - 1));
@@ -29,8 +53,7 @@ export const reactorBackoffMs = (n: number) => Math.min(REACTOR_BACKOFF.maxMs, R
  * A failure counts once per backoff window: a run kicked again before `retryAt` (a hint, a Render retry) only puts the wake
  * back, so a hint storm on a broken job writes no fact per run.
  */
-export function nextReactorFailure(prev: ReactorFailure | null, failed: { step: string; error: string }, now: Date): ReactorFailureNext {
-  const running = prev?.retryAt ? prev : null;
+export function nextReactorFailure(running: ReactorFailure | null, failed: { step: string; error: string }, now: Date): ReactorFailureNext {
   if (running?.retryAt && now < running.retryAt) return { kind: "rate_limited", retryAt: running.retryAt };
   const n = (running?.n ?? 0) + 1;
   const failure = { step: failed.step.slice(0, REACTOR_LIMITS.step), error: failed.error.slice(0, REACTOR_LIMITS.error), n, since: running?.since ?? now, at: now };

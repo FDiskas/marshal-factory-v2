@@ -9,7 +9,7 @@ export { dispatchFirstPr, dispatchTurn, isLatestTurn, type PrRetryBlock, prRetry
 export { controlIntent, type ControlIntent, type Intent, type IntentRefusal, type IntentResult, type IntentState, questionAnswered, recordIntent, submitIntent } from "./intents";
 export { effectHasResult, failEffect, finishEffect, startEffect } from "./effects";
 export { type JobFact, loadJobProgress, recordJobFact } from "./job-progress";
-export { reactorFailureOf, type ReactorFailureRow, recordGaveUp, recordReactorFailure, recordReactorRecovered } from "./reactor-failures";
+export { reactorFailuresOf, type ReactorFailureRow, recordGaveUp, recordReactorFailure, recordReactorRecovered } from "./reactor-failures";
 export { deliveriesBySource, type DeliveryRecord, type DeliverySource, recordDelivery, recordSourceDelivery, type RecentDelivery, recentDeliveries, type SourceDeliveries } from "./deliveries";
 export { type Beat, type Heartbeats, readGate, readHeartbeats, recordHeartbeat } from "./heartbeats";
 export { type ExternalIdentity, identitiesOf, type IdentityLink, linkIdentity, type LinkResult, principalOfExternal, unlinkIdentity } from "./identity-links";

@@ -3,7 +3,7 @@ import { commandEnded, commandRequested, commandStarted, prFailed, prOpened, Sto
 import { type SQL, sql } from "drizzle-orm";
 import type { Queryable } from "./pool";
 import { type QuestionRow, questionOf } from "./question";
-import { reactorFailureOf, type ReactorFailureRow } from "./reactor-failures";
+import { reactorFailuresOf, type ReactorFailureRow } from "./reactor-failures";
 import { lastActivityOf } from "./job-list";
 import { jobSpends } from "./spend";
 import { attemptStream } from "./streams";
@@ -222,7 +222,7 @@ function boardRowOf(r: Raw): Omit<BoardRow, "spend"> {
     setupFailure: r.setup_step === null ? null : { step: r.setup_step, exitCode: r.setup_exit_code },
     evidence: parseSummary(r.evidence),
     prHead: r.pr_head,
-    reactorFailure: reactorFailureOf(r.reactor_failure),
+    reactorFailure: reactorFailuresOf(r.reactor_failure),
   };
 }
 

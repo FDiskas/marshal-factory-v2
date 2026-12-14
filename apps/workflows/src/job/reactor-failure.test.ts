@@ -102,7 +102,7 @@ describeDb("a reactor run that fails", () => {
     now = new Date(now.getTime() + 8 * MINUTE);
     expect(await advanceJob(d, { job: c.job })).toMatchObject({ waiting: "settled" });
     expect(await facts(c, "reactor.recovered")).toMatchObject([{ n: 4 }]);
-    expect((await loadBoardRow(pg.db, c.job))?.reactorFailure, "the board forgets the failure").toBeNull();
+    expect((await loadBoardRow(pg.db, c.job))?.reactorFailure, "the board forgets the failure").toEqual({ running: null, gaveUp: null });
     expect(await wakeAt(c)).toBeNull();
   }, 30_000);
 
@@ -130,8 +130,11 @@ describeDb("a reactor run that fails", () => {
     for (let i = 0; i <= MAX_STEPS_PER_RUN; i++) expect(await recordIntent(pg.db, OWNER, c.job, { kind: "steer", text: `Steer ${i}.`, requestId: randomUUID() })).toMatchObject({ ok: true });
     const delivered: string[] = [];
     const d = deps({ tasks, deliverControl: async (_sandbox, _turn, message) => void delivered.push(message.type) });
+    const queuedAt = new Date("2026-12-01T10:00:00Z");
+    await pg.db.update(schema.jobWakes).set({ slotWantedAt: queuedAt }).where(eq(schema.jobWakes.job, c.job));
     now = new Date();
     expect(await advanceJob(d, { job: c.job })).toMatchObject({ waiting: "budget", steps: MAX_STEPS_PER_RUN });
+    expect((await pg.db.select({ at: schema.jobWakes.slotWantedAt }).from(schema.jobWakes).where(eq(schema.jobWakes.job, c.job)))[0]?.at, "a follow-up keeps its slot place across the yield").toEqual(queuedAt);
     expect(delivered).toHaveLength(MAX_STEPS_PER_RUN);
     expect((await wakeAt(c))?.getTime(), "reconcile kicks it on its next tick").toBe(now.getTime());
     expect(await facts(c, "reactor.failed")).toEqual([]);

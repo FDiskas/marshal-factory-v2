@@ -222,7 +222,7 @@ export interface JobProgress {
   checks: ChecksView;
   /** When GitHub last delivered any webhook to the factory, which tells the CI fallback poll whether webhooks still arrive. */
   webhooks: { lastDeliveryAt: Date | null };
-  /** The current attempt's newest reactor.failed, until a run that reaches a wait records reactor.recovered. */
+  /** The current attempt's running reactor failure, until a run that reaches a wait records reactor.recovered. A give-up is not here. */
   reactorFailure: ReactorFailure | null;
 }
 

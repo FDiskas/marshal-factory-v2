@@ -89,7 +89,7 @@ import { sandboxNameOf } from "./jobs";
 import { type PrState, prStateOf } from "./pr";
 import type { Db, Queryable } from "./pool";
 import { questionOf } from "./question";
-import { reactorFailureOf } from "./reactor-failures";
+import { reactorFailuresOf } from "./reactor-failures";
 import { readStream, streamHead } from "./read";
 import { loadPinnedRecipe } from "./recipes";
 import { slotOf } from "./requests";
@@ -378,7 +378,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
         commands: commandsOf(commandFacts),
         checks: { planned: recipe !== null && planChecks({ recipe, packageJson: null, files: [] }).checks.length > 0, started: checkRuns, finished: checked },
         webhooks: { lastDeliveryAt: await lastDeliveryAt(tx, "github") },
-        reactorFailure: reactorFailureOf(row.reactorFailure),
+        reactorFailure: reactorFailuresOf(row.reactorFailure).running,
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },
