@@ -24,7 +24,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, approveMerge, type ControlFormState, controlJob, type MergeFormState, type RevertFormState, retryPr, retryRevert } from "../../../../jobs/actions";
-import { actsOf, canInterrupt, type GivenAnswer, idleAfterInterrupt, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
+import { actsOf, canInterrupt, type GivenAnswer, idleAfterInterrupt, interruptOf, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
 
 function RetryPr({ turn }: { turn: string }) {
   const { state, pending, form } = useFormAction(retryPr, { error: null }, fieldError, { typed: false });
@@ -84,9 +84,45 @@ export function AnswerStatus({ question, state, recorded }: { question: CardQues
   }
 }
 
+type DraftBox = "question" | "message";
+
+/**
+ * Text typed into a box that left the page before it was sent, per job: an answer whose question closed in another
+ * tab, kept for the message box that takes its place, or for the question card when it shows again.
+ */
+const leftDrafts = new Map<string, { text: string; from: DraftBox }>();
+
+/** Keeps the box's unsent text when it unmounts, and hands it the text a box of this job left, once, after mount. */
+function useLeftDraft(job: string, box: DraftBox, restore: (text: string, from: DraftBox) => void) {
+  const draft = useRef("");
+  const restoreRef = useRef(restore);
+  useEffect(() => {
+    restoreRef.current = restore;
+  });
+  useEffect(() => {
+    const left = leftDrafts.get(job);
+    leftDrafts.delete(job);
+    if (left) {
+      draft.current = left.text;
+      restoreRef.current(left.text, left.from);
+    }
+    return () => {
+      if (draft.current.trim() !== "") leftDrafts.set(job, { text: draft.current, from: box });
+    };
+  }, [job, box]);
+  return draft;
+}
+
 export function QuestionCard({ job, question, answered, blocked = null }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null }) {
   const [requestId] = useState(() => crypto.randomUUID());
   const { state, pending, form: answerForm } = useFormAction(answerQuestion, { kind: "idle" }, kindError);
+  const answerBox = useRef<HTMLTextAreaElement>(null);
+  const draft = useLeftDraft(job, "question", (text) => {
+    if (answerBox.current) answerBox.current.value = text;
+  });
+  useEffect(() => {
+    if (state.kind === "recorded") draft.current = "";
+  }, [state, draft]);
   const done = answered !== undefined || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const locked = pending || done || blocked !== null;
   const unreachable = useUnreachable();
@@ -110,9 +146,13 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
           </div>
         ) : null}
         <Textarea
+          ref={answerBox}
           name="text"
           rows={2}
           className="bg-background"
+          onChange={(event) => {
+            draft.current = event.target.value;
+          }}
           data-question-answer=""
           maxLength={ANSWER_TEXT_MAX}
           disabled={locked}
@@ -131,11 +171,16 @@ export function QuestionCard({ job, question, answered, blocked = null }: { job:
   );
 }
 
-const ROUTE_TEXT: Record<MessageRoute, { label: string; hint: string; button: string }> = {
+type RouteText = { label: string; hint: string; button: string };
+
+const ROUTE_TEXT: Record<MessageRoute, RouteText> = {
   steer: { label: "Steer the agent", hint: "The agent gets this in its current turn.", button: "Steer" },
   continue: { label: "Continue with a message", hint: "Starts a new turn in the same session.", button: "Continue" },
   send_back: { label: "Send back to the agent", hint: "Moves the job back to Implementing with your message.", button: "Send back" },
 };
+
+/** A steer before the turn runs waits for it: the reactor hands it over when the turn starts. */
+const BEFORE_TURN_TEXT: RouteText = { label: "Message the agent", hint: "The agent gets this when its turn starts.", button: "Send" };
 
 function ControlError({ state }: { state: ControlFormState }) {
   return state.kind === "error" ? (
@@ -145,14 +190,23 @@ function ControlError({ state }: { state: ControlFormState }) {
   ) : null;
 }
 
-function MessageBox({ job, route, blocked, beside }: { job: string; route: MessageRoute; blocked: No | null; beside: ReactNode }) {
+function MessageBox({ job, copy, blocked, beside }: { job: string; copy: RouteText; blocked: No | null; beside: ReactNode }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [text, setText] = useState("");
+  const [carried, setCarried] = useState(false);
+  const draft = useLeftDraft(job, "message", (left, from) => {
+    setText(left);
+    setCarried(from === "question");
+  });
+  useEffect(() => {
+    draft.current = text;
+  }, [text, draft]);
   const { state, pending, form: messageForm } = useFormAction(
     async (previous: ControlFormState, form: FormData) => {
       const next = await controlJob(previous, form);
       if (next.kind === "recorded") {
         setText("");
+        setCarried(false);
         setRequestId(crypto.randomUUID());
       }
       return next;
@@ -160,18 +214,19 @@ function MessageBox({ job, route, blocked, beside }: { job: string; route: Messa
     { kind: "idle" },
     kindError,
   );
-  const { label, hint, button } = ROUTE_TEXT[route];
+  const { label, hint, button } = copy;
   const field = useId();
   const unreachable = useUnreachable();
   return (
     <>
       <div className="flex items-start justify-between gap-3">
-        <label htmlFor={field} className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[13px] font-medium">
+        <label htmlFor={field} className="flex min-w-0 flex-col gap-0.5 text-[13px] font-medium">
           {label}
           <span className="text-xs font-normal text-muted-foreground">{hint}</span>
         </label>
         {beside}
       </div>
+      {carried ? <p className="text-xs text-muted-foreground" aria-live="polite">The question was answered elsewhere. Your draft is kept here.</p> : null}
       <form {...messageForm} className="flex flex-col gap-2" aria-label={label}>
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="action" value="message" />
@@ -202,15 +257,15 @@ function useControl(job: string, action: "interrupt" | "stop") {
   return { state, form, pending, fields };
 }
 
-function InterruptButton({ job, blocked }: { job: string; blocked: No | null }) {
+function InterruptButton({ job, blocked, ending }: { job: string; blocked: No | null; ending: boolean }) {
   const { state, form, pending, fields } = useControl(job, "interrupt");
   const unreachable = useUnreachable();
   return (
     <form {...form} className="flex flex-col items-end gap-1">
       {fields}
-      <Button type="submit" variant="outline" size="sm" disabled={pending || blocked !== null || unreachable !== null} title={unreachable ?? undefined} className="press">
-        {pending ? <Spinner /> : <CircleDotIcon />}
-        Interrupt
+      <Button type="submit" variant="outline" size="sm" disabled={pending || ending || blocked !== null || unreachable !== null} title={unreachable ?? undefined} className="press">
+        {pending || ending ? <Spinner /> : <CircleDotIcon />}
+        {ending ? "Interrupting" : "Interrupt"}
       </Button>
       {blocked ? <Reason no={blocked} className="max-w-56 text-right" /> : <ControlError state={state} />}
     </form>
@@ -269,14 +324,15 @@ export function JobControls({ job, view }: { job: string; view: JobView }) {
     return (
       <p className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px] text-muted-foreground" aria-live="polite">
         <Spinner className="size-3.5" />
-        Stopping. The turn ends, then the job fails and its sandbox is released.
+        Stopping. The turn ends, then the job stops and its sandbox is released.
       </p>
     );
   }
   const route = messageRoute(view);
   const steer = heldOr(can.steer, route !== null);
   const interrupt = heldOr(can.interrupt, canInterrupt(view));
-  const interruptButton = interrupt !== "hidden" ? <InterruptButton key={latestTurn(view)?.id} job={job} blocked={interrupt} /> : null;
+  const ending = interruptOf(view) !== null;
+  const interruptButton = interrupt !== "hidden" ? <InterruptButton key={latestTurn(view)?.id} job={job} blocked={interrupt} ending={ending} /> : null;
   if (!route || steer === "hidden") {
     return interruptButton ? (
       <section aria-label="Controls" className="flex justify-end rounded-xl border px-3.5 py-2.5">
@@ -288,7 +344,8 @@ export function JobControls({ job, view }: { job: string; view: JobView }) {
   return (
     <section aria-label="Controls" className={cn("flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3", idle && "border-primary/24 bg-primary/5")}>
       {idle ? <p className="text-[13px] text-pretty">The turn was interrupted. Nothing runs until you write to the agent.</p> : null}
-      <MessageBox job={job} route={route} blocked={steer} beside={interruptButton} />
+      {ending ? <p className="text-[13px] text-pretty text-muted-foreground" aria-live="polite">Interrupting. The turn ends shortly.</p> : null}
+      <MessageBox job={job} copy={route === "steer" && latestTurn(view)?.state !== "running" ? BEFORE_TURN_TEXT : ROUTE_TEXT[route]} blocked={steer} beside={interruptButton} />
     </section>
   );
 }

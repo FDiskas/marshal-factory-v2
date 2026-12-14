@@ -101,6 +101,14 @@ export interface PrRequestFact {
   title: string | null;
 }
 
+/** The agent's newest assistant message of the attempt, as it streamed in so far. */
+export interface LatestMessage {
+  turn: TurnId;
+  messageId: string;
+  text: string;
+  clipped: boolean;
+}
+
 export type TimelineItem = { key: string; at: string } & (
   | { kind: "queued"; title: string; repo: string }
   | { kind: "stage"; from: Stage; to: Stage; cause: StoredCause }
@@ -270,6 +278,8 @@ export interface JobView {
   prRequest: PrRequestFact | null;
   /** The current attempt's turns, stage stretches, tool calls and trace marks, folded over every row, loaded or not. */
   trace: AttemptTrace;
+  /** The attempt's newest assistant message, folded over every row, so it holds after its row leaves the window. */
+  latestMessage: LatestMessage | null;
   cursor: string;
   events: number;
   rowKeyBySlot: Record<string, string>;
@@ -286,9 +296,9 @@ export interface MergeView {
 
 const NO_MERGE: MergeView = { prState: null, decision: null, merging: null, watch: null };
 
-const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, trace: EMPTY_TRACE });
+const attemptReset = (): Partial<JobView> => ({ driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], prompt: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, retry: null, retryRefused: null, closing: null, failedBy: null, path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null });
 
-export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, trace: EMPTY_TRACE, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
+export const EMPTY_VIEW: JobView = { title: null, harness: DEFAULT_JOB_HARNESS, harnessFrom: null, repo: null, prompt: null, stage: "queued", attempt: 1, earlier: [], retry: null, retryRefused: null, closing: null, failedBy: null, question: null, reported: null, answers: {}, controls: {}, received: {}, turns: [], pr: null, merge: NO_MERGE, driver: null, commandFacts: [], commands: [], sandbox: NO_SANDBOX, clock: NO_SANDBOX_CLOCK, checks: null, checkHeads: [], activity: [], items: [], hasOlder: false, windowStage: "queued", path: ["queued"], prRequest: null, trace: EMPTY_TRACE, latestMessage: null, cursor: "0-0", events: 0, rowKeyBySlot: {}, unloadedUpdates: [] };
 
 export const retryAnswered = (view: JobView, requestId: string): boolean => view.retryRefused?.requestId === requestId;
 
@@ -373,6 +383,17 @@ export const idleAfterInterrupt = (view: JobView, turn: TurnSummary | null = lat
   turn?.outcome === "interrupted" && stopOf(view) === null && driverOfView(view) === null && view.stage !== "failed" && view.stage !== "merged" && view.stage !== "waiting";
 
 export const canInterrupt = (view: JobView): boolean => messageRoute(view) !== null && latestTurn(view)?.state === "running";
+
+/**
+ * The interrupt the running turn is ending from: recorded and not yet received by any turn, or received by this turn
+ * and delivered or applied. Null when no turn runs, so an earlier turn's interrupt never counts.
+ */
+export function interruptOf(view: JobView): ControlView | null {
+  const turn = latestTurn(view);
+  if (turn?.state !== "running" || stopOf(view) !== null) return null;
+  const ending = (c: ControlView) => c.kind === "interrupt" && (c.phase === "recorded" ? view.received[c.id] === undefined : (c.phase === "delivered" || c.phase === "applied") && view.received[c.id]?.turn === turn.id);
+  return Object.values(view.controls).find(ending) ?? null;
+}
 
 const sessionReportBefore = (turns: readonly TurnSummary[], turn: TurnSummary, sessionId: string): number =>
   turns.findLast((t) => t.n < turn.n && t.session?.id === sessionId && t.session.reportedUsd !== null)?.session?.reportedUsd ?? 0;
@@ -656,6 +677,10 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       if (!turn) return;
       const { message_id, role, text } = event.payload;
       const slot = `message:${turn}:${message_id}`;
+      if (role === "assistant") {
+        const latest = view.latestMessage;
+        view.latestMessage = grow(latest && latest.turn === turn && latest.messageId === message_id ? latest : { turn, messageId: message_id, text: "", clipped: false }, text);
+      }
       if (update(slot, (item) => (item.kind === "message" ? grow(item, text) : item))) return;
       return add(grow({ key, at, kind: "message" as const, turn, messageId: message_id, role, text: "", clipped: false }, text), slot);
     }

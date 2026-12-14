@@ -8,7 +8,7 @@ import { MeProvider } from "@/components/me";
 import { EMPTY_VIEW, foldFeed, type JobView } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
 import { entriesOf } from "./model";
-import { groupLabel, prBadgeOf, ReplayHeader, RunReplay } from "./run-replay";
+import { groupHeadings, prBadgeOf, ReplayHeader, RunReplay } from "./run-replay";
 
 const ME = ActorId.parse("user:me");
 const TURN = TurnId.parse("turn_a");
@@ -75,7 +75,7 @@ describe("the run replay", () => {
     const view = foldFeed(EMPTY_VIEW, finished());
     const rows = timeline(render(view));
     expect(rows.match(/<li /g)).toHaveLength(view.items.length);
-    expect(text(rows)).toMatch(/Queued .*Queued .*Starting .*Turn 1 requested .*Implementing .*stage report .*Writing hello\.txt\. .*printf hi > hello\.txt/);
+    expect(text(rows)).toMatch(/Starting .*Claimed and queued .*Turn 1 requested .*Implementing .*stage report .*Writing hello\.txt\. .*printf hi > hello\.txt/);
     expect(text(rows), "groups are named by stage, not numbered by their place on the path").not.toMatch(/\b4 Implementing/);
   });
 
@@ -124,10 +124,10 @@ describe("the run replay", () => {
     expect(pill).not.toContain("Queued");
   });
 
-  test("the plan counts out of every step, the passed-over ones settled as skipped, so its total never changes", () => {
+  test("the plan names the current step's place out of every step, so skipped steps never read as work done", () => {
     const html = render(foldFeed(EMPTY_VIEW, running()));
     const plan = text(html.slice(html.indexOf('aria-label="Plan"'), html.indexOf("</ol>", html.indexOf('aria-label="Stages"'))));
-    expect(plan).toMatch(/3 of 7/);
+    expect(plan, "Implementing is the fourth step").toMatch(/Step 4 of 7/);
     expect(plan).toMatch(/Triage, skipped Skipped .*Investigating, skipped Skipped/);
   });
 
@@ -163,17 +163,85 @@ describe("the run replay", () => {
     expect(text(html.slice(html.indexOf('aria-label="Legend"'), html.indexOf("</ul>", html.indexOf('aria-label="Legend"'))))).not.toContain("Failed");
   });
 
+  test("while a stop is pending, the pill reads a neutral Stopping with no clock, and the card says the job stops", () => {
+    const view = foldFeed(EMPTY_VIEW, [...running(), at({ type: "control.requested", payload: { control_id: "ctl-stop", kind: "stop", text: null, by: ME, reason: "owner", request_id: null } } as never, "job")]);
+    const head = header(view);
+    expect(text(head)).toContain("Stopping");
+    expect(text(head)).not.toMatch(/Implementing|Turn 1 running/);
+    expect(head).toMatch(/<time aria-hidden="true"[^>]*><\/time>/);
+    expect(text(outputOf(render(view)))).toContain("the job stops and its sandbox is released");
+  });
+
+  test("a person's stop reads as a neutral Stopped row in the activity, never a Failed stage", () => {
+    const view = foldFeed(EMPTY_VIEW, [
+      ...interrupted(),
+      at({ type: "job.stage_changed", payload: { from: "implementing", to: "failed", cause: "stop", move_id: "m:stop", at: new Date(T0).toISOString() } }, "job"),
+    ]);
+    const rows = text(timeline(render(view)));
+    expect(rows).toContain("Stopped");
+    expect(rows).not.toMatch(/\bFailed\b/);
+  });
+
+  test("a stopped job keeps no clock slot, so its pill reaches the header's end", () => {
+    const view = foldFeed(EMPTY_VIEW, [
+      ...interrupted(),
+      at({ type: "job.stage_changed", payload: { from: "implementing", to: "failed", cause: "stop", move_id: "m:stop", at: new Date(T0).toISOString() } }, "job"),
+    ]);
+    expect(header(view)).not.toContain("<time");
+  });
+
+  test("a job with no turn yet offers a message for the turn to come, and its Plan says it waits for a slot", () => {
+    const view = foldFeed(EMPTY_VIEW, running().slice(0, 1));
+    const html = render(view);
+    const output = text(outputOf(html));
+    expect(output).toContain("Message the agent");
+    expect(output).toContain("The agent gets this when its turn starts.");
+    expect(output).not.toContain("current turn");
+    expect(text(html.slice(html.indexOf('aria-label="Stages"')))).toMatch(/Queued, current Waiting for a slot/);
+  });
+
+  test("an interrupt on the running turn reads Interrupting, and Interrupt cannot be pressed again", () => {
+    const view = foldFeed(EMPTY_VIEW, [...running(), at({ type: "control.requested", payload: { control_id: "ctl-int", kind: "interrupt", text: null, by: ME, reason: "owner", request_id: null } } as never, "job")]);
+    expect(text(header(view))).toContain("Interrupting");
+    const output = outputOf(render(view));
+    expect(text(output)).toContain("Interrupting. The turn ends shortly.");
+    expect(output).toMatch(/<button[^>]*disabled=""[^>]*>.*?Interrupting<\/button>/);
+  });
+
+  test("the harness line names the model as the list does, and the source moves to its hover title", () => {
+    const view = foldFeed(EMPTY_VIEW, [at({ type: "job.claimed", payload: { key: "d-abc", title: "Create hello.txt", repo: RepoFullName.parse("acme/web"), harness: "claude", model: null, harness_from: "picked" } }, "job")]);
+    const head = header(view);
+    expect(text(head)).toContain("Claude Code · Default");
+    expect(text(head)).not.toContain("picked when filed");
+    expect(head).toContain('title="Harness picked when filed"');
+  });
+
   test("the header holds a clock slot while no turn runs, so the pill and the actions keep their place", () => {
     expect(header(foldFeed(EMPTY_VIEW, finished()))).toMatch(/<time aria-hidden="true" class="min-w-10/);
   });
 
-  test("a later turn that opens a queued group reads its number, and the first turn's reads Starting", () => {
+  test("a later turn that opens a queued group reads its number, and the claim and the first turn read one Starting group", () => {
     const view = foldFeed(EMPTY_VIEW, [
       ...interrupted(),
       turn2({ type: "turn.requested", payload: { turn_id: TURN_2, n: 2, kind: "start", prompt: "Again", model: null } }),
     ]);
     const queuedView = { ...view, items: view.items.filter((item) => item.kind !== "report" && !(item.kind === "stage" && item.to === "implementing")) };
-    const heads = entriesOf(queuedView.items, T0 + 60_000, "queued").filter((e) => e.heads && e.item.kind === "turn");
-    expect(heads.map((e) => groupLabel(e, view.trace.turns[0]?.start))).toEqual(["Starting", "Queued · Turn 2"]);
+    const entries = entriesOf(queuedView.items, T0 + 60_000, "queued");
+    expect(groupHeadings(entries, view.trace.turns[0]?.start).filter(Boolean), "the claim and the first turn share one group").toEqual(["Starting", "Queued · Turn 2"]);
+  });
+
+  test("after a retry, attempt 1's opening group still reads Starting, and attempt 2's heading sits under its card", () => {
+    const first = foldFeed(EMPTY_VIEW, interrupted());
+    const retried = foldFeed(first, [
+      at({ type: "attempt.started", payload: { retry: { of: 1, by: "user:me", request_id: crypto.randomUUID(), note: null, failure: { cause: "stop", outcome: "cancelled", at: new Date(T0).toISOString() }, pr: null, spendUsd: 0, keepSandboxUntil: null } } } as never),
+      turn2({ type: "turn.requested", payload: { turn_id: TURN_2, n: 1, kind: "start", prompt: "Again", model: null } }),
+    ]);
+    const items = retried.items.filter((item) => item.kind !== "report" && !(item.kind === "stage" && item.to === "implementing"));
+    const entries = entriesOf(items, T0 + 60_000, "queued");
+    const headings = groupHeadings(entries, retried.trace.turns[0]?.start);
+    expect(headings.filter(Boolean)).toEqual(["Starting", "Starting"]);
+    const card = entries.findIndex((e) => e.item.kind === "attempt");
+    expect(headings[card]).toBeNull();
+    expect(headings[card + 1]).toBe("Starting");
   });
 });

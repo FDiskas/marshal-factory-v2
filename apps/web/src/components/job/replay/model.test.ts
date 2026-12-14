@@ -54,9 +54,9 @@ const toWaiting = (s: number, from: "implementing" | "verifying"): TimelineItem 
 const job = (): TimelineItem[] => [queued(0), requested(1), tool(2, 4), report(5, "implementing"), tool(6, 9), tool(10, 11, "failed"), report(15, "verifying"), tool(16, 17), ended(25), toWaiting(26, "verifying"), answer(3626), requested(3627, TURN_2, 2)];
 
 describe("the activity entries", () => {
-  test("a stage report and a turn's request each head a new group, and a halt such as waiting stays in the group it stopped", () => {
+  test("a stage report and a later turn's request each head a new group, the first turn joins the claim's, and a halt such as waiting stays in the group it stopped", () => {
     const entries = entriesOf(job(), T0 + 3700_000, "queued");
-    expect(entries.filter((e) => e.heads).map((e) => e.stage)).toEqual(["queued", "queued", "implementing", "verifying", "verifying"]);
+    expect(entries.filter((e) => e.heads).map((e) => e.stage)).toEqual(["queued", "implementing", "verifying", "verifying"]);
     expect(entries.find((e) => e.item.kind === "answer")?.stage).toBe("verifying");
   });
 
@@ -70,7 +70,7 @@ describe("the activity entries", () => {
 
   test("a running tool call stretches its group to now", () => {
     const entries = entriesOf([queued(0), requested(1), tool(2, null)], T0 + 12_000, "queued");
-    expect(entries.at(-1)!.span, "from the turn's request to now").toBe(11_000);
+    expect(entries.at(-1)!.span, "from the claim to now").toBe(12_000);
     expect(entries.at(-1)!.ms).toBeNull();
   });
 
@@ -79,13 +79,13 @@ describe("the activity entries", () => {
     expect(entriesOf(tail, T0, "verifying")[0]).toMatchObject({ stage: "verifying", heads: true });
   });
 
-  test("an attempt starts over at queued and heads a group even at the same stage", () => {
+  test("an attempt starts over at queued and heads a group even at the same stage, and its first turn joins that group", () => {
     const attempt: TimelineItem = { ...at(40), kind: "attempt", n: 2, by: "user:me", note: null, failure: "stop", outcome: null, pr: null };
     const entries = entriesOf([queued(0), attempt, requested(41)], T0 + 50_000, "queued");
     expect(entries.map((e) => [e.stage, e.heads])).toEqual([
       ["queued", true],
       ["queued", true],
-      ["queued", true],
+      ["queued", false],
     ]);
   });
 });
@@ -216,7 +216,7 @@ describe("the window's starting stage", () => {
     expect(paged.windowStage).toBe("implementing");
     const older = withOlder(paged, { before: paged.items[0]!.key, through: paged.cursor, items: foldFeed(EMPTY_VIEW, all.slice(0, 4)).items, hasOlder: false, windowStage: "queued" });
     expect(older.windowStage).toBe("queued");
-    expect(entriesOf(older.items, T0 + 10_000, older.windowStage).filter((e) => e.heads).map((e) => e.stage), "the turn's request opens a group of its own").toEqual(["queued", "queued", "implementing"]);
+    expect(entriesOf(older.items, T0 + 10_000, older.windowStage).filter((e) => e.heads).map((e) => e.stage), "the first turn's request joins the claim's group").toEqual(["queued", "implementing"]);
   });
 });
 
@@ -326,6 +326,25 @@ describe("the plan, the trace and the tool calls over every row", () => {
       feed({ type: "attempt.started", payload: { retry: { of: 1, by: "user:me", request_id: crypto.randomUUID(), note: null, failure: { cause: "stop", outcome: "cancelled", at: new Date(T0).toISOString() }, pr: null, spendUsd: 0, keepSandboxUntil: null } } } as never),
     ]);
     expect(read(retried)).toMatchObject({ turns: 0, tools: [0, 0, 0, 0, 0, 0, 0], kinds: [] });
+  });
+
+  test("the agent's latest message holds when its rows leave the window, and a retry starts it over", () => {
+    const message = (id: string, role: "assistant" | "thought", text: string) => feed({ type: "agent.message", payload: { message_id: id, role, text } } as never);
+    const head = longJob().slice(0, 3);
+    const all = [
+      ...head,
+      message("m1", "assistant", "I created "),
+      message("m1", "assistant", "hello.txt."),
+      message("t1", "thought", "Done, I think."),
+      ...Array.from({ length: 10 }, (_, i) => feed({ type: "driver.changed", payload: { attempt: 1, how: i % 2 === 0 ? "take_over" : "hand_back", by: "user:me", driver: i % 2 === 0 ? "user:me" : null, previous: i % 2 === 0 ? null : "user:me", note: null } } as never, "job")),
+    ];
+    const windowed = foldFeed(EMPTY_VIEW, all, { keepNewest: 6 });
+    expect(windowed.items.some((item) => item.kind === "message")).toBe(false);
+    expect(windowed.latestMessage?.text, "streamed chunks join, and a thought is not a message").toBe("I created hello.txt.");
+    const retry = feed({ type: "attempt.started", payload: { retry: { of: 1, by: "user:me", request_id: crypto.randomUUID(), note: null, failure: { cause: "stop", outcome: "cancelled", at: new Date(T0).toISOString() }, pr: null, spendUsd: 0, keepSandboxUntil: null } } } as never);
+    const retried = foldFeed(windowed, [retry], { keepNewest: 6 });
+    expect(retried.latestMessage).toBeNull();
+    expect(foldFeed(retried, [message("m2", "assistant", "Attempt 2 says hi.")], { keepNewest: 6 }).latestMessage?.text).toBe("Attempt 2 says hi.");
   });
 
   test("a call that finished after its row left the window is no longer the one the agent is in", () => {
