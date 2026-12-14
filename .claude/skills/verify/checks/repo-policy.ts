@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { composerPreset, type Dashboard, openDashboard, repoPill, reposPath } from "../scripts/drive";
 import { serveFakeGitHub } from "../scripts/fake-github";
+import { freshSeat } from "../scripts/fresh-state";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
 const RUN_DIR = realpathSync(process.env.VERIFY_RUN_DIR ?? join(REPO_ROOT, ".verify/current"));
@@ -56,6 +57,7 @@ const replay = (who: Dashboard, post: ActionPost, autonomy: string) =>
   });
 
 const served = await serveFakeGitHub({ [repo]: { installation: 7 } });
+await freshSeat("hubot");
 const owner = await openDashboard("repo-policy");
 const failures: string[] = [];
 const expect = (ok: boolean, what: string, fact: Record<string, unknown> = {}) => {
@@ -71,20 +73,23 @@ try {
   expect((await policyRow()) === "auto|-|-|-|false", "a new repo starts at auto with no cap, the workspace's harness and no Bugbot requirement", { row: await policyRow() });
   await owner.capture("01-policy-defaults", POLICY_FORM);
 
-  const saved = await save(owner, { autonomy: "trial", maxRunning: "1", harness: "codex", model: "gpt-6.2-sol" });
+  const codex = page.locator(POLICY_FORM).getByRole("combobox", { name: "Default harness" }).locator('option[value="codex"]');
+  expect((await codex.isDisabled()) && (await codex.innerText()).includes("(not connected)"), "a harness with no credential is marked not connected and cannot be picked as the repo's default", { label: await codex.innerText() });
+
+  const saved = await save(owner, { autonomy: "trial", maxRunning: "1", harness: "claude", model: "claude-sonnet-5-5" });
   expect(saved.outcome === "Saved.", "saving autonomy, cap and default harness says Saved.", { outcome: saved.outcome });
   await owner.capture("02-policy-saved", POLICY_FORM);
-  expect((await policyRow()) === "trial|1|codex|gpt-6.2-sol|false", "the row holds the new policy", { row: await policyRow() });
+  expect((await policyRow()) === "trial|1|claude|claude-sonnet-5-5|false", "the row holds the new policy", { row: await policyRow() });
   expect((await policyFacts()) === 1, "the save appended one repo.policy_changed");
   const fact = await rows(`select payload->'changes' from events where stream = 'repo:${repo}' and type = 'repo.policy_changed' order by seq desc limit 1`);
   expect(
-    Bun.deepEquals(JSON.parse(fact), { autonomy: { from: "auto", to: "trial" }, max_running: { from: null, to: 1 }, default_harness: { from: null, to: "codex" }, default_model: { from: null, to: "gpt-6.2-sol" } }),
+    Bun.deepEquals(JSON.parse(fact), { autonomy: { from: "auto", to: "trial" }, max_running: { from: null, to: 1 }, default_harness: { from: null, to: "claude" }, default_model: { from: null, to: "claude-sonnet-5-5" } }),
     "repo.policy_changed names the changed fields as from and to",
     { fact },
   );
   const form = page.locator(POLICY_FORM);
   const shown = [await form.getByRole("combobox", { name: "Autonomy" }).inputValue(), await form.getByRole("combobox", { name: "Default model" }).inputValue()];
-  expect(Bun.deepEquals(shown, ["trial", "gpt-6.2-sol"]), "after the save the form shows the saved policy", { shown });
+  expect(Bun.deepEquals(shown, ["trial", "claude-sonnet-5-5"]), "after the save the form shows the saved policy", { shown });
 
   const unchanged = await save(owner, {});
   expect(unchanged.outcome === "Nothing changed.", "a save with nothing changed says so", { outcome: unchanged.outcome });
@@ -93,7 +98,7 @@ try {
   const bugbot = await save(owner, { bugbot: true });
   expect(bugbot.outcome === "Saved.", "turning on Require Bugbot review says Saved.", { outcome: bugbot.outcome });
   await owner.capture("02b-bugbot-saved", POLICY_FORM);
-  expect((await policyRow()) === "trial|1|codex|gpt-6.2-sol|true", "the row requires Bugbot", { row: await policyRow() });
+  expect((await policyRow()) === "trial|1|claude|claude-sonnet-5-5|true", "the row requires Bugbot", { row: await policyRow() });
   const bugbotFact = await rows(`select payload->'changes' from events where stream = 'repo:${repo}' and type = 'repo.policy_changed' order by seq desc limit 1`);
   expect(Bun.deepEquals(JSON.parse(bugbotFact), { require_bugbot: { from: false, to: true } }), "repo.policy_changed names only require_bugbot", { fact: bugbotFact });
   expect(await form.getByRole("checkbox", { name: "Require Bugbot review" }).isChecked(), "after the save the toggle shows the saved requirement");
@@ -106,10 +111,6 @@ try {
     await repoPill(page, repo).click();
     return composerPreset(page);
   };
-  const unconnected = await presetFor();
-  expect(Bun.deepEquals(unconnected, ["claude", ""]), "a repo default that is not connected (Codex here) makes the New job form start on a connected harness", { preset: unconnected });
-  await owner.capture("03a-new-job-unconnected-default", "main");
-  await save(owner, { harness: "claude", model: "claude-sonnet-5-5" });
   const preset = await presetFor();
   expect(Bun.deepEquals(preset, ["claude", "claude-sonnet-5-5"]), "the New job form switches to the repo's default harness and model", { preset });
   await owner.capture("03-new-job-repo-preset", "main");
@@ -118,7 +119,7 @@ try {
   const activity = (await page.getByRole("list", { name: "Activity" }).innerText()).split("\n");
   expect(activity.some((line) => line.startsWith(`octocat changed the policy of ${repo}`)), "activity shows octocat changed the policy of the repo");
   expect(
-    activity.some((line) => line.includes("Autonomy: Auto → Trial; Max running jobs: No repo cap → 1; Default harness: Workspace default → Codex; Default model: Harness default → GPT-6.2 Sol")),
+    activity.some((line) => line.includes("Autonomy: Auto → Trial; Max running jobs: No repo cap → 1; Default harness: Workspace default → Claude Code; Default model: Harness default → Sonnet 5.5")),
     "the activity row says what changed",
   );
   expect(activity.some((line) => line.includes("Require Bugbot review: Off → On")), "the activity row says the Bugbot requirement turned on");
@@ -169,5 +170,5 @@ try {
   await member?.close();
   await owner.close();
   await served.stop();
-  await $`rm -f ${HUBOT_STATE}`.quiet();
+  await freshSeat("hubot");
 }

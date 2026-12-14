@@ -1192,7 +1192,7 @@ Each unit is one PR. Each ends in a check against the real platform, not a proxy
 **Files.**
 
 - `packages/github/*`: the App JWT, installation tokens, the manifest conversion, the Git Data API push and pulls.
-- `apps/web/src/app/setup/github-app/{page,callback/route}.ts`.
+- `apps/web/src/app/(dashboard)/setup/github-app/{page,callback/route}.ts`.
 - `apps/workflows/src/pr/open-pr.ts` and the `openPr` task.
 - `packages/driver/src/bin/changes.ts` and `host.changes`.
 - `apps/workflows/src/turn/ensure-sandbox.ts`: clone mode through `fetchToken`.

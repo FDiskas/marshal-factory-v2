@@ -173,6 +173,8 @@ try {
 
   await page.goto(reposPath(repos.echoes));
   await secretsOf(repos.echoes).getByRole("button", { name: `Delete API_TOKEN of ${repos.echoes}` }).click();
+  check((await page.getByRole("alertdialog").innerText()).includes("never shown again"), "Delete asks first, since the value is never shown again");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
   await page.getByRole("status").getByText(`API_TOKEN deleted from ${repos.echoes}.`).waitFor();
   await secretsOf(repos.echoes).getByRole("listitem", { name: "API_TOKEN" }).getByText("Missing", { exact: true }).waitFor();
   await capture("09-secret-deleted", "main");

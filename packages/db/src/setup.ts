@@ -30,7 +30,7 @@ export async function loadSetupFacts(db: Queryable, keys: SealingKeys, serverKey
     baseSnapshot: baseSnapshotPhase(overview?.state ?? null),
     enabledRepo: repos.some((repo) => repo.enabled),
     anyJob: job.length > 0,
-    linearConnected: linear?.state === "connected",
+    linear: linear?.state ?? "none",
     slack: slack?.state ?? "none",
   };
 }

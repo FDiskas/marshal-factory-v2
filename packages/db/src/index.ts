@@ -30,7 +30,7 @@ export { listRepoRecipes, loadPinnedRecipe, loadRepoRecipe, noRecipeReadHolds, r
 export { deleteRepoSecret, listRepoSecrets, type RepoSecret, type RepoSecretInfo, type RepoSecretRequest, resealRepoSecrets, saveRepoSecret, unsealRepoSecrets } from "./repo-secrets";
 export { loadSetupFacts } from "./setup";
 export { isPruned, JobPruned, loadPrunedJob, loadRetentionCursor, type PrunedJob, pruneDeliveries, retainJob, retentionCandidates, type RetentionCursor, type RetentionOutcome, saveRetentionCursor } from "./retention";
-export { changeSettings, loadSettings, seedSettings, type SettingsChange, type SettingsResult } from "./settings";
+export { changeSettings, loadSettings, seedSettings, type SettingsChange, type SettingsResult, loadSettingsRevision } from "./settings";
 export { moveStage } from "./stage";
 export { appendTurnLines, turnEventOf, turnHead, type TurnRow } from "./turn-log";
 export { type AttemptAt, jobsAhead, jobsWaitingForSlot, kickWaitingJobs, otherLiveJobs, requestTurn, slotQueue, type TurnRequest, type TurnRequestResult } from "./requests";

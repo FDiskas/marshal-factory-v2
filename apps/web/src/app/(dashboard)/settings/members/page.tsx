@@ -2,7 +2,7 @@ import { OWNER_LOGIN_SETTING } from "@factory/core";
 import { listMembers, type MemberRow, resolveActors } from "@factory/db";
 import { LockIcon, MailIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { InviteForm, MemberMenu, NewLink, RevokeButton, SeatList, SeatRow } from "@/components/members/member-forms";
+import { InviteActions, InviteForm, MemberMenu, SeatList, SeatRow } from "@/components/members/member-forms";
 import { SettingsHeader } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { settingsSection } from "@/components/settings/sections";
@@ -80,10 +80,7 @@ function PendingRow({ row, inviter, now }: { row: MemberRow; inviter: string; no
             </p>
           </div>
         </div>
-        <div className="ms-11 flex flex-wrap items-center gap-1.5 sm:ms-auto">
-          <NewLink login={row.login} />
-          {row.state === "invited" ? <RevokeButton login={row.login} /> : null}
-        </div>
+        <InviteActions login={row.login} revocable={row.state === "invited"} />
       </div>
     </SeatRow>
   );
@@ -128,7 +125,7 @@ export default async function MembersPage() {
             {owner ? (
               <SeatRow key={`owner:${owner}`} login={owner.toLowerCase()} state="owner">
                 <div className={grid}>
-                  <Person login={owner} note={<>Set by <span className="font-mono">{OWNER_LOGIN_SETTING}</span></>} />
+                  <Person login={owner} note={<span title={`Set by ${OWNER_LOGIN_SETTING}`}>Factory owner</span>} />
                   <div className="col-start-1 row-start-2 flex items-center ps-11 sm:col-start-auto sm:row-start-auto sm:ps-0">
                     <span className="flex h-8 items-center gap-1.5 px-0.5 text-sm sm:h-7">
                       Owner

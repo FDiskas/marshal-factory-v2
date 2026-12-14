@@ -2,6 +2,7 @@ import { listRepos, recentDeliveries, sourceConfig } from "@factory/db";
 import { LinearCheckAgain, LinearForm } from "@/components/setup/linear-form";
 import { Page } from "@/components/shell/page";
 import { Badge } from "@/components/ui/badge";
+import { LiveRefresh } from "@/components/kit/live-refresh";
 import { authConfig } from "../../../../auth";
 import { requireCan } from "../../../../principal";
 import { db } from "../../../../services";
@@ -40,6 +41,7 @@ export default async function LinearSetup() {
         )
       }
     >
+      <LiveRefresh active={info?.state === "connecting"} />
       <header className="flex flex-col gap-1">
         <p className="text-sm text-muted-foreground">
           Add the <code>factory</code> label to an unstarted Linear issue to file it as a job. The factory comments on the issue, moves it through the team's states as the job goes, and reads answers from comments. Remove the label or cancel
@@ -63,7 +65,7 @@ export default async function LinearSetup() {
       ) : null}
       {info?.state === "connecting" ? (
         <p className="text-sm text-muted-foreground" data-linear-checking>
-          The factory is checking the key with Linear. If this does not change within a few minutes, check again.
+          Checking the key with Linear. This page updates when Linear answers.
         </p>
       ) : null}
       {info && info.state !== "connected" ? <LinearCheckAgain /> : null}

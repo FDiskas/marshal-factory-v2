@@ -53,7 +53,7 @@ describeDb("the setup facts on Postgres", () => {
       baseSnapshot: "not_started",
       enabledRepo: false,
       anyJob: false,
-      linearConnected: false,
+      linear: "none",
       slack: "none",
     });
 

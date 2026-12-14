@@ -250,7 +250,9 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filter
     },
   };
 
-  const jobKey = shown === null ? null : (seen.get(shown)?.key ?? jobs.find((job) => job.id === shown)?.key ?? null);
+  const shownJob = shown === null ? undefined : jobs.find((job) => job.id === shown);
+  const jobKey = shown === null ? null : (seen.get(shown)?.key ?? shownJob?.key ?? null);
+  const jobTitle = shown === null ? null : (seen.get(shown)?.title ?? shownJob?.title ?? null);
 
   // Page pads its main; this page runs edge to edge and fills the window between the h-11 header and h-10 footer bands.
   return (
@@ -269,7 +271,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filter
           </div>
         )}
       </div>
-      {shown !== null ? <JobPanel job={shown} jobKey={jobKey} content={content} pending={pending} onClose={close} focusKey={focusKey} /> : null}
+      {shown !== null ? <JobPanel job={shown} jobKey={jobKey} jobTitle={jobTitle} content={content} pending={pending} onClose={close} focusKey={focusKey} /> : null}
     </div>
   );
 }

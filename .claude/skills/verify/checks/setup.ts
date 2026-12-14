@@ -58,7 +58,9 @@ try {
     options: { protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true },
   });
   await page.goto("/setup");
-  await page.getByRole("link", { name: "Add a passkey" }).click();
+  const next = page.locator('li[data-next]');
+  if ((await next.getAttribute("data-step")) !== "passkey") throw new Error(`the next step is ${await next.getAttribute("data-step")}, not passkey`);
+  await next.getByRole("link", { name: "Add passkey" }).click();
   await page.waitForURL((url) => url.pathname === "/settings/account");
   note({ step: "the passkey step links to /account", ok: true });
   await page.getByRole("button", { name: "Add passkey" }).click();
@@ -117,6 +119,7 @@ try {
 
   await page.goto("/settings/account");
   await page.getByRole("button", { name: /^Remove / }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
   await page.getByText("No passkeys yet.").waitFor();
   expectStates("passkey removed", await statesOnSetup(), { ...started, passkey: "todo", github_app: "done", install_app: "done", base_snapshot: "done", first_job: "done" });
   await capture("08-setup-passkey-removed");

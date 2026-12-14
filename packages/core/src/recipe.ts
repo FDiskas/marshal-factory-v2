@@ -132,6 +132,18 @@ export const SECRET_MIN_LENGTH = 8;
 
 export const SecretName = z.string().max(128).regex(ENV_NAME);
 
+/** The longest name the dashboard takes for a new secret. Older names up to SecretName's limit stay valid. */
+export const NEW_SECRET_NAME_MAX = 64;
+
+const RESERVED_ENV = new Set(["PATH", "HOME", "USER", "SHELL", "PWD", "TMPDIR", "HOSTNAME", "IFS"]);
+const RESERVED_ENV_PREFIXES = ["LD_", "FACTORY_"];
+
+/** Names setup's shell or the factory itself sets: a secret under one would break setup in a way that is hard to trace. */
+export const reservedEnvName = (name: string): boolean => {
+  const upper = name.toUpperCase();
+  return RESERVED_ENV.has(upper) || RESERVED_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
+};
+
 /** One line, because the leak scan and the redaction match a value line by line, and setup's environment holds no NUL. */
 export const SecretValue = z
   .string()

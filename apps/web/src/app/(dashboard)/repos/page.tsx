@@ -1,5 +1,5 @@
-import { AUTONOMY_LABEL, jobPath, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
-import { newestOnboardingJobs, listRepoRecipes, listRepos, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
+import { AUTONOMY_LABEL, HARNESS_IDS, type HarnessId, jobPath, NEW_SECRET_NAME_MAX, turnCredentialSource, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
+import { listConnections, newestOnboardingJobs, listRepoRecipes, listRepos, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
 import type { ReachableRepo } from "@factory/github";
 import { PlugIcon } from "lucide-react";
 import Link from "next/link";
@@ -10,7 +10,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
+import { ConfirmButton } from "@/components/kit/confirm-button";
 import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
+import { LiveRefresh } from "@/components/kit/live-refresh";
+import { ScrollIntoView } from "@/components/kit/scroll-into-view";
 import { RepoDisclosure, RepoDisclosureTrigger } from "@/components/repos/repo-disclosure";
 import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
@@ -29,31 +32,38 @@ export const dynamic = "force-dynamic";
 
 const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
-export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[] }> }) {
+export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[]; after?: string | string[]; since?: string | string[] }> }) {
   await requireCan("change_settings");
-  const { result, repo, name } = await searchParams;
+  const { result, repo, name, after, since } = await searchParams;
   const notice = noticeOf(result, repo, name);
   const warmOnCurrentBase = async () => warmSnapshotOverviews(db().db, (await newestBaseSnapshotOverview(db().db))?.newest ?? null);
-  const [registered, recipes, secrets, warm, reach, onboarding] = await Promise.all([
+  const [registered, recipes, secrets, warm, reach, onboarding, connections] = await Promise.all([
     listRepos(db().db),
     listRepoRecipes(db().db),
     listRepoSecrets(db().db),
     warmOnCurrentBase(),
     reachableRepos(),
     newestOnboardingJobs(db().db),
+    listConnections(db().db),
   ]);
+  const methods = Object.fromEntries(connections.map((row) => [row.provider, row.method]));
+  const connected = HARNESS_IDS.filter((id) => turnCredentialSource(id, methods[id] ?? null, null) !== null);
+  const actedOn = listOf(repo);
+  // A notice about one registered repository shows in its card, where the owner clicked; any other at the top.
+  const inCard = notice !== null && registered.some((row) => actedOn.includes(row.fullName));
+  const card = inCard ? { repo: actedOn[0] ?? "", text: notice, tone: noticeToneOf(result), reading: result === "recipe_reading" ? { after: numberParam(after), since: numberParam(since) } : null } : null;
   return (
     <Page title="Repositories" width="2xl">
       <div>
         <h2 className="text-balance font-semibold text-2xl tracking-tight">Where the factory works</h2>
         <p className="mt-1 text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
       </div>
-      {notice ? (
+      {notice && !inCard ? (
         <Alert role="status" variant={noticeToneOf(result)}>
           <AlertDescription className="text-foreground">{notice}</AlertDescription>
         </Alert>
       ) : null}
-      <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} acted={listOf(repo)} />
+      <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} acted={actedOn} connected={connected} notice={card} />
       <Available repos={registered} reach={reach} />
     </Page>
   );
@@ -67,8 +77,12 @@ function Registered({
   reach,
   onboarding,
   acted,
+  connected,
+  notice,
 }: {
   acted: string[];
+  connected: HarnessId[];
+  notice: CardNotice | null;
   repos: RepoRow[];
   recipes: RepoRecipe[];
   secrets: RepoSecretInfo[];
@@ -102,6 +116,7 @@ function Registered({
                   repo={repo.fullName}
                   fallbackOpen={fallbackOpen}
                   header={
+                    <>
                     <ConnectionHeader
                       label={<span className="font-mono text-[13px]">{repo.fullName}</span>}
                       mark={repo.fullName}
@@ -118,6 +133,8 @@ function Registered({
                       </form>
                       <RepoDisclosureTrigger repo={repo.fullName} />
                     </ConnectionHeader>
+                    {notice?.repo === repo.fullName ? <CardNoticeLine notice={notice} readAt={recipe?.readAt ?? null} /> : null}
+                    </>
                   }
                 >
                   <Field
@@ -135,7 +152,7 @@ function Registered({
                     <Onboarding repo={repo.fullName} read={recipe} job={onboarding.get(repo.fullName) ?? null} />
                   </Field>
                   <WarmState repo={repo.fullName} hasRecipe={Boolean(recipe?.recipe)} overview={warm.find((w) => w.repo === repo.fullName) ?? null} />
-                  <RepoPolicyForm repo={repo.fullName} policy={repo.policy} />
+                  <RepoPolicyForm repo={repo.fullName} policy={repo.policy} connected={connected} />
                   <Secrets repo={repo.fullName} recipe={recipe?.recipe?.recipe ?? null} saved={secrets.filter((s) => s.repo === repo.fullName)} />
                 </RepoDisclosure>
               </li>
@@ -144,6 +161,35 @@ function Registered({
         </ul>
       )}
     </SettingsSection>
+  );
+}
+
+/** `reading.after` is the read recorded when the owner asked for a new one, `reading.since` when they asked, both in epoch ms. */
+type CardNotice = { repo: string; text: string; tone: ReturnType<typeof noticeToneOf>; reading: { after: number; since: number } | null };
+
+const numberParam = (value: string | string[] | undefined) => Number(typeof value === "string" ? value : 0) || 0;
+
+const READ_WAIT_MS = 45_000;
+
+/** The notice for a recipe read: under way while the page polls, then landed, or a nudge once it has taken too long. */
+function readingNotice({ after, since }: { after: number; since: number }, readAt: Date | null, now: number): { text: string; tone: CardNotice["tone"]; polling: boolean } | null {
+  if (readAt !== null && readAt.getTime() > after) return { text: "Recipe read from main.", tone: "success", polling: false };
+  if (now - since > READ_WAIT_MS) return { text: "The read has not landed yet. GitHub may be slow or unreachable: click Refresh to try again.", tone: "error", polling: false };
+  return null;
+}
+
+/** The result of the last action on this card, under its header, scrolled into view. A recipe read keeps the card live until it lands. */
+function CardNoticeLine({ notice, readAt }: { notice: CardNotice; readAt: Date | null }) {
+  const reading = notice.reading ? readingNotice(notice.reading, readAt, Date.now()) : null;
+  const text = reading?.text ?? notice.text;
+  return (
+    <div className="px-4 pb-3" data-card-notice={notice.reading ? (reading ? (reading.tone === "success" ? "read" : "late") : "reading") : "result"}>
+      <ScrollIntoView />
+      <Alert role="status" variant={reading?.tone ?? notice.tone}>
+        <AlertDescription className="text-foreground">{text}</AlertDescription>
+      </Alert>
+      <LiveRefresh active={notice.reading !== null && reading === null} forMs={READ_WAIT_MS + 15_000} />
+    </div>
   );
 }
 
@@ -269,14 +315,18 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
       <div className="flex flex-wrap items-center gap-2">
         <SecretForm repo={repo} name={name} />
         {saved ? (
-          <form action={deleteSecret}>
-            <input type="hidden" name="repo" value={repo} />
-            <input type="hidden" name="name" value={name} />
-            <input type="hidden" name="requestId" value={randomUUID()} />
-            <Button type="submit" variant="outline" size="sm" aria-label={`Delete ${name} of ${repo}`}>
-              Delete
-            </Button>
-          </form>
+          <ConfirmButton
+            action={deleteSecret}
+            fields={{ repo, name, requestId: randomUUID() }}
+            title={`Delete ${name}?`}
+            body={`Jobs in ${repo} that start from now on run without it. Its value is never shown again, so you would need it at hand to save it back.`}
+            confirm="Delete"
+            variant="outline"
+            size="sm"
+            aria-label={`Delete ${name} of ${repo}`}
+          >
+            Delete
+          </ConfirmButton>
         ) : null}
       </div>
     </li>
@@ -292,7 +342,7 @@ function SecretForm({ repo, name }: { repo: RepoFullName; name: string | null })
       {name ? (
         <input type="hidden" name="name" value={name} />
       ) : (
-        <Input name="name" required pattern="[A-Za-z_][A-Za-z0-9_]*" maxLength={128} autoComplete="off" spellCheck={false} placeholder="NAME" aria-label={`Name of a new secret of ${repo}`} className="h-8 w-48 font-mono text-xs" />
+        <Input name="name" required pattern="[A-Za-z_][A-Za-z0-9_]*" maxLength={NEW_SECRET_NAME_MAX} autoComplete="off" spellCheck={false} placeholder="NAME" aria-label={`Name of a new secret of ${repo}`} className="h-8 w-48 font-mono text-xs" />
       )}
       <Input
         name="value"
@@ -488,7 +538,8 @@ function Available({ repos, reach }: { repos: RepoRow[]; reach: Reach }) {
       <Alert variant="error">
         <AlertTitle>GitHub did not answer</AlertTitle>
         <AlertDescription>
-          The repositories the App can reach could not be listed, so none can be added right now. Reload to try again. {reach.error}
+          <p>The repositories the App can reach could not be listed, so none can be added right now. Reload to try again.</p>
+          <p className="text-muted-foreground text-xs">Details: {reach.error}</p>
         </AlertDescription>
       </Alert>
     );

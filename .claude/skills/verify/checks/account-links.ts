@@ -3,6 +3,7 @@ import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { type Dashboard, openDashboard } from "../scripts/drive";
 import { LINEAR_ORG, seedConnection, serveFakeIdentity, SLACK_TEAM } from "../scripts/fake-identity";
+import { clearSources, freshSeat } from "../scripts/fresh-state";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
 const RUN_DIR = realpathSync(process.env.VERIFY_RUN_DIR ?? join(REPO_ROOT, ".verify/current"));
@@ -20,6 +21,7 @@ async function signIn(who: string, out: string, invite: string): Promise<{ ok: b
 const linkedRow = (dashboard: Dashboard, provider: string) => dashboard.page.getByRole("list", { name: "Linked accounts" }).locator(`li[data-provider="${provider}"]`);
 const notice = async (dashboard: Dashboard) => (await dashboard.page.getByRole("status").innerText()).trim();
 
+await Promise.all([clearSources(["slack", "linear"]), freshSeat("hubot")]);
 const { fake, stop } = await serveFakeIdentity();
 const owner = await openDashboard("account-links");
 const failures: string[] = [];
@@ -57,6 +59,7 @@ try {
   expect((await notice(owner)) === "Your Slack account is linked.", "the page says so", { notice: await notice(owner) });
   await owner.capture("03-owner-linked", "main");
   const ownerId = await rows("select id from users where github_login = 'octocat'");
+  const ownerFactsBefore = Number(await rows(`select coalesce(max(stream_version), 0) - 1 from events where stream = 'account:${ownerId}'`));
   expect((await rows("select user_id || '|' || external_id || '|' || workspace_id from identity_links where provider = 'slack'")) === `${ownerId}|U0OCTO|${SLACK_TEAM}`, "identity_links binds U0OCTO to the owner's user");
 
   const callback = callbacks.at(-1) ?? "";
@@ -128,7 +131,7 @@ try {
   expect((await linkedRow(owner, "slack").innerText()).includes("Linked as Octo Cat"), "Reconnect links the account in the new team");
   expect((await rows("select workspace_id from identity_links where provider = 'slack' and external_id = 'U0OCTO'")) === "T0MOVED", "the link now records the new team");
 
-  const ownerFacts = await rows(`select type || '|' || (payload->>'provider') || '|' || coalesce(payload->>'display_name', '-') from events where stream = 'account:${ownerId}' order by stream_version`);
+  const ownerFacts = await rows(`select type || '|' || (payload->>'provider') || '|' || coalesce(payload->>'display_name', '-') from events where stream = 'account:${ownerId}' and stream_version > ${ownerFactsBefore} order by stream_version`);
   expect(
     ownerFacts === ["identity.linked|slack|Octo Cat", "identity.unlinked|slack|-", "identity.linked|slack|Octo Cat", "identity.linked|slack|Octo Cat"].join("\n"),
     "each link, the Disconnect and the Reconnect is one fact on the owner's account stream, and the refused links wrote none",
@@ -158,4 +161,6 @@ try {
   await member?.close();
   await owner.close();
   await stop();
+  await clearSources(["slack", "linear"]);
+  await freshSeat("hubot");
 }

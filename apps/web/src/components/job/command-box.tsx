@@ -115,7 +115,7 @@ function RunCard({ run, newest }: { run: CommandRun; newest: boolean }) {
   return (
     <li data-command={run.id} data-phase={run.phase.kind === "ended" ? run.phase.outcome : run.phase.kind} className="flex flex-col gap-2.5 rounded-lg border px-3 py-2.5">
       <div className="flex items-start justify-between gap-3">
-        <code className="min-w-0 font-mono text-sm break-all whitespace-pre-wrap">
+        <code className="min-w-0 font-mono text-sm break-words whitespace-pre-wrap">
           <span aria-hidden className="text-muted-foreground select-none">
             ${" "}
           </span>
@@ -194,7 +194,8 @@ export function CommandBoxView({ job, view, offer, state, pending, action, onSub
           </Button>
         </div>
         {offer !== true ? (
-          <p className="text-xs text-pretty text-muted-foreground">{commandNoText(offer, offer.by ? driver : null)}</p>
+          // An open command shows as Running in the list below, and the Driver strip says what it blocks.
+          offer.no === "command_open" ? null : <p className="text-xs text-pretty text-muted-foreground">{commandNoText(offer, offer.by ? driver : null)}</p>
         ) : state.kind === "error" ? (
           <p className="text-xs text-destructive-foreground" aria-live="polite">
             {state.message}

@@ -7,7 +7,7 @@ import { ComputeRateProvider } from "@/components/compute-rate";
 import { MeProvider } from "@/components/me";
 import { EMPTY_VIEW, foldFeed, type JobView } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
-import { RunReplay } from "./run-replay";
+import { prBadgeOf, ReplayHeader, RunReplay } from "./run-replay";
 
 const ME = ActorId.parse("user:me");
 const TURN = TurnId.parse("turn_a");
@@ -44,6 +44,21 @@ const render = (view: JobView, status: FeedStatus = "live") =>
       </MeProvider>
     </ComputeRateProvider>,
   );
+const TURN_2 = TurnId.parse("turn_b");
+const turn2 = (event: FeedEvent["event"]): FeedEvent => ({ ...at(event), turn: TURN_2 });
+const interrupted = (): FeedEvent[] => [...running(), at({ type: "turn.ended", payload: { turn_id: TURN, outcome: "interrupted", last_seq: 6, cost_usd: null } })];
+
+const header = (view: JobView) =>
+  renderToStaticMarkup(
+    <ComputeRateProvider usdPerHour={0.158}>
+      <MeProvider me={{ actor: ME, role: "owner" }}>
+        <ActorNamesProvider names={{ [ME]: "octocat" }}>
+          <ReplayHeader job="dashboard:abc" view={view} status="live" readAt={T0 + 60_000} />
+        </ActorNamesProvider>
+      </MeProvider>
+    </ComputeRateProvider>,
+  );
+
 const text = (html: string) =>
   html
     .replace(/<[^>]+>/g, " ")
@@ -58,7 +73,8 @@ describe("the run replay", () => {
     const view = foldFeed(EMPTY_VIEW, finished());
     const rows = timeline(render(view));
     expect(rows.match(/<li /g)).toHaveLength(view.items.length);
-    expect(text(rows)).toMatch(/1 Queued .*Queued .*Turn 1 requested .*4 Implementing .*stage report .*Writing hello\.txt\. .*printf hi > hello\.txt/);
+    expect(text(rows)).toMatch(/Queued .*Queued .*Turn 1 requested .*Implementing .*stage report .*Writing hello\.txt\. .*printf hi > hello\.txt/);
+    expect(text(rows), "groups are named by stage, not numbered by their place on the path").not.toMatch(/\b4 Implementing/);
   });
 
   test("a turn's end row carries its spend in the element that names it, as the spend check reads it", () => {
@@ -91,5 +107,44 @@ describe("the run replay", () => {
     const live = render(foldFeed(EMPTY_VIEW, running()));
     const liveOutput = live.slice(live.indexOf('aria-label="Output"'), live.indexOf("No PR yet", live.indexOf('aria-label="Output"')));
     expect(liveOutput).toContain('aria-label="Controls"');
+  });
+
+  test("a tool call its turn never finished reads as interrupted once the turn ended, and the plan stops naming it", () => {
+    const html = render(foldFeed(EMPTY_VIEW, interrupted()));
+    const rows = text(timeline(html));
+    expect(rows).toMatch(/printf hi > hello\.txt .*interrupted/);
+    expect(rows).not.toContain("running");
+    expect(text(html)).not.toContain("Calling printf");
+  });
+
+  test("an interrupted turn with nothing under way says the job needs you, not that it is queued", () => {
+    const pill = text(header(foldFeed(EMPTY_VIEW, interrupted())));
+    expect(pill).toContain("Needs you");
+    expect(pill).not.toContain("Queued");
+  });
+
+  test("the plan counts the stages the attempt went through and marks the ones it passed over as skipped", () => {
+    const html = render(foldFeed(EMPTY_VIEW, running()));
+    const plan = text(html.slice(html.indexOf('aria-label="Plan"'), html.indexOf("</ol>", html.indexOf('aria-label="Stages"'))));
+    expect(plan).toMatch(/1 of 5/);
+    expect(plan).toMatch(/Triage , skipped Skipped .*Investigating , skipped Skipped/);
+  });
+
+  test("a later turn that asked for no PR yet leaves the PR as the last request left it", () => {
+    const view = foldFeed(EMPTY_VIEW, [
+      ...finished(),
+      at({ type: "pr.requested", payload: { title: "Add hello.txt", body: "" } }),
+      at({ type: "pr.failed", payload: { turn_id: TURN, reason: "scratch_workspace", detail: "the base exists only in the sandbox" } }),
+      turn2({ type: "turn.requested", payload: { turn_id: TURN_2, n: 2, kind: "answer", prompt: "Yes", model: null } }),
+    ]);
+    expect(prBadgeOf(view).label).toBe("Not opened");
+  });
+
+  test("the agent's latest message shows on every layout, and draws code spans as code", () => {
+    const view = foldFeed(EMPTY_VIEW, [...running(), at({ type: "agent.message", payload: { message_id: "m1", part: 0, role: "assistant", text: "I wrote `hello.txt`." } })]);
+    const html = render(view);
+    const output = html.slice(html.indexOf('aria-label="Output"'), html.indexOf('aria-label="Run activity"'));
+    expect(output).not.toMatch(/class="hidden @6xl:block"/);
+    expect(output).toMatch(/<code[^>]*>hello\.txt<\/code>/);
   });
 });

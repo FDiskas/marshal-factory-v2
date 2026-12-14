@@ -148,12 +148,14 @@ function EntryList({ entries, open, onOpen }: { entries: readonly TreeEntry[]; o
           </Button>
         ) : null}
       </div>
-      <ul aria-label="Files" className="flex max-h-[28rem] flex-col overflow-y-auto rounded-lg border bg-card p-1">
-        {visible.length === 0 ? <li className="px-2 py-1.5 text-xs text-muted-foreground">No file matches.</li> : null}
-        {visible.map((entry) => (
-          <EntryRow key={entry.path} entry={entry} selected={open?.path === entry.path} onOpen={() => onOpen(entry.path)} />
-        ))}
-      </ul>
+      {entries.length > 0 ? (
+        <ul aria-label="Files" className="flex max-h-[28rem] flex-col overflow-y-auto rounded-lg border bg-card p-1">
+          {visible.length === 0 ? <li className="px-2 py-1.5 text-xs text-muted-foreground">No file matches.</li> : null}
+          {visible.map((entry) => (
+            <EntryRow key={entry.path} entry={entry} selected={open?.path === entry.path} onOpen={() => onOpen(entry.path)} />
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }

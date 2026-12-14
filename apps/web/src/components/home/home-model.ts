@@ -1,3 +1,5 @@
+import { nextSetupStep, type SetupStep } from "@factory/core";
+
 export type StarterIcon = "bug" | "test" | "feature" | "upgrade";
 
 /** Starting points for the composer. Each fills the task box; the reader replaces the bracketed part. */
@@ -23,3 +25,9 @@ export function dayPartAt(hour: number): DayPart {
   if (hour < 18) return "afternoon";
   return "evening";
 }
+
+/** The setup step Home's line points at: the one /setup marks next, except filing the first job, which the composer itself is for. */
+export const homeSetupStep = (steps: readonly SetupStep[]): SetupStep | null => {
+  const next = nextSetupStep(steps);
+  return next?.href && next.id !== "first_job" ? next : null;
+};

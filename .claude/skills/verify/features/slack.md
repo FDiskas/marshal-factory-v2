@@ -4,10 +4,10 @@ The owner connects a Slack app on `/setup/slack`: the page shows the app manifes
 
 ## Sub-features
 
-- `slack-checklist` lists `Connect Slack` as the last setup step with an `Optional` badge, not counted in the steps left, and marks it done once the connection is `connected`. Local.
+- `slack-checklist` lists `Connect Slack` as the last setup step under `Optional` (`data-optional`), not counted in the steps left, and marks it done once the connection is `connected`. Local.
 - `slack-saved-activity` records `Connect Slack` as one `source.saved` on `source:slack`, which names no credential, and `/activity` lists `octocat saved the connection to Slack`. Local.
 - `slack-manifest` shows the manifest in `[data-manifest]` with `/api/slack/commands`, `/api/slack/interactions` and `/account/link/slack/callback` under this factory's base URL, and `Download the manifest`. Local.
-- `slack-save` saves the four credentials sealed with state `connecting` and starts `connectSlack`. Local for the save. `connectSlack` is not registered locally (`result=not_started`), so the check runs it in-process against the saved row with `FakeSlack`.
+- `slack-save` saves the four credentials sealed with state `connecting` and starts `connectSlack`. Local for the save. `connectSlack` is not registered locally (the form says `Saved, but the check could not reach Render`), so the check runs it in-process against the saved row with `FakeSlack`.
 - `slack-connected` shows `[data-slack-state="connected"]` and the workspace name. Local.
 - `slack-destination` changes only `config.notify` with `Save destination`. Local.
 - `slack-health` shows why notifications are off (`[data-slack-blocked]`: a refused channel or an owner with no Slack link), how many are stuck (`[data-slack-stuck]`) and the last delivery error (`[data-slack-last-error]`). Local, from seeded rows; `slackSync` is not registered locally, and its behavior against `FakeSlack` is covered by `apps/workflows/src/slack/slack-sync.test.ts`.
@@ -21,14 +21,15 @@ The owner connects a Slack app on `/setup/slack`: the page shows the app manifes
 
 - Open `Setup` in the sidebar, then `Connect Slack`, or go to `/setup/slack`.
 - Fill `Bot User OAuth Token`, `Signing Secret`, `Client ID` and `Client Secret`, pick `Send notifications to`, and click `Connect Slack`.
-- Later, change `Send notifications to` and `Channel ID (for a channel)` under `Notifications` and click `Save destination`.
+- A refused save keeps every pasted value, marks the field it is about `aria-invalid`, focuses it, and says why in the card's footer. The page sits in the dashboard shell under `Setup > Slack`, and re-reads itself every few seconds while the token is being checked.
+- Later, change `Send notifications to` and `Channel ID` under `Notifications` and click `Save destination`.
 
 ## Driving it with Playwright
 
 Preconditions: the baseline, on a run where Slack is not yet connected. `bun .claude/skills/verify/checks/slack.ts` runs every local sub-feature and writes `composer.json` and `link-prompt.json` (the Block Kit replies) to its evidence folder.
 
 - `page.locator('li[data-step="slack"]')` is the checklist row; read its `data-state`.
-- `page.getByLabel("Bot User OAuth Token")` and the other labels fill the form. `getByRole("button", { name: "Connect Slack" })` submits; wait for `/setup/slack?result=`.
+- `page.getByLabel("Bot User OAuth Token")` and the other labels fill the form. `getByRole("button", { name: "Connect Slack" })` submits; read the `[role=status]:not(svg)` inside `getByRole("form", { name: "Slack credentials" })`. The destination form is `Slack notifications`.
 - `page.locator("[data-slack-state]")` holds the connection state.
 - Signed requests come from `FakeSlack` (`packages/testing/src/slack.ts`), built with the run's `VERIFY_BASE_URL` as origin and posted with `fetch`, no cookie.
 - `db.sh rows "select state, config from source_connections"` shows the row; `inbound` and `outbound` are sealed.

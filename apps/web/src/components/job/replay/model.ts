@@ -1,6 +1,5 @@
 import type { Stage, TurnOutcome } from "@factory/core";
-import { type PathStage, pathStageAfter, type TimelineItem } from "../../../live/timeline";
-import { stagePath } from "../stage-stepper";
+import { MAIN_PATH, type PathStage, pathStageAfter, type TimelineItem } from "../../../live/timeline";
 import { turnEndLine } from "../../../live/format";
 
 export type { PathStage };
@@ -87,7 +86,7 @@ function currentAttempt(entries: readonly Entry[]): Entry[] {
   return at < 0 ? [...entries] : entries.slice(at);
 }
 
-export type StepStatus = "done" | "running" | "waiting" | "failed" | "pending";
+export type StepStatus = "done" | "skipped" | "running" | "waiting" | "failed" | "pending";
 
 export interface PlanStep {
   stage: PathStage;
@@ -99,20 +98,44 @@ export interface PlanStep {
   calling: string | null;
 }
 
-export function planOf(stage: Stage, items: readonly TimelineItem[], entries: readonly Entry[], now: number): PlanStep[] {
-  const { steps, halt } = stagePath(stage, items);
+/**
+ * The main path as the attempt walked it, read from the view's folded walk, so rows the window dropped still count.
+ * The current step is the stage the job stands on: a send-back makes the stage it returned to current again, and the
+ * stages after it upcoming again. Stages before the current one that the attempt never entered are skipped, not done,
+ * and so are those of a merged job.
+ * Tool calls and turn time come from the loaded rows, each counted at the stage it ran at.
+ */
+export function planOf(stage: Stage, path: readonly PathStage[], entries: readonly Entry[], now: number): PlanStep[] {
+  const at = MAIN_PATH.indexOf(path.at(-1) ?? "queued");
+  const halt = stage === "waiting" || stage === "failed" ? stage : null;
+  const merged = stage === "merged";
   const attempt = currentAttempt(entries);
   const spans = turnSpansOf(
     attempt.map((e) => e.item),
     now,
   );
   const segments = segmentsOf(attempt, now);
-  return steps.map(({ stage: s, state }) => {
+  return MAIN_PATH.map((s, i) => {
     const tools = attempt.filter((e) => e.stage === s && e.item.kind === "tool");
     const running = tools.findLast((e) => e.item.kind === "tool" && e.item.status === "running");
+    const status: StepStatus = merged
+      ? s === "merged" || path.includes(s)
+        ? "done"
+        : "skipped"
+      : i < at
+        ? path.includes(s)
+          ? "done"
+          : "skipped"
+        : i > at
+          ? "pending"
+          : halt === "waiting"
+            ? "waiting"
+            : halt === "failed"
+              ? "failed"
+              : "running";
     return {
       stage: s,
-      status: state === "done" ? "done" : state === "upcoming" ? "pending" : halt === "waiting" ? "waiting" : halt === "failed" ? "failed" : "running",
+      status,
       tools: tools.length,
       ms: segments.filter((g) => g.stage === s).reduce((ms, g) => ms + turnTime(spans, g.from, g.to), 0),
       calling: running?.item.kind === "tool" ? running.item.title : null,

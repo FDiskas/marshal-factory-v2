@@ -2,7 +2,7 @@
 
 import type { ProviderId } from "@factory/core";
 import { KeyRoundIcon, TicketIcon } from "lucide-react";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { FormError } from "@/components/form-error";
 import { fieldError, useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,12 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
   const { state, pending, form: credentialForm } = useFormAction(form.action, { error: null }, fieldError);
   const id = `${provider}-${form.slug}`;
   const helpId = useId();
+  const errorId = useId();
+  const input = useRef<HTMLInputElement>(null);
   const Icon = form.icon;
+  useEffect(() => {
+    if (state.error) input.current?.focus();
+  }, [state]);
   return (
     <form {...credentialForm} data-credential-form={kind} className="flex flex-col gap-2">
       <input type="hidden" name="provider" value={provider} />
@@ -54,7 +59,8 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
           </InputGroupAddon>
           <InputGroupInput
             id={id}
-            aria-describedby={form.help ? helpId : undefined}
+            ref={input}
+            aria-describedby={state.error ? errorId : form.help ? helpId : undefined}
             name={form.field}
             type="password"
             required
@@ -70,7 +76,11 @@ export function CredentialForm({ kind, provider, label, replacing }: { kind: key
           Save
         </Button>
       </div>
-      {state.error ? <FormError className="text-xs">{state.error}</FormError> : form.help ? <p id={helpId} className="text-muted-foreground text-xs">{form.help}</p> : null}
+      {state.error ? (
+        <FormError id={errorId} className="text-xs">
+          {state.error}
+        </FormError>
+      ) : form.help ? <p id={helpId} className="text-muted-foreground text-xs">{form.help}</p> : null}
     </form>
   );
 }

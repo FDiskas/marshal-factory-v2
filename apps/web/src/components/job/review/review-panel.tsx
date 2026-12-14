@@ -15,7 +15,7 @@ import { type ControlFormState, controlJob } from "../../../jobs/actions";
 import type { MessageRoute } from "../../../live/timeline";
 import { Reason } from "../reason";
 import { anchorLabel, composeReview, type Draft, type SentDraft } from "./message";
-import type { ReviewOffer } from "./offer";
+import { QUESTION_FIRST, type ReviewOffer } from "./offer";
 
 /** The drafts a submitted form carries, one JSON `SentDraft` per field. The wrapper strips them before the form reaches the action. */
 const SENT_FIELD = "sentDraft";
@@ -36,6 +36,8 @@ interface ReviewFormProps {
   /** Drafts whose line is no longer in the diff: listed, flagged and left out of the message. */
   gone: ReadonlySet<string>;
   offer: ReviewOffer;
+  /** Moves to the open question, which Request changes waits on. */
+  onQuestion?: () => void;
   onJump: (draft: Draft) => void;
   onDelete: (id: string) => void;
   /** Called with the drafts the message carried, as it carried them, so drafts added or edited while it was sending stay. */
@@ -46,7 +48,7 @@ interface ReviewFormProps {
 }
 
 /** The summary, the drafts and the two verdicts this job offers: Request changes, sent as one steer, and Merge. */
-export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent, close, summaryRef }: ReviewFormProps) {
+export function ReviewForm({ job, drafts, gone, offer, onQuestion, onJump, onDelete, onSent, close, summaryRef }: ReviewFormProps) {
   const [summary, setSummary] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const composed = composeReview(summary, drafts.filter((d) => !gone.has(d.id)));
@@ -133,11 +135,20 @@ export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent,
               )
             ) : changes.kind === "blocked" ? (
               <Reason no={changes.no} />
+            ) : changes.kind === "question" ? (
+              <p className="flex flex-wrap items-center gap-x-2 text-xs text-pretty text-muted-foreground">
+                {QUESTION_FIRST}
+                {onQuestion ? (
+                  <Button type="button" size="xs" variant="link" className="h-auto px-0" onClick={onQuestion}>
+                    Go to the question
+                  </Button>
+                ) : null}
+              </p>
             ) : (
               <p className="text-xs text-pretty text-muted-foreground">{changes.reason}</p>
             )}
           </div>
-          <Button type="submit" size="sm" variant="destructive-outline" disabled={!canSend} className="press">
+          <Button type="submit" size="sm" variant="outline" disabled={!canSend} className="press">
             {pending ? <Spinner /> : <SendIcon />}
             Request changes
           </Button>

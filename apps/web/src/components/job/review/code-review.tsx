@@ -14,7 +14,7 @@ import { FileTree } from "./file-tree";
 import { type Anchor, anchorKey, buildTree, lineCodes, numberLines, partners } from "./lines";
 import { type Draft, unsent } from "./message";
 import type { ReviewOffer } from "./offer";
-import { type HeaderSlot, ReviewHeader, type ReviewHeading, ReviewToolbar } from "./review-header";
+import { ReviewBase, ReviewToolbar } from "./review-toolbar";
 import { ReviewPanel } from "./review-panel";
 import { type Layout, useDrafts, useLayout } from "./stored";
 
@@ -129,15 +129,15 @@ interface CodeReviewProps {
   job: string;
   diff: DiffView;
   offer: ReviewOffer;
-  heading: ReviewHeading;
-  headerSlot?: HeaderSlot;
+  /** Moves to the open question, which Request changes waits on. */
+  onQuestion?: () => void;
   /** Read time and Refresh, in the toolbar. */
   tools: ReactNode;
   className?: string;
 }
 
-/** The Diff tab as devl's code review: the job's header with the Review button, a Files changed toolbar, a file tree, files to mark viewed, and line comments kept as drafts until one Review sends them. */
-export function CodeReview({ job, diff, offer, heading, headerSlot, tools, className }: CodeReviewProps) {
+/** The Diff tab as devl's code review under the job's header: a Files changed toolbar with the Review button, a file tree, files to mark viewed, and line comments kept as drafts until one Review sends them. */
+export function CodeReview({ job, diff, offer, onQuestion, tools, className }: CodeReviewProps) {
   const files = diff.files;
   const paths = useMemo(() => files.map((f) => f.path), [files]);
   const hunks = useMemo(
@@ -343,28 +343,6 @@ export function CodeReview({ job, diff, offer, heading, headerSlot, tools, class
   return (
     <MotionConfig reducedMotion="user">
       <div ref={rootRef} className={cn("@container relative flex min-w-0 flex-col bg-background text-sm", className)}>
-        <ReviewHeader
-          heading={heading}
-          base={diff.base}
-          slot={headerSlot}
-          review={
-            <ReviewPanel
-              job={job}
-              drafts={drafts}
-              gone={gone}
-              offer={offer}
-              open={reviewOpen}
-              onOpen={setReviewOpen}
-              onJump={jump}
-              onDelete={(id) => setDrafts((all) => all.filter((d) => d.id !== id))}
-              onSent={(sent) => {
-                setDrafts((all) => unsent(all, sent));
-                setReviewOpen(false);
-                setSentAt(Date.now());
-              }}
-            />
-          }
-        />
         <ReviewToolbar>
           <Button type="button" size="icon-sm" variant="ghost" aria-label={treeOpen ? "Hide file tree" : "Show file tree"} aria-pressed={treeOpen} onClick={() => setTreeOpen(!treeOpen)}>
             <PanelLeftIcon />
@@ -372,7 +350,7 @@ export function CodeReview({ job, diff, offer, heading, headerSlot, tools, class
           <span className="font-medium whitespace-nowrap">Files changed</span>
           <span className="text-xs text-muted-foreground tabular-nums">{total}</span>
           <span className="font-mono text-xs whitespace-nowrap tabular-nums">
-            <span className="text-success-foreground">+{additions}</span> <span className="text-destructive-foreground">−{deletions}</span>
+            <span className={additions > 0 ? "text-success-foreground" : "text-muted-foreground"}>+{additions}</span> <span className={deletions > 0 ? "text-destructive-foreground" : "text-muted-foreground"}>−{deletions}</span>
           </span>
           <div className="ms-auto flex min-w-0 items-center gap-3">
             <span className="hidden items-center gap-2 text-xs text-muted-foreground @xl:flex" aria-live="polite">
@@ -396,6 +374,7 @@ export function CodeReview({ job, diff, offer, heading, headerSlot, tools, class
                 </span>
               </span>
             ) : null}
+            <ReviewBase base={diff.base} />
             <span className="flex items-center gap-2">{tools}</span>
             {narrow ? null : (
               <div role="group" aria-label="Diff layout" className="flex rounded-lg bg-muted p-0.5">
@@ -416,6 +395,22 @@ export function CodeReview({ job, diff, offer, heading, headerSlot, tools, class
                 ))}
               </div>
             )}
+            <ReviewPanel
+              job={job}
+              drafts={drafts}
+              gone={gone}
+              offer={offer}
+              onQuestion={onQuestion}
+              open={reviewOpen}
+              onOpen={setReviewOpen}
+              onJump={jump}
+              onDelete={(id) => setDrafts((all) => all.filter((d) => d.id !== id))}
+              onSent={(sent) => {
+                setDrafts((all) => unsent(all, sent));
+                setReviewOpen(false);
+                setSentAt(Date.now());
+              }}
+            />
           </div>
         </ReviewToolbar>
         {saved ? null : (
