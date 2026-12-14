@@ -1,10 +1,12 @@
 import { JobId } from "@factory/core";
-import { loadPrunedJob, resolveActors } from "@factory/db";
+import { jobTitle, loadPrunedJob, resolveActors } from "@factory/db";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { jobTabOf } from "@/components/job/job-tab";
 import { PrunedJobSummary } from "@/components/job/pruned-job";
 import { Page } from "@/components/shell/page";
+import { pageTitle } from "@/lib/page-title";
 import { loadJobView } from "../../../../live/job-view";
 import { requirePrincipal } from "../../../../principal";
 import { db } from "../../../../services";
@@ -13,6 +15,13 @@ import { JobLive } from "./job-live";
 export const dynamic = "force-dynamic";
 
 const JOBS = { href: "/jobs", label: "Jobs" };
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  await requirePrincipal();
+  const job = JobId.safeParse(decodeURIComponent((await params).id));
+  const title = job.success ? ((await jobTitle(db().db, job.data)) ?? (await loadPrunedJob(db().db, job.data))?.title) : null;
+  return pageTitle(title ?? "Job", "Jobs");
+}
 
 export default async function JobPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ tab?: string | string[] }> }) {
   await requirePrincipal();

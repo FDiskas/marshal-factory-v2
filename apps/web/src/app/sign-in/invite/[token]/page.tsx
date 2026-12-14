@@ -4,6 +4,9 @@ import { StandaloneHeading, StandalonePage } from "@/components/standalone-page"
 import { Button } from "@/components/ui/button";
 import { db } from "../../../../services";
 import { signInWithGitHub } from "../../actions";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Join");
 
 export const dynamic = "force-dynamic";
 

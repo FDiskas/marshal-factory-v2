@@ -16,7 +16,7 @@ export const KIND: Readonly<Record<InboxKind, { label: string; icon: LucideIcon;
 /** devl's risk tint, carried by the age pill: how urgent the kind is, at a glance. */
 export const TONE_TINT: Readonly<Record<Tone, string>> = {
   neutral: "bg-muted text-muted-foreground",
-  primary: "bg-primary/8 text-primary dark:bg-primary/16",
+  primary: "bg-primary/8 text-primary-text dark:bg-primary/16",
   info: "bg-info/12 text-info-foreground",
   warning: "bg-warning/14 text-warning-foreground",
   destructive: "bg-destructive/12 text-destructive-foreground",

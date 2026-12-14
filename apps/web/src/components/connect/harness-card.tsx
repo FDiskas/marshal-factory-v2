@@ -73,7 +73,7 @@ export function ProviderCard({ spec, provider, connection, login, now }: { spec:
       aria-labelledby={titleId}
       data-harness={provider}
       data-connected={connection ? connection.method : "none"}
-      header={<ConnectionHeader id={titleId} label={spec.label} tone={toneOf(spec, connection)} status={statusOf(spec, connection)} />}
+      header={<ConnectionHeader heading="h2" id={titleId} label={spec.label} tone={toneOf(spec, connection)} status={statusOf(spec, connection)} />}
       footer={
         connection ? (
           <>

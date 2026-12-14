@@ -2,6 +2,9 @@ import { describeRefusal, OWNER_ID_SETTING, OWNER_LOGIN_SETTING, type SignInRefu
 import Link from "next/link";
 import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
 import { Button } from "@/components/ui/button";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Sign-in refused");
 
 const REFUSALS: Record<SignInRefusal["reason"], { title: string; body: string }> = {
   not_invited: {

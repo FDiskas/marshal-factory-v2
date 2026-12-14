@@ -54,11 +54,11 @@ function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
         href={jobPath(row.id)}
         onClick={(event) => openOnPlainClick(event, open)}
         className={cn(
-          "relative flex h-10 w-full cursor-pointer items-center gap-3 px-4 text-left outline-none transition-colors duration-150 hover:bg-accent/60 focus-visible:bg-accent group-data-active/issue:bg-accent @3xl:h-9 @3xl:px-5",
+          "relative flex h-10 w-full cursor-pointer items-center gap-3 px-4 text-left focus-ring-inset transition-colors duration-150 hover:bg-accent/60 focus-visible:bg-accent group-data-active/issue:bg-accent @3xl:h-9 @3xl:px-5",
           selected && "bg-accent",
         )}
       >
-        <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-foreground", selected ? "block" : "hidden group-data-active/issue:block")} />
+        <span aria-hidden className={cn("absolute inset-y-0 left-0 w-0.5 bg-primary", selected ? "block" : "hidden group-data-active/issue:block")} />
         <span className="hidden w-20 shrink-0 font-mono text-muted-foreground text-xs @md:block">{row.key}</span>
         <stage.icon role="img" aria-label={stage.label} className={cn("size-3.5 shrink-0", stage.tone, row.live && "animate-pulse motion-reduce:animate-none")} />
         <span data-title className="min-w-0 flex-1 truncate text-[13px]">

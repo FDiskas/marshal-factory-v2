@@ -98,7 +98,7 @@ function Gutter({ path, line, numbers, onComment }: { path: string; line: Line; 
 function LineBody({ line, partner, grammar }: { line: Line; partner: Line | undefined; grammar: Grammar }) {
   return (
     <>
-      <span className="w-4 shrink-0 text-center text-muted-foreground/70 select-none">{SIGN[line.kind]}</span>
+      <span className="w-4 shrink-0 text-center text-faint-foreground select-none">{SIGN[line.kind]}</span>
       <span className="min-w-0 flex-1 pe-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
         <CodeText line={line} partner={partner} grammar={grammar} />
       </span>

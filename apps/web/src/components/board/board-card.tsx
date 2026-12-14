@@ -21,7 +21,7 @@ const ARRIVAL_MS = 2_400;
 const CARD_MOVE = { type: "spring", stiffness: 500, damping: 40 } as const;
 
 const STATUS_TEXT: Readonly<Record<StatusTone, string>> = {
-  primary: "text-primary",
+  primary: "text-primary-text",
   warning: "text-warning-foreground",
   info: "text-info-foreground",
   error: "text-destructive-foreground",
@@ -126,7 +126,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
             <GitPullRequestIcon className="size-3" aria-hidden />#{card.pr.number}
           </a>
         ) : null}
-        <span className="ms-auto min-w-0 max-w-full truncate font-mono text-[11px] text-muted-foreground/72">
+        <span className="ms-auto min-w-0 max-w-full truncate font-mono text-[11px] text-faint-foreground">
           <Spend model={card.spend.model} computeSeconds={awakeSeconds(card.spend.awake, now)} suffix={card.attempt > 1 && card.spend.model.usd !== null ? " total" : undefined} />
         </span>
         <span className="shrink-0 tabular-nums" title="Time in this stage">

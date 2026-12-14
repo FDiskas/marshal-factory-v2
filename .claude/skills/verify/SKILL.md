@@ -25,6 +25,7 @@ Then drive the app. Every path below is relative to the repo root.
 
 The local factory differs from Render in these ways:
 
+- `render workflows dev` ignores a task start's idempotency key, so every duplicate kick that Render would drop runs as its own process with its own database pool. With about 50 jobs this reaches the default 100 Postgres connections, so `up.sh` starts Postgres with `max_connections=400`. A job also shows more task runs in `workflows.log` than it would on Render.
 - Every turn replays the same recording, whatever the task, answer or steer says. Prove the pipeline, not the agent's work.
 - The workspace is a scratch repo with no GitHub remote. `openPr` settles each PR request as `failed: scratch_workspace`, and the reactor turns that into a question. A job therefore ends turn 1 at `waiting`, with a `Question` item in the Inbox.
 - Answering that question starts a follow-up turn that resumes the same session (`Resumed session …`).

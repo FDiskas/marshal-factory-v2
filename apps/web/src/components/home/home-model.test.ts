@@ -10,6 +10,6 @@ test("every starter has a bracketed placeholder for the composer to select", () 
   expect(placeholderRange("no brackets")).toBeNull();
 });
 
-test("dayPartAt splits the day at 5, 12 and 18", () => {
-  expect([4, 5, 11, 12, 17, 18, 23].map(dayPartAt)).toEqual(["evening", "morning", "morning", "afternoon", "afternoon", "evening", "evening"]);
+test("dayPartAt splits the day at 5, 12 and 18, and calls the small hours night", () => {
+  expect([0, 4, 5, 11, 12, 17, 18, 23].map(dayPartAt)).toEqual(["night", "night", "morning", "morning", "afternoon", "afternoon", "evening", "evening"]);
 });

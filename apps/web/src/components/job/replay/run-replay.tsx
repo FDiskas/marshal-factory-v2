@@ -40,9 +40,10 @@ const toneBg: Record<Tone, string> = {
 };
 
 function LiveDot({ tone, live }: { tone: Tone; live: boolean }) {
+  const reduce = useReducedMotion();
   return (
     <span aria-hidden className="relative inline-flex size-4 shrink-0 items-center justify-center">
-      {live && (
+      {live && !reduce && (
         <motion.span
           animate={{ scale: [1, 2.2], opacity: [0.45, 0] }}
           className={cn("absolute size-2 rounded-full", toneBg[tone])}
@@ -70,6 +71,7 @@ const nodeIn = { opacity: 0, scale: 0.9 };
 const nodeShown = { opacity: 1, scale: 1 };
 
 function StepNode({ status }: { status: StepStatus }) {
+  const reduce = useReducedMotion();
   const solid = "flex size-5 items-center justify-center rounded-full";
   return (
     <span className="relative z-10 flex size-5 shrink-0 items-center justify-center bg-background">
@@ -87,7 +89,7 @@ function StepNode({ status }: { status: StepStatus }) {
           </motion.span>
         ) : status === "waiting" ? (
           <motion.span animate={nodeShown} className={cn(solid, "relative bg-primary text-primary-foreground")} exit={nodeIn} initial={nodeIn} key="wait" transition={enter}>
-            <motion.span animate={{ scale: [1, 1.8], opacity: [0.5, 0] }} className="absolute inset-0 rounded-full bg-primary" transition={{ duration: 1.4, repeat: Infinity, ease: "easeOut" }} />
+            {reduce ? null : <motion.span animate={{ scale: [1, 1.8], opacity: [0.5, 0] }} className="absolute inset-0 rounded-full bg-primary" transition={{ duration: 1.4, repeat: Infinity, ease: "easeOut" }} />}
             <HandIcon className="relative size-3" strokeWidth={2.5} />
           </motion.span>
         ) : status === "failed" ? (
@@ -156,7 +158,7 @@ function Plan({ steps, live, footer }: { steps: PlanStep[]; live: boolean; foote
               )}
               <StepNode status={s.status} />
               <div className="min-w-0 flex-1">
-                <div className={cn("font-medium transition-colors", s.status === "pending" && "text-muted-foreground", s.status === "failed" && "text-destructive-foreground", s.status === "waiting" && "text-primary")}>
+                <div className={cn("font-medium transition-colors", s.status === "pending" && "text-muted-foreground", s.status === "failed" && "text-destructive-foreground", s.status === "waiting" && "text-primary-text")}>
                   {STAGE_META[s.stage].label}
                   <span className="sr-only">, {STEP_TEXT[s.status]}</span>
                 </div>
@@ -241,11 +243,20 @@ function TraceStrip({ trace }: { trace: Trace }) {
 
 const STATUS_TEXT: Record<FeedStatus, string> = { connecting: "Connecting", live: "Live", reconnecting: "Reconnecting", signed_out: "Signed out" };
 
+/**
+ * Empty and visually hidden while live: the footer already says Live, and on a settled job a second Live reads as
+ * running. The live region stays mounted, so a later drop to Reconnecting is announced as a change.
+ */
 function Connection({ status }: { status: FeedStatus }) {
+  const live = status === "live";
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-      <span className={cn("size-1.5 rounded-full transition-colors", status === "live" ? "bg-success" : "bg-muted-foreground/40")} />
-      {STATUS_TEXT[status]}
+    <span className={cn("flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground", live && "sr-only")} aria-live="polite" data-feed-status={status}>
+      {live ? null : (
+        <>
+          <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/40" />
+          {STATUS_TEXT[status]}
+        </>
+      )}
     </span>
   );
 }
@@ -360,7 +371,7 @@ function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab:
     return () => clearTimeout(t);
   }, [copied]);
   return (
-    <div className="rounded-2xl border bg-card">
+    <div className="rounded-xl border bg-card">
       <div className="flex items-center gap-3 border-b p-4">
         <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-stage-pr/12 text-stage-pr">
           <GitPullRequestIcon aria-hidden className="size-4" />

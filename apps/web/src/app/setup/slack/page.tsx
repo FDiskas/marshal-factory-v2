@@ -12,6 +12,9 @@ import { authConfig } from "../../../auth";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
 import { changeSlackDestination, saveSlack } from "./actions";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Slack", "Setup");
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +63,7 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
         </p>
       )}
       {connection && <Status connection={connection} destination={destination} health={health} />}
-      <Card>
+      <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
         <CardHeader>
           <CardTitle>1. Create the Slack app</CardTitle>
           <CardDescription>
@@ -75,12 +78,12 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
           <pre data-manifest className="max-h-72 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">
             {manifest}
           </pre>
-          <a className="w-fit underline underline-offset-4" href="/setup/slack/manifest" download="factory-slack-manifest.json">
+          <a className="inline-flex min-h-6 w-fit items-center underline underline-offset-4" href="/setup/slack/manifest" download="factory-slack-manifest.json">
             Download the manifest
           </a>
         </CardPanel>
       </Card>
-      <Card>
+      <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
         <CardHeader>
           <CardTitle>2. Paste the app&apos;s credentials</CardTitle>
           <CardDescription>
@@ -108,7 +111,7 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
         </CardPanel>
       </Card>
       {connection && (
-        <Card>
+        <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
           <CardHeader>
             <CardTitle>Notifications</CardTitle>
             <CardDescription>Where questions, reviews and failures go. Changing it keeps the credentials.</CardDescription>
@@ -125,7 +128,7 @@ export default async function SlackSetup({ searchParams }: { searchParams: Promi
           </CardPanel>
         </Card>
       )}
-      <Card>
+      <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
         <CardHeader>
           <CardTitle>3. Everyone links their Slack account</CardTitle>
           <CardDescription>

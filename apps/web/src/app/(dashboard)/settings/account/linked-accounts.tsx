@@ -54,7 +54,7 @@ export function LinkedAccounts({ rows, notice }: { rows: LinkRow[]; notice: stri
             {notice}
           </p>
         )}
-        <ul aria-label="Linked accounts" className="divide-y overflow-hidden rounded-2xl border bg-card shadow-xs/5">
+        <ul aria-label="Linked accounts" className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs/5">
           {rows.map((row) => {
             const label = LABELS[row.provider];
             const offerLink = row.connection === "linkable" && !row.link?.inConnectedWorkspace;

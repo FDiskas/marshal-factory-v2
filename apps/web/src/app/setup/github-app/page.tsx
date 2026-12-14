@@ -10,6 +10,9 @@ import { db, sealingKey } from "../../../services";
 import { WebhookSection } from "./webhook-section";
 import { storedApp } from "../../../github/app";
 import { type HookState, readHookState } from "../../../github/hook-state";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("GitHub App", "Setup");
 
 export const dynamic = "force-dynamic";
 
@@ -91,7 +94,9 @@ async function StoredApp({ app, installations }: { app: GitHubAppInfo; installat
         <p>Installed on {installations.installations.map((installation) => installation.account?.login ?? `installation ${installation.id}`).join(", ")}.</p>
       )}
       {installations.kind === "listed" && <Checklist app={installations.app} installations={installations.installations} slug={app.slug} />}
-      <a href={installUrl(app.slug)}>Install on repositories</a>
+      <a className="inline-flex min-h-6 w-fit items-center" href={installUrl(app.slug)}>
+        Install on repositories
+      </a>
       <WebhookSection {...webhook} />
     </section>
   );

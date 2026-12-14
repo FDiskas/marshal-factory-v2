@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowDownIcon, ArrowUpIcon, CornerDownLeftIcon } from "lucide-react";
-import { createContext, type ReactNode, use, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, type ReactNode, use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STAGE_META } from "@/components/board/stage-meta";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import {
@@ -63,7 +63,7 @@ function PaletteRow({ item }: { item: PaletteItem }) {
           <span aria-hidden className={cn("size-2 shrink-0 rounded-full", STAGE_META[item.stage].dot)} />
           <span className="min-w-0 flex-1 truncate">{item.label}</span>
           <span className="shrink-0 font-mono text-xs text-muted-foreground">{item.jobKey}</span>
-          <span className="hidden max-w-40 shrink-0 truncate font-mono text-xs text-muted-foreground/72 sm:block">{item.repo}</span>
+          <span className="hidden max-w-40 shrink-0 truncate font-mono text-xs text-faint-foreground sm:block">{item.repo}</span>
         </>
       );
     case "page":
@@ -86,7 +86,7 @@ function PaletteRow({ item }: { item: PaletteItem }) {
 
 const optionName = (item: PaletteItem) => (item.kind === "job" ? `${item.label}, ${item.jobKey}, ${STAGE_META[item.stage].label}` : item.kind === "page" && item.parent ? `${item.parent}: ${item.label}` : item.label);
 
-function CommandPalette({ open, onOpenChange, sources, onRun }: { open: boolean; onOpenChange: (open: boolean) => void; sources: PaletteSources; onRun: (item: PaletteItem) => void }) {
+function CommandPalette({ open, onOpenChange, sources, onRun, opener }: { open: boolean; onOpenChange: (open: boolean) => void; sources: PaletteSources; onRun: (item: PaletteItem) => void; opener: () => HTMLElement | null }) {
   const [query, setQuery] = useState("");
   const groups = useMemo(() => paletteGroups(query, sources), [query, sources]);
   const restoreFocus = useRef(true);
@@ -105,7 +105,7 @@ function CommandPalette({ open, onOpenChange, sources, onRun }: { open: boolean;
         restoreFocus.current = true;
       }}
     >
-      <CommandDialogPopup aria-label="Command palette" finalFocus={() => restoreFocus.current} className="motion-reduce:transition-none">
+      <CommandDialogPopup aria-label="Command palette" finalFocus={() => restoreFocus.current && (opener() ?? true)} className="motion-reduce:transition-none">
         <Command items={groups} filter={null} value={query} onValueChange={setQuery} itemToStringValue={(item) => (item as PaletteItem).label}>
           <CommandInput aria-label="Search pages, jobs and actions" placeholder="Search pages, jobs and actions" />
           <CommandPanel>
@@ -156,10 +156,10 @@ function CommandPalette({ open, onOpenChange, sources, onRun }: { open: boolean;
   );
 }
 
-function ShortcutSheet({ open, onOpenChange, platform }: { open: boolean; onOpenChange: (open: boolean) => void; platform: Platform }) {
+function ShortcutSheet({ open, onOpenChange, platform, opener }: { open: boolean; onOpenChange: (open: boolean) => void; platform: Platform; opener: () => HTMLElement | null }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogPopup className="max-w-md motion-reduce:transition-none" bottomStickOnMobile={false}>
+      <DialogPopup className="max-w-md motion-reduce:transition-none" bottomStickOnMobile={false} finalFocus={() => opener() ?? true}>
         <DialogHeader>
           <DialogTitle>Keyboard shortcuts</DialogTitle>
           <DialogDescription className="sr-only">Every shortcut the dashboard handles.</DialogDescription>
@@ -172,7 +172,15 @@ function ShortcutSheet({ open, onOpenChange, platform }: { open: boolean; onOpen
                 {group.shortcuts.map((shortcut) => (
                   <li key={shortcut.label} className="flex h-9 items-center justify-between gap-3 text-[13px]">
                     <span className="min-w-0 truncate">{shortcut.label}</span>
-                    <Keys keys={shortcut.keys} platform={platform} />
+                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <Keys keys={shortcut.keys} platform={platform} />
+                      {shortcut.or ? (
+                        <>
+                          or
+                          <Keys keys={shortcut.or} platform={platform} />
+                        </>
+                      ) : null}
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -193,8 +201,18 @@ export interface PaletteLayersProps {
 
 /** The ⌘K palette and the `?` shortcut sheet. Keys pressed inside another dialog or menu belong to it. */
 export function PaletteLayers({ sources, navigate, act, children }: PaletteLayersProps) {
-  const [layer, setLayer] = useState<Layer>(null);
+  const [layer, setOpenLayer] = useState<Layer>(null);
   const platform = usePlatform();
+  // Opened from a key or a state change, the layers have no trigger to return focus to, so they return it here.
+  const opener = useRef<HTMLElement | null>(null);
+  const shown = useRef<Layer>(null);
+  const setLayer = useCallback((next: Layer | ((current: Layer) => Layer)) => {
+    const value = typeof next === "function" ? next(shown.current) : next;
+    if (shown.current === null && value !== null) opener.current = document.activeElement instanceof HTMLElement && document.activeElement !== document.body ? document.activeElement : null;
+    shown.current = value;
+    setOpenLayer(value);
+  }, []);
+  const openerOf = useCallback(() => (opener.current?.isConnected ? opener.current : null), []);
   const platformRef = useRef(platform);
   useEffect(() => {
     platformRef.current = platform;
@@ -217,7 +235,7 @@ export function PaletteLayers({ sources, navigate, act, children }: PaletteLayer
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [setLayer]);
 
   const onRun = (item: PaletteItem) => {
     if (item.kind !== "action") navigate(item.href);
@@ -225,12 +243,12 @@ export function PaletteLayers({ sources, navigate, act, children }: PaletteLayer
     else act(item.action);
   };
 
-  const context = useMemo(() => ({ openPalette: () => setLayer("palette"), platform }), [platform]);
+  const context = useMemo(() => ({ openPalette: () => setLayer("palette"), platform }), [platform, setLayer]);
   return (
     <PaletteContext value={context}>
       {children}
-      <CommandPalette open={layer === "palette"} onOpenChange={(open) => setLayer(open ? "palette" : null)} sources={sources} onRun={onRun} />
-      <ShortcutSheet open={layer === "shortcuts"} onOpenChange={(open) => setLayer(open ? "shortcuts" : null)} platform={platform} />
+      <CommandPalette open={layer === "palette"} onOpenChange={(open) => setLayer(open ? "palette" : null)} sources={sources} onRun={onRun} opener={openerOf} />
+      <ShortcutSheet open={layer === "shortcuts"} onOpenChange={(open) => setLayer(open ? "shortcuts" : null)} platform={platform} opener={openerOf} />
     </PaletteContext>
   );
 }

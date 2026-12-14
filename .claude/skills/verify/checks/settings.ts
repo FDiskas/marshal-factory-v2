@@ -49,8 +49,8 @@ try {
   const factsBefore = await settingsFacts();
 
   await page.goto("/");
-  expect((await page.getByRole("banner").getByRole("link", { name: "Settings" }).count()) === 1, "the owner's header links to Settings");
-  await page.getByRole("banner").getByRole("link", { name: "Settings" }).click();
+  expect((await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Settings" }).count()) === 1, "the owner's header links to Settings");
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Settings" }).click();
   await page.waitForURL(/\/settings$/);
   await owner.capture("01-settings-defaults", "main");
 
@@ -114,7 +114,7 @@ try {
 
   member = await openDashboard("settings-hubot", { as: "hubot" });
   await member.page.goto("/");
-  expect((await member.page.getByRole("banner").getByRole("link", { name: "Settings" }).count()) === 0, "a member's header has no Settings link");
+  expect((await member.page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Settings" }).count()) === 0, "a member's header has no Settings link");
   const response = await member.page.goto("/settings");
   expect(response?.status() === 404, "/settings answers 404 to a member", { status: response?.status() });
   await member.capture("06-member-settings-404");

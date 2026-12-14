@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon, EllipsisIcon, UserMinusIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useActionState, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { LocalTime } from "@/components/local-time";
 import {
   AlertDialog,
@@ -13,6 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
@@ -25,13 +26,17 @@ const press = "transition-[color,background-color,box-shadow,scale] duration-150
 
 function useInvite(onInvited?: () => void) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(async (previous: InviteState, form: FormData) => {
-    const next = await invite(previous, form);
-    setRequestId(crypto.randomUUID());
-    if (next.kind === "invited") onInvited?.();
-    return next;
-  }, { kind: "idle" });
-  return { requestId, state, action, pending };
+  const { state, pending, form } = useFormAction(
+    async (previous: InviteState, data: FormData) => {
+      const next = await invite(previous, data);
+      setRequestId(crypto.randomUUID());
+      if (next.kind === "invited") onInvited?.();
+      return next;
+    },
+    { kind: "idle" },
+    kindError,
+  );
+  return { requestId, state, form, pending };
 }
 
 function InviteLink({ login, path, expiresAt }: { login: string; path: string; expiresAt: string }) {
@@ -76,9 +81,9 @@ export function InviteForm() {
   const id = useId();
   const [login, setLogin] = useState("");
   // Cleared on success, so a second click cannot re-invite the login and void the link shown only now.
-  const { requestId, state, action, pending } = useInvite(() => setLogin(""));
+  const { requestId, state, form, pending } = useInvite(() => setLogin(""));
   return (
-    <form action={action} className="flex flex-col gap-3" aria-label="Invite a member">
+    <form {...form} className="flex flex-col gap-3" aria-label="Invite a member">
       <input type="hidden" name="requestId" value={requestId} />
       <div className="flex flex-col gap-2 rounded-xl border bg-card p-3 sm:flex-row sm:items-start">
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -111,9 +116,9 @@ export function InviteForm() {
 }
 
 export function NewLink({ login }: { login: string }) {
-  const { requestId, state, action, pending } = useInvite();
+  const { requestId, state, form, pending } = useInvite();
   return (
-    <form action={action} className="contents">
+    <form {...form} className="contents">
       <input type="hidden" name="login" value={login} />
       <input type="hidden" name="requestId" value={requestId} />
       <Button type="submit" variant="outline" size="sm" className={cn(press, "min-w-[5.5rem]")} disabled={pending}>
@@ -133,7 +138,7 @@ const REMOVE_COPY = {
 
 function RemoveDialog({ login, state, open, onOpenChange }: { login: string; state: keyof typeof REMOVE_COPY; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [result, action] = useActionState(remove, { kind: "idle" } as RemoveState);
+  const { state: result, form: removeForm } = useFormAction<RemoveState>(remove, { kind: "idle" }, kindError);
   const copy = REMOVE_COPY[state];
   return (
     <>
@@ -145,7 +150,13 @@ function RemoveDialog({ login, state, open, onOpenChange }: { login: string; sta
             </AlertDialogTitle>
             <AlertDialogDescription>{copy.body}</AlertDialogDescription>
           </AlertDialogHeader>
-          <form action={action} onSubmit={() => onOpenChange(false)}>
+          <form
+            {...removeForm}
+            onSubmit={(event) => {
+              onOpenChange(false);
+              removeForm.onSubmit(event);
+            }}
+          >
             <input type="hidden" name="login" value={login} />
             <input type="hidden" name="requestId" value={requestId} />
             <AlertDialogFooter>
