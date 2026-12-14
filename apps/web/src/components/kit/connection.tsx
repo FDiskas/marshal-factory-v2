@@ -5,14 +5,14 @@ export type ConnectionTone = "on" | "partial" | "off" | "failed";
 
 const DOT: Record<ConnectionTone, string> = { on: "bg-success", partial: "bg-warning", off: "bg-muted-foreground/40", failed: "bg-destructive" };
 
-/** The square mark at the start of a connection: the service's initial, dimmed while it is off. */
-export function ConnectionMark({ label, tone, className }: { label: string; tone: ConnectionTone; className?: string }) {
+/** The square mark at the start of a connection: the service's initial, dimmed while it is off unless `dim` says otherwise. */
+export function ConnectionMark({ label, tone, dim = tone === "off", className }: { label: string; tone: ConnectionTone; dim?: boolean; className?: string }) {
   return (
     <span
       aria-hidden
       className={cn(
         "flex size-10 shrink-0 items-center justify-center rounded-xl bg-foreground font-semibold text-background text-sm shadow-xs/5 transition-opacity duration-300",
-        tone === "off" && "opacity-40",
+        dim && "opacity-40",
         className,
       )}
     >
@@ -23,11 +23,31 @@ export function ConnectionMark({ label, tone, className }: { label: string; tone
 
 /** Mark, name, a dot with one status line, and the controls on the right. Used as a card header or as a row. */
 /** `mark` names the initial when `label` is not plain text. */
-/** `heading` is h3 under a section heading, h2 for a card that sits right under the page title. */
-export function ConnectionHeader({ id, label, mark, tone, status, children, className, heading: Heading = "h3" }: { id?: string; label: ReactNode; mark?: string; tone: ConnectionTone; status: ReactNode; children?: ReactNode; className?: string; heading?: "h2" | "h3" }) {
+/** `heading` is h3 under a section heading, h2 for a card that sits right under the page title. `dim` overrides when the mark dims, as a repository's does only while it is disabled. */
+export function ConnectionHeader({
+  id,
+  label,
+  mark,
+  tone,
+  dim,
+  status,
+  children,
+  className,
+  heading: Heading = "h3",
+}: {
+  id?: string;
+  label: ReactNode;
+  mark?: string;
+  tone: ConnectionTone;
+  dim?: boolean;
+  status: ReactNode;
+  children?: ReactNode;
+  className?: string;
+  heading?: "h2" | "h3";
+}) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 p-4", className)}>
-      <ConnectionMark label={mark ?? (typeof label === "string" ? label : "?")} tone={tone} />
+      <ConnectionMark label={mark ?? (typeof label === "string" ? label : "?")} tone={tone} {...(dim === undefined ? {} : { dim })} />
       <div className="min-w-0 flex-1 basis-40">
         <Heading className="truncate font-medium text-sm" id={id}>
           {label}

@@ -1,13 +1,14 @@
 "use client";
 
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
 import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
+import { useLeaveGuard } from "@/components/kit/use-leave-guard";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -21,7 +22,22 @@ const AUTONOMY_HINT: Record<Autonomy, string> = {
   off: "The factory never merges on its own and hands every PR to you.",
 };
 
-/** `connected` names the harnesses with a credential: a default on any other would fail every job from an issue. */
+const FIELDS = ["autonomy", "maxRunning", "defaultHarness", "defaultModel"] as const;
+
+/** The form's values in one comparable string, so dirty is a plain comparison with the saved policy. */
+const shownValues = (form: HTMLFormElement): string => {
+  const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? "";
+  const bugbot = form.elements.namedItem("requireBugbot") as HTMLInputElement | null;
+  return JSON.stringify([...FIELDS.map(value), Boolean(bugbot?.checked)]);
+};
+
+const savedValues = (policy: RepoPolicy): string => JSON.stringify([policy.autonomy, String(policy.maxRunning ?? ""), policy.defaultHarness ?? "", policy.defaultModel ?? "", policy.requireBugbot]);
+
+/**
+ * `connected` names the harnesses with a credential: a default on any other would fail every job from an issue. The form
+ * follows General's save pattern: it says when it has unsaved changes, asks before they are left, and its Save turns
+ * primary only then. A refusal shows once, under the field it is about.
+ */
 export function RepoPolicyForm({ repo, policy, connected }: { repo: string; policy: RepoPolicy; connected: readonly HarnessId[] }) {
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -38,10 +54,27 @@ export function RepoPolicyForm({ repo, policy, connected }: { repo: string; poli
     kindError,
   );
   useFocusRefused(formRef, state);
-  const errorId = `${id}-error`;
-  const invalid = (field: string, help?: string) => refusalProps(state, field, errorId, help);
+  const saved = savedValues(policy);
+  const [shown, setShown] = useState(saved);
+  const remeasure = () => {
+    if (formRef.current) setShown(shownValues(formRef.current));
+  };
+  // A new harness remounts the model select on its harness default, which the change event that picked it cannot see yet.
+  useEffect(remeasure, [harness]);
+  const dirty = shown !== saved;
+  useLeaveGuard(dirty && !pending);
+  const refusal = state.kind === "error" ? state : null;
+  const errorId = (field: string) => `${id}-${field}-error`;
+  const invalid = (field: string, help?: string) => refusalProps(state, field, errorId(field), help);
+  const fieldError = (field: string) =>
+    refusal?.field === field ? (
+      <FieldDescription id={errorId(field)} className="text-destructive-foreground">
+        {refusal.message}
+      </FieldDescription>
+    ) : null;
+  const status = pending ? "Saving…" : refusal ? (refusal.field ? "Not saved." : null) : dirty ? "Unsaved changes" : STATUS[state.kind];
   return (
-    <form ref={formRef} {...form} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
+    <form ref={formRef} {...form} onInput={remeasure} onChange={remeasure} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
       <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
       <input type="hidden" name="requestId" value={requestId} />
@@ -56,11 +89,13 @@ export function RepoPolicyForm({ repo, policy, connected }: { repo: string; poli
             ))}
           </NativeSelect>
           <FieldDescription>{AUTONOMY_HINT[autonomy]}</FieldDescription>
+          {fieldError("autonomy")}
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-max-running`}>Max running jobs</FieldLabel>
           <Input id={`${id}-max-running`} {...invalid("maxRunning", `${id}-max-running-help`)} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} defaultValue={policy.maxRunning ?? ""} placeholder="No repo cap" className="w-32 tabular-nums" />
           <FieldDescription id={`${id}-max-running-help`}>Leave empty to share the factory-wide cap with every repo.</FieldDescription>
+          {fieldError("maxRunning")}
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-harness`}>Default harness</FieldLabel>
@@ -75,7 +110,9 @@ export function RepoPolicyForm({ repo, policy, connected }: { repo: string; poli
               );
             })}
           </NativeSelect>
-          {harness !== "" && !connected.includes(harness) ? (
+          {refusal?.field === "defaultHarness" ? (
+            fieldError("defaultHarness")
+          ) : harness !== "" && !connected.includes(harness) ? (
             <FieldDescription className="text-destructive-foreground">{HARNESSES[harness].label} is not connected, so jobs from issues fail. Connect it under Harnesses, or pick another.</FieldDescription>
           ) : null}
         </Field>
@@ -92,6 +129,7 @@ export function RepoPolicyForm({ repo, policy, connected }: { repo: string; poli
                 ))}
           </NativeSelect>
           <FieldDescription id={`${id}-model-help`}>{harness === "" ? "Pick a harness to choose its model. Until then jobs use the workspace default model." : "Harness default lets the harness pick."}</FieldDescription>
+          {fieldError("defaultModel")}
         </Field>
         <Field className="flex-row gap-3 sm:col-span-2">
           <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={policy.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
@@ -111,17 +149,17 @@ export function RepoPolicyForm({ repo, policy, connected }: { repo: string; poli
         </Field>
       </div>
       <div className="flex items-center justify-end gap-3">
-        {state.kind === "error" ? (
-          <FormError id={errorId} className="mr-auto">
-            {state.message}
+        {refusal && !refusal.field ? (
+          <FormError id={errorId("form")} className="mr-auto">
+            {refusal.message}
           </FormError>
         ) : null}
-        {STATUS[state.kind] ? (
-          <span role="status" className="text-sm text-muted-foreground">
-            {STATUS[state.kind]}
+        {status ? (
+          <span role="status" className={refusal ? "text-sm text-destructive-foreground" : dirty && !pending ? "font-medium text-sm" : "text-sm text-muted-foreground"}>
+            {status}
           </span>
         ) : null}
-        <Button type="submit" size="sm" disabled={pending} aria-label={`Save policy of ${repo}`}>
+        <Button type="submit" size="sm" variant={dirty ? "default" : "outline"} className="press" disabled={pending} aria-label={`Save policy of ${repo}`}>
           {pending ? <Spinner /> : null}
           Save
         </Button>
