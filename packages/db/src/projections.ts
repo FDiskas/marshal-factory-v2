@@ -28,7 +28,6 @@ import {
   mergeApproved,
   mergeDecided,
   mergeRecorded,
-  prDispatched,
   prFailed,
   prFailureQuestion,
   prObserved,
@@ -36,7 +35,6 @@ import {
   revertRetryRequested,
   watchEnded,
   sandboxAttached,
-  sandboxReleased,
   sandboxReserved,
   sessionReady,
   stageReported,
@@ -45,12 +43,12 @@ import {
   turnRequested,
   turnStarted,
   workspacePrepared,
-  workspaceSetUp,
 } from "@factory/events";
-import { and, asc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "./pool";
 import { type QuestionRow, questionRow } from "./question";
 import { EVENT_COLUMNS, type LogEvent } from "./read";
+import { boardFactsProjection } from "./board-facts";
 import { attempts, events, jobs, members, merges, turns } from "./schema";
 import { parseStream, turnStream } from "./streams";
 
@@ -88,7 +86,7 @@ export const ATTEMPT_RESET = {
   driverActiveAt: null,
 } as const satisfies Partial<typeof jobs.$inferInsert>;
 
-export const JOB_WIDE = ["id", "source", "key", "title", "repo", "stage", "stageAt", "stageEventId", "attempt", "task", "harness", "model", "harnessFrom", "claimedAt", "archivedAt", "claimTx", "turnActivityAt"] as const satisfies readonly (keyof typeof jobs.$inferInsert)[];
+export const JOB_WIDE = ["id", "source", "key", "title", "repo", "stage", "stageAt", "stageEventId", "attempt", "task", "harness", "model", "harnessFrom", "claimedAt", "archivedAt", "claimTx", "turnActivityAt", "factsVersion"] as const satisfies readonly (keyof typeof jobs.$inferInsert)[];
 
 export const ofCurrentAttempt = (job: JobId, attempt: AttemptNumber) => and(eq(jobs.id, job), eq(jobs.attempt, attempt));
 
@@ -111,7 +109,7 @@ const jobsProjection: Projection = {
       case jobClaimed.type: {
         const { key, title, repo, task, harness, model, harness_from } = jobClaimed.payload.parse(event.payload);
         const id = JobId.parse(event.job);
-        await tx.insert(jobs).values({ id, source: sourceOf(id), key, title, repo, stage: "queued", stageAt: event.createdAt, stageEventId: null, attempt: 0, task: task ?? null, harness, model, harnessFrom: harness_from, claimedAt: event.createdAt, claimTx: event.tx });
+        await tx.insert(jobs).values({ id, source: sourceOf(id), key, title, repo, stage: "queued", stageAt: event.createdAt, stageEventId: null, attempt: 0, task: task ?? null, harness, model, harnessFrom: harness_from, claimedAt: event.createdAt });
         return;
       }
       case jobStageChanged.type: {
@@ -321,31 +319,6 @@ const attemptsProjection: Projection = {
       }
       case baseRefreshed.type:
         return set({ baseSha: baseRefreshed.payload.parse(event.payload).base_sha });
-      case sandboxReleased.type: {
-        const { attempt } = sandboxReleased.payload.parse(event.payload);
-        await tx.update(attempts).set({ sandboxReleased: true }).where(and(eq(attempts.job, JobId.parse(event.job)), eq(attempts.n, attempt)));
-        return;
-      }
-      case prDispatched.type: {
-        const { job, attempt } = attemptKey(event);
-        await tx.update(attempts).set({ prDispatched: true }).where(and(eq(attempts.job, job), eq(attempts.n, attempt)));
-        return;
-      }
-      case commandRequested.type: {
-        const { job, attempt } = attemptKey(event);
-        await tx.update(attempts).set({ hasCommands: true }).where(and(eq(attempts.job, job), eq(attempts.n, attempt)));
-        return;
-      }
-      case workspaceSetUp.type: {
-        const setUp = workspaceSetUp.payload.parse(event.payload);
-        if (setUp.ok) return;
-        const { job, attempt } = attemptKey(event);
-        await tx
-          .update(attempts)
-          .set({ setupStep: setUp.step, setupExitCode: setUp.exit_code })
-          .where(and(eq(attempts.job, job), eq(attempts.n, attempt), isNull(attempts.setupStep)));
-        return;
-      }
       case sessionReady.type: {
         const { session_id } = sessionReady.payload.parse(event.payload);
         await tx.execute(sql`update ${attempts} set session_id = ${session_id} from ${turns}
@@ -370,38 +343,19 @@ const turnsProjection: Projection = {
         const { job, attempt } = attemptKey(event);
         const { turn_id, n, kind, prompt, model } = turnRequested.payload.parse(event.payload);
         await tx.insert(turns).values({ id: turn_id, job, attempt, n, kind, prompt, model, state: "pending", requestedAt: event.createdAt });
-        return touchTurnActivity(tx, job);
-      }
-      case prDispatched.type:
-        await tx
-          .update(turns)
-          .set({ prDispatches: sql`${turns.prDispatches} + 1`, prFailure: null })
-          .where(eq(turns.id, prDispatched.payload.parse(event.payload).turn_id));
-        return;
-      case prFailed.type: {
-        const { turn_id, reason } = prFailed.payload.parse(event.payload);
-        await tx
-          .update(turns)
-          .set({ prFailures: sql`${turns.prFailures} + 1`, prFailure: reason })
-          .where(eq(turns.id, turn_id));
         return;
       }
-      case prOpened.type:
-        await tx.update(turns).set({ prOpened: true, prFailure: null }).where(eq(turns.id, prOpened.payload.parse(event.payload).turn_id));
-        return;
       case turnDispatched.type: {
         const { turn_id, generation, run_id } = turnDispatched.payload.parse(event.payload);
         return update(turn_id, { generation, runId: run_id });
       }
       case turnStarted.type: {
         const { turn_id, run_id, sandbox_id, deadline, credential = null } = turnStarted.payload.parse(event.payload);
-        await update(turn_id, { runId: run_id, sandboxId: sandbox_id, deadline: new Date(deadline), credential, startedAt: event.createdAt }, "running");
-        return touchTurnActivity(tx, attemptKey(event).job);
+        return update(turn_id, { runId: run_id, sandboxId: sandbox_id, deadline: new Date(deadline), credential, startedAt: event.createdAt }, "running");
       }
       case turnEnded.type: {
         const { turn_id, outcome, last_seq, cost_usd } = turnEnded.payload.parse(event.payload);
-        await update(turn_id, { outcome, lastSeq: last_seq, costUsd: cost_usd, endedAt: event.createdAt }, OUTCOMES[outcome].state);
-        return touchTurnActivity(tx, attemptKey(event).job);
+        return update(turn_id, { outcome, lastSeq: last_seq, costUsd: cost_usd, endedAt: event.createdAt }, OUTCOMES[outcome].state);
       }
       case sessionReady.type:
         return update(turnOf(event), { sessionId: sessionReady.payload.parse(event.payload).session_id });
@@ -414,11 +368,6 @@ const turnsProjection: Projection = {
     }
   },
 };
-
-/** jobs.turn_activity_at, refolded from the job's turns after one of them was requested, started or ended. */
-async function touchTurnActivity(tx: Tx, job: JobId): Promise<void> {
-  await tx.execute(sql`update ${jobs} set turn_activity_at = (select max(coalesce(${turns.endedAt}, ${turns.startedAt}, ${turns.requestedAt})) from ${turns} where ${turns.job} = ${job}) where ${jobs.id} = ${job}`);
-}
 
 const mergesProjection: Projection = {
   table: "merges",
@@ -477,7 +426,10 @@ const membersProjection: Projection = {
   },
 };
 
-export const PROJECTIONS: readonly Projection[] = [jobsProjection, turnsProjection, attemptsProjection, mergesProjection, membersProjection];
+/** boardFactsProjection runs last: it folds the card facts onto the rows the others wrote for the same event. */
+export const PROJECTIONS: readonly Projection[] = [jobsProjection, turnsProjection, attemptsProjection, mergesProjection, membersProjection, boardFactsProjection];
+
+const tablesOf = (projections: readonly Projection[]) => [...new Set(projections.map((p) => p.table))];
 
 export async function project(tx: Tx, event: LogEvent, projections = PROJECTIONS): Promise<void> {
   for (const projection of projections) await projection.apply(tx, event);
@@ -488,7 +440,7 @@ export function rebuild(db: Db, projections = PROJECTIONS): Promise<number> {
   return db.transaction(async (tx) => {
     // Share mode blocks appends, so no event lands between the truncate and the end of the replay.
     await tx.execute(sql`lock table ${events} in share mode`);
-    if (projections.length) await tx.execute(sql.raw(`truncate ${projections.map((p) => `"${p.table}"`).join(", ")}`));
+    if (projections.length) await tx.execute(sql.raw(`truncate ${tablesOf(projections).map((table) => `"${table}"`).join(", ")}`));
     return replay(tx, projections);
   });
 }
@@ -529,10 +481,10 @@ export function checkRebuild(db: Db): Promise<RebuildCheck> {
       };
       const tables = Object.keys(KEYED) as (keyof typeof KEYED)[];
       const stored = await Promise.all(tables.map((table) => rowsOf("public", table)));
-      for (const { table } of PROJECTIONS) await tx.execute(sql.raw(`create temp table "${table}" (like public."${table}" including all) on commit drop`));
+      for (const table of tablesOf(PROJECTIONS)) await tx.execute(sql.raw(`create temp table "${table}" (like public."${table}" including all) on commit drop`));
       // The replay names tables unqualified, so a role or database search_path listing public first would replay into production.
       await tx.execute(sql`set local search_path = pg_temp, public`);
-      for (const { table } of PROJECTIONS) {
+      for (const table of tablesOf(PROJECTIONS)) {
         const { rows } = await tx.execute<{ schema: string }>(sql`select n.nspname as schema from pg_class c join pg_namespace n on n.oid = c.relnamespace where c.oid = to_regclass(${`"${table}"`})`);
         if (!rows[0]?.schema.startsWith("pg_temp")) throw new Error(`checkRebuild: ${table} resolves to ${rows[0]?.schema ?? "nothing"}, not a temporary table`);
       }

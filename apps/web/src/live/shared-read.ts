@@ -26,6 +26,8 @@ export function sharedRead<T>(load: () => Promise<T>, listen: (wake: () => void)
   let lastStart = Number.NEGATIVE_INFINITY;
   let fresh: { version: number; at: number; value: T } | null = null;
   let pending: Pending<T> | null = null;
+  /** Bumped when the last subscriber leaves: a read that started before then may have missed changes, so it never becomes `fresh`. */
+  let epoch = 0;
 
   const changed = () => {
     version++;
@@ -34,6 +36,7 @@ export function sharedRead<T>(load: () => Promise<T>, listen: (wake: () => void)
 
   const start = (): Pending<T> => {
     const after = pending?.promise.catch(() => {});
+    const startedIn = epoch;
     const next: Pending<T> = { version: null, promise: Promise.resolve(undefined as T) };
     next.promise = (async () => {
       await after;
@@ -43,7 +46,7 @@ export function sharedRead<T>(load: () => Promise<T>, listen: (wake: () => void)
       next.version = seen;
       lastStart = clock();
       const value = await load();
-      if (fresh === null || seen >= fresh.version) fresh = { version: seen, at: clock(), value };
+      if (startedIn === epoch && (fresh === null || seen >= fresh.version)) fresh = { version: seen, at: clock(), value };
       return value;
     })().finally(() => {
       if (pending === next) pending = null;
@@ -67,6 +70,8 @@ export function sharedRead<T>(load: () => Promise<T>, listen: (wake: () => void)
           stopListening();
           stopListening = null;
           fresh = null;
+          pending = null;
+          epoch++;
         }
       };
     },

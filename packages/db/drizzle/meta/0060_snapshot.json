@@ -1,5 +1,5 @@
 {
-  "id": "ac8b8d3f-909b-4856-9a3f-8b73043ccc75",
+  "id": "907d906f-a43d-481c-9b00-4b91f0e0a72c",
   "prevId": "6f4b8e3c-765e-412d-a424-8441a2e6c4ac",
   "version": "7",
   "dialect": "postgresql",
@@ -232,6 +232,13 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": false
+        },
+        "facts_version": {
+          "name": "facts_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {},
@@ -1182,6 +1189,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "facts_version": {
+          "name": "facts_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
         }
       },
       "indexes": {

@@ -66,6 +66,30 @@ test("a value past its age is read again with no change, and the last subscriber
   expect(hub.listeners()).toBe(0);
 });
 
+test("a read still running when the last subscriber leaves is not cached, so the next tab reads the board again", async () => {
+  const hub = upstream();
+  let reads = 0;
+  let release: (() => void) | null = null;
+  const shared = sharedRead(
+    async () => {
+      const n = ++reads;
+      if (n === 1) await new Promise<void>((resolve) => (release = resolve));
+      return n;
+    },
+    hub.listen,
+    { coalesceMs: 0, maxAgeMs: 60_000 },
+  );
+  const off = shared.subscribe(() => {});
+  const first = shared.read();
+  await settle(5);
+  off();
+  release!();
+  expect(await first).toBe(1);
+  const back = shared.subscribe(() => {});
+  expect(await shared.read(), "the board changed while nobody listened, so the old read is not reused").toBe(2);
+  back();
+});
+
 test("five open board tabs cost one board read per change, and each tab is still admitted on its own", async () => {
   const hub = upstream();
   let reads = 0;

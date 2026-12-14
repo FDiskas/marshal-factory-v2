@@ -174,6 +174,8 @@ export const jobs = pgTable(
     claimTx: xid8("claim_tx"),
     /** The newest request, start or end of any of the job's turns. */
     turnActivityAt: timestamp("turn_activity_at", { withTimezone: true }),
+    /** The job stream's version through which every event was folded into the card facts: a lower value than the stream's head means a build without the facts wrote the rest, and repairBoardFacts refolds it. */
+    factsVersion: integer("facts_version").notNull().default(0),
   },
   (t) => [
     index("jobs_claimed").on(t.claimedAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
@@ -226,6 +228,8 @@ export const attempts = pgTable(
     /** The step and exit code of the attempt's first failed workspace.set_up. */
     setupStep: text("setup_step"),
     setupExitCode: integer("setup_exit_code"),
+    /** The attempt stream's version through which every event was folded into the card facts, as jobs.facts_version is for the job stream. */
+    factsVersion: integer("facts_version").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.job, t.n] })],
 );

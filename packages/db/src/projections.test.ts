@@ -89,6 +89,7 @@ describeDb("jobs projection", () => {
       archivedAt: null,
       claimTx: claimed.tx,
       turnActivityAt: null,
+      factsVersion: claimed.streamVersion,
     });
 
     const at = new Date(claimed.createdAt.getTime() + 1_000);

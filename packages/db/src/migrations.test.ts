@@ -366,17 +366,17 @@ describeDb("migrations one deploy at a time", () => {
       stage(journal.entries);
       await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
       const facts = async () => ({
-        jobs: (await client.query("select id, claim_tx::text = (select tx::text from events where stream = 'job:' || jobs.id and type = 'job.claimed') as claim_tx, to_char(turn_activity_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US') as turn_activity_at from jobs order by id")).rows,
-        attempts: (await client.query("select job, n, sandbox_released, pr_dispatched, has_commands, setup_step, setup_exit_code from attempts order by job, n")).rows,
+        jobs: (await client.query("select id, claim_tx::text = (select tx::text from events where stream = 'job:' || jobs.id and type = 'job.claimed') as claim_tx, to_char(turn_activity_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US') as turn_activity_at, facts_version from jobs order by id")).rows,
+        attempts: (await client.query("select job, n, sandbox_released, pr_dispatched, has_commands, setup_step, setup_exit_code, facts_version from attempts order by job, n")).rows,
         turns: (await client.query("select id, pr_dispatches, pr_failures, pr_opened, pr_failure from turns order by id")).rows,
       });
       const backfilled = await facts();
       expect(backfilled).toEqual({
         jobs: [
-          { id: busy, claim_tx: true, turn_activity_at: "2026-12-01T10:14:00.123000" },
-          { id: quiet, claim_tx: true, turn_activity_at: null },
+          { id: busy, claim_tx: true, turn_activity_at: "2026-12-01T10:14:00.123000", facts_version: 2 },
+          { id: quiet, claim_tx: true, turn_activity_at: null, facts_version: 1 },
         ],
-        attempts: [{ job: busy, n: 1, sandbox_released: true, pr_dispatched: true, has_commands: true, setup_step: "first step", setup_exit_code: 2 }],
+        attempts: [{ job: busy, n: 1, sandbox_released: true, pr_dispatched: true, has_commands: true, setup_step: "first step", setup_exit_code: 2, facts_version: 15 }],
         turns: [
           { id: t1, pr_dispatches: 2, pr_failures: 1, pr_opened: false, pr_failure: null },
           { id: t2, pr_dispatches: 0, pr_failures: 1, pr_opened: false, pr_failure: "not_installed" },

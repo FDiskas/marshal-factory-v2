@@ -9,10 +9,11 @@ import { loadJobProgress, recordJobFact } from "./job-progress";
 import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
-import { checkRebuild, rebuild } from "./projections";
+import { boardFactsProjection, repairBoardFacts } from "./board-facts";
+import { checkRebuild, project, PROJECTIONS, rebuild } from "./projections";
 import { seedRepo } from "./repos";
-import { jobs, merges, turns } from "./schema";
-import { streamHead } from "./read";
+import { events, jobs, merges, turns } from "./schema";
+import { EVENT_COLUMNS, streamHead } from "./read";
 import { insertEvents, type NewEvent } from "./store";
 import { attemptStream } from "./streams";
 import { appendTurnLines } from "./turn-log";
@@ -244,6 +245,47 @@ describeDb("the board's projected facts", () => {
     const before = await listBoard(pg.db);
     await rebuild(pg.db);
     expect(await listBoard(pg.db)).toEqual(before);
+  });
+
+  test("facts an older build left behind heal from the log: repairBoardFacts refolds every stream whose facts_version trails its head, and db:rebuild --check agrees again", async () => {
+    const a = await claim("Survive the deploy");
+    const record = async (fact: TurnFact) => recordTurnFact(pg.db, await loadTurnProgress(pg.db, a.turn), fact);
+    for (const fact of [
+      { kind: "sandbox_reserved", name: "fx-heal", recipeHash: null },
+      { kind: "sandbox_attached", name: "fx-heal", sandboxId, snapshotId: SnapshotId.parse("snp-heal1"), credential: "proxy" },
+      { kind: "workspace_prepared", path: "/workspace/heal", baseSha: "b".repeat(40), mode: "scratch" },
+      { kind: "turn_started", runId: "trn-heal", sandboxId, deadline: new Date(Date.now() + 3_600_000), credential: "proxy" },
+    ] satisfies TurnFact[])
+      expect(await record(fact)).toBe("recorded");
+    const before = (await loadBoardRow(pg.db, a.job))!;
+
+    const olderBuild = PROJECTIONS.filter((projection) => projection !== boardFactsProjection);
+    const appendAsOlderBuild = (stream: string, type: string, payload: unknown) =>
+      pg.db.transaction(async (tx) => {
+        const { rows } = await tx.execute<{ seq: string }>(
+          sql`insert into events (stream, stream_version, job, type, version, source, payload) select ${stream}, coalesce(max(stream_version), 0) + 1, ${a.job}, ${type}, 1, 'older', ${JSON.stringify(payload)}::jsonb from events where stream = ${stream} returning seq`,
+        );
+        const [event] = await tx.select(EVENT_COLUMNS).from(events).where(eq(events.seq, Number(rows[0]!.seq)));
+        await project(tx, event!, olderBuild);
+      });
+    const attempt = attemptStream(a.job, AttemptNumber.parse(1));
+    await appendAsOlderBuild(attempt, "turn.ended", { turn_id: a.turn, outcome: "done", last_seq: 0, cost_usd: null });
+    await appendAsOlderBuild(attempt, "pr.dispatched", { turn_id: a.turn, request_seq: null, run_id: "trn-heal-pr" });
+    await appendAsOlderBuild(`job:${a.job}`, "sandbox.released", { attempt: 1, sandbox_id: sandboxId });
+
+    const stale = (await loadBoardRow(pg.db, a.job))!;
+    expect(stale, "the older build moved the turn but not the card facts").toMatchObject({ turn: { state: "done" }, sandboxLive: true, prPushing: false, prDispatched: false, lastActivityAt: before.lastActivityAt });
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0).map((t) => t.table).sort()).toEqual(["attempts", "jobs", "turns"]);
+
+    expect(await repairBoardFacts(pg.db)).toEqual({ repaired: 2 });
+    const healed = (await loadBoardRow(pg.db, a.job))!;
+    const [ended] = await pg.db.select({ at: turns.endedAt }).from(turns).where(eq(turns.id, a.turn));
+    expect(healed).toMatchObject({ sandboxLive: false, prPushing: true, prDispatched: true, lastActivityAt: ended!.at });
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+    expect(await repairBoardFacts(pg.db), "a healed log has nothing left to repair").toEqual({ repaired: 0 });
+
+    expect(await record({ kind: "pr_dispatched", requestSeq: null, runId: "trn-heal-pr2", generation: 2 })).toBe("recorded");
+    expect(await repairBoardFacts(pg.db), "this build's own appends keep facts_version at the head").toEqual({ repaired: 0 });
   });
 
   test("a turn outcome, watch state or PR failure this build does not know degrades its card, an unreadable row leaves the board, and every other card still reads", async () => {

@@ -3,12 +3,16 @@ ALTER TABLE "attempts" ADD COLUMN "pr_dispatched" boolean DEFAULT false NOT NULL
 ALTER TABLE "attempts" ADD COLUMN "has_commands" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "attempts" ADD COLUMN "setup_step" text;--> statement-breakpoint
 ALTER TABLE "attempts" ADD COLUMN "setup_exit_code" integer;--> statement-breakpoint
+ALTER TABLE "attempts" ADD COLUMN "facts_version" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "jobs" ADD COLUMN "claim_tx" "xid8";--> statement-breakpoint
 ALTER TABLE "jobs" ADD COLUMN "turn_activity_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "jobs" ADD COLUMN "facts_version" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "turns" ADD COLUMN "pr_dispatches" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "turns" ADD COLUMN "pr_failures" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
 ALTER TABLE "turns" ADD COLUMN "pr_opened" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "turns" ADD COLUMN "pr_failure" text;--> statement-breakpoint
+UPDATE "jobs" SET "facts_version" = coalesce((SELECT max(e."stream_version") FROM "events" e WHERE e."stream" = 'job:' || "jobs"."id"), 0);--> statement-breakpoint
+UPDATE "attempts" SET "facts_version" = coalesce((SELECT max(e."stream_version") FROM "events" e WHERE e."stream" = 'attempt:' || "attempts"."job" || '#' || "attempts"."n"), 0);--> statement-breakpoint
 UPDATE "jobs" SET "claim_tx" = (SELECT e."tx" FROM "events" e WHERE e."stream" = 'job:' || "jobs"."id" AND e."type" = 'job.claimed' ORDER BY e."seq" LIMIT 1);--> statement-breakpoint
 UPDATE "jobs" SET "turn_activity_at" = t."at" FROM (SELECT "job", max(coalesce("ended_at", "started_at", "requested_at")) AS "at" FROM "turns" GROUP BY "job") t WHERE t."job" = "jobs"."id";--> statement-breakpoint
 UPDATE "attempts" SET "sandbox_released" = true WHERE EXISTS (SELECT 1 FROM "events" e WHERE e."stream" = 'job:' || "attempts"."job" AND e."type" = 'sandbox.released' AND (e."payload"->>'attempt')::int = "attempts"."n");--> statement-breakpoint
