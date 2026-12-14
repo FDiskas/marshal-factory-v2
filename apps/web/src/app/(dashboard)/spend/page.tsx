@@ -9,7 +9,7 @@ import { SpendTable, type SpendTableRow } from "@/components/insight/spend-table
 import { Page } from "@/components/shell/page";
 import { type SearchParams, spendViewOf } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
-import { formatDateTime } from "../../../live/format";
+import { formatRange } from "../../../live/format";
 import { db } from "../../../services";
 
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="font-semibold text-xl tracking-tight">Spend</h1>
           <p className="text-muted-foreground text-[13px] tabular-nums">
-            Model spend and the compute estimate, from {formatDateTime(view.period.from, now, "UTC", true)} to {formatDateTime(until, now, "UTC", true)} UTC.
+            Model spend and the compute estimate, from {formatRange(view.period.from, until, now, "UTC")} UTC.
           </p>
         </div>
         <PeriodControl path="/spend" choice={view.choice} from={view.from ?? utcDay(view.period.from)} to={view.to ?? utcDay(lastDay < view.period.from ? view.period.from : lastDay)} />

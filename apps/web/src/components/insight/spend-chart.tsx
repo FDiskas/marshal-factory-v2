@@ -146,6 +146,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
   const caption = focused ? `${text.label(focused.start)}, UTC` : `${n} ${n === 1 ? text.one : text.many}, UTC${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
   const gridValues = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
   const xLabels = tickIndexes(n);
+  const estimated = usd && shown.has("compute") && (focused ? computeUsd(focused.computeSeconds, usdPerHour) : computeSum) > 0;
   const unpricedMarks = usd && shown.has("model") ? points.flatMap((p, i) => (noPrice(p) ? [i] : [])) : [];
   const spring = reduce ? { duration: 0 } : { type: "spring" as const, stiffness: 260, damping: 30 };
   const title = `${VIEWS[view].label} by ${text.one}`;
@@ -192,7 +193,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
           <h2 className="text-muted-foreground text-sm">{title}</h2>
           <Roll className="font-semibold text-3xl tracking-tight" instant={scrubbing} text={headline} />
           <div className="flex items-center gap-2 text-xs">
-            {usd && shown.has("compute") ? <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">Estimate</span> : null}
+            {estimated ? <span className="inline-flex items-center rounded-full bg-muted px-1.5 py-0.5 font-medium text-muted-foreground">Estimate</span> : null}
             <AnimatePresence initial={false} mode="popLayout">
               <motion.span
                 animate={{ opacity: 1, y: 0 }}

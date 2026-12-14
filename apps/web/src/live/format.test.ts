@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeText, estimateUsd, formatAge, formatAgo, formatClock, formatDate, formatDateTime, formatDuration, formatFullTime, formatTokens, formatUsd, formatUtc, meteringText, modelSpendText, spendText, turnEndText, unpricedText } from "./format";
+import { computeText, estimateUsd, formatAge, formatAgo, formatClock, formatDate, formatDateTime, formatDuration, formatFullTime, formatRange, formatTokens, formatUsd, formatUtc, meteringText, modelSpendText, spendText, turnEndText, unpricedText } from "./format";
 
 const tokens = { input: 12_000, output: 300, cacheRead: 0, cacheWrite: 0 };
 
@@ -98,4 +98,12 @@ test("a turn's end reads the same word in the header and the activity, and a fai
   expect(turnEndText("interrupted", null)).toBe("interrupted");
   expect(turnEndText("failed_agent", null)).toBe("failed: the agent failed");
   expect(turnEndText("failed_github_not_installed", "acme/web")).toBe("failed: GitHub App not installed on acme/web");
+});
+
+test("a range shows the day on both ends whenever they differ, even when the end is today", () => {
+  const now = new Date("2026-12-14T00:13:30Z");
+  expect(formatRange(new Date("2026-11-14T00:13:00Z"), new Date("2026-12-14T00:13:00Z"), now, "UTC")).toBe("Nov 14, 00:13 to Dec 14, 00:13");
+  expect(formatRange(new Date("2026-12-13T23:00:00Z"), new Date("2026-12-14T00:13:00Z"), now, "UTC"), "a range that crosses midnight into today").toBe("Dec 13, 23:00 to Dec 14, 00:13");
+  expect(formatRange(new Date("2026-12-14T00:00:00Z"), new Date("2026-12-14T00:13:00Z"), now, "UTC"), "one day: the end needs no second date").toBe("Dec 14, 00:00 to 00:13");
+  expect(formatRange(new Date("2020-01-01T00:00:00Z"), new Date("2020-02-01T00:00:00Z"), now, "UTC")).toBe("Jan 1, 2020, 00:00 to Feb 1, 2020, 00:00");
 });

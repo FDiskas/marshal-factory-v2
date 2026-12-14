@@ -163,7 +163,7 @@ export const formatClock = (at: Date, timeZone?: string) => dateFormat({ hour: "
 
 export const formatDate = (at: Date, timeZone?: string) => dateFormat({ month: "short", day: "numeric", year: "numeric" }, timeZone).format(at);
 
-/** "14:05" today, "Dec 13, 23:25" this year, "Dec 13, 2025, 23:25" before. `withDay` keeps the day on today too, for the ends of a range. */
+/** "14:05" today, "Dec 13, 23:25" this year, "Dec 13, 2025, 23:25" before. */
 export function formatDateTime(at: Date, now: Date, timeZone?: string, withDay = false): string {
   if (!withDay && formatDate(at, timeZone) === formatDate(now, timeZone)) return formatClock(at, timeZone);
   const sameYear = dateFormat({ year: "numeric" }, timeZone).format(at) === dateFormat({ year: "numeric" }, timeZone).format(now);
@@ -177,6 +177,16 @@ export function formatFullTime(at: Date, timeZone?: string): string {
   const parts = dateFormat({ hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short" }, timeZone).formatToParts(at);
   const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? "";
   return `${day}, ${part("hour")}:${part("minute")}:${part("second")} ${part("timeZoneName")}`;
+}
+
+/**
+ * A span between two times. Both ends always carry their day, so neither end reads as "today" next to a dated start:
+ * "Nov 14, 00:13 to Dec 14, 00:13". Only when both ends fall on one day does the end drop it: "Dec 14, 09:00 to 17:30".
+ */
+export function formatRange(from: Date, to: Date, now: Date, timeZone?: string): string {
+  const start = formatDateTime(from, now, timeZone, true);
+  const end = formatDate(from, timeZone) === formatDate(to, timeZone) ? formatClock(to, timeZone) : formatDateTime(to, now, timeZone, true);
+  return `${start} to ${end}`;
 }
 
 /** A time the server renders, which cannot know the viewer's zone: "Dec 13, 23:25 UTC". */
