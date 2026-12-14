@@ -5,7 +5,7 @@ export type ConnectionTone = "on" | "partial" | "off" | "failed";
 
 const DOT: Record<ConnectionTone, string> = { on: "bg-success", partial: "bg-warning", off: "bg-muted-foreground/40", failed: "bg-destructive" };
 
-/** The square mark at the start of a connection: the service's initial, dimmed while it is off unless `dim` says otherwise. */
+/** The square mark at the start of a connection: the service's initial, or a short mark of up to two letters, dimmed while it is off unless `dim` says otherwise. */
 export function ConnectionMark({ label, tone, dim = tone === "off", className }: { label: string; tone: ConnectionTone; dim?: boolean; className?: string }) {
   return (
     <span
@@ -16,7 +16,7 @@ export function ConnectionMark({ label, tone, dim = tone === "off", className }:
         className,
       )}
     >
-      {label.slice(0, 1).toUpperCase()}
+      {label.length === 2 ? label : label.slice(0, 1).toUpperCase()}
     </span>
   );
 }
