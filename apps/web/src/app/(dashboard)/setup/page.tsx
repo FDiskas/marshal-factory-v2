@@ -98,7 +98,7 @@ export default async function SetupPage() {
           </span>
         </div>
         <div aria-hidden className="h-1 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-primary transition-[width] duration-500 ease-(--ease-out)" style={{ width: `${Math.round((done / required.length) * 100)}%` }} />
+          <div className="h-full rounded-full bg-muted-foreground transition-[width] duration-500 ease-(--ease-out) motion-reduce:transition-none" style={{ width: `${Math.round((done / required.length) * 100)}%` }} />
         </div>
       </header>
       <SettingsSection title="Required">
