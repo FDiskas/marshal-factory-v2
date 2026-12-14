@@ -52,7 +52,7 @@ try {
   assert(repoRow.startsWith(repo), `By repository names the job's repository: ${repoRow}`);
 
   await page.setViewportSize({ width: 320, height: 800 });
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const overflow = Number(await page.evaluate("document.documentElement.scrollWidth - window.innerWidth"));
   await capture("01b-spend-320", "main");
   note({ step: "320 wide", overflow });
   assert(overflow <= 0, `the spend page does not scroll sideways at 320: ${overflow}px too wide`);
