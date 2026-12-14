@@ -130,25 +130,27 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
             <AlertDialogTitle>{forced ? <>Hand back <Who actor={holder} className="" />&rsquo;s hold?</> : "Hand the job back to the factory?"}</AlertDialogTitle>
             <AlertDialogDescription>The factory picks the job up from its current stage. If CI failed, the agent gets a round to fix it, and a merge the repository allows goes ahead.</AlertDialogDescription>
           </AlertDialogHeader>
-          <form action={formAction} className="flex flex-col gap-4">
+          <form action={formAction} className="flex flex-col">
             <input type="hidden" name="job" value={job} />
             <input type="hidden" name="requestId" value={requestId} />
-            {atQuestion ? (
-              <p className="text-sm text-pretty">The open question still needs an answer. Its answer starts the factory&rsquo;s next turn, so a hand back here takes no note.</p>
-            ) : (
-              <div className="flex flex-col gap-1.5">
-                <label htmlFor="hand-back-note" className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm font-medium">
-                  Note for the agent
-                  <span className="text-xs font-normal text-muted-foreground">Optional. A note starts a turn with it.</span>
-                </label>
-                <Textarea id="hand-back-note" name="note" rows={3} maxLength={MESSAGE_TEXT_MAX} placeholder="What should the agent do next?" />
-              </div>
-            )}
-            {notice ? (
-              <div className="text-sm">
-                <CommandsNotice text={notice} />
-              </div>
-            ) : null}
+            <div className="flex flex-col gap-4 px-6 pb-6">
+              {atQuestion ? (
+                <p className="text-sm text-pretty">The open question still needs an answer. Its answer starts the factory&rsquo;s next turn, so a hand back here takes no note.</p>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <label htmlFor="hand-back-note" className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm font-medium">
+                    Note for the agent
+                    <span className="text-xs font-normal text-muted-foreground">Optional. A note starts a turn with it.</span>
+                  </label>
+                  <Textarea id="hand-back-note" name="note" rows={3} maxLength={MESSAGE_TEXT_MAX} placeholder="What should the agent do next?" />
+                </div>
+              )}
+              {notice ? (
+                <div className="text-sm">
+                  <CommandsNotice text={notice} />
+                </div>
+              ) : null}
+            </div>
             <AlertDialogFooter>
               <AlertDialogClose render={<Button variant="outline" />}>Keep driving</AlertDialogClose>
               <Button type="submit" disabled={waiting} className="press">
