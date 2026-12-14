@@ -19,7 +19,7 @@ export { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
 export { countJobGroups, type JobGroupCounts, type JobListFilter, type JobListPage, type JobListRow, type JobListView, listJobGroups, listJobs, type ModelFilter, NO_JOB_FILTER } from "./job-list";
 export { spendSummary } from "./spend";
 export { claimJob, type Claimed, ClaimSuperseded, checksSandboxNameOf, commandIdOf, type JobDraft, jobKeyOf, jobTitle, sandboxNameOf, turnIdOf } from "./jobs";
-export { migrationCount } from "./migrations";
+export { awaitSchema, migrationCount, SchemaBehind, schemaCurrent } from "./migrations";
 export { newestOnboardingJob, newestOnboardingJobs } from "./onboarding";
 export { createDatabase, type Database, type Db, type Queryable, type Tx } from "./pool";
 export { checkRebuild, type Projection, ProjectionError, PROJECTIONS, rebuild } from "./projections";

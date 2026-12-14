@@ -1,5 +1,6 @@
 import { HARNESSES, JOB_LIMITS, keptSandboxMs, LLM_TOKEN_PATTERN, type ProviderId, retentionPolicy, type RepoFullName, type TaskStarter, type TurnId } from "@factory/core";
 import {
+  awaitSchema,
   connectionMethod,
   createDatabase,
   type Database,
@@ -14,7 +15,6 @@ import {
   unsealRepoSecrets,
   writeBackLogin,
 } from "@factory/db";
-import { migrate } from "@factory/db/migrate";
 import { authSecretValues, driverHost, type DriverHostOptions } from "@factory/driver/host";
 import { setTimeout as sleep } from "node:timers/promises";
 import { type AppCredentials, cloneAccess, gitHubApp, GitHubError, gitHubFetch, prReader, type PrReader, pullRequests, RATE_LIMIT_RETRY, type RetryPolicy, type Secret } from "@factory/github";
@@ -79,9 +79,16 @@ const required = (env: Env, ...names: string[]) => {
 
 const log = (msg: string, fields: Record<string, unknown> = {}) => console.error(JSON.stringify({ level: "info", component: "turn", msg, ...fields }));
 
-async function migrateAndOpenDatabase(url: string, poolSize: number): Promise<Database> {
-  await migrate(url);
-  return createDatabase(url, poolSize);
+/** Web's pre-deploy command migrates; the two services deploy apart, so a task waits for the schema its code expects. */
+async function openCurrentDatabase(url: string, poolSize: number): Promise<Database> {
+  const database = createDatabase(url, poolSize);
+  try {
+    await awaitSchema(database.pool);
+    return database;
+  } catch (error) {
+    await database.end();
+    throw error;
+  }
 }
 
 export function cloneSource(db: Db, env: Env): WorkspaceSource {
@@ -156,7 +163,7 @@ export async function withTurnDeps<T>(options: RunOptions, run: (deps: TurnDeps)
   const apiKey = env.RENDER_API_KEY as string;
   const publicUrl = await webServiceUrl(apiKey, env);
   const sandboxes = new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID)));
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 3);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 3);
   try {
     return await run(await turnDepsOf(database.db, sandboxes, renderTasks(apiKey, await workflowSlug(apiKey, env)), publicUrl, options, env));
   } finally {
@@ -167,7 +174,7 @@ export async function withTurnDeps<T>(options: RunOptions, run: (deps: TurnDeps)
 export async function withPrDeps<T>(run: (deps: PrDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "RENDER_API_KEY");
   const apiKey = env.RENDER_API_KEY as string;
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 2);
   try {
     return await run({
       db: database.db,
@@ -246,7 +253,7 @@ export function commandDepsOf(wiring: SandboxWiring, crash: CommandCrashHook): C
 export async function withJobDeps<T>(runId: string, crash: JobCrashHook, run: (deps: JobDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, ...TURN_ENV);
   const apiKey = env.RENDER_API_KEY as string;
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 2);
   const tasks = renderTasks(apiKey, await workflowSlug(apiKey, env));
   const sandboxes = new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID)));
   try {
@@ -273,7 +280,7 @@ export function withChecksDeps<T>(crash: ChecksDeps["crash"], run: (deps: Checks
 export async function withCommandDeps<T>(crash: CommandCrashHook, run: (deps: CommandDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "RENDER_API_KEY");
   const apiKey = env.RENDER_API_KEY as string;
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 2);
   const sandboxes = new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID)));
   try {
     return await run(commandDepsOf({ db: database.db, tasks: renderTasks(apiKey, await workflowSlug(apiKey, env)), sandboxes }, crash));
@@ -285,7 +292,7 @@ export async function withCommandDeps<T>(crash: CommandCrashHook, run: (deps: Co
 export async function withConfigureWebhookDeps<T>(run: (deps: ConfigureWebhookDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "RENDER_API_KEY", "FACTORY_ENCRYPTION_KEY");
   const publicUrl = await webServiceUrl(env.RENDER_API_KEY as string, env);
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 2);
   try {
     return await run({ db: database.db, keys: sealingKeysFrom(env), publicUrl });
   } finally {
@@ -296,7 +303,7 @@ export async function withConfigureWebhookDeps<T>(run: (deps: ConfigureWebhookDe
 export async function withConnectLinearDeps<T>(run: (deps: ConnectLinearDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "RENDER_API_KEY", "FACTORY_ENCRYPTION_KEY");
   const publicUrl = await webServiceUrl(env.RENDER_API_KEY as string, env);
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 1);
   try {
     return await run({ db: database.db, keys: sealingKeysFrom(env), publicUrl, endpoint: linearEndpoint(env) });
   } finally {
@@ -306,7 +313,7 @@ export async function withConnectLinearDeps<T>(run: (deps: ConnectLinearDeps) =>
 
 export async function withConnectSlackDeps<T>(run: (deps: ConnectSlackDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "FACTORY_ENCRYPTION_KEY");
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 1);
   try {
     return await run({ db: database.db, keys: sealingKeysFrom(env) });
   } finally {
@@ -317,7 +324,7 @@ export async function withConnectSlackDeps<T>(run: (deps: ConnectSlackDeps) => P
 export async function withSlackSyncDeps<T>(runId: string, run: (deps: SlackSyncDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "RENDER_API_KEY", "FACTORY_ENCRYPTION_KEY");
   const baseUrl = env.FACTORY_PUBLIC_URL ?? (await webServiceUrl(env.RENDER_API_KEY as string, env));
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 1);
   try {
     return await run({
       db: database.db,
@@ -339,7 +346,7 @@ export async function withSyncRepoDeps<T>(run: (deps: SyncRepoDeps) => Promise<T
   required(env, "DATABASE_URL", "RENDER_API_KEY", "FACTORY_ENCRYPTION_KEY");
   const apiKey = env.RENDER_API_KEY as string;
   const sandboxes = new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID)));
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 1);
   try {
     return await run({ db: database.db, prReader: () => readerOf(database.db, env), clock: () => new Date(), tasks: renderTasks(apiKey, await workflowSlug(apiKey, env)), baseTarget: baseTargetOf(sandboxes, env) });
   } finally {
@@ -354,7 +361,7 @@ export function withWarmBuildDeps<T>(owner: string, run: (deps: WarmBuildDeps) =
 
 export async function withGitHubApp<T>(run: (credentials: AppCredentials) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "FACTORY_ENCRYPTION_KEY");
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 1);
   try {
     const credentials = await gitHubAppCredentials(database.db, sealingKeysFrom(env));
     if (!credentials) throw new Refused("no GitHub App is set up");
@@ -368,7 +375,7 @@ export async function withReconcileDeps<T>(run: (deps: ReconcileDeps) => Promise
   required(env, "DATABASE_URL", "RENDER_API_KEY");
   const apiKey = env.RENDER_API_KEY as string;
   const sandboxes = new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID)));
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 2);
   try {
     return await run({
       db: database.db,
@@ -387,7 +394,7 @@ export async function withReconcileDeps<T>(run: (deps: ReconcileDeps) => Promise
 export async function withRetentionDeps<T>(run: (deps: RetentionDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL");
   const policy = retentionPolicy(env);
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 2);
   try {
     return await run({ db: database.db, policy, log: (msg, fields = {}) => console.error(JSON.stringify({ level: "info", component: "retention", msg, ...fields })) });
   } finally {
@@ -398,7 +405,7 @@ export async function withRetentionDeps<T>(run: (deps: RetentionDeps) => Promise
 export async function withIngestDeps<T>(run: (deps: IngestSourceDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL", "RENDER_API_KEY", "FACTORY_ENCRYPTION_KEY");
   const apiKey = env.RENDER_API_KEY as string;
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 2);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 2);
   try {
     const links = sourceLinks(database.db, { github: () => readerOf(database.db, env), linear: () => linearConnection(database.db, sealingKeysFrom(env), { endpoint: linearEndpoint(env) }) });
     return await run({
@@ -417,7 +424,7 @@ export async function withSpikeLensDeps<T>(run: (deps: SpikeLensDeps) => Promise
   required(env, "DATABASE_URL", "RENDER_API_KEY");
   const apiKey = env.RENDER_API_KEY as string;
   const api = renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID));
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 1);
   try {
     return await run({ db: database.db, api, sandboxes: new SandboxClient(api), clock: () => new Date() });
   } finally {
@@ -431,7 +438,7 @@ export async function withLoginDeps<T>(run: (deps: LoginDeps) => Promise<T>, env
   required(env, "DATABASE_URL", "RENDER_API_KEY", "FACTORY_ENCRYPTION_KEY");
   const apiKey = env.RENDER_API_KEY as string;
   const sandboxes = new SandboxClient(renderSandboxApi(apiKey, await resolveWorkspaceId(apiKey, env.RENDER_WORKSPACE_ID)));
-  const database = await migrateAndOpenDatabase(env.DATABASE_URL as string, 1);
+  const database = await openCurrentDatabase(env.DATABASE_URL as string, 1);
   try {
     return await run({
       db: database.db,

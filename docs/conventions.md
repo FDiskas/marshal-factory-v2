@@ -78,11 +78,28 @@ Write every version in a `package.json` as an exact version, such as `"14.12.0"`
 
 Never edit a migration that has been applied. Add a new one.
 
+Every migration must be safe on a live database. Web's pre-deploy command applies it while the old code still serves requests and workflow tasks still write.
+
+- Keep migrations additive. Code one deploy older than the schema still runs against it.
+- Build or drop an index on a big table, above all `events`, with `CONCURRENTLY`. A plain `CREATE INDEX` blocks every write to the table for the whole build. Drizzle Kit never writes `CONCURRENTLY`, so edit the generated SQL by hand. This is the one edit allowed in `packages/db/drizzle/`. Keep the snapshot as Drizzle Kit wrote it. `migrate` runs a migration that contains `CONCURRENTLY` outside a transaction, one statement per `--> statement-breakpoint`, so put only index statements in it.
+- Make a concurrent migration safe to rerun. A failed concurrent build leaves an invalid index, and the rerun starts again from the first statement. To replace an index, build the new one under a temporary name, then drop the old one and rename:
+
+  ```sql
+  DROP INDEX CONCURRENTLY IF EXISTS "events_activity_next";--> statement-breakpoint
+  CREATE INDEX CONCURRENTLY "events_activity_next" ON "events" USING btree ("seq") WHERE ...;--> statement-breakpoint
+  DROP INDEX CONCURRENTLY IF EXISTS "events_activity";--> statement-breakpoint
+  ALTER INDEX "events_activity_next" RENAME TO "events_activity";
+  ```
+
+- Backfill a new projected column from the event log in the same migration, so `db:rebuild --check` stays clean. `0044` shows the pattern, and `packages/db/src/migrations.test.ts` checks each backfill against a replay.
+
+`migrate` sets `lock_timeout` to 5 s and retries a timed-out run with backoff, so a migration that waits behind a long reader never holds up every write. `packages/db/src/migrate.test.ts` fails when a migration after `0059` builds or drops an index on `events` without `CONCURRENTLY`.
+
 The other database scripts run `packages/db/src/cli.ts` and need `DATABASE_URL`.
 
 | Command | What it does |
 |---|---|
-| `bun run db:migrate` | Applies pending migrations. |
+| `bun run db:migrate` | Applies pending migrations. Web's pre-deploy command runs it once per deploy. Workflow tasks only check the schema version and never migrate. |
 | `bun run db:rebuild` | Truncates the projections and replays them from the event log. |
 | `bun run db:rebuild --check` | Replays into temporary tables, prints the differences as JSON, and exits 1 if any table differs. It writes no stored table. |
 | `bun run db:reseal` | Re-encrypts the GitHub App secrets and the connection secrets under `FACTORY_ENCRYPTION_KEY`. Run it after a key rotation, while `FACTORY_ENCRYPTION_KEY_PREVIOUS` still holds the old key. |
