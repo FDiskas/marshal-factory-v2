@@ -1,12 +1,10 @@
 import { ConnectionCard, ConnectionHeader } from "@/components/kit/connection";
 import { LocalTime } from "@/components/local-time";
 import { CheckMark, Unreachable } from "@/components/setup/setup-marks";
-import { Button } from "@/components/ui/button";
 import type { RecentDelivery } from "@factory/db";
-import { missingEvents, noHookStep, REQUIRED_APP_CONFIG, webhookUrl } from "@factory/github";
-import { randomUUID } from "node:crypto";
+import { missingEvents, REQUIRED_APP_CONFIG, webhookUrl } from "@factory/github";
 import type { HookState } from "../../../../github/hook-state";
-import { configureWebhook } from "./actions";
+import { WebhookButton, webhookButton, WebhookResult, WebhookRun } from "./webhook-button";
 
 export interface WebhookView {
   origin: string;
@@ -24,17 +22,14 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
   const missing = events ? missingEvents(events) : null;
   const settings = `https://github.com/settings/apps/${encodeURIComponent(slug)}`;
   const tone = !secretStored ? "off" : hook.kind === "here" && missing?.length === 0 ? "on" : "partial";
+  const verb = webhookButton(secretStored);
   return (
+    <WebhookRun>
     <ConnectionCard
       data-webhook={secretStored ? "configured" : "unconfigured"}
       header={
         <ConnectionHeader heading="h2" label="Webhook" mark="Webhook" tone={tone} status={secretStored ? "Secret stored, hidden" : "No secret yet"}>
-          <form action={configureWebhook}>
-            <input type="hidden" name="requestId" value={randomUUID()} />
-            <Button type="submit" size="sm" variant={secretStored ? "outline" : "default"}>
-              {secretStored ? "Rotate the webhook secret" : "Configure webhook"}
-            </Button>
-          </form>
+          <WebhookButton secretStored={secretStored} />
         </ConnectionHeader>
       }
       footer="A delivery only tells the factory to read sooner: it polls GitHub either way."
@@ -44,16 +39,21 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
           <span className="text-muted-foreground">URL</span>
           <code className="break-all font-mono text-xs">{url}</code>
         </p>
-        <p className="text-pretty text-muted-foreground text-xs">Configure webhook seals a new secret and points the App&apos;s webhook at this URL. GitHub then signs every delivery with it.</p>
+        <p className="text-pretty text-muted-foreground text-xs">{verb} seals a new secret and points the App&apos;s webhook at this URL. GitHub then signs every delivery with it.</p>
+        <WebhookResult secretStored={secretStored} />
       </div>
       {hook.kind === "missing" && (
         <p className="rounded-lg bg-warning/8 px-3 py-2 text-sm text-warning-foreground" data-hook="missing" role="status">
-          {noHookStep(slug, origin)}
+          The App has no webhook yet. In the{" "}
+          <a className={link} href={settings}>
+            App&apos;s settings
+          </a>{" "}
+          set the Webhook URL to <code className="break-all font-mono text-xs">{url}</code>, tick Active, save, then press {verb} again.
         </p>
       )}
       {hook.kind === "elsewhere" && (
         <p className="text-sm" data-hook="elsewhere">
-          GitHub sends this App&apos;s deliveries to <span className="break-all">{hook.url || "no URL"}</span>. Press Configure webhook to point it here.
+          GitHub sends this App&apos;s deliveries to <span className="break-all">{hook.url || "no URL"}</span>. Press {verb} to point it here.
         </p>
       )}
       {hook.kind === "unknown" && (
@@ -105,6 +105,7 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, deliv
       </div>
       <Deliveries deliveries={deliveries} />
     </ConnectionCard>
+    </WebhookRun>
   );
 }
 
