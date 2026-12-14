@@ -19,6 +19,20 @@ describe("agent text", () => {
     expect(textParts("<b>not markup</b>")).toEqual([{ kind: "text", text: "<b>not markup</b>" }]);
   });
 
+  test("``` inside a sentence stays text, and only a fence on its own line opens a block", () => {
+    const prose = "Wrap the output in ``` fences, then add the test.\nAll done.";
+    expect(textParts(prose)).toEqual([{ kind: "text", text: prose }]);
+    expect(textParts("Plan:\n```\n```\nNext.")).toEqual([
+      { kind: "text", text: "Plan:\n" },
+      { kind: "fence", text: "" },
+      { kind: "text", text: "\nNext." },
+    ]);
+    expect(textParts("Still writing:\n```ts\nconst a = 1;")).toEqual([
+      { kind: "text", text: "Still writing:\n" },
+      { kind: "fence", text: "const a = 1;" },
+    ]);
+  });
+
   test("a shell tool's JSON input reads as its command, and a printed fence drops its fence lines", () => {
     expect(commandOf('{"command":"cd /workspace/demo && git status --short"}')).toBe("cd /workspace/demo && git status --short");
     expect(commandOf("ls -la")).toBe("ls -la");
