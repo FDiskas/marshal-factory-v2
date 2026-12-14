@@ -1,4 +1,4 @@
-import { awakeSeconds, type HarnessId, type JobId, snapshotSaw, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
+import { awakeSeconds, type HarnessId, type JobId, newestClaimFirst, snapshotSaw, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
 import type { ParsedLine } from "@factory/events";
 import { describeDb, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -216,6 +216,8 @@ describeDb("the jobs list groups before it pages", () => {
       seen.push(...page.paged.map((r) => r.id));
     }
     expect(seen).toEqual([job(6), job(5), job(4), job(3), job(2)]);
+    const { rows } = await listJobs(pg.db, { filter: NO_JOB_FILTER, after: null, limit: 50 });
+    expect(rows.map((r) => r.id), "SQL orders as core's newestClaimFirst, the rule rows added live follow").toEqual([...rows].sort(newestClaimFirst).map((r) => r.id));
   });
 
   test("a claim committed between the read and the live feed is in neither the rows nor the counts, and the board card says so once", async () => {

@@ -82,3 +82,11 @@ export function snapshotSaw(snapshot: string, tx: string): boolean {
   if (id >= BigInt(xmax)) return false;
   return !running.split(",").some((other) => other !== "" && BigInt(other) === id);
 }
+
+/**
+ * The jobs list's order inside a group: newest claim first, then the job id, both descending. `jobListQuery` in
+ * packages/db sorts by the same keys in SQL, so a row added live sits where the next read would put it.
+ */
+export function newestClaimFirst(a: { claimedAt: Date; id: string }, b: { claimedAt: Date; id: string }): number {
+  return b.claimedAt.getTime() - a.claimedAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}

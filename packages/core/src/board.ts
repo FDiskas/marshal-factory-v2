@@ -49,6 +49,8 @@ export interface BoardRow {
   repo: RepoFullName;
   stage: Stage;
   stageAt: Date;
+  /** jobs.claimed_at: with the id, it orders the jobs list (`newestClaimFirst`). */
+  claimedAt: Date;
   /** The transaction that wrote the job's job.claimed event, as a decimal xid8: a list read tells by it whether it saw the job. Null when the stream holds no such event. */
   claimTx: string | null;
   stageCause: StoredCause | null;

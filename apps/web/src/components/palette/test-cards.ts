@@ -12,6 +12,7 @@ export function boardCard({ n, title, stage, minutesAgo, repo = "acme/web" }: { 
     repo: RepoFullName.parse(repo),
     stage,
     stageAt: new Date(AT - minutesAgo * 60_000),
+    claimedAt: new Date(AT - minutesAgo * 60_000),
     claimTx: "1",
     stageCause: null,
     stageEventId: null,

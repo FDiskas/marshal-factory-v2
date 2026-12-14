@@ -17,6 +17,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: AT,
+  claimedAt: AT,
   claimTx: "1",
   stageCause: null,
   stageEventId: null,
@@ -176,11 +177,13 @@ describe("the list's totals and live jobs", () => {
     expect(newJobsOf([card({ claimTx: null }), filedLater()], [], everything)).toHaveLength(1);
   });
 
-  test("jobs filed since join newest claim first, whatever order the board feed sent them in", () => {
-    const first = filedLater({ claimTx: "105", title: "first", stageAt: new Date(AT.getTime() + 3_000) });
-    const second = filedLater({ claimTx: "130", title: "second", stageAt: new Date(AT.getTime() + 1_000) });
-    const third = filedLater({ claimTx: "1000", title: "third", stageAt: new Date(AT.getTime() + 2_000) });
-    expect(newJobsOf([first, third, second], [], everything).map((job) => job.title), "bigint order, not text or stage time").toEqual(["third", "second", "first"]);
+  test("jobs filed since join in the list's own order, newest claim then id, whatever the feed order or claim transactions", () => {
+    const at = (s: number) => new Date(AT.getTime() + s * 1_000);
+    const first = filedLater({ claimTx: "1000", title: "first", claimedAt: at(1), stageAt: at(9) });
+    const second = filedLater({ claimTx: "105", title: "second", claimedAt: at(2), stageAt: at(1) });
+    const tieLow = filedLater({ id: JobId.parse("dashboard:00000000-0000-4000-8000-0000000000a1"), claimTx: "120", title: "tie a1", claimedAt: at(3) });
+    const tieHigh = filedLater({ id: JobId.parse("dashboard:00000000-0000-4000-8000-0000000000b2"), claimTx: "110", title: "tie b2", claimedAt: at(3) });
+    expect(newJobsOf([first, tieLow, second, tieHigh], [], everything).map((job) => job.title)).toEqual(["tie b2", "tie a1", "second", "first"]);
   });
 
   test("a job filed since joins only a list whose filters it matches", () => {

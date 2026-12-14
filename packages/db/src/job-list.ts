@@ -82,6 +82,7 @@ export const jobListQuery = (db: Queryable, { filter, after, limit, groups = nul
     })
     .from(jobs)
     .where(whereOf(filter, after, groups))
+    // The list's order; `newestClaimFirst` in core is the same rule for rows added live.
     .orderBy(desc(jobs.claimedAt), desc(jobs.id));
   return limit === null ? query : query.limit(limit + 1);
 };

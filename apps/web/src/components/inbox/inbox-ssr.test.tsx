@@ -19,6 +19,7 @@ const failedAgo = (n: number, age: number): BoardCard => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "failed",
   stageAt: new Date(READ_AT - age),
+  claimedAt: new Date(READ_AT - age),
   claimTx: "1",
   stageCause: "stop",
   stageEventId: `stop:job${n}#1`,
