@@ -64,9 +64,9 @@ export const KEYS = {
   review: {
     files: shortcut("Next or previous file", ["j", "k"]),
     viewed: shortcut("Mark the file viewed", ["v"]),
-    split: shortcut("Split or unified diff", ["s"]),
+    split: shortcut("Split or unified view", ["s"]),
     comment: shortcut("Comment on the focused line", ["c"]),
-    next: shortcut("Jump to the next draft comment", ["n"]),
+    next: shortcut("Next comment", ["n"]),
     finish: shortcut("Finish your review", ["r"]),
   },
   forms: {
@@ -89,7 +89,7 @@ const TITLES: Readonly<Record<keyof typeof KEYS, string>> = {
   activity: "Activity",
   health: "Health",
   spend: "Spend chart",
-  review: "Job review",
+  review: "Job · Diff",
   forms: "Takeover",
 };
 
