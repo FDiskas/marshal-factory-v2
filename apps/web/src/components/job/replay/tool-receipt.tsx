@@ -6,6 +6,7 @@ import { LocalTime } from "@/components/local-time";
 import { cn } from "@/lib/utils";
 import type { TimelineItem } from "../../../live/timeline";
 import { formatDuration } from "../../../live/format";
+import { commandOf, unfenced } from "./agent-text";
 
 type Tool = Extract<TimelineItem, { kind: "tool" }>;
 
@@ -55,7 +56,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Printout({ children }: { children: string }) {
-  return <pre className="max-h-80 overflow-auto break-all whitespace-pre-wrap text-foreground">{children}</pre>;
+  return <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{children}</pre>;
 }
 
 const Rule = ({ double }: { double?: boolean }) => <div aria-hidden className={cn("border-foreground/20", double ? "h-[3px] border-y" : "border-t border-dashed")} />;
@@ -70,7 +71,7 @@ export function ToolReceipt({ tool, className }: { tool: Tool; className?: strin
       <div className="relative flex flex-col gap-2 bg-card pt-3 pr-4 pb-5 pl-4 font-mono text-xs text-card-foreground" style={paper}>
         {tool.input ? (
           <Section title={tool.toolKind === "execute" ? "Command" : "Input"}>
-            <Printout>{tool.input}</Printout>
+            <Printout>{tool.toolKind === "execute" ? commandOf(tool.input) : tool.input}</Printout>
           </Section>
         ) : null}
         {tool.diffs.length > 0 ? (
@@ -83,7 +84,7 @@ export function ToolReceipt({ tool, className }: { tool: Tool; className?: strin
                   label={diff.path}
                   value={
                     <>
-                      <span className="text-success-foreground">+{diff.added}</span> <span className="text-destructive-foreground">−{diff.removed}</span>
+                      <span className={diff.added > 0 ? "text-success-foreground" : "text-muted-foreground"}>+{diff.added}</span> <span className={diff.removed > 0 ? "text-destructive-foreground" : "text-muted-foreground"}>−{diff.removed}</span>
                     </>
                   }
                 />
@@ -95,7 +96,7 @@ export function ToolReceipt({ tool, className }: { tool: Tool; className?: strin
           <>
             {tool.input || tool.diffs.length > 0 ? <Rule /> : null}
             <Section title={failed ? "Error" : "Output"}>
-              <Printout>{tool.output}</Printout>
+              <Printout>{unfenced(tool.output)}</Printout>
             </Section>
           </>
         ) : null}
