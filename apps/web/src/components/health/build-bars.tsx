@@ -111,7 +111,8 @@ const succeeded = (builds: readonly BarBuild[]) => {
   return settled.length === 0 ? null : settled.filter((b) => b.status !== "failed").length / settled.length;
 };
 
-const percent = (share: number) => (share >= 0.99995 ? "100" : (share * 100).toFixed(share === 0 ? 0 : 1));
+/** Whole percents everywhere, so the history card and the image rows read alike: 25%, 100%. 99.5% and up rounds down to 99 until every build succeeded. */
+const percent = (share: number) => (share === 1 ? "100" : String(Math.min(99, Math.round(share * 100))));
 
 function ImageRow({ image }: { image: BarImage }) {
   const reduce = useReducedMotion();

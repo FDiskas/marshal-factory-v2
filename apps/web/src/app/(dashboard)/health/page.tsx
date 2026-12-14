@@ -172,7 +172,7 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
   );
 }
 
-const BASE = { ready: "Ready", building: "Building", not_started: "Not built yet", failed: "Last build failed", exhausted: "Three builds failed in a row" } as const;
+const BASE = { ready: "Ready", building: "Building", not_started: "Not built yet", failed: "Last build failed", exhausted: "3 builds failed in a row" } as const;
 
 /** `base` replaces the plain Base row for an owner, who can see a failed build's error and start it again. */
 function Snapshots({ r, base }: { r: HealthReadings; base: ReactNode }) {
@@ -246,7 +246,8 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       description: "The harnesses a job can run on.",
       ...health.connections,
       reading: connectionsReading(r),
-      updated: whenOr(lastSaved, now),
+      // Provider connections are configuration: a server key has no reading time, so it shows a dash, not "never".
+      updated: lastSaved ? <When at={lastSaved} now={now} /> : "–",
       detail: <Connections r={r} now={now} />,
       fix: fix("/settings/harnesses", "Open Harnesses"),
     },
@@ -275,10 +276,11 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       title: "Snapshots",
       description: "The base image every sandbox starts from, and each repo's warm snapshot.",
       ...health.snapshots,
-      reading: `Base ${BASE[r.base].toLowerCase()}${r.warm.length > 0 ? ` · ${warmReady} of ${plural(r.warm.length, "repo")} warm` : ""}`,
+      reading: `Base: ${BASE[r.base].toLowerCase()}${r.warm.length > 0 ? ` · ${warmReady} of ${plural(r.warm.length, "repo")} warm` : ""}`,
       updated: whenOr(newestBase?.finishedAt ?? newestBase?.startedAt, now),
       detail: <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} ticking={r.tick !== null} /> : null} />,
-      fix: fix("/repos", "Open Repositories"),
+      // Repositories fixes a warm snapshot, never the base image, which the detail's own Build again restarts.
+      fix: r.warm.some((w) => !w.ready) ? fix("/repos", "Open Repositories") : null,
     },
   ];
 
