@@ -7,7 +7,7 @@ import { type DayPart, dayPartAt } from "./home-model";
 
 const noSubscribe = () => () => {};
 
-const HELLO: Record<DayPart, string> = { morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening" };
+const HELLO: Record<DayPart, string> = { night: "Hello", morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening" };
 
 /** The server cannot know the owner's clock, so it says Hello and the browser swaps in the part of the day before the fade-in shows it. */
 export function Greeting({ login, busy = false }: { login: string; busy?: boolean }) {

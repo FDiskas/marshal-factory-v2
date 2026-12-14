@@ -190,7 +190,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
   const flip = tipLeft > width * 0.58;
 
   return (
-    <section aria-label="Spend over time" className="w-full rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
+    <section aria-label="Spend over time" className="w-full rounded-xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1.5">
           <h2 className="text-muted-foreground text-sm">{title}</h2>

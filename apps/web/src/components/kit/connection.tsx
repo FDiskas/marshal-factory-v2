@@ -23,14 +23,15 @@ export function ConnectionMark({ label, tone, className }: { label: string; tone
 
 /** Mark, name, a dot with one status line, and the controls on the right. Used as a card header or as a row. */
 /** `mark` names the initial when `label` is not plain text. */
-export function ConnectionHeader({ id, label, mark, tone, status, children, className }: { id?: string; label: ReactNode; mark?: string; tone: ConnectionTone; status: ReactNode; children?: ReactNode; className?: string }) {
+/** `heading` is h3 under a section heading, h2 for a card that sits right under the page title. */
+export function ConnectionHeader({ id, label, mark, tone, status, children, className, heading: Heading = "h3" }: { id?: string; label: ReactNode; mark?: string; tone: ConnectionTone; status: ReactNode; children?: ReactNode; className?: string; heading?: "h2" | "h3" }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 p-4", className)}>
       <ConnectionMark label={mark ?? (typeof label === "string" ? label : "?")} tone={tone} />
       <div className="min-w-0 flex-1 basis-40">
-        <h3 className="truncate font-medium text-sm" id={id}>
+        <Heading className="truncate font-medium text-sm" id={id}>
           {label}
-        </h3>
+        </Heading>
         <p className="flex items-start gap-1.5 text-muted-foreground text-xs">
           <span className={cn("mt-1.5 size-1.5 shrink-0 rounded-full transition-colors", DOT[tone])} />
           <span className="line-clamp-2 text-pretty">{status}</span>
@@ -44,7 +45,7 @@ export function ConnectionHeader({ id, label, mark, tone, status, children, clas
 /** A connection card: header, an optional body of fields, and a muted footer line with its trailing control. */
 export function ConnectionCard({ header, children, footer, footerAction, className, ...rest }: { header: ReactNode; footer?: ReactNode; footerAction?: ReactNode } & ComponentProps<"section">) {
   return (
-    <section className={cn("relative w-full overflow-hidden rounded-2xl border bg-card text-card-foreground shadow-xs/5", className)} {...rest}>
+    <section className={cn("relative w-full overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs/5", className)} {...rest}>
       {header}
       {children ? <div className="flex flex-col gap-5 border-t p-4">{children}</div> : null}
       {footer || footerAction ? (

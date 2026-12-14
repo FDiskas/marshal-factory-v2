@@ -174,7 +174,7 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
   const headingId = `breakdown-${title.toLowerCase().replaceAll(" ", "-")}`;
 
   return (
-    <section aria-labelledby={headingId} className={cn("@container w-full rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5", className)}>
+    <section aria-labelledby={headingId} className={cn("@container w-full rounded-xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5", className)}>
       <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="font-medium text-sm" id={headingId}>

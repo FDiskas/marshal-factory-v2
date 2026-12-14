@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { LiveStatus } from "./live-status";
+import { CONTENT_ID } from "./nav";
 import { NavButton } from "./nav-button";
 
 const WIDTH = { "2xl": "max-w-2xl", "3xl": "max-w-3xl", "5xl": "max-w-5xl", "6xl": "max-w-6xl", full: "" } as const;
@@ -27,12 +28,12 @@ type PageProps = Heading & {
 export function Page({ title, crumb, parent, actions, trail, summary, width = "3xl", center = false, bleed = false, children }: PageProps) {
   return (
     <>
-      <div className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
+      <header className="sticky top-0 z-10 flex h-11 shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
         <NavButton />
         <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-sm md:ps-0">
           {parent ? (
             <>
-              <Link href={parent.href} className="shrink-0 text-muted-foreground transition-colors hover:text-foreground">
+              <Link href={parent.href} className="-my-1 inline-flex min-h-7 shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground">
                 {parent.label}
               </Link>
               <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
@@ -47,12 +48,16 @@ export function Page({ title, crumb, parent, actions, trail, summary, width = "3
           ) : null}
         </div>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
-      </div>
+      </header>
       {bleed ? (
-        <main className="flex w-full min-w-0 flex-1 flex-col overflow-x-clip">{children}</main>
+        <main id={CONTENT_ID} tabIndex={-1} className="flex w-full min-w-0 flex-1 flex-col overflow-x-clip outline-none">
+          {children}
+        </main>
       ) : (
         <div className={cn("min-w-0 flex-1 overflow-x-auto", center && "flex flex-col")}>
-          <main className={cn("mx-auto flex w-full min-w-0 flex-col gap-6 px-4 py-8", center && "flex-1 justify-center pb-16 sm:px-8", WIDTH[width])}>{children}</main>
+          <main id={CONTENT_ID} tabIndex={-1} className={cn("mx-auto flex w-full min-w-0 flex-col gap-6 px-4 py-8 outline-none", center && "flex-1 justify-center pb-16 sm:px-8", WIDTH[width])}>
+            {children}
+          </main>
         </div>
       )}
       <footer className="sticky bottom-0 z-10 flex h-10 shrink-0 items-center gap-3 border-t bg-background px-4 text-xs text-muted-foreground">

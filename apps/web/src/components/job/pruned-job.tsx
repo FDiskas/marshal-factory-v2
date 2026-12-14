@@ -15,7 +15,7 @@ export function PrunedJobSummary({ job }: { job: PrunedJob }) {
     ["Spend", <Spend model={job.spend.model} computeSeconds={awakeSeconds(job.spend.awake, job.prunedAt.getTime())} empty="No cost" />],
   ];
   return (
-    <Card>
+    <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
       <CardHeader>
         <CardTitle>{job.title}</CardTitle>
         <CardDescription>

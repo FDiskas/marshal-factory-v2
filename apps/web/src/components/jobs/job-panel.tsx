@@ -58,7 +58,7 @@ interface PanelProps {
   focusKey: number;
 }
 
-const HEADING_CLASS = "rounded-sm font-mono text-xs font-normal text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
+const HEADING_CLASS = "-mx-1.5 shrink-0 rounded-md px-1.5 py-0.5 font-mono text-xs font-normal text-muted-foreground focus-ring";
 
 function Toolbar({ job, jobKey, onClose, sheet, heading }: Pick<PanelProps, "job" | "jobKey" | "onClose"> & { sheet: boolean; heading: RefObject<HTMLHeadingElement | null> }) {
   return (

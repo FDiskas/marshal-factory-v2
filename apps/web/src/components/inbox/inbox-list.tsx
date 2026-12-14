@@ -72,7 +72,7 @@ export function InboxList() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const openCurrent = () => (root.current ? onCurrentCard<HTMLAnchorElement>(root.current, "article h4 a")?.click() : undefined);
+  const openCurrent = () => (root.current ? onCurrentCard<HTMLAnchorElement>(root.current, "article h3 a")?.click() : undefined);
 
   const later = () => {
     if (items.length < 2) return;

@@ -4,7 +4,10 @@ import { ActivityIcon, FolderGitIcon, HeartPulseIcon, HouseIcon, InboxIcon, List
 /** The dashboard layout reads this cookie, so the server renders the rail in the state the person left it. */
 export const SIDEBAR_COOKIE = "sidebar_state";
 
-export type NavBadge = "inbox";
+/** The id of every page's <main>, where the shell's skip link jumps. */
+export const CONTENT_ID = "content";
+
+export type NavBadge = "inbox" | "setup";
 
 export interface NavItem {
   href: string;
@@ -42,7 +45,7 @@ export const NAV: readonly NavGroup[] = [
     items: [
       { href: "/repos", label: "Repositories", icon: FolderGitIcon, can: "change_settings" },
       { href: "/settings", label: "Settings", icon: SlidersHorizontalIcon, can: "change_settings" },
-      { href: "/setup", label: "Setup", icon: ListChecksIcon, can: "change_settings", untilSetupDone: true },
+      { href: "/setup", label: "Setup", icon: ListChecksIcon, badge: "setup", can: "change_settings", untilSetupDone: true },
     ],
   },
 ];

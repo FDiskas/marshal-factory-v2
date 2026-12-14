@@ -28,7 +28,7 @@ try {
   for (let i = 0; i < TURN_BUDGET_MS / 1_000 && (await $`${db} rows ${`select stage from jobs where id = '${secondJob}'`}`.text()).trim() !== "waiting"; i++) await Bun.sleep(1_000);
   note({ step: "filed", firstJob, secondJob });
 
-  await page.getByRole("banner").getByRole("link", { name: "Jobs" }).click();
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Jobs" }).click();
   await page.waitForURL(/\/jobs$/);
   const list = page.getByRole("region", { name: "Jobs" });
   await list.waitFor();

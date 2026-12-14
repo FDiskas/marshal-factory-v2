@@ -40,10 +40,12 @@ function TurnStatus({ turn, repo }: { turn: TurnSummary | null; repo: string | n
   );
 }
 
+/** Silent while live: the footer already says Live, and on a settled job a second Live reads as running. */
 function Connection({ status }: { status: FeedStatus }) {
+  if (status === "live") return null;
   return (
     <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-      <span className={cn("size-1.5 rounded-full transition-colors", status === "live" ? "bg-success" : "bg-muted-foreground/40")} />
+      <span className="size-1.5 rounded-full bg-muted-foreground/40" />
       {STATUS_TEXT[status]}
     </span>
   );

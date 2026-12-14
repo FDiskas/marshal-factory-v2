@@ -96,6 +96,19 @@ The other database scripts run `packages/db/src/cli.ts` and need `DATABASE_URL`.
 | The driver's `dist/` folder | `bun run build:driver`. It is gitignored. |
 | `AGENTS.md` and `next-env.d.ts` inside apps/web | `next dev` writes them. Both are gitignored. |
 
+## Build dashboard pages on the shell's seams
+
+These patterns live in `apps/web` so every page gets them the same way.
+
+- **A failed request keeps the page and the typed input.** Call a server action from a form through `useFormAction(action, initial, kindError)` in `src/components/kit/use-form-action.ts`, or `fieldError` for a `{ error }` state, and spread its `form` onto the `<form>`. A request that throws (offline, a 500, a redeploy) becomes the form's own error state, shown where the form shows its other errors. It submits through `onSubmit`, so React does not reset the fields afterwards. A form that should empty after success clears its own state. A form with no typed input can wrap its action in `reachable(action, kindError)` and keep `useActionState`. Redirects and `notFound` still navigate.
+- **A page that fails to render keeps the shell.** `app/(dashboard)/error.tsx` renders `ErrorState` inside `Page`, so the sidebar and live status stay and Try again re-fetches the page. `app/error.tsx` covers sign-in and setup, and `app/global-error.tsx` covers the root layout. There is no `loading.tsx`: its Suspense boundary commits a 200 before a page can call `notFound()`, so pages a role cannot open would stop answering 404. A slow navigation shows instead as an accent line under the sidebar link (`NavPending`, from `useLinkStatus`), after 250 ms.
+- **Every page has its own tab title.** Export `metadata = pageTitle("Members", "Settings")` from `src/lib/page-title.ts`, most specific part first. The root layout's template adds "Marshal Factory". A title from data uses `generateMetadata`, which authorizes first like the page. A client that must change the title live sets `document.title = documentTitle(...)`, as `InboxTitle` does.
+- **Focus is visible on every stop.** Use the `focus-ring` utility, or `focus-ring-inset` for a row that touches a clipping edge. Both show 2 px of `--ring` for keyboard focus only. `Page` gives `<main id="content">`, the target of the shell's skip link.
+- **Text holds 4.5:1 in both themes.** `text-muted-foreground` is for meta, and `text-faint-foreground` is the lightest text that still passes on a muted or accent fill. Keep opacity variants such as `text-muted-foreground/60` for icons, separators and placeholders only. Accent text uses `text-primary-text`, because the dark `--primary` fill is tuned for white text on it, not for text on the background.
+- **Motion stops for reduced motion.** `globals.css` stops `animate-spin`, `animate-pulse`, `animate-ping` and `animate-skeleton` under `prefers-reduced-motion`. A motion loop with `repeat: Infinity` must check `useReducedMotion()` itself, because `MotionConfig reducedMotion="user"` only drops transforms.
+- **Radius.** Rows use `rounded-md`, small cards inside a panel `rounded-lg`, panels and coss `Card` `rounded-xl`, and the one focal card of a page (the Home composer, the Inbox card) `rounded-2xl`.
+- **Control height.** A primary action in content is the default `Button` size (h-8). `size="sm"` (h-7) is for dense toolbars such as the page header band.
+
 ## Write comments for the why only
 
 - Do not write a comment that narrates what the next line does.
