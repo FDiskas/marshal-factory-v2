@@ -133,15 +133,31 @@ async function leftBehind(deps: SetupDeps, sandboxId: SandboxId, f: Files, check
 }
 
 /**
- * Adds this launch's secret names to the sandbox's record of every name a launch handed over, and returns that union. The
- * record lives in the sandbox, as any leftover does: a retry that reuses the sandbox finds the names an earlier launch
- * gave, even after the owner took one back from checks, and a fresh sandbox, which holds no leftover, starts empty. Names
- * are env names, so they are safe in the command; appending is atomic, so two runs at once lose neither's names.
+ * The sandbox's record of every secret name a launch handed over. It lives in the sandbox, as any leftover does: a retry
+ * that reuses the sandbox finds the names an earlier launch gave, even after the owner took one back from checks, and a
+ * fresh sandbox, which holds no leftover, starts empty. Names are env names, so they are safe in the command; appending
+ * is atomic, so two runs at once lose neither's names. A name is recorded before its launch, so a crash in between can
+ * only widen the scan.
  */
-async function recordGiven(deps: SetupDeps, sandboxId: SandboxId, f: Files, names: readonly string[]): Promise<string[]> {
-  const append = names.length > 0 ? `printf '%s\\n' ${names.join(" ")} >> ${q(f.given)}` : "true";
-  const union = await deps.sandboxes.execOrThrow(sandboxId, ["set -e", append, `chmod 600 ${q(f.given)} 2>/dev/null || true`, `sort -u ${q(f.given)} 2>/dev/null || true`].join("\n"));
+async function recordGiven(deps: SetupDeps, sandboxId: SandboxId, f: Files, names: readonly string[]): Promise<void> {
+  if (names.length === 0) return;
+  await deps.sandboxes.execOrThrow(sandboxId, ["set -e", `printf '%s\\n' ${names.join(" ")} >> ${q(f.given)}`, `chmod 600 ${q(f.given)}`].join("\n"));
+}
+
+/** Read once setup has exited, so it holds what a concurrent or zombie run recorded while setup ran. */
+async function readGiven(deps: SetupDeps, sandboxId: SandboxId, f: Files): Promise<string[]> {
+  const union = await deps.sandboxes.execOrThrow(sandboxId, `sort -u ${q(f.given)} 2>/dev/null || true`);
   return union.split("\n").filter((name) => ENV_NAME.test(name));
+}
+
+/**
+ * Every secret any launch in this sandbox was given, not only this one's, since a retry reuses the sandbox. The secrets
+ * are read again too, so a name a concurrent run gave from a secret saved after this run read them has its value.
+ */
+async function givenInSandbox(deps: SetupDeps, sandboxId: SandboxId, f: Files, repo: RepoFullName, saved: readonly RepoSecret[]): Promise<RepoSecret[]> {
+  const names = await readGiven(deps, sandboxId, f);
+  const values = new Map([...saved, ...(await deps.repoSecrets(repo))].map((s) => [`${s.name}\0${s.value}`, s]));
+  return [...values.values()].filter((s) => names.includes(s.name));
 }
 
 function missingSecrets(recipe: Recipe, saved: readonly RepoSecret[]): SetupResult | null {
@@ -193,7 +209,7 @@ export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandb
   const checkout = `${deps.workspace.rootInSandbox}/${target.key}`;
   const { setupMs } = deps.timings;
   await deps.sandboxes.execOrThrow(sandboxId, ["set -e", ...ownDir(f.dir, "0700")].join("\n"));
-  const given = await recordGiven(deps, sandboxId, f, names);
+  await recordGiven(deps, sandboxId, f, names);
   const draft = `${f.script}.${randomBytes(6).toString("hex")}`;
   const script = buildScript(recipe, checkout, { checks: false, user: deps.workspace.user, secrets: secrets.length > 0 ? { file: f.env, names } : null });
   await deps.sandboxes.writeFile(sandboxId, draft, script);
@@ -216,8 +232,7 @@ export async function setupWorkspace(deps: SetupDeps, target: SetupTarget, sandb
     if (answer !== "running") {
       const exitCode = Number(answer);
       if (!Number.isInteger(exitCode)) throw new Error(`setup's exit code file holds ${JSON.stringify(answer.slice(0, 100))}`);
-      // Every secret any launch in this sandbox was given, not only this one's: a retry reuses the sandbox.
-      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, saved.filter((s) => given.includes(s.name)))) ?? { ok: true };
+      if (exitCode === 0) return (await leftBehind(deps, sandboxId, f, checkout, await givenInSandbox(deps, sandboxId, f, target.repo, saved))) ?? { ok: true };
       const log = await deps.sandboxes.execOrThrow(sandboxId, logTail(f));
       return { ok: false, exitCode, step: buildStepOf(exitCode), excerpt: setupExcerpt(log, recipe, values) };
     }

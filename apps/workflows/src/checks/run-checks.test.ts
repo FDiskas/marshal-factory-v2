@@ -6,11 +6,12 @@ import { baseProvision, type SandboxApi, SandboxClient } from "@factory/sandbox"
 import { describeDb, freshDatabase, GitHttpRepo, LocalSandboxApi, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { eq, sql } from "drizzle-orm";
 import { seedReadyBaseSnapshot } from "../dev/seed-base-snapshot";
 import type { CloneCredential, WorkspaceSource } from "../turn/deps";
 import { ALIVE } from "../turn/ensure-sandbox";
+import { setupFiles } from "../turn/setup-workspace";
 import { type ChecksCrashPoint, type ChecksDeps, runChecks } from "./run-checks";
 
 const GROUP = SandboxGroupId.parse("sbg-local000000000000000");
@@ -241,6 +242,26 @@ describeDb("runChecks against Postgres, a local sandbox and a git server", () =>
       expect(setup).toMatchObject({ name: "custom", passed: false, exitCode: null });
       expect(setup?.outputTail).toContain("setup left API_TOKEN on disk");
       expect(setup?.outputTail).not.toContain(LEAKED_SECRET);
+    },
+    TIMEOUT,
+  );
+
+  test(
+    "a name a concurrent run records while setup runs is in the scan after setup, so what that run's launch left is found",
+    async () => {
+      await setRepoSecretChecks(pg.db, { repo: RepoFullName.parse("acme/checks-leaky"), name: "API_TOKEN", by: actorOf("owner1"), requestId: randomUUID() }, false);
+      const ref = await pinned("leaky");
+      const name = checksSandboxNameOf(ref.job, ref.attempt, ref.sha);
+      const { deps: d } = deps(async (point) => {
+        if (point !== "after-setup-launch") return;
+        // A zombie run that still had API_TOKEN records it and its launch leaves the value, while this run waits on setup.
+        const f = setupFiles(d, name);
+        appendFileSync(f.given, "API_TOKEN\n");
+        writeFileSync(`${api.root}/workspace/${name}/.zombie-leak`, LEAKED_SECRET);
+      });
+      expect(await runChecks(d, ref, run("trn-z1"))).toMatchObject({ kind: "recorded", passed: 0, failed: 1 });
+      const [setup] = (await finished(ref))[0]?.checks ?? [];
+      expect(setup?.outputTail).toContain("setup left API_TOKEN on disk");
     },
     TIMEOUT,
   );
