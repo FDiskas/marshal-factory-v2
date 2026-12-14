@@ -1,6 +1,6 @@
-import { type SandboxId, AS_FACTORY, causeKey, checksKey, commandRunKey, type ControlState, JOB_LIMITS, type JobProgress, type JobStep, type MainObservation, mainObservationOf, type RunMemory, STOP_CAUSE, stoppedTurnOutcome } from "@factory/core";
+import { type SandboxId, AS_FACTORY, COMMAND_STOP_DEADLINE_MS, UNSTOPPED_COMMAND_STEP, causeKey, checksKey, commandRunKey, type ControlState, JOB_LIMITS, type JobProgress, type JobStep, type MainObservation, mainObservationOf, type RunMemory, STOP_CAUSE, stoppedTurnOutcome } from "@factory/core";
 import type { PrReader } from "@factory/github";
-import { dispatchFirstPr, failEffect, finishEffect, recordEffectGaveUp, dispatchTurn, endLostTurn, endPendingTurn, kickWaitingJobs, PayloadTooLarge, recordChecksFact, recordCommandFact, recordIntent, recordJobFact, requestTurn, revivePr, reviveTurn } from "@factory/db";
+import { dispatchFirstPr, failEffect, finishEffect, recordGaveUp, dispatchTurn, endLostTurn, endPendingTurn, kickWaitingJobs, PayloadTooLarge, recordChecksFact, recordCommandFact, recordIntent, recordJobFact, requestTurn, revivePr, reviveTurn } from "@factory/db";
 import { ZodError } from "zod";
 import type { ControlMessage } from "@factory/driver/host";
 import { classify } from "../failure";
@@ -123,8 +123,12 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
       return reads;
     }
     case "end_lost_command": {
-      if (step.sandboxId && step.terminate) await releaseSandbox(deps, p, step.sandboxId);
-      else
+      if (step.sandboxId && step.deadline === "terminate") await releaseSandbox(deps, p, step.sandboxId);
+      else if (step.deadline === "leave") {
+        const error = `stop-command kept failing for ${COMMAND_STOP_DEADLINE_MS / 60_000} minutes after the command started, so whatever it started may still run.`;
+        const surfaced = await recordGaveUp(deps.db, p, { id: step.command, step: UNSTOPPED_COMMAND_STEP }, 1, error, deps.clock());
+        deps.log("reactor gave up stopping a lost command and left the sandbox running", { job: p.job.id, command: step.command, surfaced });
+      } else
         try {
           if (step.sandboxId) await deps.stopCommand(step.sandboxId, step.command);
         } catch (error) {
@@ -158,7 +162,7 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
     }
     case "give_up_effect": {
       const failed = await failEffect(deps.db, p, step.effect, step.attempt, step.error, null);
-      const surfaced = await recordEffectGaveUp(deps.db, p, step.effect, step.attempt, step.error, deps.clock());
+      const surfaced = await recordGaveUp(deps.db, p, { id: step.effect.id, step: step.effect.op }, step.attempt, step.error, deps.clock());
       deps.log("reactor gave up on an effect whose run was lost", { job: p.job.id, effect: step.effect.id, attempt: step.attempt, failed, surfaced });
       return reads;
     }

@@ -306,8 +306,11 @@ export type JobStep =
   | { kind: "give_up_effect"; effect: Effect; attempt: number; error: string }
   | { kind: "perform_effect"; effect: Effect; attempt: number; fresh: boolean; gate: (MergeInput & { observed: PrObservation }) | null }
   | { kind: "dispatch_command"; command: CommandId; sandboxId: SandboxId }
-  /** `terminate`: the stop kept failing past COMMAND_STOP_DEADLINE_MS, so the sandbox goes instead of another stop-command. */
-  | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null; terminate: boolean }
+  /**
+   * `deadline`: the stop kept failing past COMMAND_STOP_DEADLINE_MS, so no stop-command is tried again. `terminate` when the job
+   * is done with its sandbox anyway (failed, merged or stopping); `leave` when a person or a next turn still needs it.
+   */
+  | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null; deadline: "terminate" | "leave" | null }
   | { kind: "start_checks"; sha: string }
   | { kind: "record"; fact: ReactorFact }
   /** `slot`: some decider waits for a slot, so the job queues for one as a follow-up whatever wait comes first. */
@@ -1087,8 +1090,9 @@ export function decideCommand(p: JobProgress, reads: RunMemory, now: Date): JobS
   const run = reads.runs.get(command.runId);
   if (run === undefined) return { kind: "check_run", runId: command.runId };
   if (!RUN_IS_OVER[run]) return wait(later(now, COMMAND_POLL_MS), "command");
-  const terminate = command.startedAt != null && now.getTime() >= command.startedAt.getTime() + COMMAND_STOP_DEADLINE_MS;
-  return { kind: "end_lost_command", command: command.id, sandboxId: liveSandbox(p), terminate };
+  const past = command.startedAt != null && now.getTime() >= command.startedAt.getTime() + COMMAND_STOP_DEADLINE_MS;
+  const sandboxDone = isTerminal(p) || p.intents.stop !== null;
+  return { kind: "end_lost_command", command: command.id, sandboxId: liveSandbox(p), deadline: past ? (sandboxDone ? "terminate" : "leave") : null };
 }
 
 /**

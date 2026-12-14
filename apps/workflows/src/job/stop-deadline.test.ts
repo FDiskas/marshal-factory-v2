@@ -1,5 +1,5 @@
-import { actorOf, COMMAND_STOP_DEADLINE_MS, JOB_LIMITS, reportMoveId, RepoFullName, type RunStatus, SandboxId, SnapshotId, type TaskStarter, type TurnId } from "@factory/core";
-import { type Claimed, claimJob, commandIdOf, createDatabase, type Database, dispatchTurn, loadJobProgress, loadTurnProgress, readStream, recordIntent, recordTurnFact, schema, seedRepo, type TurnFact } from "@factory/db";
+import { actorOf, boardCard, COMMAND_STOP_DEADLINE_MS, inboxItemOf, JOB_LIMITS, reportMoveId, RepoFullName, type RunStatus, SandboxId, SnapshotId, type TaskStarter, type TurnId } from "@factory/core";
+import { type Claimed, claimJob, commandIdOf, createDatabase, type Database, dispatchTurn, loadBoardRow, loadJobProgress, loadTurnProgress, readStream, recordIntent, recordTurnFact, schema, seedRepo, type TurnFact } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { moveStageNow } from "@factory/db/testing";
 import { describeDb, freshDatabase, NO_LIMIT, started, type Started, type TestDatabase } from "@factory/testing";
@@ -118,5 +118,43 @@ describeDb("a stop that cannot finish has a deadline (#57)", () => {
     expect(await facts(`attempt:${c.job}#1`, "command.ended")).toEqual([{ id, outcome: "lost", exit_code: null, bytes: 0, truncated: false }]);
     const p = await loadJobProgress(pg.db, c.job, NO_LIMIT);
     expect([p.commands.open, p.attempt.released, p.reactorFailure]).toEqual([null, true, null]);
+  }, 60_000);
+
+  test("on a job a person holds, the same command ends lost without terminating the sandbox, and the job says so", async () => {
+    const c = await claim();
+    await record(c.turn, [...attached, { kind: "turn_ended", outcome: "interrupted", lastSeq: 0, costUsd: null }]);
+    expect(await recordIntent(pg.db, OWNER, c.job, { kind: "take_over", displaces: null, requestId: randomUUID() })).toMatchObject({ ok: true });
+    const requestId = randomUUID();
+    expect(await recordIntent(pg.db, OWNER, c.job, { kind: "run_command", text: "sleep 1000", requestId })).toMatchObject({ ok: true });
+    let over = false;
+    const terminated: SandboxId[] = [];
+    let stops = 0;
+    const d = deps({
+      tasks: render(() => (over ? "failed" : "running")),
+      sandboxes: { terminate: async (id) => void terminated.push(id) },
+      stopCommand: async () => {
+        stops++;
+        throw new Error("stop-command exited 1");
+      },
+    });
+    now = new Date();
+    expect(await advanceJob(d, { job: c.job })).toMatchObject({ waiting: "command" });
+    over = true;
+    now = new Date(Date.now() + 5 * MINUTE);
+    await expect(advanceJob(d, { job: c.job })).rejects.toThrow("stop-command exited 1");
+
+    now = new Date(Date.now() + COMMAND_STOP_DEADLINE_MS + MINUTE);
+    await advanceJob(d, { job: c.job });
+    expect(stops, "past the deadline no stop is tried again").toBe(1);
+    expect(terminated, "a held job's next turn and commands still need the sandbox").toEqual([]);
+    const id = commandIdOf(c.job, c.attempt, requestId);
+    expect(await facts(`attempt:${c.job}#1`, "command.ended")).toEqual([{ id, outcome: "lost", exit_code: null, bytes: 0, truncated: false }]);
+    expect(await facts(`job:${c.job}`, "sandbox.released")).toEqual([]);
+    expect((await facts(`job:${c.job}`, "reactor.failed")).map((f) => [f.step, f.retry_at === null])).toEqual([["end_lost_command", false], ["stop_command", true]]);
+    const card = boardCard((await loadBoardRow(pg.db, c.job))!, now);
+    expect(card.attention).toMatchObject({ kind: "stuck", gaveUp: true, text: "A command could not be stopped; the sandbox is left running: stop-command kept failing for 20 minutes after the command started, so whatever it started may still run." });
+    expect(inboxItemOf(card, now)?.kind).toBe("stuck");
+    const p = await loadJobProgress(pg.db, c.job, NO_LIMIT);
+    expect([p.commands.open, p.attempt.released]).toEqual([null, false]);
   }, 60_000);
 });

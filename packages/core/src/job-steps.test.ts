@@ -1093,23 +1093,26 @@ describe("commands in nextJobStep", () => {
     expect(steps.decideCommand(held(requested, { attempt: { released: true } }), fresh, now), "row 2: a released sandbox").toEqual(refused);
     expect(steps.decideCommand(held(requested), fresh, now), "row 3").toEqual({ kind: "dispatch_command", command: id, sandboxId });
     expect(steps.decideCommand(held(running), fresh, now), "row 4 reads the run first").toEqual({ kind: "check_run", runId: "trn-cmd" });
-    for (const over of ["succeeded", "failed", "canceled"] as const) expect(steps.decideCommand(held(running), withRun(over), now), `row 4 stops the command in its sandbox first: ${over}`).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
-    expect(steps.decideCommand(held(running, { attempt: { released: true } }), withRun("failed"), now), "row 4: a released sandbox runs nothing").toEqual({ kind: "end_lost_command", command: id, sandboxId: null, terminate: false });
+    for (const over of ["succeeded", "failed", "canceled"] as const) expect(steps.decideCommand(held(running), withRun(over), now), `row 4 stops the command in its sandbox first: ${over}`).toEqual({ kind: "end_lost_command", command: id, sandboxId, deadline: null });
+    expect(steps.decideCommand(held(running, { attempt: { released: true } }), withRun("failed"), now), "row 4: a released sandbox runs nothing").toEqual({ kind: "end_lost_command", command: id, sandboxId: null, deadline: null });
     for (const live of ["pending", "running", "unknown"] as const) expect(steps.decideCommand(held(running), withRun(live), now), `row 5: ${live}`).toEqual({ kind: "wait", until: poll, on: "command" });
   });
 
-  test("#57: a lost command whose stop keeps failing is ended with its sandbox terminated once the stop deadline passes", () => {
+  test("#57: past the stop deadline a lost command ends without another stop, terminating the sandbox only when the job is done with it", () => {
     const startedAt = new Date(now.getTime() - COMMAND_STOP_DEADLINE_MS);
     const old: OpenCommand = { ...running, startedAt };
-    expect(steps.decideCommand(held({ ...running, startedAt: new Date(now.getTime() - COMMAND_STOP_DEADLINE_MS + 1) }), withRun("failed"), now), "before the deadline it tries stop-command").toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
-    expect(steps.decideCommand(held(old), withRun("failed"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: true });
-    expect(steps.decideCommand(held(old, { attempt: { released: true } }), withRun("failed"), now), "no sandbox, nothing to terminate").toEqual({ kind: "end_lost_command", command: id, sandboxId: null, terminate: true });
+    expect(steps.decideCommand(held({ ...running, startedAt: new Date(now.getTime() - COMMAND_STOP_DEADLINE_MS + 1) }), withRun("failed"), now), "before the deadline it tries stop-command").toEqual({ kind: "end_lost_command", command: id, sandboxId, deadline: null });
+    expect(steps.decideCommand(held(old), withRun("failed"), now), "a held job keeps its sandbox").toEqual({ kind: "end_lost_command", command: id, sandboxId, deadline: "leave" });
+    const failed = progress({ job: { stage: "failed", stageCause: "stop" }, commands: { open: old, unpushed: [] } });
+    expect(steps.decideCommand(failed, withRun("failed"), now), "a failed job's kept sandbox goes").toEqual({ kind: "end_lost_command", command: id, sandboxId, deadline: "terminate" });
+    const stop: ControlState = { id: controlIdOf("stop", stageAt, "s-cmd"), kind: "stop", text: null, reason: "owner", requestedAt: stageAt, delivered: null, settled: null };
+    expect(steps.decideCommand(held(old, { intents: { stop } }), withRun("failed"), now), "so does a stopping job's").toEqual({ kind: "end_lost_command", command: id, sandboxId, deadline: "terminate" });
   });
 
   test("a killed command run ends lost, held or not, and a running command is never dispatched again", () => {
-    expect(nextJobStep(held(running), withRun("canceled"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
-    expect(nextJobStep(progress({ job: { stage: "failed", stageCause: "stop" }, commands: { open: running, unpushed: [] } }), withRun("failed"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
-    expect(originOf({ kind: "end_lost_command", command: id, sandboxId, terminate: false }), "the hold does not silence it").toBe("human");
+    expect(nextJobStep(held(running), withRun("canceled"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, deadline: null });
+    expect(nextJobStep(progress({ job: { stage: "failed", stageCause: "stop" }, commands: { open: running, unpushed: [] } }), withRun("failed"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, deadline: null });
+    expect(originOf({ kind: "end_lost_command", command: id, sandboxId, deadline: null }), "the hold does not silence it").toBe("human");
     expect(originOf({ kind: "dispatch_command", command: id, sandboxId })).toBe("human");
   });
 

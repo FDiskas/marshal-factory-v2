@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { isReactorStuck, nextReactorFailure, REACTOR_BACKOFF, REACTOR_STUCK_AFTER, reactorFailureText } from "./reactor-failure";
+import { isReactorStuck, nextReactorFailure, REACTOR_BACKOFF, REACTOR_STUCK_AFTER, reactorFailureText, UNSTOPPED_COMMAND_STEP } from "./reactor-failure";
 
 const T0 = new Date("2026-12-01T10:00:00Z");
 const at = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
@@ -43,5 +43,6 @@ test(`a job is stuck after ${REACTOR_STUCK_AFTER} failures in a row, or at once 
   expect(isReactorStuck({ n: 1, retryAt: null })).toBe(true);
   expect(isReactorStuck(null)).toBe(false);
   expect(reactorFailureText({ step: "pr_comment", error: "TypeError: x", n: 6, retryAt: null })).toBe("The factory gave up on commenting on the pull request after 6 attempts: TypeError: x");
+  expect(reactorFailureText({ step: UNSTOPPED_COMMAND_STEP, error: "stop-command kept failing.", n: 1, retryAt: null })).toBe("A command could not be stopped; the sandbox is left running: stop-command kept failing.");
   expect(reactorFailureText({ ...failed, n: 3, retryAt: T0 })).toBe("The factory keeps failing to advance this job: Error: 409 Conflict");
 });

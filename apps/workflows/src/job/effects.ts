@@ -20,7 +20,7 @@ import {
   type RunMemory,
   commentOf,
 } from "@factory/core";
-import { failEffect, finishEffect, recordEffectGaveUp, startEffect } from "@factory/db";
+import { failEffect, finishEffect, recordGaveUp, startEffect } from "@factory/db";
 import { clip } from "@factory/events";
 import { GitHubError, GrantMissing, GraphQLRefused, jobCommentMarker, type PrReader, prTitle, revertMarker, supersededMarker } from "@factory/github";
 import { LinearError, type SourceLink } from "@factory/sources/link";
@@ -272,7 +272,7 @@ export async function performEffect(deps: JobDeps, p: JobProgress, step: Extract
       const message = error instanceof Error ? (unclassified ? `${error.name}: ${error.message}` : error.message) : String(error);
       const nextAt = effectBackoff(attempt, deps.clock());
       const failed = await failEffect(deps.db, p, effect, attempt, message, nextAt);
-      const surfaced = unclassified && nextAt === null ? await recordEffectGaveUp(deps.db, p, effect, attempt, message, deps.clock()) : null;
+      const surfaced = unclassified && nextAt === null ? await recordGaveUp(deps.db, p, { id: effect.id, step: effect.op }, attempt, message, deps.clock()) : null;
       const gets = await githubGets();
       log("reactor effect failed", { failed, nextAt, unclassified, surfaced, githubGets: gets });
       // The PUT may have landed: the read from before it no longer says whether the PR is open, so the next step reads again.

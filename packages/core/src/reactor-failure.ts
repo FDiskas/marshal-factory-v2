@@ -51,7 +51,11 @@ const EFFECT_WORDS: Readonly<Record<EffectOp, string>> = {
 const isEffectOp = (step: string): step is EffectOp => step in EFFECT_WORDS;
 
 /** The sentence the job page and the inbox show. */
+/** The step of a give-up for a lost command whose stop kept failing on a job that still needs its sandbox. */
+export const UNSTOPPED_COMMAND_STEP = "stop_command";
+
 export function reactorFailureText(f: Pick<ReactorFailure, "step" | "error" | "n" | "retryAt">): string {
+  if (f.retryAt === null && f.step === UNSTOPPED_COMMAND_STEP) return `A command could not be stopped; the sandbox is left running: ${f.error}`;
   if (f.retryAt === null) return `The factory gave up on ${isEffectOp(f.step) ? EFFECT_WORDS[f.step] : f.step} after ${f.n} attempts: ${f.error}`;
   return `The factory keeps failing to advance this job: ${f.error}`;
 }
