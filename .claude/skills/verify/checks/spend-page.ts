@@ -43,18 +43,32 @@ try {
   note({ step: "By model", modelRows });
   assert(modelRows.some((row) => row.startsWith("Claude Code · Default")), `By model lists the default model: ${modelRows.join(" | ")}`);
   assert(modelTurns.reduce((sum, n) => sum + n, 0) === turns && modelRows.every((row) => / 0$/.test(row)), `By model splits every turn across the Claude Code models, none not metered: ${modelRows.join(" | ")}`);
+  const sorted = await page.getByRole("table", { name: "By harness" }).getByRole("columnheader", { name: "Spend" }).getAttribute("aria-sort");
+  note({ step: "default sort", sorted });
+  assert(sorted === "descending", `the default sort column says so before any click: ${sorted}`);
   const repo = (await $`${db} rows ${`select repo from jobs where id = '${job}'`}`.text()).trim();
   const repoRow = (await page.getByRole("table", { name: "By repository" }).getByRole("row", { name: new RegExp(`^${repo}`) }).innerText()).replace(/\s+/g, " ");
   note({ step: "By repository", repoRow });
   assert(repoRow.startsWith(repo), `By repository names the job's repository: ${repoRow}`);
 
+  await page.setViewportSize({ width: 320, height: 800 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  await capture("01b-spend-320", "main");
+  note({ step: "320 wide", overflow });
+  assert(overflow <= 0, `the spend page does not scroll sideways at 320: ${overflow}px too wide`);
+  await page.setViewportSize({ width: 1280, height: 720 });
+
   await page.getByRole("navigation", { name: "Period" }).getByRole("button", { name: "Custom" }).click();
-  await page.getByLabel("From", { exact: true }).fill("2020-01-01");
-  await page.getByLabel("To", { exact: true }).fill("2020-01-31");
+  await page.getByLabel("From", { exact: true }).fill("2020-01-31");
+  await page.getByLabel("To", { exact: true }).fill("2020-01-01");
   await page.getByRole("button", { name: "Apply" }).click();
   await page.waitForURL(/period=custom/);
   await page.getByText("Nothing ran in this period").first().waitFor();
   await capture("02-empty-range", "main");
+  const emptyPanes = await page.getByText("Nothing ran in this period").count();
+  const tables = await page.getByRole("table", { name: /^By / }).count();
+  note({ step: "empty range shows one empty state", emptyPanes, tables });
+  assert(emptyPanes === 1 && tables === 0, `an empty period says so once and hides the breakdowns: ${emptyPanes} empty states, ${tables} tables`);
   const emptyTotals = (await page.getByRole("region", { name: "Totals" }).innerText()).replace(/\s+/g, " ");
   note({ step: "custom range before any job", url: page.url(), emptyTotals });
   assert(/Turns 0/.test(emptyTotals) && emptyTotals.includes("Model spend $0.00") && !emptyTotals.includes("unpriced"), `a range before any job costs $0.00 and calls nothing unpriced: ${emptyTotals}`);

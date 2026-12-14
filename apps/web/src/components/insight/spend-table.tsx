@@ -155,7 +155,9 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
         {key ? (
           <button
             className={cn(
-              "-mx-1.5 inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              "inline-flex h-7 cursor-pointer items-center gap-1 rounded-md px-1.5 outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
+              // The button's padding hangs out on the side away from the next column, so two sortable headers never touch.
+              align === "end" ? "-me-1.5" : "-ms-1.5",
               on && "text-foreground",
             )}
             onClick={() => toggle(key)}
@@ -171,7 +173,9 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
     );
   };
 
-  const cols = "grid grid-cols-[minmax(0,1fr)_48px_88px_32px] items-center gap-x-2.5 @min-[44rem]:grid-cols-[minmax(0,1fr)_160px_96px_80px_64px_48px_80px] @min-[44rem]:gap-x-3";
+  // Narrow: name, spend, turns, and the trend once the card has room. Wide: every measure, the known spend first.
+  const cols = "grid grid-cols-[minmax(0,1fr)_80px_52px] items-center gap-x-3 @min-[28rem]:grid-cols-[minmax(0,1fr)_64px_80px_52px] @min-[48rem]:grid-cols-[minmax(0,1fr)_120px_80px_96px_80px_64px_52px_80px]";
+  const wideOnly = "hidden @min-[48rem]:flex";
   const headingId = `breakdown-${title.toLowerCase().replaceAll(" ", "-")}`;
 
   return (
@@ -199,13 +203,13 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
       <div aria-label={title} className="mt-4 text-xs" role="table">
         <div className={cn(cols, "mb-1 border-b pb-1.5 text-muted-foreground")} role="row">
           {head("name", "Name")}
-          {head(null, "Trend")}
-          {head("model", "Model spend", "end", "hidden @min-[44rem]:flex")}
-          {head("spend", "Spend", "end", "@min-[44rem]:hidden")}
-          {head("compute", "Compute", "end", "hidden @min-[44rem]:flex")}
-          {head(null, "Tokens", "end", "hidden @min-[44rem]:flex")}
+          {head(null, "Trend", "start", "hidden @min-[28rem]:flex")}
+          {head("spend", "Spend", "end")}
+          {head("model", "Model spend", "end", wideOnly)}
+          {head("compute", "Compute", "end", wideOnly)}
+          {head(null, "Tokens", "end", wideOnly)}
           {head("turns", "Turns", "end")}
-          {head(null, "Not metered", "end", "hidden @min-[44rem]:flex")}
+          {head(null, "Not metered", "end", wideOnly)}
         </div>
         <LayoutGroup>
           <div role="rowgroup">
@@ -222,25 +226,25 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
                 <div className="min-w-0" role="cell">
                   <span className={cn("block truncate text-foreground", mono ? "font-mono text-xs" : "font-medium")}>{r.name}</span>
                 </div>
-                <div role="cell">
+                <div className="hidden @min-[28rem]:block" role="cell">
                   <Sparkline name={r.name} trend={trendOf(r)} />
                 </div>
-                <div className="flex flex-col items-end text-right tabular-nums" role="cell">
-                  <ModelPrice model={r.line.model} />
-                  <span className="whitespace-nowrap text-[11px] text-muted-foreground @min-[44rem]:hidden">
-                    <ComputePrice seconds={r.line.computeSeconds} /> compute
-                  </span>
+                <div className="flex justify-end whitespace-nowrap font-medium tabular-nums" role="cell">
+                  {spendText(r.line, usdPerHour)}
                 </div>
-                <div className="hidden justify-end tabular-nums @min-[44rem]:flex" role="cell">
+                <div className={cn(wideOnly, "justify-end text-right tabular-nums")} role="cell">
+                  <ModelPrice model={r.line.model} />
+                </div>
+                <div className={cn(wideOnly, "justify-end tabular-nums")} role="cell">
                   <ComputePrice seconds={r.line.computeSeconds} />
                 </div>
-                <div className="hidden justify-end tabular-nums @min-[44rem]:flex" role="cell">
+                <div className={cn(wideOnly, "justify-end tabular-nums")} role="cell">
                   <Tokens tokens={r.line.model.tokens} />
                 </div>
                 <div className="flex justify-end tabular-nums" role="cell">
                   {r.line.turns}
                 </div>
-                <div className="hidden justify-end text-muted-foreground tabular-nums @min-[44rem]:flex" role="cell">
+                <div className={cn(wideOnly, "justify-end text-muted-foreground tabular-nums")} role="cell">
                   {r.line.model.unmeteredTurns}
                 </div>
               </motion.div>

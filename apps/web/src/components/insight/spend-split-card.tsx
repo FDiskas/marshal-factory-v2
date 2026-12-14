@@ -77,9 +77,9 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
   const estimated = computeUsd(total.computeSeconds, usdPerHour) > 0;
 
   return (
-    <section aria-label="Totals" className="flex w-full flex-col gap-4 rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
-      <header className="flex items-center justify-between gap-3">
-        <h2 className="font-medium text-sm">Total spend</h2>
+    <section aria-label="Totals" className="@container flex w-full flex-col gap-4 rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
+      <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <h2 className="whitespace-nowrap font-medium text-sm">Total spend</h2>
         {groupings.length > 1 ? (
           <Tabs onValueChange={(v) => setGroupingId(String(v))} value={grouping?.id}>
             <TabsList aria-label="Split by" size="sm">
@@ -105,7 +105,7 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
         <p className="text-muted-foreground text-xs">{missing ? `Model spend plus compute. Leaves out ${missing}.` : "Model spend plus the compute estimate."}</p>
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y py-3 sm:grid-cols-4">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y py-3 @min-[30rem]:grid-cols-4">
         <TotalStat label="Model spend" title="What the harnesses priced. Codex and Cursor report no price, so their turns are unpriced and count in Tokens.">
           {total.model.usd === null ? (missingLabel(missingOf(total.model)) ?? formatUsd(0)) : formatUsd(total.model.usd)}
         </TotalStat>
