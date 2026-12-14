@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { baseSnapshotPhase, type SetupFacts, setupChecklist, setupRemaining } from "./setup";
+import { baseSnapshotPhase, nextSetupStep, type SetupFacts, setupChecklist, setupRemaining } from "./setup";
 
-const FRESH: SetupFacts = { passkey: false, gitHubApp: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linearConnected: false, slack: "none" };
-const FINISHED: SetupFacts = { passkey: true, gitHubApp: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linearConnected: true, slack: "connected" };
+const FRESH: SetupFacts = { passkey: false, gitHubApp: false, webhookSecret: false, providerConnected: false, serverKey: false, baseSnapshot: "not_started", enabledRepo: false, anyJob: false, linear: "none", slack: "none" };
+const FINISHED: SetupFacts = { passkey: true, gitHubApp: true, webhookSecret: true, providerConnected: true, serverKey: true, baseSnapshot: "ready", enabledRepo: true, anyJob: true, linear: "connected", slack: "connected" };
 
 const stateOf = (facts: SetupFacts) => Object.fromEntries(setupChecklist(facts).map((step) => [step.id, step.state]));
 
@@ -40,10 +40,26 @@ describe("setupChecklist", () => {
 
   test("Connect Linear is optional: it never counts toward the steps left, and is done once Linear is connected", () => {
     const linear = (facts: SetupFacts) => setupChecklist(facts).find((s) => s.id === "linear");
-    const ready = { ...FINISHED, linearConnected: false };
+    const ready: SetupFacts = { ...FINISHED, linear: "none" };
     expect(linear(ready)).toMatchObject({ state: "todo", optional: true, href: "/setup/linear" });
     expect(setupRemaining(setupChecklist(ready))).toBe(0);
     expect(linear(FINISHED)).toMatchObject({ state: "done" });
+  });
+
+  test("Linear shows the same checking and refused states as Slack", () => {
+    const linear = (state: SetupFacts["linear"]) => setupChecklist({ ...FINISHED, linear: state }).find((s) => s.id === "linear");
+    expect(linear("connecting")).toMatchObject({ state: "todo", phase: "checking", detail: expect.stringContaining("Checking") });
+    expect(linear("failed")).toMatchObject({ state: "todo", phase: "failed", detail: expect.stringContaining("refused") });
+  });
+
+  test("every step the owner acts on names its action", () => {
+    expect(setupChecklist(FRESH).filter((step) => step.href && !step.action)).toEqual([]);
+  });
+
+  test("the next step is the first required one left, never an optional one", () => {
+    expect(nextSetupStep(setupChecklist(FRESH))?.id).toBe("passkey");
+    expect(nextSetupStep(setupChecklist({ ...FRESH, passkey: true }))).toMatchObject({ id: "github_app", action: "Create GitHub App", href: "/setup/github-app" });
+    expect(nextSetupStep(setupChecklist({ ...FINISHED, linear: "none", slack: "none" }))).toBeNull();
   });
 
   test("a finished factory has nothing left", () => {
@@ -54,22 +70,22 @@ describe("setupChecklist", () => {
   test("slack is optional: the factory is ready without it, and the step says what is in the way", () => {
     expect(setupRemaining(setupChecklist({ ...FINISHED, slack: "none" }))).toBe(0);
     const step = (slack: SetupFacts["slack"]) => setupChecklist({ ...FINISHED, slack }).find((s) => s.id === "slack");
-    expect(step("none")).toMatchObject({ state: "todo", optional: true, detail: expect.stringContaining("manifest") });
+    expect(step("none")).toMatchObject({ state: "todo", optional: true, detail: expect.stringContaining("Slack") });
     expect(step("failed")).toMatchObject({ state: "todo", detail: expect.stringContaining("refused") });
     expect(step("connected")).toMatchObject({ state: "done" });
   });
 
   test("the passkey step is done once the owner has a passkey", () => {
     const step = (facts: SetupFacts) => setupChecklist(facts).find((s) => s.id === "passkey");
-    expect(step(FRESH)).toMatchObject({ state: "todo", href: "/settings/account", detail: expect.stringContaining("Add passkey") });
-    expect(step({ ...FRESH, passkey: true })).toEqual({ id: "passkey", title: "Add a passkey", href: "/settings/account", state: "done" });
+    expect(step(FRESH)).toMatchObject({ state: "todo", href: "/settings/account", action: "Add passkey" });
+    expect(step({ ...FRESH, passkey: true })).toEqual({ id: "passkey", title: "Add a passkey", href: "/settings/account", action: "Add passkey", state: "done" });
   });
 
   test("the webhook step is done once the stored App has a webhook secret", () => {
     const step = (facts: SetupFacts) => setupChecklist(facts).find((s) => s.id === "install_app");
     expect(step({ ...FRESH, webhookSecret: true })).toMatchObject({ state: "todo", detail: "Create the GitHub App first." });
-    expect(step({ ...FRESH, gitHubApp: true })).toMatchObject({ state: "todo", detail: expect.stringContaining("Configure webhook") });
-    expect(step({ ...FRESH, gitHubApp: true, webhookSecret: true })).toEqual({ id: "install_app", title: "Install the App and configure the webhook", href: "/setup/github-app", state: "done" });
+    expect(step({ ...FRESH, gitHubApp: true })).toMatchObject({ state: "todo", detail: expect.stringContaining("configure the webhook") });
+    expect(step({ ...FRESH, gitHubApp: true, webhookSecret: true })).toEqual({ id: "install_app", title: "Install the App and configure the webhook", href: "/setup/github-app", action: "Install App", state: "done" });
   });
 
   test.each([
