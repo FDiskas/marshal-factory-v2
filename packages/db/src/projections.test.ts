@@ -87,6 +87,9 @@ describeDb("jobs projection", () => {
       model: null,
       harnessFrom: null,
       archivedAt: null,
+      claimTx: claimed.tx,
+      turnActivityAt: null,
+      factsVersion: claimed.streamVersion,
     });
 
     const at = new Date(claimed.createdAt.getTime() + 1_000);
@@ -102,7 +105,10 @@ describeDb("jobs projection", () => {
 
     expect(await moveStage(id, { stage: "merged", at: later, eventId: "report-1" })).toMatchObject({ outcome: "refuse" });
     expect(await moveStage(id, { stage: "triage", at: new Date(0), eventId: "report-2" })).toMatchObject({ outcome: "skip", reason: "stale" });
-    expect(await row(id)).toEqual(before);
+    const { factsVersion, ...after } = (await row(id))!;
+    const { factsVersion: _, ...unchanged } = before;
+    expect(after).toEqual(unchanged);
+    expect(factsVersion, "only the facts marker follows the refusal to the stream's head").toBe(2);
     expect((await readStream(pg.db, jobStream(id))).map((e) => e.type)).toEqual(["job.claimed", "job.stage_refused"]);
   });
 
@@ -410,6 +416,7 @@ describeDb("jobs projection", () => {
     expect(check.tables.map((t) => ({ table: t.table, keys: Object.keys(t.differing).filter((key) => key.startsWith(id)) })), "db:rebuild --check, the live check's script").toEqual([
       { table: "jobs", keys: [] },
       { table: "attempts", keys: [] },
+      { table: "turns", keys: [] },
       { table: "members", keys: [] },
     ]);
     expect(await row(id), "the check writes no stored row").toEqual(live.job);

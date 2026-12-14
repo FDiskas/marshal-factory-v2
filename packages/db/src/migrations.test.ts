@@ -12,6 +12,7 @@ import { migrate } from "./migrate";
 import { migrationCount } from "./migrations";
 import { createDatabase, type Database } from "./pool";
 import { prFailureQuestion, StoredPrFailure } from "@factory/events";
+import { drainBoardFacts } from "./board-facts";
 import { rebuild } from "./projections";
 import { QuestionRow } from "./question";
 import { ownerBinding } from "./schema";
@@ -372,6 +373,95 @@ describeDb("migrations one deploy at a time", () => {
         await replayed.end();
       }
       expect(await questions(), "db:rebuild gives every job the question the migration gave it").toEqual(migrated);
+    } finally {
+      await client.end();
+      rmSync(staged, { recursive: true, force: true });
+      await database.drop();
+    }
+  });
+
+  test("0060 backfills every board fact the board read scanned events for, and db:migrate refolds the PR facts, exactly as db:rebuild folds them", async () => {
+    const database = await freshDatabase({});
+    const source = fileURLToPath(new URL("../drizzle", import.meta.url));
+    const staged = mkdtempSync(join(tmpdir(), "factory-migrations-"));
+    mkdirSync(join(staged, "meta"));
+    const stage = (entries: typeof journal.entries) => {
+      for (const entry of entries) copyFileSync(join(source, `${entry.tag}.sql`), join(staged, `${entry.tag}.sql`));
+      writeFileSync(join(staged, "meta", "_journal.json"), JSON.stringify({ ...journal, entries }));
+    };
+    const client = new pg.Client({ connectionString: database.url });
+    await client.connect();
+    try {
+      stage(journal.entries.slice(0, journal.entries.findIndex((entry) => entry.tag === "0060_board_facts")));
+      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      await client.query("insert into repos (full_name) values ('acme/web')");
+      const busy = "dashboard:busy";
+      const quiet = "dashboard:quiet";
+      const [t1, t2] = ["turn_busy_1", "turn_busy_2"];
+      const at = (minute: number) => new Date(Date.UTC(2026, 11, 1, 10, minute, 0, 123)).toISOString();
+      const versions = new Map<string, number>();
+      const insert = async (stream: string, job: string, type: string, payload: unknown, minute: number) => {
+        const version = (versions.get(stream) ?? 0) + 1;
+        versions.set(stream, version);
+        await client.query("insert into events (stream, stream_version, job, type, version, source, payload, created_at) values ($1, $2, $3, $4, 1, 'test', $5, $6)", [stream, version, job, type, payload, at(minute)]);
+      };
+      const attempt = `attempt:${busy}#1`;
+      await insert(`job:${busy}`, busy, "job.claimed", { key: "d-busy", title: "busy", repo: "acme/web" }, 0);
+      await insert(`job:${quiet}`, quiet, "job.claimed", { key: "d-quiet", title: "quiet", repo: "acme/web" }, 0);
+      await insert(attempt, busy, "attempt.started", {}, 1);
+      await insert(attempt, busy, "sandbox.reserved", { name: "fx-busy" }, 2);
+      await insert(attempt, busy, "sandbox.attached", { name: "fx-busy", sandbox_id: "sbx-busy", snapshot_id: "snp-busy" }, 3);
+      await insert(attempt, busy, "workspace.prepared", { path: "/workspace/busy", base_sha: "a".repeat(40), mode: "scratch" }, 4);
+      await insert(attempt, busy, "workspace.set_up", { ok: false, exit_code: 2, step: "first step", excerpt: "x" }, 5);
+      await insert(attempt, busy, "workspace.set_up", { ok: false, exit_code: null, step: "second step", excerpt: "y" }, 6);
+      await insert(attempt, busy, "turn.requested", { turn_id: t1, n: 1, kind: "start", prompt: "go", model: null }, 7);
+      await insert(attempt, busy, "turn.started", { turn_id: t1, run_id: "trn-1", sandbox_id: "sbx-busy", deadline: at(60) }, 8);
+      await insert(attempt, busy, "turn.ended", { turn_id: t1, outcome: "done", last_seq: 0, cost_usd: null }, 9);
+      await insert(attempt, busy, "pr.dispatched", { turn_id: t1, request_seq: null, run_id: "trn-pr1" }, 10);
+      await insert(attempt, busy, "pr.failed", { turn_id: t1, reason: "open_failed", detail: "boom" }, 11);
+      await insert(attempt, busy, "pr.dispatched", { turn_id: t1, request_seq: null, run_id: "trn-pr2", generation: 2 }, 12);
+      await insert(attempt, busy, "command.requested", { id: `cmd_${"a".repeat(24)}`, text: "ls", by: "user:owner", request_id: "00000000-0000-4000-8000-000000000001" }, 13);
+      await insert(attempt, busy, "turn.requested", { turn_id: t2, n: 2, kind: "steer", prompt: "more", model: null }, 14);
+      await insert(attempt, busy, "pr.failed", { turn_id: t2, reason: "not_installed", detail: "install it" }, 15);
+      await insert(`job:${busy}`, busy, "sandbox.released", { attempt: 1, sandbox_id: "sbx-busy" }, 16);
+      for (const job of [busy, quiet]) await client.query("insert into jobs (id, source, key, title, repo, stage, stage_at, attempt, claimed_at) values ($1, 'dashboard', $1, $1, 'acme/web', 'queued', $2, $3, $2)", [job, at(0), job === busy ? 1 : 0]);
+      await client.query("insert into attempts (job, n, sandbox_name, sandbox_id, snapshot_id, workspace_path, base_sha) values ($1, 1, 'fx-busy', 'sbx-busy', 'snp-busy', '/workspace/busy', $2)", [busy, "a".repeat(40)]);
+      await client.query("insert into turns (id, job, attempt, n, kind, prompt, state, run_id, sandbox_id, deadline, outcome, last_seq, requested_at, started_at, ended_at) values ($1, $2, 1, 1, 'start', 'go', 'done', 'trn-1', 'sbx-busy', $3, 'done', 0, $4, $5, $6)", [t1, busy, at(60), at(7), at(8), at(9)]);
+      await client.query("insert into turns (id, job, attempt, n, kind, prompt, state, requested_at) values ($1, $2, 1, 2, 'steer', 'more', 'pending', $3)", [t2, busy, at(14)]);
+
+      stage(journal.entries);
+      await applyMigrations(drizzle({ client }), { migrationsFolder: staged });
+      const migrated = createDatabase(database.url, 1);
+      try {
+        expect(await drainBoardFacts(migrated.db), "db:migrate refolds the attempt whose PR facts 0060 flagged").toEqual({ repaired: 1, busy: 0, left: 0 });
+      } finally {
+        await migrated.end();
+      }
+      const facts = async () => ({
+        jobs: (await client.query("select id, claim_tx::text = (select tx::text from events where stream = 'job:' || jobs.id and type = 'job.claimed') as claim_tx, to_char(turn_activity_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US') as turn_activity_at, facts_version from jobs order by id")).rows,
+        attempts: (await client.query("select job, n, sandbox_released, pr_dispatched, has_commands, setup_step, setup_exit_code, facts_version from attempts order by job, n")).rows,
+        turns: (await client.query("select id, pr_fold from turns order by id")).rows,
+      });
+      const backfilled = await facts();
+      expect(backfilled).toEqual({
+        jobs: [
+          { id: busy, claim_tx: true, turn_activity_at: "2026-12-01T10:14:00.123000", facts_version: 2 },
+          { id: quiet, claim_tx: true, turn_activity_at: null, facts_version: 1 },
+        ],
+        attempts: [{ job: busy, n: 1, sandbox_released: true, pr_dispatched: true, has_commands: true, setup_step: "first step", setup_exit_code: 2, facts_version: 15 }],
+        turns: [
+          { id: t1, pr_fold: { state: "in_flight", failure: null, latest: { generation: 2, runId: "trn-pr2" }, failedRuns: {}, dispatchedRuns: ["trn-pr1", "trn-pr2"] } },
+          { id: t2, pr_fold: { state: "failed", failure: "not_installed", latest: null, failedRuns: {}, dispatchedRuns: [] } },
+        ],
+      });
+
+      const replayed = createDatabase(database.url, 1);
+      try {
+        await rebuild(replayed.db);
+      } finally {
+        await replayed.end();
+      }
+      expect(await facts(), "db:rebuild folds every fact to the value the backfill gave it").toEqual(backfilled);
     } finally {
       await client.end();
       rmSync(staged, { recursive: true, force: true });

@@ -3,15 +3,19 @@ import { commandEnded, commandRequested, type ParsedLine, prDispatched, prFailed
 import { describeDb, freshDatabase, type TestDatabase, NO_LIMIT, started } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
-import { loadJobProgress } from "./job-progress";
+import { loadJobProgress, recordJobFact } from "./job-progress";
 import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
+import { boardFactsProjection, drainBoardFacts, repairBoardFacts } from "./board-facts";
+import { NO_PR_FOLD } from "./pr-fold";
+import { checkRebuild, project, PROJECTIONS, rebuild } from "./projections";
 import { seedRepo } from "./repos";
-import { jobs, merges, turns } from "./schema";
-import { streamHead } from "./read";
+import { attempts, events, jobs, merges, turns } from "./schema";
+import { prStateOf } from "./pr";
+import { EVENT_COLUMNS, readStream, streamHead } from "./read";
 import { insertEvents, type NewEvent } from "./store";
 import { attemptStream } from "./streams";
 import { appendTurnLines } from "./turn-log";
@@ -194,4 +198,195 @@ describeDb("the board read past its limit", () => {
     expect(board.some((row) => row.id === quiet.job), "an old job with nothing for a person stays off").toBe(false);
     expect(board.some((row) => row.id === busy.job), "a hold whose driver is active is not an item").toBe(false);
   }, 60_000);
+});
+
+describeDb("the board's projected facts", () => {
+  let database: TestDatabase;
+  let pg: Database;
+
+  beforeAll(async () => {
+    database = await freshDatabase({ setup: migrate });
+    pg = createDatabase(database.url, 4);
+    await seedRepo(pg.db, RepoFullName.parse("acme/web"));
+  });
+  afterAll(async () => {
+    await pg?.end();
+    await database?.drop();
+  });
+
+  const claim = (task: string) => claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task, repo: RepoFullName.parse("acme/web"), claimedBy: "test" }, NO_LIMIT).then(started);
+  const sandboxId = SandboxId.parse("sbx-facts1");
+
+  test("each card fact folds from its event into a column: the board reads the same after db:rebuild, and db:rebuild --check finds no difference", async () => {
+    const a = await claim("Fold the facts");
+    const record = async (fact: TurnFact) => recordTurnFact(pg.db, await loadTurnProgress(pg.db, a.turn), fact);
+    const facts: TurnFact[] = [
+      { kind: "sandbox_reserved", name: "fx-facts", recipeHash: null },
+      { kind: "sandbox_attached", name: "fx-facts", sandboxId, snapshotId: SnapshotId.parse("snp-facts1"), credential: "proxy" },
+      { kind: "workspace_prepared", path: "/workspace/facts", baseSha: "a".repeat(40), mode: "scratch" },
+      { kind: "turn_started", runId: "trn-facts", sandboxId, deadline: new Date(Date.now() + 3_600_000), credential: "proxy" },
+    ];
+    for (const fact of facts) expect(await record(fact)).toBe("recorded");
+    const stream = attemptStream(a.job, AttemptNumber.parse(1));
+    await pg.db.transaction(async (tx) =>
+      insertEvents(tx, stream, [{ type: commandRequested, source: "web", payload: { id: CommandId.parse(`cmd_${"f".repeat(24)}`), text: "ls", by: "user:owner", request_id: randomUUID() } }], { expectedVersion: await streamHead(tx, stream) }),
+    );
+    expect(await record({ kind: "turn_ended", outcome: "done", lastSeq: 0, costUsd: null })).toBe("recorded");
+    expect(await record({ kind: "pr_dispatched", requestSeq: null, runId: "trn-pr", generation: 1 })).toBe("recorded");
+
+    const live = (await loadBoardRow(pg.db, a.job))!;
+    const [claimed] = await pg.db.execute<{ tx: string }>(sql`select tx::text as tx from events where stream = ${`job:${a.job}`} and type = 'job.claimed'`).then((r) => r.rows);
+    const [ended] = await pg.db.select({ at: turns.endedAt }).from(turns).where(eq(turns.id, a.turn));
+    expect(live).toMatchObject({ claimTx: claimed!.tx, lastActivityAt: ended!.at, sandboxLive: true, prPushing: true, prDispatched: true, commands: { open: { text: "ls" } } });
+
+    expect(await recordJobFact(pg.db, await loadJobProgress(pg.db, a.job, NO_LIMIT), { kind: "sandbox_released", sandboxId })).toBe("recorded");
+    expect((await loadBoardRow(pg.db, a.job))?.sandboxLive, "a released sandbox is no longer live").toBe(false);
+
+    const check = await checkRebuild(pg.db);
+    expect(check.tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+    const before = await listBoard(pg.db);
+    await rebuild(pg.db);
+    expect(await listBoard(pg.db)).toEqual(before);
+  });
+
+  test("facts an older build left behind heal from the log: repairBoardFacts refolds every stream whose facts_version trails its head, and db:rebuild --check agrees again", async () => {
+    const a = await claim("Survive the deploy");
+    const record = async (fact: TurnFact) => recordTurnFact(pg.db, await loadTurnProgress(pg.db, a.turn), fact);
+    for (const fact of [
+      { kind: "sandbox_reserved", name: "fx-heal", recipeHash: null },
+      { kind: "sandbox_attached", name: "fx-heal", sandboxId, snapshotId: SnapshotId.parse("snp-heal1"), credential: "proxy" },
+      { kind: "workspace_prepared", path: "/workspace/heal", baseSha: "b".repeat(40), mode: "scratch" },
+      { kind: "turn_started", runId: "trn-heal", sandboxId, deadline: new Date(Date.now() + 3_600_000), credential: "proxy" },
+    ] satisfies TurnFact[])
+      expect(await record(fact)).toBe("recorded");
+    const before = (await loadBoardRow(pg.db, a.job))!;
+
+    const olderBuild = PROJECTIONS.filter((projection) => projection !== boardFactsProjection);
+    const appendAsOlderBuild = (stream: string, type: string, payload: unknown) =>
+      pg.db.transaction(async (tx) => {
+        const { rows } = await tx.execute<{ seq: string }>(
+          sql`insert into events (stream, stream_version, job, type, version, source, payload) select ${stream}, coalesce(max(stream_version), 0) + 1, ${a.job}, ${type}, 1, 'older', ${JSON.stringify(payload)}::jsonb from events where stream = ${stream} returning seq`,
+        );
+        const [event] = await tx.select(EVENT_COLUMNS).from(events).where(eq(events.seq, Number(rows[0]!.seq)));
+        await project(tx, event!, olderBuild);
+      });
+    const attempt = attemptStream(a.job, AttemptNumber.parse(1));
+    await appendAsOlderBuild(attempt, "turn.ended", { turn_id: a.turn, outcome: "done", last_seq: 0, cost_usd: null });
+    await appendAsOlderBuild(attempt, "pr.dispatched", { turn_id: a.turn, request_seq: null, run_id: "trn-heal-pr" });
+    await appendAsOlderBuild(`job:${a.job}`, "sandbox.released", { attempt: 1, sandbox_id: sandboxId });
+
+    const stale = (await loadBoardRow(pg.db, a.job))!;
+    expect(stale, "the older build moved the turn but not the card facts").toMatchObject({ turn: { state: "done" }, sandboxLive: true, prPushing: false, prDispatched: false, lastActivityAt: before.lastActivityAt });
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0).map((t) => t.table).sort()).toEqual(["attempts", "jobs", "turns"]);
+
+    expect(await repairBoardFacts(pg.db)).toEqual({ repaired: 2, busy: 0 });
+    const healed = (await loadBoardRow(pg.db, a.job))!;
+    const [ended] = await pg.db.select({ at: turns.endedAt }).from(turns).where(eq(turns.id, a.turn));
+    expect(healed).toMatchObject({ sandboxLive: false, prPushing: true, prDispatched: true, lastActivityAt: ended!.at });
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+    expect(await repairBoardFacts(pg.db), "a healed log has nothing left to repair").toEqual({ repaired: 0, busy: 0 });
+
+    expect(await record({ kind: "pr_dispatched", requestSeq: null, runId: "trn-heal-pr2", generation: 2 })).toBe("recorded");
+    expect(await repairBoardFacts(pg.db), "this build's own appends keep facts_version at the head").toEqual({ repaired: 0, busy: 0 });
+  });
+
+  test("a pr.failed stored before its run's pr.dispatched keeps the turn failed, as prStateOf reads it, and db:rebuild --check agrees", async () => {
+    const a = await claim("Fail fast");
+    const stream = attemptStream(a.job, AttemptNumber.parse(1));
+    const record = (facts: NewEvent[]) => pg.db.transaction(async (tx) => insertEvents(tx, stream, facts, { expectedVersion: await streamHead(tx, stream) }));
+    await record([{ type: prFailed, source: "workflows", payload: { turn_id: a.turn, reason: "open_failed", detail: "boom" }, idempotencyKey: `pr-failed:${a.turn}:trn-fast:open_failed` }]);
+    await record([{ type: prDispatched, source: "factory", payload: { turn_id: a.turn, request_seq: null, run_id: "trn-fast" }, idempotencyKey: `pr-dispatched:${a.turn}:trn-fast` }]);
+    expect(prStateOf(await readStream(pg.db, stream, 0, 1_000), a.turn)).toBe("failed");
+    expect(await loadBoardRow(pg.db, a.job)).toMatchObject({ prFailure: "open_failed", prPushing: false, prDispatched: true });
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+  });
+
+  test("a refold never waits while it holds a lock: beside an open PR dispatch it leaves the stream busy, and many at once end consistent with no deadlock", async () => {
+    const a = await claim("Race the repair");
+    const stream = attemptStream(a.job, AttemptNumber.parse(1));
+    const stale = () => pg.db.update(attempts).set({ factsVersion: 0 }).where(eq(attempts.job, a.job));
+    const dispatch = (run: string, generation: number) =>
+      pg.db.transaction(async (tx) => insertEvents(tx, stream, [{ type: prDispatched, source: "factory", payload: { turn_id: a.turn, request_seq: null, run_id: run, generation } }], { expectedVersion: await streamHead(tx, stream) }));
+
+    await stale();
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let inserted!: () => void;
+    const open = new Promise<void>((resolve) => (inserted = resolve));
+    const writer = pg.db.transaction(async (tx) => {
+      await insertEvents(tx, stream, [{ type: prDispatched, source: "factory", payload: { turn_id: a.turn, request_seq: null, run_id: "trn-held" } }], { expectedVersion: await streamHead(tx, stream) });
+      inserted();
+      await held;
+    });
+    await open;
+    expect(await repairBoardFacts(pg.db), "the dispatch holds the attempt, so the refold steps aside").toEqual({ repaired: 0, busy: 1 });
+    release();
+    await writer;
+
+    for (let generation = 2; generation <= 9; generation++) {
+      await stale();
+      const outcomes = await Promise.allSettled([dispatch(`trn-${generation}`, generation), repairBoardFacts(pg.db)]);
+      expect(outcomes.filter((o) => o.status === "rejected").map((o) => String((o as PromiseRejectedResult).reason))).toEqual([]);
+    }
+    await repairBoardFacts(pg.db);
+    expect(await repairBoardFacts(pg.db)).toEqual({ repaired: 0, busy: 0 });
+    expect((await loadBoardRow(pg.db, a.job))?.prPushing).toBe(true);
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+  });
+
+  test("drainBoardFacts refolds only the streams stale when it starts and stops at its budget, while an older build keeps making streams stale", async () => {
+    const claimed = [await claim("Drain one"), await claim("Drain two"), await claim("Drain three")];
+    const ids = claimed.map((c) => c.job);
+    const makeStale = () => Promise.all([pg.db.update(attempts).set({ factsVersion: 0 }).where(inArray(attempts.job, ids)), pg.db.update(jobs).set({ factsVersion: 0 }).where(inArray(jobs.id, ids))]);
+    await makeStale();
+    let writing = true;
+    const olderBuild = (async () => {
+      while (writing) {
+        await makeStale();
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      }
+    })();
+    try {
+      const started = performance.now();
+      const drained = await drainBoardFacts(pg.db, 5_000);
+      expect(performance.now() - started, "one pass over the start's stale streams, however many the writer makes stale meanwhile").toBeLessThan(5_000);
+      expect(drained.repaired + drained.busy + drained.left).toBeGreaterThanOrEqual(ids.length * 2);
+      expect(drained.left).toBe(0);
+    } finally {
+      writing = false;
+      await olderBuild;
+    }
+
+    await makeStale();
+    let now = 0;
+    const tick = () => (now += 1_000);
+    const bounded = await drainBoardFacts(pg.db, 2_500, tick);
+    expect(bounded.repaired + bounded.busy, "the budget stops the pass, and reconcile takes the rest").toBe(2);
+    expect(bounded.left).toBeGreaterThan(0);
+    await drainBoardFacts(pg.db);
+    expect((await checkRebuild(pg.db)).tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+  });
+
+  test("a turn outcome, watch state or PR failure this build does not know degrades its card, an unreadable row leaves the board, and every other card still reads", async () => {
+    const [failed, merged, waiting, broken, plain] = [await claim("A newer outcome"), await claim("A newer watch"), await claim("A newer PR failure"), await claim("Unreadable"), await claim("Plain")];
+    await pg.db.update(turns).set({ state: "failed", outcome: "failed_from_the_future" as never }).where(eq(turns.id, failed.turn));
+    await pg.db.update(jobs).set({ stage: "failed", stageEventId: `report:${"z".repeat(2_000)}` }).where(eq(jobs.id, failed.job));
+    await pg.db.update(jobs).set({ stage: "merged" }).where(eq(jobs.id, merged.job));
+    await pg.db.insert(merges).values({ job: merged.job, attempt: 1, number: 7, via: "factory", at: new Date(), watchState: "a_watch_from_the_future" as never });
+    await pg.db.update(turns).set({ prFold: { ...NO_PR_FOLD, state: "failed", failure: "a_failure_from_the_future" } }).where(eq(turns.id, waiting.turn));
+    await pg.db.update(jobs).set({ stage: "waiting" }).where(eq(jobs.id, waiting.job));
+    await pg.db.update(jobs).set({ driver: "not an actor", driverSince: new Date(), driverActiveAt: new Date() }).where(eq(jobs.id, broken.job));
+
+    const now = new Date();
+    const board = await listBoard(pg.db, undefined, now);
+    const cards = new Map(board.map((row) => [row.id, boardCard(row, now)]));
+    const ours = new Set<string>([failed.job, merged.job, waiting.job, broken.job, plain.job]);
+    expect([...cards.keys()].filter((id) => ours.has(id)).sort(), "the unreadable row is left off, every other card reads").toEqual([failed.job, merged.job, waiting.job, plain.job].sort());
+    expect(board.find((row) => row.id === failed.job)?.turn?.outcome, "an unknown outcome reads as none").toBeNull();
+    expect(cards.get(failed.job)?.acts.dismissible, "a failed item whose key is too long for an ItemKey has no Dismiss").toBeNull();
+    expect(board.find((row) => row.id === merged.job)?.watch, "an unknown watch state reads as no watch").toBeNull();
+    expect(board.find((row) => row.id === waiting.job)?.prFailure).toBeNull();
+    expect(inboxOf([...cards.values()], now).map((item) => item.card.id)).not.toContain(failed.job);
+    expect(await loadBoardRow(pg.db, merged.job)).toMatchObject({ watch: null });
+  });
 });

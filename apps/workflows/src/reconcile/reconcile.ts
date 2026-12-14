@@ -18,7 +18,7 @@ import {
   tickSteps,
   wakeKick,
 } from "@factory/core";
-import { abandonStaleBaseSnapshotBuilds, abandonStaleWarmSnapshotBuilds, baseSnapshotStatuses, type Db, dueWakes, kickJob, pruneTaskAttempts, readHeartbeats, recordHeartbeat, sandboxOwners, undeletedWarmSnapshots, unreadRecipeRepos, warmTargets } from "@factory/db";
+import { abandonStaleBaseSnapshotBuilds, abandonStaleWarmSnapshotBuilds, baseSnapshotStatuses, type Db, dueWakes, kickJob, pruneTaskAttempts, readHeartbeats, recordHeartbeat, repairBoardFacts, sandboxOwners, undeletedWarmSnapshots, unreadRecipeRepos, warmTargets } from "@factory/db";
 import { BUILD_LEASE, factoryGroupIn, SANDBOX_STATUSES, type SandboxClient, type SandboxInfo, terminateBuilder } from "@factory/sandbox";
 import { z } from "zod";
 import { slackPlan } from "../slack/slack-sync";
@@ -32,7 +32,7 @@ export type ReconcileInput = z.infer<typeof ReconcileInput>;
  * retention start (never in the same minute) start at most 48 of Hobby's 50 root runs a minute, which leaves 2 for web
  * kicks and hints. Which minutes run the periodic steps is `RECONCILE_CADENCE` in core, which the cron also reads.
  */
-export const RECONCILE = { kicksPerTick: 38, recipeReadsPerTick: 5, warmBuildsPerTick: 2, warmDeletesPerTick: 10 } as const;
+export const RECONCILE = { kicksPerTick: 38, recipeReadsPerTick: 5, warmBuildsPerTick: 2, warmDeletesPerTick: 10, factRepairsPerTick: 100 } as const;
 
 const LIVE_SANDBOX = SANDBOX_STATUSES.filter((status) => status !== "terminated");
 
@@ -59,6 +59,7 @@ export interface ReconcileTick {
   poll: Scheduled<{ runId: string }>;
   retention: Scheduled<{ runId: string }>;
   slack: Step<{ ops: number; runId: string | null }>;
+  facts: Step<{ repaired: number; busy: number }>;
 }
 
 async function isolated<T>(run: () => Promise<T>): Promise<Step<T>> {
@@ -179,6 +180,7 @@ export async function reconcile(deps: ReconcileDeps, input: ReconcileInput): Pro
     poll: due.poll ? await isolated(() => deps.tasks.start("pollSources", [{ at: input.at }], pollSourcesKey(at))) : "not_this_minute",
     retention: due.retention ? await isolated(() => deps.tasks.start("retention", [{ at: input.at }], retentionKey(at))) : "not_this_minute",
     slack: await isolated(() => syncSlack(deps, at)),
+    facts: await isolated(() => repairBoardFacts(deps.db, RECONCILE.factRepairsPerTick)),
   };
   deps.log("reconcile tick", { at: input.at, ...tick });
   const previous = (await readHeartbeats(deps.db)).tick?.steps ?? [];

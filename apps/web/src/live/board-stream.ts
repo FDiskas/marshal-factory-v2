@@ -1,7 +1,7 @@
 import type { BoardCard, JobId } from "@factory/core";
 import { createHash } from "node:crypto";
 import { FEED_TIMING } from "./feed-stream";
-import type { JobHub } from "./hub";
+import type { SharedRead } from "./shared-read";
 
 export type BoardFrame = { type: "snapshot"; cards: BoardCard[] } | { type: "upsert"; cards: BoardCard[] } | { type: "remove"; ids: JobId[] };
 
@@ -128,14 +128,14 @@ export function liveStream<T, F>(source: LiveSource<T>, signal: AbortSignal, tim
 
 export interface BoardStreamDeps {
   isAdmitted(headers: Headers): Promise<boolean>;
-  read(): Promise<BoardCard[]>;
-  hub: Pick<JobHub, "onAny">;
+  /** The process's one board read: every admitted connection gets the same cards, so a change costs one read, not one per tab. */
+  board: SharedRead<BoardCard[]>;
   timing?: BoardTiming;
 }
 
 export async function streamBoard(request: Request, deps: BoardStreamDeps): Promise<Response> {
   if (!(await deps.isAdmitted(request.headers))) return new Response("Sign in to follow the board.", { status: 401 });
-  const source: BoardSource = { read: deps.read, subscribe: (wake) => deps.hub.onAny(wake), allowed: () => deps.isAdmitted(request.headers) };
+  const source: BoardSource = { read: () => deps.board.read(), subscribe: (wake) => deps.board.subscribe(wake), allowed: () => deps.isAdmitted(request.headers) };
   return new Response(boardStream(source, request.signal, deps.timing), {
     headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform", connection: "keep-alive", "x-accel-buffering": "no" },
   });

@@ -1,5 +1,5 @@
-import { localWorkflowsRequested, type TaskStarter } from "@factory/core";
-import { createDatabase, type Database, type SealingKeys, sealingKeysFrom } from "@factory/db";
+import { type BoardCard, boardCard, localWorkflowsRequested, type TaskStarter } from "@factory/core";
+import { createDatabase, type Database, listBoard, type SealingKeys, sealingKeysFrom } from "@factory/db";
 import { createLens, LENS_LIMITS, type Lens, type LensOptions, loadLensScript } from "@factory/driver/lens";
 import { localSandboxRoot, renderSandboxApi, renderTasks, resolveWorkspaceId, workflowSlug } from "@factory/sandbox";
 import { randomUUID } from "node:crypto";
@@ -8,7 +8,9 @@ import { join } from "node:path";
 import type pg from "pg";
 import { localLens } from "./lens/local-lens";
 import { lensReads, type LensReads } from "./lens/reads";
+import { BOARD_TIMING } from "./live/board-stream";
 import { createHub, type JobHub } from "./live/hub";
+import { sharedRead, type SharedRead } from "./live/shared-read";
 import { LLM_LIMITS, type LlmProxyDeps, noOpenCalls } from "./llm/proxy";
 
 /** Below checkHealth's outer deadline, so the driver retires a stalled connection before the probe gives up on it. */
@@ -22,7 +24,7 @@ function env(name: "DATABASE_URL" | "RENDER_API_KEY" | "ANTHROPIC_API_KEY"): str
 
 // Next loads this module once per bundle layer (pages, route handlers, server actions) in one process. Each copy
 // would open its own pool and LISTEN connection, so both live on globalThis and stay one per process.
-const shared = globalThis as typeof globalThis & { factoryDatabase?: Database; factoryHub?: JobHub };
+const shared = globalThis as typeof globalThis & { factoryDatabase?: Database; factoryHub?: JobHub; factoryBoard?: SharedRead<BoardCard[]> };
 
 /** No dashboard read or write should take this long; the timeout frees the pool slot of one that does. */
 export const WEB_STATEMENT_TIMEOUT_MS = 15_000;
@@ -35,6 +37,12 @@ export function db(): Database {
 export function hub(): JobHub {
   shared.factoryHub ??= createHub(env("DATABASE_URL"));
   return shared.factoryHub;
+}
+
+/** The board every live board stream of this process follows: one read per change, fanned out to each admitted tab. */
+export function liveBoard(): SharedRead<BoardCard[]> {
+  shared.factoryBoard ??= sharedRead(async () => (await listBoard(db().db)).map((row) => boardCard(row)), (wake) => hub().onAny(wake), { coalesceMs: BOARD_TIMING.coalesceMs, maxAgeMs: BOARD_TIMING.pollMs });
+  return shared.factoryBoard;
 }
 
 let starter: Promise<TaskStarter> | undefined;

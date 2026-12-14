@@ -103,6 +103,7 @@ describeDb("retention on Postgres", () => {
     expect(check.tables.map((t) => ({ table: t.table, differing: t.differing }))).toEqual([
       { table: "jobs", differing: {} },
       { table: "attempts", differing: {} },
+      { table: "turns", differing: {} },
       { table: "members", differing: {} },
     ]);
   };

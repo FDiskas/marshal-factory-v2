@@ -63,11 +63,12 @@ function subjectOf(card: ItemSource, now: Date): { kind: InboxKind; instance: st
   }
 }
 
+/** A key past ItemKey's cap makes no item, so one over-long fact costs its card the inbox, not the whole board read. */
 function itemOf(card: ItemSource, now: Date): { key: ItemKey; kind: InboxKind } | null {
   const subject = subjectOf(card, now);
   if (!subject) return null;
-  const key = itemKey(subject.kind, card.id, card.attempt, subject.instance);
-  return key === card.dismissedItem ? null : { key, kind: subject.kind };
+  const key = ItemKey.safeParse(`${subject.kind}:${card.id}#${card.attempt}:${subject.instance}`).data;
+  return key === undefined || key === card.dismissedItem ? null : { key, kind: subject.kind };
 }
 
 export const itemKey = (kind: InboxKind, job: JobId, attempt: number, instance: string): ItemKey => ItemKey.parse(`${kind}:${job}#${attempt}:${instance}`);
