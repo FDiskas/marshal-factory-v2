@@ -80,9 +80,11 @@ function isPopupListbox(listbox: Element): boolean {
  */
 export function insideLayer(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  // A layer playing its exit animation (`data-closed`) no longer owns keys, even while focus still sits in it.
-  const layer = target.closest(LAYER);
-  if (layer !== null && !layer.hasAttribute("data-closed")) return true;
+  // A layer playing its exit animation (`data-closed`) no longer owns keys, even while focus still sits in it, but an
+  // open layer around it still does, so the walk goes on outward.
+  for (let layer = target.closest(LAYER); layer !== null; layer = layer.parentElement?.closest(LAYER) ?? null) {
+    if (!layer.hasAttribute("data-closed")) return true;
+  }
   const listbox = target.closest('[role="listbox"]');
   return listbox !== null && isPopupListbox(listbox);
 }

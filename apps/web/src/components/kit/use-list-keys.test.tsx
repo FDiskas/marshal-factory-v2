@@ -135,6 +135,17 @@ test("a dialog playing its exit animation no longer owns keys", () => {
   expect(insideLayer(screen().getByRole("button", { name: "Closing" }))).toBe(false);
 });
 
+test("a closing menu inside an open dialog leaves its keys to the dialog", () => {
+  render(
+    <div role="dialog">
+      <div role="menu" data-closed="">
+        <button type="button">In a closing menu</button>
+      </div>
+    </div>,
+  );
+  expect(insideLayer(screen().getByRole("button", { name: "In a closing menu" }))).toBe(true);
+});
+
 test("a listbox on the page is not a layer, but an open popup listbox is", () => {
   render(
     <>
