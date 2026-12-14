@@ -57,6 +57,23 @@ export const RETRY = {
   slackSync: { maxRetries: 0, waitDurationMs: 1_000, backoffScaling: 1 },
 } as const satisfies Record<TaskName, RetryPolicy>;
 
+/** Tasks a schedule runs again; a run that misses the schema leaves the next scheduled run to catch up. */
+const SCHEDULED: ReadonlySet<TaskName> = new Set(["reconcile", "pollSources", "retention", "slackSync"]);
+
+/** The wait of a task with a later attempt, and of the ops tasks a person reruns by hand. */
+export const BRIEF_SCHEMA_WAIT_MS = 30_000;
+/** A task with no later attempt waits longer, since web's build and pre-deploy migrate can take minutes. */
+const LONE_RUN_SCHEMA_WAIT_MS = 2 * 60_000;
+/** The most of a task's timeout the wait may take, so at least three quarters remain for the work the timeout was sized for. */
+export const SCHEMA_WAIT_SHARE = 0.25;
+
+/**
+ * How long a task waits for the schema its build expects: 30 s for a task Render retries or a schedule runs again, and
+ * 2 min for a task with neither, never more than a quarter of the task's timeout.
+ */
+export const schemaWaitMs = (task: TaskName): number =>
+  Math.min(RETRY[task].maxRetries > 0 || SCHEDULED.has(task) ? BRIEF_SCHEMA_WAIT_MS : LONE_RUN_SCHEMA_WAIT_MS, TASK_TIMEOUT_SECONDS[task] * 1_000 * SCHEMA_WAIT_SHARE);
+
 export interface TaskAttempt {
   runId: string;
   last: boolean;

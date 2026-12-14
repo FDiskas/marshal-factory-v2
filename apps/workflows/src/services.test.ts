@@ -1,5 +1,6 @@
 import { TurnId } from "@factory/core";
-import { sealingKeysFrom, storedGitHubApp } from "@factory/db";
+import { createDatabase, sealingKeysFrom, storedGitHubApp } from "@factory/db";
+import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { noCrash } from "./turn/crash";
@@ -25,12 +26,28 @@ describeDb("a task on a database its code has not migrated yet", () => {
     await database?.drop();
   });
 
-  test("runTurn sees the schema its code expects", async () => {
-    expect(await withTurnDeps({ crash: noCrash }, (deps) => storedGitHubApp(deps.db), env)).toBeNull();
-  });
+  const migrationsTable = async () => {
+    const probe = createDatabase(database.url, 1);
+    try {
+      return (await probe.pool.query<{ table: string | null }>("select to_regclass('drizzle.__drizzle_migrations')::text as table")).rows[0]?.table ?? null;
+    } finally {
+      await probe.end();
+    }
+  };
 
-  test("openPr sees the schema its code expects", async () => {
+  test("runTurn waits for web's pre-deploy migration instead of migrating itself", async () => {
+    const task = withTurnDeps({ crash: noCrash }, (deps) => storedGitHubApp(deps.db), env);
+    await Bun.sleep(2_500);
+    expect(await migrationsTable(), "the task has not migrated").toBeNull();
+    await migrate(database.url);
+    expect(await task).toBeNull();
+  }, 30_000);
+
+  test("openPr runs at once on a database that is already migrated", async () => {
+    await migrate(database.url);
+    const started = performance.now();
     expect(await withPrDeps((deps) => storedGitHubApp(deps.db), env)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(2_000);
   });
 });
 

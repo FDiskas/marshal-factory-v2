@@ -26,8 +26,11 @@ function env(name: "DATABASE_URL" | "RENDER_API_KEY" | "ANTHROPIC_API_KEY"): str
 // would open its own pool and LISTEN connection, so both live on globalThis and stay one per process.
 const shared = globalThis as typeof globalThis & { factoryDatabase?: Database; factoryHub?: JobHub; factoryBoard?: SharedRead<BoardCard[]> };
 
+/** No dashboard read or write should take this long; the timeout frees the pool slot of one that does. */
+export const WEB_STATEMENT_TIMEOUT_MS = 15_000;
+
 export function db(): Database {
-  shared.factoryDatabase ??= createDatabase(env("DATABASE_URL"));
+  shared.factoryDatabase ??= createDatabase(env("DATABASE_URL"), 5, { statementTimeoutMs: WEB_STATEMENT_TIMEOUT_MS });
   return shared.factoryDatabase;
 }
 

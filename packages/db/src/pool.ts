@@ -16,8 +16,24 @@ export interface Database {
 
 const XMIN_GATE_HOLD_MAX_MS = 30_000;
 
-export function createDatabase(connectionString: string, max = 5): Database {
-  const pool = new pg.Pool({ connectionString, max, connectionTimeoutMillis: 10_000, idle_in_transaction_session_timeout: XMIN_GATE_HOLD_MAX_MS });
+export interface PoolOptions {
+  /** Cancels a statement that runs longer. Leave it unset where a statement may legitimately run long: migrations, rebuild, workflow tasks. */
+  statementTimeoutMs?: number;
+}
+
+/**
+ * JIT is off on every connection: the planner's cost estimates for the board's lateral joins pass `jit_above_cost`, and
+ * compiling them took longer than running them. A startup option, because Render Postgres has no parameter settings.
+ */
+export function createDatabase(connectionString: string, max = 5, { statementTimeoutMs }: PoolOptions = {}): Database {
+  const pool = new pg.Pool({
+    connectionString,
+    max,
+    connectionTimeoutMillis: 10_000,
+    idle_in_transaction_session_timeout: XMIN_GATE_HOLD_MAX_MS,
+    options: "-c jit=off",
+    ...(statementTimeoutMs ? { statement_timeout: statementTimeoutMs } : {}),
+  });
   pool.on("error", (error) => console.error(JSON.stringify({ level: "warn", msg: "idle database connection failed", error: error.message })));
   return { db: drizzle({ client: pool, schema }), pool, end: () => pool.end() };
 }

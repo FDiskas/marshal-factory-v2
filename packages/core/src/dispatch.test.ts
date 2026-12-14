@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { JobId } from "./ids";
-import { hintKick, kickKey, localWorkflowsRequested, WAKE_REKICK_MS, wakeKick, watchHintKick } from "./dispatch";
+import { hintKick, kickKey, localWorkflowsRequested, RETRY, SCHEMA_WAIT_SHARE, schemaWaitMs, TASK_TIMEOUT_SECONDS, type TaskName, WAKE_REKICK_MS, wakeKick, watchHintKick } from "./dispatch";
 
 describe("wakeKick", () => {
   const job = JobId.parse("dashboard:j1");
@@ -33,4 +33,18 @@ test.each([
   [{}, false],
 ])("local workflows are requested for %p: %p", (env, expected) => {
   expect(localWorkflowsRequested(env)).toBe(expected);
+});
+
+describe("schemaWaitMs", () => {
+  test("a task with no retry and no schedule waits up to 2 min for web's migrate, a retried or scheduled one 30 s, each at most a quarter of its timeout", () => {
+    const waits = Object.fromEntries((Object.keys(RETRY) as TaskName[]).map((task) => [task, schemaWaitMs(task) / 1_000]));
+    expect(waits).toEqual({
+      runTurn: 30, openPr: 30, advanceJob: 30, reconcile: 30, configureWebhook: 30, runCommand: 75, connectLogin: 120, syncRepo: 30, buildBaseSnapshot: 120,
+      runChecks: 30, buildWarmSnapshot: 120, ingestSource: 30, pollSources: 30, retention: 30, connectLinear: 30, connectSlack: 15, slackSync: 30,
+    });
+  });
+
+  test("every task keeps at least three quarters of its timeout for its work after the longest wait", () => {
+    for (const task of Object.keys(RETRY) as TaskName[]) expect(TASK_TIMEOUT_SECONDS[task] * 1_000 - schemaWaitMs(task), task).toBeGreaterThanOrEqual(TASK_TIMEOUT_SECONDS[task] * 1_000 * (1 - SCHEMA_WAIT_SHARE));
+  });
 });
