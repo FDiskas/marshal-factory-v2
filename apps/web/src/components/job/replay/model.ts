@@ -101,7 +101,8 @@ export interface PlanStep {
 /**
  * The main path as the attempt walked it, read from the view's folded walk, so rows the window dropped still count.
  * The current step is the stage the job stands on: a send-back makes the stage it returned to current again, and the
- * stages after it upcoming again. Stages before the current one that the attempt never entered are skipped, not done.
+ * stages after it upcoming again. Stages before the current one that the attempt never entered are skipped, not done,
+ * and so are those of a merged job.
  * Tool calls and turn time come from the loaded rows, each counted at the stage it ran at.
  */
 export function planOf(stage: Stage, path: readonly PathStage[], entries: readonly Entry[], now: number): PlanStep[] {
@@ -118,7 +119,9 @@ export function planOf(stage: Stage, path: readonly PathStage[], entries: readon
     const tools = attempt.filter((e) => e.stage === s && e.item.kind === "tool");
     const running = tools.findLast((e) => e.item.kind === "tool" && e.item.status === "running");
     const status: StepStatus = merged
-      ? "done"
+      ? s === "merged" || path.includes(s)
+        ? "done"
+        : "skipped"
       : i < at
         ? path.includes(s)
           ? "done"
