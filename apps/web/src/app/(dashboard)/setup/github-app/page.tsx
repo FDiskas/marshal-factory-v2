@@ -44,13 +44,14 @@ export default async function GitHubAppSetup({ searchParams }: { searchParams: P
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
-      title="GitHub App"
+      crumb="GitHub App"
       actions={
         <Badge variant={app ? "success" : "outline"} data-github-app={app ? "stored" : "none"}>
-          {app ? "Created" : "Not created"}
+          {app ? "Created" : "Not connected"}
         </Badge>
       }
     >
+      <h1 className="sr-only">GitHub App</h1>
       <p className="text-pretty text-muted-foreground text-sm">The factory pushes branches and opens PRs as its own GitHub App, and reads checks, statuses and Actions through it.</p>
       {notice ? (
         <Alert role="status" variant={notice.tone}>
@@ -70,7 +71,7 @@ function CreateApp({ state }: { state: string }) {
   const manifest = appManifest(authConfig(process.env).baseURL, randomBytes(3).toString("hex"));
   return (
     <ConnectionCard
-      header={<ConnectionHeader heading="h2" label="Create the GitHub App" mark="GitHub" tone="off" status="Not created yet" />}
+      header={<ConnectionHeader heading="h2" label="Create the GitHub App" mark="GitHub" tone="off" status="Not connected" />}
       footer="Nothing is installed until you pick repositories in the next step."
       footerAction={
         <form method="post" action={`${MANIFEST_FORM_URL}?state=${encodeURIComponent(state)}`}>

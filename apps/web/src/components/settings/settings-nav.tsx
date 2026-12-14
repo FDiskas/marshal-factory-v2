@@ -27,7 +27,7 @@ export function SettingsShell({ role, children }: { role: Role; children: ReactN
   return (
     <div className="flex min-h-[calc(100svh-5.25rem)] w-full text-foreground">
       {showNav ? (
-        <aside className="sticky top-11 hidden h-[calc(100svh-5.25rem)] w-60 shrink-0 flex-col border-r bg-muted/30 px-3 py-4 lg:flex">
+        <aside className="sticky top-0 hidden h-svh [@media(min-height:32rem)]:top-11 [@media(min-height:32rem)]:h-[calc(100svh-5.25rem)] w-60 shrink-0 flex-col border-r bg-muted/30 px-3 py-4 lg:flex">
           <nav aria-label="Settings sections" className="flex flex-col">
             {groups.map((group) => (
               <div className="flex flex-col pt-5 first:pt-1" key={group.label}>

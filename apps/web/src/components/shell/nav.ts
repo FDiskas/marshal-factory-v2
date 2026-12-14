@@ -16,6 +16,8 @@ export interface NavItem {
   badge?: NavBadge;
   can?: Action;
   untilSetupDone?: true;
+  /** Paths it lights when no item's own href covers them, as Settings does for /setup once Setup leaves the nav. */
+  fallbackFor?: readonly string[];
 }
 
 export interface NavGroup {
@@ -44,7 +46,7 @@ export const NAV: readonly NavGroup[] = [
     label: "Configure",
     items: [
       { href: "/repos", label: "Repositories", icon: FolderGitIcon, can: "change_settings" },
-      { href: "/settings", label: "Settings", icon: SlidersHorizontalIcon, can: "change_settings" },
+      { href: "/settings", label: "Settings", icon: SlidersHorizontalIcon, can: "change_settings", fallbackFor: ["/setup"] },
       { href: "/setup", label: "Setup", icon: ListChecksIcon, badge: "setup", can: "change_settings", untilSetupDone: true },
     ],
   },
@@ -58,8 +60,11 @@ export const navFor = (role: Role, setupDone: boolean): NavGroup[] =>
 const covers = (href: string, pathname: string) => pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
 
 /** The longest href that covers the path, so /jobs/<id> lights Jobs and /settings/<section> lights Settings. */
-export const activeHref = (groups: readonly NavGroup[], pathname: string): string | null =>
-  groups
-    .flatMap((group) => group.items.map((item) => item.href))
+export const activeHref = (groups: readonly NavGroup[], pathname: string): string | null => {
+  const items = groups.flatMap((group) => group.items);
+  const own = items
+    .map((item) => item.href)
     .filter((href) => covers(href, pathname))
     .reduce<string | null>((best, href) => (best === null || href.length > best.length ? href : best), null);
+  return own ?? items.find((item) => item.fallbackFor?.some((path) => covers(path, pathname)))?.href ?? null;
+};

@@ -8,6 +8,7 @@ import * as services from "../../../../services";
 
 let database: Database | undefined;
 const started: string[] = [];
+let startRefusal: Error | null = null;
 const KEYS = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "n".repeat(32) });
 
 mock.module("../../../../principal", () => ({
@@ -21,7 +22,13 @@ mock.module("../../../../services", () => ({
     return database;
   },
   sealingKey: () => KEYS,
-  tasks: async () => ({ start: async (_task: string, _input: unknown, key: string) => (started.push(key), { runId: "trn-1" }) }),
+  tasks: async () => ({
+    start: async (_task: string, _input: unknown, key: string) => {
+      if (startRefusal) throw startRefusal;
+      started.push(key);
+      return { runId: "trn-1" };
+    },
+  }),
 }));
 
 const { changeSlackDestination, saveSlack } = await import("./actions");
@@ -85,6 +92,26 @@ describeDb("the Slack setup page's destination action", () => {
     expect(await saveSlack({ kind: "idle" }, formOf({ botToken: "xoxb-fake-bot-token-0004" })), "a form with no request id saves nothing").toMatchObject({ kind: "error" });
     expect(await facts()).toHaveLength(2);
     expect((await sourceOutbound(database!.db, KEYS, "slack"))?.botToken).toBe("xoxb-fake-bot-token-0003");
+  });
+
+  test("a save with several bad fields names every one of them at once", async () => {
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ ...CREDENTIALS, requestId: crypto.randomUUID(), signingSecret: "short", clientId: "abc", notify: "channel", channel: "general" })) form.set(name, value);
+    const state = await saveSlack({ kind: "idle" }, form);
+    expect(state).toMatchObject({ kind: "error", field: "signingSecret", message: "Nothing was saved: 3 fields need a fix." });
+    expect(state.kind === "error" ? Object.keys(state.fields ?? {}) : []).toEqual(["signingSecret", "clientId", "channel"]);
+  });
+
+  test("a save whose check cannot start reads Failed, not Checking", async () => {
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ ...CREDENTIALS, requestId: crypto.randomUUID() })) form.set(name, value);
+    startRefusal = new Error("connectSlack is not registered");
+    try {
+      expect(await saveSlack({ kind: "idle" }, form)).toEqual({ kind: "not_started" });
+    } finally {
+      startRefusal = null;
+    }
+    expect(await sourceConfig(database!.db, "slack")).toMatchObject({ state: "failed", detail: expect.stringContaining("did not start") });
   });
 
   test.each([

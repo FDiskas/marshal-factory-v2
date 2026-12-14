@@ -7,7 +7,10 @@ import { z } from "zod";
 import { requireCan } from "../../../principal";
 import { db, sealingKey, tasks } from "../../../services";
 import { reachableRepos, sameRepo } from "./reach";
-import { REPOS_PATH, resultPath } from "./result";
+import { REPOS_PATH, resultPath, SECRET_REFUSALS } from "./result";
+
+/** A refused save names the field it is about, so the form marks it and keeps both typed values. */
+export type SecretState = { kind: "idle" } | { kind: "error"; message: string; field?: "name" | "value" };
 
 /** The form names a repo; only GitHub's live answer says the App reaches it. Returns GitHub's spelling of the name. */
 async function reached(repo: RepoFullName): Promise<RepoFullName> {
@@ -75,22 +78,23 @@ export async function rebuildWarmSnapshot(form: FormData): Promise<void> {
  * Seals the value before anything else sees it, and answers with a redirect that names the secret but never holds its
  * value. A recipe that lists env names takes only those, since setup passes on no other.
  */
-export async function saveSecret(form: FormData): Promise<void> {
+export async function saveSecret(_previous: SecretState, form: FormData): Promise<SecretState> {
   const owner = await requireCan("change_settings");
   const repo = RepoFullName.safeParse(form.get("repo"));
   const requestId = z.uuid().safeParse(form.get("requestId"));
-  if (!repo.success || !requestId.success) redirect(REPOS_PATH);
+  if (!repo.success || !requestId.success) return { kind: "error", message: "The secret form is incomplete. Reload the page." };
+  const refuse = (reason: keyof typeof SECRET_REFUSALS, field: "name" | "value", name = ""): SecretState => ({ kind: "error", message: SECRET_REFUSALS[reason](repo.data, name), field });
   const name = SecretName.safeParse(form.get("name"));
-  if (!name.success) redirect(resultPath("secret_bad_name", repo.data));
+  if (!name.success) return refuse("bad_name", "name");
   // The rules for a name apply to new secrets only: one saved before them can still be updated, and deleted.
   const known = (await listRepoSecrets(db().db)).some((secret) => secret.repo === repo.data && secret.name === name.data);
-  if (!known && reservedEnvName(name.data)) redirect(resultPath("secret_reserved_name", repo.data, name.data));
-  if (!known && name.data.length > NEW_SECRET_NAME_MAX) redirect(resultPath("secret_long_name", repo.data));
+  if (!known && reservedEnvName(name.data)) return refuse("reserved_name", "name", name.data);
+  if (!known && name.data.length > NEW_SECRET_NAME_MAX) return refuse("long_name", "name");
   const value = SecretValue.safeParse(form.get("value"));
-  if (!value.success) redirect(resultPath("secret_bad_value", repo.data, name.data));
+  if (!value.success) return refuse("bad_value", "value");
   if (!(await isRegisteredRepo(db().db, repo.data))) redirect(resultPath("not_registered", repo.data));
   const listed = (await loadRepoRecipe(db().db, repo.data))?.recipe?.recipe.env ?? [];
-  if (listed.length > 0 && !listed.some((env) => env.name === name.data)) redirect(resultPath("secret_not_in_recipe", repo.data, name.data));
+  if (listed.length > 0 && !listed.some((env) => env.name === name.data)) return refuse("not_in_recipe", "name", name.data);
   await saveRepoSecret(db().db, sealingKey(), { repo: repo.data, name: name.data, value: value.data, by: actorOf(owner.id), requestId: requestId.data });
   redirect(resultPath("secret_saved", repo.data, name.data));
 }

@@ -36,7 +36,7 @@ export async function freshSeat(login: string): Promise<void> {
     const live = await database.pool.query<{ state: string }>("select state from members where login = $1 and state <> 'removed'", [login]);
     if (live.rows.length > 0) {
       const result = await removeMember(database.db, { login, by: await ownerActor(database), requestId: randomUUID(), now: new Date() });
-      if (result.kind !== "removed") throw new Error(`could not clear ${login}'s seat: ${result.reason}`);
+      if (result.kind !== "removed") throw new Error(`could not clear ${login}'s seat: ${result.kind === "refused" ? result.reason : result.kind}`);
     }
   } finally {
     await database.end();

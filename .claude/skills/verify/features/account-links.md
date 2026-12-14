@@ -6,7 +6,7 @@ The flow lives in `apps/web/src/identity-links/`. The `Connect <Provider>` butto
 
 ## Sub-features
 
-- `link-offer` shows a `Linked accounts` card with one row per connected source: `Connect <Provider>` when the source has an OAuth client, `Ask the owner to connect <Provider>.` when it has none. No row when nothing is connected and nothing is linked. A link proved in another workspace shows `Linked to another workspace` with `Reconnect`, and a connection that cannot be read shows its row as unavailable while the rest of the page works. Local for the offer; the other two are covered by `link-flow.test.ts`.
+- `link-offer` shows a `Linked accounts` card with one row per connected source: `Connect <Provider>` when the source has an OAuth client, `Ask the owner to connect <Provider>.` when it has none. With nothing connected and nothing linked, the card says `Nothing to link yet.` and what to connect first, so the Slack page's link to `#linked-accounts` always lands. A link proved in another workspace shows `Linked to another workspace` with `Reconnect`, and a connection that cannot be read shows its row as unavailable while the rest of the page works. Local for the offer; the other two are covered by `link-flow.test.ts`.
 - `link-bind` links the account the provider proved and shows `Linked as <name>` with the notice `Your Slack account is linked.` Local, against the fake provider.
 - `link-replay` refuses a replayed callback, another session's state and a tampered state as `bad_state`, before any code is exchanged. Local for the replay; the others are covered by `apps/web/src/identity-links/link-flow.test.ts`.
 - `link-workspace` refuses an account in another workspace than the connected one (`wrong_workspace`) and links nothing. Local.

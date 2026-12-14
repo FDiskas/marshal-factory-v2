@@ -5,14 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardFooter } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
-import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
+import { FieldMessage, refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
 import { checkLinearAgain, type LinearFormState, saveLinear } from "../../app/(dashboard)/setup/linear/actions";
 
-const STATUS: Partial<Record<LinearFormState["kind"], string>> = { checking: "Saved.", saved: "Saved." };
+/** A saved key gets no line here: the page's own status line says the key is being checked, and then what Linear said. */
+const STATUS: Partial<Record<LinearFormState["kind"], string>> = { saved: "Saved." };
 
 export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved: boolean; repos: readonly string[]; defaultRepo: string | null; oauthClientId: string | null }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -32,7 +33,7 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
   const invalid = (field: string, help?: string) => refusalProps(state, field, "linear-error", help);
   return (
     <Card className="rounded-xl before:rounded-[calc(var(--radius-xl)-1px)]">
-      <form ref={formRef} {...form} aria-label="Linear connection" className="flex flex-col gap-6">
+      <form ref={formRef} {...form} aria-label="Linear connection" className="flex flex-col">
         <CardPanel>
           <input type="hidden" name="requestId" value={requestId} />
           <div className="flex w-full flex-col gap-5">
@@ -40,6 +41,7 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
               <FieldLabel htmlFor="apiKey">API key</FieldLabel>
               <Input id="apiKey" {...invalid("apiKey")} name="apiKey" type="password" autoComplete="off" required={!saved} placeholder={saved ? "Stored. Paste a new key to replace it." : "lin_api_…"} />
               <FieldDescription>A personal API key from Linear's Settings, Security and access. The factory comments on issues, moves them and makes its webhook with it, so use an admin's key.</FieldDescription>
+              <FieldMessage state={state} field="apiKey" messageId="linear-error" />
             </Field>
             <Field>
               <FieldLabel htmlFor="defaultRepo">Default repository</FieldLabel>
@@ -52,6 +54,7 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
                 ))}
               </NativeSelect>
               <FieldDescription>Where an issue runs when it has no label from the Repository group.</FieldDescription>
+              <FieldMessage state={state} field="defaultRepo" messageId="linear-error" />
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field>
@@ -69,7 +72,7 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
         <CardFooter className="justify-end gap-3">
           {state.kind === "error" ? (
             <FormError id="linear-error" className="mr-auto">
-              {state.message}
+              {Object.keys(state.fields ?? {}).length === 1 ? "Nothing was saved." : state.message}
             </FormError>
           ) : null}
           {STATUS[state.kind] ? (

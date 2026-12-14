@@ -1,10 +1,10 @@
 import { describeRefusal, OWNER_ID_SETTING, OWNER_LOGIN_SETTING, type SignInRefusal } from "@factory/core";
+import type { Metadata } from "next";
 import Link from "next/link";
 import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
 import { Button } from "@/components/ui/button";
 import { pageTitle } from "@/lib/page-title";
 
-export const metadata = pageTitle("Sign-in refused");
 
 const REFUSALS: Record<SignInRefusal["reason"], { title: string; body: string }> = {
   not_invited: {
@@ -33,9 +33,20 @@ const SIGN_IN_FAILED = { title: "Sign-in failed", body: "GitHub sign-in did not 
 
 const isRefusal = (code: string): code is SignInRefusal["reason"] => Object.hasOwn(REFUSALS, code);
 
-export default async function SignInError({ searchParams }: { searchParams: Promise<{ error?: string | string[] }> }) {
+type Search = { searchParams: Promise<{ error?: string | string[] }> };
+
+const refusalOf = async (searchParams: Search["searchParams"]) => {
   const { error } = await searchParams;
-  const { title, body } = typeof error === "string" && isRefusal(error) ? REFUSALS[error] : SIGN_IN_FAILED;
+  return typeof error === "string" && isRefusal(error) ? REFUSALS[error] : SIGN_IN_FAILED;
+};
+
+/** The tab says what the heading says. */
+export async function generateMetadata({ searchParams }: Search): Promise<Metadata> {
+  return pageTitle((await refusalOf(searchParams)).title);
+}
+
+export default async function SignInError({ searchParams }: Search) {
+  const { title, body } = await refusalOf(searchParams);
   return (
     <StandalonePage>
       <StandaloneHeading title={title}>{body}</StandaloneHeading>

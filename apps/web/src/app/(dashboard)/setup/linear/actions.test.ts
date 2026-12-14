@@ -1,5 +1,5 @@
 import { actorOf } from "@factory/core";
-import { createDatabase, type Database, schema, sealingKeysFrom, sourceOutbound } from "@factory/db";
+import { createDatabase, type Database, schema, sealingKeysFrom, sourceConfig, sourceOutbound } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, mock, test } from "bun:test";
@@ -8,6 +8,7 @@ import * as services from "../../../../services";
 
 let database: Database | undefined;
 const started: string[] = [];
+let startRefusal: Error | null = null;
 const KEYS = sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "l".repeat(32) });
 
 mock.module("../../../../principal", () => ({
@@ -21,7 +22,13 @@ mock.module("../../../../services", () => ({
     return database;
   },
   sealingKey: () => KEYS,
-  tasks: async () => ({ start: async (_task: string, _input: unknown, key: string) => (started.push(key), { runId: "trn-1" }) }),
+  tasks: async () => ({
+    start: async (_task: string, _input: unknown, key: string) => {
+      if (startRefusal) throw startRefusal;
+      started.push(key);
+      return { runId: "trn-1" };
+    },
+  }),
 }));
 
 const { saveLinear } = await import("./actions");
@@ -68,5 +75,20 @@ describeDb("the Linear setup page's save action", () => {
     const before = await facts();
     expect(await saveLinear({ kind: "idle" }, formOf({ apiKey, requestId: crypto.randomUUID() }))).toMatchObject({ kind: "error", field: "apiKey" });
     expect(await facts()).toEqual(before);
+  });
+
+  test("a bad key and a bad default repository are both named in one refusal", async () => {
+    const state = await saveLinear({ kind: "idle" }, formOf({ apiKey: "short", defaultRepo: "acme/missing", requestId: crypto.randomUUID() }));
+    expect(state).toMatchObject({ kind: "error", field: "apiKey", message: "Nothing was saved: 2 fields need a fix.", fields: { apiKey: expect.any(String), defaultRepo: expect.any(String) } });
+  });
+
+  test("a save whose check cannot start reads Failed, not Checking", async () => {
+    startRefusal = new Error("connectLinear is not registered");
+    try {
+      expect(await saveLinear({ kind: "idle" }, formOf({ apiKey: "lin_api_unstarted", requestId: crypto.randomUUID() }))).toMatchObject({ kind: "error", message: expect.stringContaining("did not start") });
+    } finally {
+      startRefusal = null;
+    }
+    expect(await sourceConfig(database!.db, "linear")).toMatchObject({ state: "failed", detail: expect.stringContaining("did not start") });
   });
 });
