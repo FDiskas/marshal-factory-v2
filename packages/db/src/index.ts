@@ -16,7 +16,7 @@ export { connectedSources, ensureLinearWebhookSecret, linearWebhookSecret, lockS
 export { dropWake, dueWakes, hintJob, kickJob, kickJobs, scheduleWake, wakeJob } from "./wakes";
 export { feedEventOf, type FeedEvent, type FeedPage, readJobFeed, type UnreadableEvent } from "./feed";
 export { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
-export { type JobListFilter, type JobListPage, type JobListRow, listJobs, type ModelFilter, NO_JOB_FILTER } from "./job-list";
+export { countJobGroups, type JobGroupCounts, type JobListFilter, type JobListPage, type JobListRow, type JobListView, listJobGroups, listJobs, type ModelFilter, NO_JOB_FILTER } from "./job-list";
 export { spendSummary } from "./spend";
 export { claimJob, type Claimed, ClaimSuperseded, checksSandboxNameOf, commandIdOf, type JobDraft, jobKeyOf, jobTitle, sandboxNameOf, turnIdOf } from "./jobs";
 export { migrationCount } from "./migrations";

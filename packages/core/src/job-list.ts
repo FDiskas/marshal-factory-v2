@@ -2,16 +2,20 @@ import { z } from "zod";
 import { JobId } from "./ids";
 import type { Stage } from "./stages";
 
+/** In the jobs list's order: what needs the owner first, then work in flight, then the finished. */
 export const STAGE_GROUPS = {
-  active: { label: "Active", stages: ["queued", "triage", "investigating", "implementing", "verifying", "pr"], archived: false },
   waiting: { label: "Needs you", stages: ["waiting"], archived: false },
-  merged: { label: "Merged", stages: ["merged"], archived: false },
+  active: { label: "Active", stages: ["queued", "triage", "investigating", "implementing", "verifying", "pr"], archived: false },
   failed: { label: "Failed", stages: ["failed"], archived: false },
+  merged: { label: "Merged", stages: ["merged"], archived: false },
   archived: { label: "Archived", stages: ["merged", "failed"], archived: true },
 } as const satisfies Record<string, { label: string; stages: readonly Stage[]; archived: boolean }>;
 
 export type StageGroup = keyof typeof STAGE_GROUPS;
 export const StageGroup = z.enum(Object.keys(STAGE_GROUPS) as [StageGroup, ...StageGroup[]]);
+
+/** The jobs list shows these groups whole on its first page, so a job that may need the owner is never on a later page. The rest page by claim. */
+export const UNPAGED_GROUPS: readonly StageGroup[] = ["waiting", "failed"];
 
 export const PERIOD_PRESETS = {
   "7d": { label: "Last 7 days" },

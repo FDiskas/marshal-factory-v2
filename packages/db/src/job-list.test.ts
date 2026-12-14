@@ -1,14 +1,15 @@
-import { awakeSeconds, type HarnessId, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
+import { awakeSeconds, type HarnessId, type JobId, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
 import type { ParsedLine } from "@factory/events";
 import { describeDb, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { type JobListFilter, jobListQuery, listJobs, NO_JOB_FILTER } from "./job-list";
+import { type JobListFilter, jobListQuery, listJobGroups, listJobs, NO_JOB_FILTER } from "./job-list";
 import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
 import { seedRepo } from "./repos";
+import { jobs } from "./schema";
 import { spendSummary } from "./spend";
 import { appendTurnLines } from "./turn-log";
 import { loadTurnProgress, recordTurnFact, type TurnFact } from "./turns";
@@ -166,6 +167,65 @@ describeDb("the jobs list and the spend summary", () => {
       const summary = await spendSummary(pg.db, { from: new Date(startedAt.getTime() - HOUR), to: new Date(now.getTime() + HOUR) }, now);
       expect(summary.total.computeSeconds).toBeLessThan(3 * 60);
     });
+  });
+});
+
+describeDb("the jobs list groups before it pages", () => {
+  let database: TestDatabase;
+  let pg: Database;
+  const claimed: JobId[] = [];
+  const job = (i: number) => claimed[i]!;
+
+  beforeAll(async () => {
+    database = await freshDatabase({ setup: migrate });
+    pg = createDatabase(database.url, 2);
+    await seedRepo(pg.db, web);
+    await seedRepo(pg.db, api);
+    for (let i = 0; i < 7; i++) {
+      const job = await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: `Job ${i}`, repo: i % 2 ? api : web, claimedBy: "test", harness: "claude", model: null }, NO_LIMIT).then(started);
+      claimed.push(job.job);
+    }
+    const set = (job: string, values: Partial<typeof jobs.$inferInsert>) => pg.db.update(jobs).set(values).where(eq(jobs.id, job));
+    // The oldest claims: a job that needs an answer, a failed one, and an archived merge, all behind five newer active jobs.
+    await set(job(0), { stage: "waiting" });
+    await set(job(1), { stage: "failed" });
+    await set(job(2), { stage: "merged", archivedAt: new Date() });
+  });
+  afterAll(async () => {
+    await pg?.end();
+    await database?.drop();
+  });
+
+  const read = (filter: Partial<JobListFilter>, after: Awaited<ReturnType<typeof listJobGroups>>["next"] = null) => listJobGroups(pg.db, { filter: { ...NO_JOB_FILTER, ...filter }, after, limit: 2 });
+
+  test("the first page holds every job that needs the owner, however old, and counts each group over every page", async () => {
+    const first = await read({});
+    expect(first.unpaged.map((r) => r.id)).toEqual([job(1), job(0)]);
+    expect(first.paged.map((r) => r.id), "only active, merged and archived jobs page").toEqual([job(6), job(5)]);
+    expect(first.counts).toEqual({ waiting: 1, active: 4, failed: 1, merged: 0, archived: 1 });
+  });
+
+  test("later pages walk the paged groups once and do not repeat the unpaged ones", async () => {
+    const seen: string[] = [];
+    let page = await read({});
+    seen.push(...page.paged.map((r) => r.id));
+    while (page.next !== null) {
+      page = await read({}, page.next);
+      expect(page.unpaged).toEqual([]);
+      seen.push(...page.paged.map((r) => r.id));
+    }
+    expect(seen).toEqual([job(6), job(5), job(4), job(3), job(2)]);
+  });
+
+  test("a stage filter reads only its group, and the other filters narrow the counts too", async () => {
+    const waiting = await read({ group: "waiting" });
+    expect(waiting.unpaged.map((r) => r.id)).toEqual([job(0)]);
+    expect(waiting.paged).toEqual([]);
+    const active = await read({ group: "active" });
+    expect(active.unpaged).toEqual([]);
+    expect(active.paged).toHaveLength(2);
+    expect(active.next).not.toBeNull();
+    expect((await read({ repo: api })).counts).toEqual({ waiting: 0, active: 2, failed: 1, merged: 0, archived: 0 });
   });
 });
 
