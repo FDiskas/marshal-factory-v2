@@ -22,7 +22,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "pr",
   stageAt: since,
-  claimedAt: since,
+  claimTx: "1",
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,

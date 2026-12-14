@@ -69,3 +69,16 @@ export const JobListCursor = z
     }
     return { claimedUs: text.slice(0, dot), id: id.data };
   });
+
+/**
+ * Whether a read saw transaction `tx`, given the read's snapshot as `pg_current_snapshot()::text` ("xmin:xmax:xip,…").
+ * The same test as Postgres's `pg_visible_in_snapshot`: below xmin it had finished, at or past xmax it had not started,
+ * and in between it had finished unless it is listed as in progress. Both are 64-bit transaction ids, compared as bigints.
+ */
+export function snapshotSaw(snapshot: string, tx: string): boolean {
+  const [xmin = "0", xmax = "0", running = ""] = snapshot.split(":");
+  const id = BigInt(tx);
+  if (id < BigInt(xmin)) return true;
+  if (id >= BigInt(xmax)) return false;
+  return !running.split(",").some((other) => other !== "" && BigInt(other) === id);
+}

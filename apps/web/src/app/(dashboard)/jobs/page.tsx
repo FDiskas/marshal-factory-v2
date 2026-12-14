@@ -81,7 +81,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
           harness: view.filter.harness,
           model: view.filter.model,
           source: view.filter.source,
-          readAt: now.getTime(),
+          snapshot: read?.snapshot ?? "",
           takesNew: takesNewJobs({ after: view.after, choice: view.choice, period }, now),
         }}
         filters={<AppliedFilters read={view.readParams} layout={location.layout} />}

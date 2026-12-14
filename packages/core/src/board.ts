@@ -49,8 +49,8 @@ export interface BoardRow {
   repo: RepoFullName;
   stage: Stage;
   stageAt: Date;
-  /** jobs.claimed_at: when the job was filed. */
-  claimedAt: Date;
+  /** The transaction that wrote the job's job.claimed event, as a decimal xid8: a list read tells by it whether it saw the job. */
+  claimTx: string;
   stageCause: StoredCause | null;
   stageEventId: string | null;
   attempt: number;

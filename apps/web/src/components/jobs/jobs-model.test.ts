@@ -17,7 +17,7 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: AT,
-  claimedAt: AT,
+  claimTx: "1",
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
@@ -136,9 +136,10 @@ describe("the list groups", () => {
 
 describe("the list's totals and live jobs", () => {
   const counts = { waiting: 3, active: 40, failed: 1, merged: 0, archived: 0 };
-  const READ = AT.getTime();
-  const everything: ListScope = { group: null, repo: null, harness: null, model: null, source: null, readAt: READ, takesNew: true };
-  const filedLater = (over: Partial<BoardCard> = {}) => card({ claimedAt: new Date(READ + 60_000), ...over });
+  // The read saw transactions below 100 and 101; 100 was still running, and 105 started after.
+  const SNAPSHOT = "100:102:100";
+  const everything: ListScope = { group: null, repo: null, harness: null, model: null, source: null, snapshot: SNAPSHOT, takesNew: true };
+  const filedLater = (over: Partial<BoardCard> = {}) => card({ claimTx: "105", ...over });
 
   test("a group counts its jobs over every page, and a live move shifts the count by one", () => {
     const waiting = listed("waiting");
@@ -163,9 +164,11 @@ describe("the list's totals and live jobs", () => {
     expect(groups[0]!.rows.map((row) => row.title)).toEqual(["Filed just now", "implementing job"]);
   });
 
-  test("a job claimed before the read is not new, even when it first shows on the board after it", () => {
-    const older = card({ claimedAt: new Date(READ - 86_400_000), stageAt: new Date(READ + 60_000), stage: "waiting" });
+  test("new means the read's snapshot did not see the claim: an older job moving into view is not new, an in-flight claim is", () => {
+    const older = card({ claimTx: "42", stageAt: new Date(AT.getTime() + 60_000), stage: "waiting" });
     expect(newJobsOf([older], [], everything), "an older job moving into view joins nothing").toEqual([]);
+    expect(newJobsOf([card({ claimTx: "101" })], [], everything), "a claim that committed before the read").toEqual([]);
+    expect(newJobsOf([card({ claimTx: "100" })], [], everything), "a claim begun before the read but committed after it").toHaveLength(1);
     expect(newJobsOf([filedLater()], [], everything)).toHaveLength(1);
   });
 

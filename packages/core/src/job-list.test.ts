@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { dayPeriod, presetPeriod, STAGE_GROUPS } from "./job-list";
+import { dayPeriod, presetPeriod, snapshotSaw, STAGE_GROUPS } from "./job-list";
 import { STAGES } from "./stages";
 
 describe("STAGE_GROUPS", () => {
@@ -27,5 +27,13 @@ describe("presetPeriod", () => {
 describe("dayPeriod", () => {
   test("includes the whole last day", () => {
     expect(dayPeriod(new Date("2026-12-01"), new Date("2026-12-01"))).toEqual({ from: new Date("2026-12-01T00:00:00Z"), to: new Date("2026-12-02T00:00:00Z") });
+  });
+});
+
+describe("snapshotSaw", () => {
+  test("below xmin it saw, at or past xmax it did not, and in between it saw unless the transaction was running", () => {
+    const snapshot = "100:110:100,103,107";
+    expect(["99", "100", "102", "103", "107", "109", "110", "500"].map((tx) => snapshotSaw(snapshot, tx))).toEqual([true, false, true, false, false, true, false, false]);
+    expect(snapshotSaw("100:100:", "99"), "an empty running list").toBe(true);
   });
 });

@@ -1,10 +1,11 @@
-import { awakeSeconds, type HarnessId, type JobId, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
+import { awakeSeconds, type HarnessId, type JobId, snapshotSaw, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
 import type { ParsedLine } from "@factory/events";
 import { describeDb, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { type JobListFilter, jobListQuery, listJobGroups, listJobs, NO_JOB_FILTER } from "./job-list";
+import { listBoard } from "./board";
 import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
@@ -178,7 +179,7 @@ describeDb("the jobs list groups before it pages", () => {
 
   beforeAll(async () => {
     database = await freshDatabase({ setup: migrate });
-    pg = createDatabase(database.url, 2);
+    pg = createDatabase(database.url, 3);
     await seedRepo(pg.db, web);
     await seedRepo(pg.db, api);
     for (let i = 0; i < 7; i++) {
@@ -215,6 +216,37 @@ describeDb("the jobs list groups before it pages", () => {
       seen.push(...page.paged.map((r) => r.id));
     }
     expect(seen).toEqual([job(6), job(5), job(4), job(3), job(2)]);
+  });
+
+  test("a claim committed between the read and the live feed is in neither the rows nor the counts, and the board card says so once", async () => {
+    const draft = (task: string) => ({ source: "dashboard" as const, externalId: randomUUID(), task, repo: web, claimedBy: "test", harness: "claude" as const, model: null });
+    const before = await claimJob(pg.db, draft("Committed before the read"), NO_LIMIT).then(started);
+    // An in-flight claim: its transaction starts before the read and commits after it.
+    let commit!: () => void;
+    const held = new Promise<void>((resolve) => (commit = resolve));
+    let claimed!: () => void;
+    const begun = new Promise<void>((resolve) => (claimed = resolve));
+    const inFlight = pg.db.transaction(async (tx) => {
+      const c = await claimJob(tx as unknown as Database["db"], draft("Committed after the read"), NO_LIMIT).then(started);
+      claimed();
+      await held;
+      return c;
+    });
+    await begun;
+    const view = await read({});
+    commit();
+    const late = await inFlight;
+    const after = await claimJob(pg.db, draft("Begun after the read"), NO_LIMIT).then(started);
+
+    const listed = [...view.unpaged, ...view.paged].map((r) => r.id);
+    expect(listed).toContain(before.job);
+    expect(listed).not.toContain(late.job);
+    const board = await listBoard(pg.db);
+    const unseen = board.filter((row) => !snapshotSaw(view.snapshot, row.claimTx)).map((row) => row.id);
+    expect(unseen.sort(), "the live list adds exactly the claims the read missed").toEqual([late.job, after.job].sort());
+    const counted = Object.values(view.counts).reduce((n, c) => n + c, 0);
+    const total = Number((await pg.db.execute<{ n: number }>(sql`select count(*)::int as n from jobs`)).rows[0]?.n);
+    expect(counted + unseen.length, "every job is counted once: by the read, or as a live addition").toBe(total);
   });
 
   test("a stage filter reads only its group, and the other filters narrow the counts too", async () => {

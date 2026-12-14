@@ -1,6 +1,6 @@
 import { type HarnessId, type JobId, type JobListCursor, type JobSpend, NO_JOB_SPEND, type Period, type RepoFullName, type Source, type Stage, STAGE_GROUPS, StageGroup, UNPAGED_GROUPS } from "@factory/core";
 import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
-import type { Queryable } from "./pool";
+import type { Db, Queryable } from "./pool";
 import { jobs } from "./schema";
 import { jobSpends } from "./spend";
 
@@ -124,22 +124,32 @@ export interface JobListView {
   paged: JobListRow[];
   next: JobListCursor | null;
   counts: JobGroupCounts;
+  /**
+   * The read's snapshot, as `pg_current_snapshot()::text`. Rows and counts come from it alone, so a job whose claim
+   * transaction it did not see (`snapshotSaw`) is in neither, and a live list adds it exactly once.
+   */
+  snapshot: string;
 }
 
 /**
  * The jobs list's read. Grouping happens before paging: the groups that may need the owner (UNPAGED_GROUPS) come whole on
  * the first page, and only the rest page, so page 1 never hides a job that needs the owner and every count is a total.
+ * Every query runs in one repeatable-read transaction, so rows, counts and `snapshot` agree.
  */
-export async function listJobGroups(db: Queryable, { filter, after, limit }: { filter: JobListFilter; after: JobListCursor | null; limit: number }): Promise<JobListView> {
+export async function listJobGroups(db: Db, { filter, after, limit }: { filter: JobListFilter; after: JobListCursor | null; limit: number }): Promise<JobListView> {
   const wanted = StageGroup.options.filter((group) => filter.group === null || filter.group === group);
   const unpagedGroups = after === null ? wanted.filter((group) => UNPAGED_GROUPS.includes(group)) : [];
   const pagedGroups = wanted.filter((group) => !UNPAGED_GROUPS.includes(group));
-  const [unpagedFound, pagedFound, counts] = await Promise.all([
-    unpagedGroups.length > 0 ? jobListQuery(db, { filter, after: null, limit: null, groups: unpagedGroups }) : [],
-    pagedGroups.length > 0 ? jobListQuery(db, { filter, after, limit, groups: pagedGroups }) : [],
-    countJobGroups(db, filter),
-  ]);
-  const { page, next } = pageOf(pagedFound, limit);
-  const rows = await withSpends(db, [...unpagedFound, ...page]);
-  return { unpaged: rows.slice(0, unpagedFound.length), paged: rows.slice(unpagedFound.length), next, counts };
+  return db.transaction(
+    async (tx) => {
+      const [{ snapshot } = { snapshot: "" }] = (await tx.execute<{ snapshot: string }>(sql`select pg_current_snapshot()::text as snapshot`)).rows;
+      const unpagedFound = unpagedGroups.length > 0 ? await jobListQuery(tx, { filter, after: null, limit: null, groups: unpagedGroups }) : [];
+      const pagedFound = pagedGroups.length > 0 ? await jobListQuery(tx, { filter, after, limit, groups: pagedGroups }) : [];
+      const counts = await countJobGroups(tx, filter);
+      const { page, next } = pageOf(pagedFound, limit);
+      const rows = await withSpends(tx, [...unpagedFound, ...page]);
+      return { unpaged: rows.slice(0, unpagedFound.length), paged: rows.slice(unpagedFound.length), next, counts, snapshot };
+    },
+    { isolationLevel: "repeatable read", accessMode: "read only" },
+  );
 }

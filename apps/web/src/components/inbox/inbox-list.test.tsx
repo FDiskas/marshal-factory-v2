@@ -50,7 +50,7 @@ const base = (n: number, over: Partial<BoardCard>): BoardCard => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "waiting",
   stageAt: new Date(READ_AT - n * 60_000),
-  claimedAt: new Date(READ_AT - n * 60_000),
+  claimTx: "1",
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,

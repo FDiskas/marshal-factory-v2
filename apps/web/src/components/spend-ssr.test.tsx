@@ -24,7 +24,7 @@ const card: BoardCard = {
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: new Date(READ_AT - 20 * MIN),
-  claimedAt: new Date(READ_AT - 20 * MIN),
+  claimTx: "1",
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
