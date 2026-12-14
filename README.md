@@ -61,23 +61,24 @@ Signing in through the GitHub App instead would not remove this step. The App is
 
 ### Set up the factory in the dashboard
 
-Open **Setup** in the dashboard header to follow along. The `/setup` page lists these steps in order, marks each one done from the factory's own state, and links to the page that does it.
+Open **Setup** in the sidebar to follow along. The `/setup` page lists these steps in order, marks each one done from the factory's own state, highlights the next one, and gives each step a button that opens the page that does it. Home shows the next step too until setup is done.
 
 1. Open the dashboard URL and sign in with GitHub as the owner.
-2. Open **Account** in the header and click **Add passkey**. A passkey signs you in when GitHub is unavailable. The Setup page marks the step done once you hold one.
-3. Open **GitHub App** in the header. Click **Create GitHub App** and confirm on GitHub.
-4. On the same page, install the App on the repositories the factory may work on and click **Configure webhook**.
-5. Open **Connect** in the header and connect at least one provider with an API key or a subscription login. Claude Code runs on `ANTHROPIC_API_KEY` and needs no step here. To run it on your own login instead, run `claude setup-token` on your machine and paste the token on this page. A saved Claude key or token wins over `ANTHROPIC_API_KEY`.
-6. Wait until the **Base sandbox snapshot** row on the dashboard home shows **Ready**. The factory starts the build by itself within a minute of the first deploy. If the row shows **Failed** after three tries, read the error and click **Build again**.
-7. Open **Repositories** in the header and click **Add** next to a repository the GitHub App is installed on. Or set `FACTORY_DEMO_REPO` to `owner/name` on `factory-web` in Render, and Render redeploys the service and registers the repository.
-8. File your first job with the form on the dashboard home page.
+2. Open **Settings › Account** and click **Add passkey**. A passkey signs you in when GitHub is unavailable.
+3. Open **Setup › GitHub App**. Click **Create GitHub App** and confirm on GitHub.
+4. On the same page, click **Install on repositories** and pick the repositories the factory may work on. Then click **Configure webhook**.
+5. On GitHub, open the App's settings and tick **Active** under **Webhook**, then save. No API can set this box, so it is the one click you make on GitHub. The GitHub App page lists it under **Remaining steps on GitHub** with a link to the App's settings.
+6. Open **Settings › Harnesses** and connect at least one harness with an API key or a subscription sign-in. Claude Code runs on `ANTHROPIC_API_KEY` and needs no step here. To run it on your own login instead, run `claude setup-token` on your machine and paste the token on this page. A saved Claude key or token wins over `ANTHROPIC_API_KEY`.
+7. Open **Health** and wait until **Snapshots** shows the base Render sandbox snapshot as **Ready**. The factory starts the build by itself within a minute of the first deploy. If it fails three times in a row, read the error in the Snapshots detail and click **Build again**.
+8. Open **Repositories** and click **Add** next to a repository the GitHub App is installed on. Or set `FACTORY_DEMO_REPO` to `owner/name` on `factory-web` in Render, and Render redeploys the service and registers the repository.
+9. File your first job with the composer on Home.
 
-The Setup page also lists two optional steps, Connect Linear (`/setup/linear`) and Connect Slack (`/setup/slack`). Once a repository is registered, adding the `factory` label to one of its GitHub issues files a job too.
+The Setup page also lists two optional steps, **Connect Linear** (`/setup/linear`) and **Connect Slack** (`/setup/slack`). Once a repository is registered, adding the `factory` label to one of its GitHub issues files a job too.
 
 ### Run the factory
 
-- **Settings** sets the default harness, the default model and how many jobs run at once. A repository on **Repositories** can set its own default harness and model and its own cap on running jobs. `FACTORY_MAX_RUNNING_JOBS` only seeds the first value.
-- **Health** shows whether webhooks arrive, harnesses are connected, the reconcile cron runs and the sandbox group has room. Every signed-in member can open it.
+- **Settings › General** sets the default harness, the default model and how many jobs run at once. A repository on **Repositories** can set its own default harness and model and its own cap on running jobs. `FACTORY_MAX_RUNNING_JOBS` only seeds the first value.
+- **Health** shows whether webhooks arrive, harnesses are connected, the reconcile task on Render Workflows runs each minute, Render sandboxes have room, and how the base and warm Render sandbox snapshots built. Every signed-in member can open it.
 - A merged or failed job is archived 7 days after its last move, once no inbox item is left for it, and leaves the board. An archived job loses its timeline 90 days later and keeps a summary and its spend. Change the windows with `FACTORY_ARCHIVE_AFTER_DAYS` and `FACTORY_RETENTION_DAYS` on `factory-workflows`.
 
 ### Back up the encryption key
