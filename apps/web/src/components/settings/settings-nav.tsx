@@ -19,7 +19,9 @@ export function SettingsShell({ role, children }: { role: Role; children: ReactN
     const scroller = pillsRef.current;
     const el = scroller?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!scroller || !el || scroller.scrollWidth <= scroller.clientWidth) return;
-    scroller.scrollLeft = el.offsetLeft - (scroller.clientWidth - el.offsetWidth) / 2;
+    const pill = el.getBoundingClientRect();
+    const frame = scroller.getBoundingClientRect();
+    scroller.scrollLeft += pill.left - frame.left - (frame.width - pill.width) / 2;
   }, [pathname]);
 
   return (
