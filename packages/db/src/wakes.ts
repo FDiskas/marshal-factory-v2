@@ -29,10 +29,24 @@ export async function scheduleWake(db: Queryable, p: Pick<JobProgress, "job" | "
   return rows.length > 0 ? "settled" : "moved";
 }
 
+/**
+ * The due wakes reconcile kicks this tick, marked kicked. A wake sorts by the later of its due time and its last kick, so a
+ * job that stays due run after run (its runs fail, or Render keeps returning one run for its key) goes behind every wake
+ * not kicked since, and never hides a healthy job from the tick's budget.
+ */
 export async function dueWakes(db: Queryable, now: Date, limit: number): Promise<{ job: JobId; wakeAt: Date }[]> {
-  const { rows } = await db.execute<{ job: JobId; wake_at: string | Date }>(sql`
-    select job, wake_at from job_wakes where wake_at <= ${now.toISOString()}::timestamptz order by wake_at, job limit ${limit}`);
-  return rows.map((r) => ({ job: r.job, wakeAt: new Date(r.wake_at) }));
+  const at = now.toISOString();
+  const { rows } = await db.execute<{ job: JobId; wake_at: string | Date; turn: string | Date }>(sql`
+    with due as (
+      select job, greatest(wake_at, coalesce(kicked_at, wake_at)) as turn from job_wakes
+      where wake_at <= ${at}::timestamptz order by turn, job limit ${limit} for update skip locked
+    )
+    update job_wakes w set kicked_at = ${at}::timestamptz from due where w.job = due.job
+    returning w.job, w.wake_at, due.turn`);
+  return rows
+    .map((r) => ({ job: r.job, wakeAt: new Date(r.wake_at), turn: new Date(r.turn).getTime() }))
+    .sort((a, b) => a.turn - b.turn || (a.job < b.job ? -1 : 1))
+    .map(({ job, wakeAt }) => ({ job, wakeAt }));
 }
 
 export async function kickJob(tasks: TaskStarter, job: JobId, reason: KickReason): Promise<{ runId: string } | null> {

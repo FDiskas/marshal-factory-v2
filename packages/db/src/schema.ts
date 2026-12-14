@@ -652,6 +652,8 @@ export const jobWakes = pgTable("job_wakes", {
   job: text("job").primaryKey(),
   wakeAt: timestamp("wake_at", { withTimezone: true }),
   hintedAt: timestamp("hinted_at", { withTimezone: true }),
+  /** When reconcile last kicked the wake: a due wake kicked again and again sorts behind one never kicked. */
+  kickedAt: timestamp("kicked_at", { withTimezone: true }),
   version: bigint("version", { mode: "number" }).notNull(),
 });
 
