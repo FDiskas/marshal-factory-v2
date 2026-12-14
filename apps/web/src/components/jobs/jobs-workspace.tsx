@@ -12,7 +12,7 @@ import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { insidePanelBody, JobPanel, PanelMessage } from "./job-panel";
 import { JobsList, MovedOutState } from "./jobs-list";
-import { type BoardFilter, boardColumnsOf, cardBeside, type ListedJob, listGroupsOf, type ListScope, newJobsOf, rememberCards, shownCards } from "./jobs-model";
+import { type BoardFilter, boardColumnsOf, cardBeside, type ListedJob, type ListFilters, livePage, rememberCards, shownCards } from "./jobs-model";
 import type { JobsNav } from "./jobs-nav";
 import { jobsHref, type JobsLayout } from "./jobs-url";
 
@@ -22,8 +22,12 @@ interface WorkspaceProps {
   /** Each group's total over every page, as the page's read counted it. */
   counts: JobGroupCounts;
   boardFilter: BoardFilter;
-  /** What the page's read filtered on, applied again to rows whose live card moved and to jobs filed since. */
-  scope: ListScope;
+  /** What the page's read filtered on, applied again to every live card. */
+  filters: ListFilters;
+  /** The read's snapshot (`pg_current_snapshot()::text`), which tells a job filed since from one the read saw. */
+  snapshot: string;
+  /** False on a page after the first, which never shows the unpaged groups or jobs filed since. */
+  firstPage: boolean;
   /** The job the request's URL opened, and the server's render of its panel. */
   selected: JobId | null;
   panel: ReactNode;
@@ -31,8 +35,8 @@ interface WorkspaceProps {
   panelOk: boolean;
   /** A server action that renders the panel for a job the request did not open. */
   loadPanel: LoadPanel;
-  /** The applied filters, above the list or the board. */
-  filters: ReactNode;
+  /** The applied filters as pills, above the list or the board. */
+  appliedFilters: ReactNode;
   /** Shown under the list's rows. */
   pager: ReactNode;
   /** Shown in place of the list while it has no row, the live ones included. */
@@ -175,16 +179,21 @@ function usePanelContent(shown: JobId | null, selected: JobId | null, panel: Rea
   return { content: own ?? lastGood ?? null, pending: shown !== null && own == null };
 }
 
-/** Every card seen since the page was read; a new read of the page starts over. */
-function useSeenCards(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
-  const [memory, setMemory] = useState(() => ({ jobs, cards, seen: rememberCards(new Map(), cards) }));
-  if (memory.jobs === jobs && memory.cards === cards) return memory.seen;
-  const seen = rememberCards(memory.jobs === jobs ? memory.seen : new Map(), cards);
-  setMemory({ jobs, cards, seen });
-  return seen;
+/** The board when the page was read, and every card seen since; a new read of the page starts over. */
+function useLiveBoard(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
+  const [memory, setMemory] = useState(() => {
+    const atRead = rememberCards(new Map(), cards);
+    return { jobs, cards, atRead, now: atRead };
+  });
+  if (memory.jobs === jobs && memory.cards === cards) return memory;
+  const reread = memory.jobs !== jobs;
+  const atRead = reread ? rememberCards(new Map(), cards) : memory.atRead;
+  const next = { jobs, cards, atRead, now: reread ? atRead : rememberCards(memory.now, cards) };
+  setMemory(next);
+  return next;
 }
 
-export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filters, selected, panel, panelOk, loadPanel, pager, empty }: WorkspaceProps) {
+export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snapshot, firstPage, appliedFilters, selected, panel, panelOk, loadPanel, pager, empty }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
@@ -195,8 +204,9 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filter
 
   const [collapsed, setCollapsed] = useState<ReadonlySet<StageGroup>>(new Set());
   const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
-  const seen = useSeenCards(jobs, cards);
-  const { groups, movedOut } = listGroupsOf(jobs, seen, scope.group, counts, newJobsOf(cards, jobs, scope));
+  const live = useLiveBoard(jobs, cards);
+  const seen = live.now;
+  const { groups, movedOut } = livePage({ rows: jobs, counts, snapshot, first: firstPage }, live, filters);
   const boardColumns = layout === "board" ? boardColumnsOf(cards, boardFilter).map((column) => shownCards(column, expanded).cards.map((card) => card.id)) : [];
   const ids = layout === "list" ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id)) : boardColumns.flat();
 
@@ -258,7 +268,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, scope, filter
   return (
     <div className={cn("-mx-4 -my-8 grid h-[calc(100dvh-5.25rem)] min-h-0", shown !== null && "md:grid-cols-[minmax(0,1fr)_min(600px,46%)]")}>
       <div className="flex min-h-0 min-w-0 flex-col">
-        {filters}
+        {appliedFilters}
         {layout === "list" ? (
           <div className="@container min-h-0 flex-1 overflow-y-auto [scrollbar-width:thin]">
             {groups.length > 0 ? <JobsList groups={groups} collapsed={collapsed} onToggle={(group) => setCollapsed((s) => toggled(s, group))} now={now} nav={nav} /> : null}

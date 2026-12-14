@@ -1,4 +1,4 @@
-import { BOARD_COLUMNS, type BoardCard, harnessLine, newestClaimFirst, snapshotSaw, type HarnessId, type JobId, type Source, sourceOf, type Stage, STAGE_GROUPS, StageGroup } from "@factory/core";
+import { BOARD_COLUMNS, type BoardCard, harnessLine, newestClaimFirst, snapshotSaw, type HarnessId, type JobId, type Source, sourceOf, type Stage, STAGE_GROUPS, StageGroup, UNPAGED_GROUPS } from "@factory/core";
 import type { JobGroupCounts, JobListRow, ModelFilter } from "@factory/db";
 import { type JobStatus, statusOf } from "./job-status";
 
@@ -12,6 +12,7 @@ export interface ListRow {
   agent: string;
   stage: Stage;
   archived: boolean;
+  claimedAt: Date;
   lastActivityAt: Date;
   status: JobStatus | null;
   live: boolean;
@@ -34,7 +35,8 @@ export function listRowOf(job: ListedJob, card: BoardCard | undefined): ListRow 
     agent: harnessLine(job),
     stage: card?.stage ?? job.stage,
     archived: job.archivedAt !== null,
-    lastActivityAt: job.lastActivityAt,
+    claimedAt: job.claimedAt,
+    lastActivityAt: card ? new Date(Math.max(job.lastActivityAt.getTime(), card.stageAt.getTime(), card.live?.since.getTime() ?? 0)) : job.lastActivityAt,
     status: card ? statusOf(card) : null,
     live: card?.live?.state === "running",
   };
@@ -51,79 +53,113 @@ export function rememberCards(seen: ReadonlyMap<JobId, BoardCard>, cards: readon
   return next;
 }
 
-/** The page's rows with their live cards laid over them. The page asked for one stage group, so a row whose card moved out of it leaves. */
-export function listRowsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId, BoardCard>, group: StageGroup | null): ListRow[] {
-  return jobs.map((job) => listRowOf(job, seen.get(job.id))).filter((row) => group === null || groupOf(row.stage, row.archived) === group);
-}
-
 export interface RowGroup {
   group: StageGroup;
   rows: ListRow[];
-  /** Every job in the group over all pages, as the page counted it, moved by what the live feed has shown since. */
+  /** Every job in the group over all pages: the read's count, kept true by what the live feed has shown since. */
   count: number;
 }
 
-const NO_COUNTS: JobGroupCounts = { waiting: 0, active: 0, failed: 0, merged: 0, archived: 0 };
-
-/** Non-empty groups in LIST_GROUPS order; rows keep their order. `counts` are the page's totals, which a live move shifts by one. */
-export function groupRows(rows: readonly ListRow[], read: readonly ListedJob[] = [], counts: JobGroupCounts = NO_COUNTS): RowGroup[] {
-  const readIn = (group: StageGroup) => read.filter((job) => groupOf(job.stage, job.archivedAt !== null) === group).length;
-  return LIST_GROUPS.map((group) => {
-    const inGroup = rows.filter((row) => groupOf(row.stage, row.archived) === group);
-    return { group, rows: inGroup, count: Math.max(inGroup.length, counts[group] + inGroup.length - readIn(group)) };
-  }).filter((g) => g.rows.length > 0);
-}
-
-/** What the page read filtered on, so a job filed while the page is open joins only a list it belongs in. */
-export interface ListScope {
+/** What the page's read filtered on, applied again to every live card. */
+export interface ListFilters {
   group: StageGroup | null;
   repo: string | null;
   harness: HarnessId | null;
   model: ModelFilter | null;
   source: Source | null;
-  /** The page read's snapshot (`pg_current_snapshot()::text`). A job whose claim it did not see is in neither its rows nor its counts. */
-  snapshot: string;
-  /** False on any page after the first, or when the page's period ended before a new job could fall in it. */
-  takesNew: boolean;
+  /** The window on the last activity, as `[from, to)`. `to` is null for a preset, which runs up to now. */
+  period: { from: Date; to: Date | null } | null;
 }
 
-/**
- * Whether a page takes jobs filed after it was read: only the first page, and only when its period still runs. A preset
- * period means "up to now", so it stays open; a custom range ends at its last day.
- */
-export function takesNewJobs(view: { after: unknown; choice: string; period: { to: Date } | null }, now: Date): boolean {
-  if (view.after !== null) return false;
-  return view.choice !== "custom" || view.period === null || view.period.to > now;
+/** One read of the page: its rows, each group's total, the snapshot both came from, and whether it is the first page. */
+export interface PageRead {
+  rows: readonly ListedJob[];
+  counts: JobGroupCounts;
+  snapshot: string;
+  first: boolean;
+}
+
+/** The board as the page knows it: each job's card when the page was read, and the newest card since. */
+export interface LiveBoard {
+  atRead: ReadonlyMap<JobId, BoardCard>;
+  now: ReadonlyMap<JobId, BoardCard>;
 }
 
 const modelMatches = (model: string | null, filter: ModelFilter | null) => filter === null || (filter.kind === "default" ? model === null : model === filter.model);
 
-/** A card the page never read: a job filed since, as a row the list can show. */
+/** A card the page never read, as a row the list can show. */
 const listedOf = (card: BoardCard): ListedJob => ({ id: card.id, key: card.key, title: card.title, repo: card.repo, harness: card.harness, model: card.model ?? null, stage: card.stage, archivedAt: null, claimedAt: card.claimedAt, lastActivityAt: card.stageAt, spend: card.spend });
 
-/**
- * The live cards the list should add: jobs whose claim the page's read did not see, that match its filters. The read
- * took rows and counts from that one snapshot, so each such job is missing from both, and is added and counted once.
- * An older job that only now shows on the board was seen by the read, so it is not new, whatever page it sits on. A card
- * with no claim transaction is treated as seen, so it never joins. They sort as the list does (`newestClaimFirst`).
- */
-export function newJobsOf(cards: readonly BoardCard[], read: readonly ListedJob[], scope: ListScope): ListedJob[] {
-  if (!scope.takesNew || scope.snapshot === "") return [];
-  const onPage = new Set(read.map((job) => job.id));
-  return cards
-    .filter((card) => card.claimTx !== null && !onPage.has(card.id) && !snapshotSaw(scope.snapshot, card.claimTx))
-    .filter((card) => (scope.repo === null || card.repo === scope.repo) && (scope.harness === null || card.harness === scope.harness) && modelMatches(card.model ?? null, scope.model) && (scope.source === null || sourceOf(card.id) === scope.source))
-    .map(listedOf)
-    .sort(newestClaimFirst);
+/** The server's filters, as `jobListQuery` applies them, on one row: everything but the stage group. */
+function matchesFilters(row: ListRow, job: ListedJob, filters: ListFilters): boolean {
+  const { period } = filters;
+  const at = row.lastActivityAt.getTime();
+  return (
+    (filters.repo === null || job.repo === filters.repo) &&
+    (filters.harness === null || job.harness === filters.harness) &&
+    modelMatches(job.model, filters.model) &&
+    (filters.source === null || sourceOf(job.id) === filters.source) &&
+    (period === null || (at >= period.from.getTime() && (period.to === null || at < period.to.getTime())))
+  );
 }
 
+const isUnpaged = (group: StageGroup) => UNPAGED_GROUPS.includes(group);
+
 /**
- * The list's groups. `movedOut` marks a page that read rows when every one of them has since left the filtered
- * stage group, which the list says instead of showing an empty table.
+ * The live first page: what the server would return if the page were read again now, worked out on the client from
+ * the same rules.
+ *
+ * - Membership. A job is listed when it matches the filters (the period on its last activity, with the server's
+ *   bounds), and either its group is unpaged (Needs you, Failed: every matching job, on the first page only), or its
+ *   group pages and the read listed it, or the read's snapshot never saw its claim (filed since, first page only).
+ * - Order. Each group sorts with `newestClaimFirst`, the keys `jobListQuery` sorts by.
+ * - Counts. An unpaged group counts its rows. A paged group counts the read's total, plus jobs that joined it since and
+ *   minus jobs that left it, among the jobs whose state at the read the page knows (a row it read, or a card the board
+ *   held then).
+ *
+ * `movedOut` marks a page that read rows when none of them is listed any more.
  */
-export function listGroupsOf(jobs: readonly ListedJob[], seen: ReadonlyMap<JobId, BoardCard>, group: StageGroup | null, counts: JobGroupCounts = NO_COUNTS, added: readonly ListedJob[] = []): { groups: RowGroup[]; movedOut: boolean } {
-  const groups = groupRows(listRowsOf([...added, ...jobs], seen, group), jobs, counts);
-  return { groups, movedOut: jobs.length > 0 && groups.length === 0 };
+export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters): { groups: RowGroup[]; movedOut: boolean } {
+  const readById = new Map(read.rows.map((job) => [job.id, job] as const));
+  const rows = new Map<StageGroup, ListRow[]>();
+  const delta = new Map<StageGroup, number>();
+  const shift = (group: StageGroup, by: 1 | -1) => delta.set(group, (delta.get(group) ?? 0) + by);
+  const inGroup = (group: StageGroup) => filters.group === null || filters.group === group;
+
+  for (const id of new Set([...readById.keys(), ...board.now.keys()])) {
+    const card = board.now.get(id);
+    const job = readById.get(id) ?? (card ? listedOf(card) : undefined);
+    if (!job) continue;
+    const row = listRowOf(job, card);
+    const group = groupOf(row.stage, row.archived);
+    const counted = matchesFilters(row, job, filters) && inGroup(group);
+    const claimTx = card?.claimTx ?? null;
+    const filedSince = !readById.has(id) && claimTx !== null && read.snapshot !== "" && !snapshotSaw(read.snapshot, claimTx);
+
+    // Where the read counted this job, when the page can know it: a row it read (counted where it was read), or a card
+    // the board held at the read (counted where that card was, if it matched the filters then).
+    const readJob = readById.get(id);
+    const thenCard = readJob || filedSince ? undefined : board.atRead.get(id);
+    const thenRow = readJob ? listRowOf(readJob, undefined) : thenCard ? listRowOf(listedOf(thenCard), thenCard) : undefined;
+    const thenGroup = thenRow ? groupOf(thenRow.stage, thenRow.archived) : null;
+    const countedThen = thenRow !== undefined && thenGroup !== null && (readJob !== undefined || (matchesFilters(thenRow, job, filters) && inGroup(thenGroup)));
+    const known = thenRow !== undefined || filedSince;
+    if (known) {
+      if (countedThen && thenGroup !== null && !isUnpaged(thenGroup)) shift(thenGroup, -1);
+      if (counted && !isUnpaged(group)) shift(group, 1);
+    }
+
+    const listed = counted && (isUnpaged(group) ? read.first : readById.has(id) || (read.first && filedSince));
+    if (listed) rows.set(group, [...(rows.get(group) ?? []), row]);
+  }
+
+  const groups = LIST_GROUPS.flatMap((group) => {
+    const listed = (rows.get(group) ?? []).sort(newestClaimFirst);
+    if (listed.length === 0) return [];
+    const count = isUnpaged(group) ? listed.length : Math.max(listed.length, read.counts[group] + (delta.get(group) ?? 0));
+    return [{ group, rows: listed, count }];
+  });
+  return { groups, movedOut: read.rows.length > 0 && groups.length === 0 };
 }
 
 export interface BoardFilter {
