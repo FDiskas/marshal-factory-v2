@@ -83,7 +83,7 @@ describe("setupChecklist", () => {
 
   test("the webhook step is done once the stored App has a webhook secret", () => {
     const step = (facts: SetupFacts) => setupChecklist(facts).find((s) => s.id === "install_app");
-    expect(step({ ...FRESH, webhookSecret: true })).toMatchObject({ state: "todo", detail: "Create the GitHub App first." });
+    expect(step({ ...FRESH, webhookSecret: true })).toMatchObject({ state: "todo", detail: "Create the GitHub App first.", blocked: true });
     expect(step({ ...FRESH, gitHubApp: true })).toMatchObject({ state: "todo", detail: expect.stringContaining("configure the webhook") });
     expect(step({ ...FRESH, gitHubApp: true, webhookSecret: true })).toEqual({ id: "install_app", title: "Install the App and configure the webhook", href: "/setup/github-app", action: "Install App", state: "done" });
   });

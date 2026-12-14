@@ -38,9 +38,11 @@ export interface SetupStep {
   optional?: boolean;
   /** A step left whose connection is saved: being checked, or refused. */
   phase?: "checking" | "failed";
+  /** A step left that waits on an earlier one, so its page has nothing to do yet and it offers no action. */
+  blocked?: true;
 }
 
-type Progress = { state: SetupStepState; detail?: string; phase?: "checking" | "failed" };
+type Progress = { state: SetupStepState; detail?: string; phase?: "checking" | "failed"; blocked?: true };
 
 const doneWhen = (done: boolean, todo: string): Progress => (done ? { state: "done" } : { state: "todo", detail: todo });
 
@@ -75,7 +77,7 @@ const STEPS: readonly { id: SetupStepId; title: string; href?: string; action?: 
     title: "Install the App and configure the webhook",
     href: "/setup/github-app",
     action: "Install App",
-    progress: (facts) => (facts.gitHubApp ? doneWhen(facts.webhookSecret, "Install it on the repositories the factory may work on, then configure the webhook.") : { state: "todo", detail: "Create the GitHub App first." }),
+    progress: (facts) => (facts.gitHubApp ? doneWhen(facts.webhookSecret, "Install it on the repositories the factory may work on, then configure the webhook.") : { state: "todo", detail: "Create the GitHub App first.", blocked: true }),
   },
   {
     id: "provider",
