@@ -3,7 +3,7 @@
 import { ANSWER_TEXT_MAX, answerText, type CardQuestion, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
 import { PR_FAILURE_HINTS } from "@factory/events";
 import { CircleDotIcon, GitMergeIcon, MessageCircleQuestionIcon, RotateCcwIcon, SendIcon, SquareIcon, Undo2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -22,6 +22,7 @@ import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { toastManager } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, approveMerge, type ControlFormState, controlJob, type MergeFormState, type RevertFormState, retryPr, retryRevert } from "../../../../jobs/actions";
 import { actsOf, canInterrupt, type GivenAnswer, idleAfterInterrupt, interruptOf, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
@@ -84,18 +85,44 @@ export function AnswerStatus({ question, state, recorded }: { question: CardQues
   }
 }
 
-/** What the question card holds for its question: the typed text, and whether this tab sent an answer. */
-export interface AnswerDraft {
-  question: string;
-  text: string;
-  sent: boolean;
+/** Says that an answer typed here was not sent, once per question however many cards held it, with a way to copy it. */
+function toastUnsentAnswer(question: string, text: string) {
+  toastManager.add({
+    id: `answered-elsewhere:${question}`,
+    title: "This question was answered elsewhere. Your answer was not sent.",
+    type: "warning",
+    actionProps: { children: "Copy answer", onClick: () => void navigator.clipboard?.writeText(text).catch(() => {}) },
+  });
 }
 
-/** `onDraft` hears the typed answer and a submit from this tab, so the page can keep an unsent answer if the question closes elsewhere. */
-export function QuestionCard({ job, question, answered, blocked = null, onDraft }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null; onDraft?: (draft: AnswerDraft) => void }) {
+/**
+ * When the card leaves because its question closed, and it still holds text this tab's answer did not record, it says
+ * so. `openQuestion` holds the question open now; a card that leaves while its question stays open, as on a tab
+ * switch or leaving the page, says nothing.
+ */
+function useUnsentAnswerNotice(question: string, text: string, recorded: boolean, openQuestion: RefObject<string | null> | undefined) {
+  const unsent = useRef("");
+  useEffect(() => {
+    unsent.current = recorded ? "" : text;
+  }, [text, recorded]);
+  useEffect(
+    () => () => {
+      if (openQuestion && openQuestion.current !== question && unsent.current.trim() !== "") toastUnsentAnswer(question, unsent.current);
+    },
+    [question, openQuestion],
+  );
+}
+
+/** `openQuestion`: the question the page shows as open now, which tells the card whether it left because its question closed. */
+export function QuestionCard({ job, question, answered, blocked = null, openQuestion }: { job: string; question: CardQuestion; answered: GivenAnswer | undefined; blocked?: No | null; openQuestion?: RefObject<string | null> }) {
   const [requestId] = useState(() => crypto.randomUUID());
   const { state, pending, form: answerForm } = useFormAction(answerQuestion, { kind: "idle" }, kindError);
   const [text, setText] = useState("");
+  const recorded = state.kind === "recorded";
+  useUnsentAnswerNotice(question.id, text, recorded, openQuestion);
+  useEffect(() => {
+    if (recorded) setText("");
+  }, [recorded]);
   const done = answered !== undefined || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const locked = pending || done || blocked !== null;
   const unreachable = useUnreachable();
@@ -105,7 +132,7 @@ export function QuestionCard({ job, question, answered, blocked = null, onDraft 
         <MessageCircleQuestionIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-primary-text" />
         <span className="min-w-0 break-words whitespace-pre-wrap">{question.text}</span>
       </p>
-      <form {...answerForm} onSubmitCapture={() => onDraft?.({ question: question.id, text, sent: true })} className="flex flex-col gap-3">
+      <form {...answerForm} className="flex flex-col gap-3">
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="question" value={question.id} />
         <input type="hidden" name="requestId" value={requestId} />
@@ -123,10 +150,7 @@ export function QuestionCard({ job, question, answered, blocked = null, onDraft 
           rows={2}
           className="bg-background"
           value={text}
-          onChange={(event) => {
-            setText(event.target.value);
-            onDraft?.({ question: question.id, text: event.target.value, sent: false });
-          }}
+          onChange={(event) => setText(event.target.value)}
           data-question-answer=""
           maxLength={ANSWER_TEXT_MAX}
           disabled={locked}
@@ -164,17 +188,14 @@ function ControlError({ state }: { state: ControlFormState }) {
   ) : null;
 }
 
-/** `carried`: an unsent answer whose question was answered in another tab while this page showed it. */
-function MessageBox({ job, copy, blocked, beside, carried: carriedText }: { job: string; copy: RouteText; blocked: No | null; beside: ReactNode; carried: string | null }) {
+function MessageBox({ job, copy, blocked, beside }: { job: string; copy: RouteText; blocked: No | null; beside: ReactNode }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const [text, setText] = useState(carriedText ?? "");
-  const [carried, setCarried] = useState(carriedText !== null);
+  const [text, setText] = useState("");
   const { state, pending, form: messageForm } = useFormAction(
     async (previous: ControlFormState, form: FormData) => {
       const next = await controlJob(previous, form);
       if (next.kind === "recorded") {
         setText("");
-        setCarried(false);
         setRequestId(crypto.randomUUID());
       }
       return next;
@@ -194,7 +215,6 @@ function MessageBox({ job, copy, blocked, beside, carried: carriedText }: { job:
         </label>
         {beside}
       </div>
-      {carried ? <p className="text-xs text-muted-foreground" aria-live="polite">The question was answered elsewhere. Your draft is kept here.</p> : null}
       <form {...messageForm} className="flex flex-col gap-2" aria-label={label}>
         <input type="hidden" name="job" value={job} />
         <input type="hidden" name="action" value="message" />
@@ -289,7 +309,7 @@ function heldOr(offer: true | No, shown: boolean): No | null | "hidden" {
 }
 
 /** The message box and Interrupt. Their states come from the facts in the view, never from an action's return value. Stop lives in the job's header. */
-export function JobControls({ job, view, carried = null }: { job: string; view: JobView; carried?: string | null }) {
+export function JobControls({ job, view }: { job: string; view: JobView }) {
   const can = jobActions(actsOf(view), useMe());
   if (isStopping(view)) {
     return (
@@ -316,7 +336,7 @@ export function JobControls({ job, view, carried = null }: { job: string; view: 
     <section aria-label="Controls" className={cn("flex flex-col gap-2 rounded-xl border bg-card px-3.5 py-3", idle && "border-primary/24 bg-primary/5")}>
       {idle ? <p className="text-[13px] text-pretty">The turn was interrupted. Nothing runs until you write to the agent.</p> : null}
       {ending ? <p className="text-[13px] text-pretty text-muted-foreground" aria-live="polite">Interrupting. The turn ends shortly.</p> : null}
-      <MessageBox job={job} copy={route === "steer" && latestTurn(view)?.state !== "running" ? BEFORE_TURN_TEXT : ROUTE_TEXT[route]} blocked={steer} beside={interruptButton} carried={carried} />
+      <MessageBox job={job} copy={route === "steer" && latestTurn(view)?.state !== "running" ? BEFORE_TURN_TEXT : ROUTE_TEXT[route]} blocked={steer} beside={interruptButton} />
     </section>
   );
 }
