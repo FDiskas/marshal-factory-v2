@@ -59,6 +59,20 @@ function screenshotsDir(name: string): string {
   return dir;
 }
 
+describe("reap", () => {
+  test("a corrupt input.json still lets reap stop the agent and the driver", async () => {
+    const { turn, paths } = root.turn(true);
+    const marker = `${paths.dir}/spawned`;
+    expect(StartResult.parse(JSON.parse((await runDriverCommand(root, ["start", turn], blockingAgent(marker))).stdout)).kind).toBe("started");
+    await waitFor(() => Bun.file(marker).size > 0);
+    const agentPid = Number(readFileSync(marker, "utf8").trim());
+    writeFileSync(paths.input, "{not json", { mode: 0o600 });
+    const reaped = await runDriverCommand(root, ["reap", turn]);
+    expect(JSON.parse(reaped.stdout)).toEqual({ agent: "terminated", driver: "terminated", strays: 0 });
+    await waitFor(() => !alive(agentPid), 5_000);
+  });
+});
+
 describe("the claim", () => {
   test("20 concurrent claimants: exactly one claims the turn", async () => {
     const { turn } = root.turn();

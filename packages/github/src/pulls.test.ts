@@ -433,6 +433,14 @@ test("a secret known only by its fingerprint is found in a path, a file and the 
   expect(await guarded.openOrUpdate(target, decoys, heads())).toMatchObject({ kind: "pr" });
 });
 
+test("a fingerprint whose secret starts with astral characters is found by its code-point prefix", async () => {
+  const secret = `\u{1F511}\u{1F511}k\u{1F600}ey-${"z".repeat(30)}`;
+  const fingerprint = { prefix: Array.from(secret).slice(0, 6).join(""), bytes: Buffer.byteLength(secret), sha256: createHash("sha256").update(secret).digest("hex") };
+  const guarded = pullRequests(gitHubApp({ appId: github.appId, privateKey: github.privateKey }, { fetch: github.fetch }), github.fetch, { retry, secrets: [{ name: "the Codex credential", fingerprint }] });
+  const outcome = await guarded.openOrUpdate(target, changes([{ path: "auth.txt", mode: "100644", contentBase64: b64(`"${secret}"`) }]), heads());
+  expect(outcome).toEqual({ kind: "refused", reason: "secret_in_changes", detail: "the Codex credential appears in auth.txt" });
+});
+
 test("the fake GitHub, like GitHub, rejects a branch write that changes a workflow when the token lacks the Workflows permission", async () => {
   const app = gitHubApp({ appId: github.appId, privateKey: github.privateKey }, { fetch: github.fetch });
   const { token } = await app.token(repo, "push");

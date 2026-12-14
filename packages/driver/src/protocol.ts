@@ -71,6 +71,7 @@ export const LOGIN_FILES: { readonly [P in LoginProviderId]: string } = { codex:
 const loginFilePath = (credsRoot: string, provider: LoginProviderId) => `${credsRoot}/${provider}/${LOGIN_FILES[provider]}`;
 
 const LOGIN_TEXT_MAX = 64 * 1024;
+const LOGIN_SECRET_MIN = 20;
 export const LoginText = z.string().min(1).max(LOGIN_TEXT_MAX);
 export const LOGIN_FILE_ABSENT = 3;
 
@@ -112,13 +113,26 @@ export type TurnInput = z.infer<typeof TurnInput>;
 
 const Sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 
+/** Code points, never UTF-16 units, so the prefix's UTF-8 is always the first bytes of the value's. */
 const FINGERPRINT_PREFIX = 6;
 
-export const SecretFingerprint = z.strictObject({ prefix: z.string().min(1).max(FINGERPRINT_PREFIX), bytes: z.int().positive(), sha256: Sha256 });
+const prefixOf = (value: string) => Array.from(value).slice(0, FINGERPRINT_PREFIX).join("");
+
+/** A login file holds at most this many strings long enough to be a secret, so a spent input never drops one. */
+const MAX_HANDED_SECRETS = Math.ceil(LOGIN_TEXT_MAX / LOGIN_SECRET_MIN);
+
+export const SecretFingerprint = z.strictObject({
+  prefix: z
+    .string()
+    .min(1)
+    .refine((prefix) => prefixOf(prefix) === prefix, `expected at most ${FINGERPRINT_PREFIX} code points`),
+  bytes: z.int().positive(),
+  sha256: Sha256,
+});
 
 export type SecretFingerprint = z.infer<typeof SecretFingerprint>;
 
-export const fingerprintOf = (value: string): SecretFingerprint => ({ prefix: value.slice(0, FINGERPRINT_PREFIX), bytes: Buffer.byteLength(value), sha256: createHash("sha256").update(value).digest("hex") });
+export const fingerprintOf = (value: string): SecretFingerprint => ({ prefix: prefixOf(value), bytes: Buffer.byteLength(value), sha256: createHash("sha256").update(value).digest("hex") });
 
 /**
  * What `input.json` keeps once the driver has taken the credential: no secret, only fingerprints that `openPr` still
@@ -127,7 +141,7 @@ export const fingerprintOf = (value: string): SecretFingerprint => ({ prefix: va
 export const SpentAuth = z.strictObject({
   kind: z.literal("spent"),
   was: z.enum(["proxy", "api_key", "file", "oauth_token"]),
-  secrets: z.array(SecretFingerprint).max(256),
+  secrets: z.array(SecretFingerprint).max(MAX_HANDED_SECRETS),
   login_sha256: Sha256.nullable(),
 });
 export type SpentAuth = z.infer<typeof SpentAuth>;
@@ -138,12 +152,14 @@ export type StoredTurnInput = z.infer<typeof StoredTurnInput>;
 
 export const loginSha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
-export const spentAuth = (auth: TurnAuth): SpentAuth => ({
-  kind: "spent",
-  was: auth.kind,
-  secrets: authSecretValues(auth).slice(0, 256).map(fingerprintOf),
-  login_sha256: auth.kind === "file" ? loginSha256(auth.text) : null,
-});
+/** Throws rather than drop a secret from the scan. */
+export const spentAuth = (auth: TurnAuth): SpentAuth =>
+  SpentAuth.parse({
+    kind: "spent",
+    was: auth.kind,
+    secrets: [...new Set(authSecretValues(auth))].map(fingerprintOf),
+    login_sha256: auth.kind === "file" ? loginSha256(auth.text) : null,
+  });
 
 /** What `openPr` scans a change set for: the credential while the sandbox still holds it, then its fingerprints. */
 export type HandedSecret = string | SecretFingerprint;
@@ -156,7 +172,6 @@ export function handedLoginSha256(auth: TurnAuth | SpentAuth): string | null {
   return auth.kind === "spent" ? auth.login_sha256 : null;
 }
 
-const LOGIN_SECRET_MIN = 20;
 
 export const secretValuesOf = (input: TurnInput | StoredTurnInput): string[] => authSecretValues(input.auth);
 

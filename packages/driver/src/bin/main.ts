@@ -72,6 +72,16 @@ function spendInput(paths: TurnPaths, input: StoredTurnInput): void {
   renameSync(draft, paths.input);
 }
 
+/** For a driver that died between its claim and its spend; the turn is over, so a failure here must not stop the reap. */
+function spendQuietly(paths: TurnPaths): void {
+  try {
+    const input = readInput(paths);
+    if (input !== "missing" && !("invalid" in input)) spendInput(paths, input);
+  } catch (error) {
+    process.stderr.write(`spending ${paths.input} failed: ${error instanceof Error ? error.message : String(error)}\n`);
+  }
+}
+
 const HEAD_TYPE = /^\{"v":1,"seq":\d+,"at":"[^"]*","type":"([a-z_.]+)"/;
 
 function endsWithTerminal(log: string): boolean {
@@ -198,11 +208,10 @@ function lookupUser(name: string): AgentUser {
 const REAP_GRACE_MS = 5_000;
 
 async function reap(paths: TurnPaths): Promise<ReapResult> {
-  const input = readInput(paths);
-  if (input !== "missing" && !("invalid" in input)) spendInput(paths, input);
   const agent = existsSync(paths.agentPid) ? AgentPid.parse(JSON.parse(readFileSync(paths.agentPid, "utf8"))) : null;
   const owner = ownerState(paths);
   const [stopped, driver] = await Promise.all([agent ? stopAgent(agent, REAP_GRACE_MS) : null, stopGroup(owner.kind === "alive" ? owner.owner.pid : null, REAP_GRACE_MS)]);
+  spendQuietly(paths);
   return { agent: stopped?.group ?? "absent", driver, strays: stopped?.strays ?? 0 };
 }
 
