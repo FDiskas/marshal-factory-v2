@@ -24,8 +24,11 @@ export interface GateReading {
   nextWakeAt: Date | null;
   /** The minute reconcile last recorded a tick for. */
   tickAt: Date | null;
-  /** Only reconcile plans Slack notices, so with Slack connected any new event may need one. Null without Slack. */
-  slack: { newestEventAt: Date | null } | null;
+  /**
+   * Only reconcile plans Slack notices, and some of that work is timed with no event behind it (a pending press, a stale
+   * posting lease, an inbox item that ages), so a connected Slack keeps reconcile on every minute.
+   */
+  slackConnected: boolean;
 }
 
 export const GATE_REASONS = ["first_tick", "overdue", "wake_due", ...PERIODIC_STEPS, "slack"] as const;
@@ -45,7 +48,6 @@ export function reconcileDue(r: GateReading, now: Date): GateReason[] {
   if (r.nextWakeAt && r.nextWakeAt.getTime() <= now.getTime()) reasons.push("wake_due");
   const periodic = periodicSteps(now);
   reasons.push(...PERIODIC_STEPS.filter((step) => periodic[step]));
-  const newest = r.slack?.newestEventAt;
-  if (newest && (!r.tickAt || newest.getTime() > r.tickAt.getTime())) reasons.push("slack");
+  if (r.slackConnected) reasons.push("slack");
   return reasons;
 }

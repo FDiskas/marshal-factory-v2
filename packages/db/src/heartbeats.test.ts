@@ -80,21 +80,23 @@ describeDb("heartbeats and delivery summaries on Postgres", () => {
     expect((await readHeartbeats(pg.db)).cron).toEqual({ at: t("12:12:00"), reading: { started: false, reasons: [] } });
   });
 
-  test("the gate reads the earliest wake, the last tick, and the newest job event only while Slack is connected", async () => {
+  test("the gate reads the earliest wake, the last tick, and whether Slack is connected", async () => {
     const gateDb = await freshDatabase({ setup: migrate });
     const gate = createDatabase(gateDb.url, 1);
     try {
-      expect(await readGate(gate.db), "a fresh factory has nothing").toEqual({ nextWakeAt: null, tickAt: null, slack: null });
+      expect(await readGate(gate.db), "a fresh factory has nothing").toEqual({ nextWakeAt: null, tickAt: null, slackConnected: false });
       await gate.db.execute(sql`insert into job_wakes (job, wake_at, version) values ('dashboard:a', ${t("12:30:00").toISOString()}::timestamptz, 1), ('dashboard:b', ${t("12:20:00").toISOString()}::timestamptz, 1), ('dashboard:c', null, 1)`);
       await recordHeartbeat(gate.db, { name: "reconcile", detail: [] }, t("12:15:00"));
-      expect(await readGate(gate.db)).toEqual({ nextWakeAt: t("12:20:00"), tickAt: t("12:15:00"), slack: null });
+      expect(await readGate(gate.db)).toEqual({ nextWakeAt: t("12:20:00"), tickAt: t("12:15:00"), slackConnected: false });
 
       await gate.db.execute(sql`insert into source_connections (source, config, inbound, outbound, state, updated_by) values ('slack', '{}'::jsonb, '', '', 'connected', 'owner')`);
-      expect((await readGate(gate.db)).slack, "no event yet").toEqual({ newestEventAt: null });
+      expect((await readGate(gate.db)).slackConnected).toBe(true);
+      await gate.db.execute(sql`update source_connections set state = 'failed' where source = 'slack'`);
+      expect((await readGate(gate.db)).slackConnected, "a failed connection plans nothing").toBe(false);
+      expect(await lastDeliveryAt(gate.db, "github")).toBeNull();
       const id = DeliveryId.parse(randomUUID());
       await gate.db.transaction((tx) => append(tx, deliveryStream("github", id), [{ type: deliveryRecorded, source: "github", payload: { event: "push", verdict: "no job", jobs: [] } }]));
-      expect((await readGate(gate.db)).slack, "a webhook delivery is not a job event").toEqual({ newestEventAt: null });
-      expect(await lastDeliveryAt(gate.db, "github"), "but it is GitHub's last delivery").toBeInstanceOf(Date);
+      expect(await lastDeliveryAt(gate.db, "github"), "a delivery is GitHub's last delivery").toBeInstanceOf(Date);
       expect(await lastDeliveryAt(gate.db, "linear")).toBeNull();
     } finally {
       await gate.end();

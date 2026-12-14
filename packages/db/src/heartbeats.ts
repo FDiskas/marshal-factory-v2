@@ -1,5 +1,4 @@
 import { CronReading, type GateReading, type HeartbeatName, SweepReading, type TickStep, TickSteps } from "@factory/core";
-import { deliveryRecorded } from "@factory/events";
 import { sql } from "drizzle-orm";
 import type { Queryable } from "./pool";
 import { heartbeats } from "./schema";
@@ -37,20 +36,15 @@ export async function readHeartbeats(db: Queryable): Promise<Heartbeats> {
 
 /**
  * The cron's one query each minute. The minimum over `job_wakes` scans one small row per job, as `dueWakes` already does
- * each tick; the rest are key lookups. Only with Slack connected does it read the newest event, walking back from the
- * end of the log past webhook deliveries: a delivery matters to Slack only once it moved a job, and that move is a job
- * event of its own.
+ * each tick; the rest are key lookups.
  */
 export async function readGate(db: Queryable): Promise<GateReading> {
-  const { rows } = await db.execute<{ next_wake_at: string | Date | null; tick_at: string | Date | null; slack: boolean; newest_event_at: string | Date | null }>(sql`
-    with slack as (select exists (select 1 from source_connections where source = 'slack' and state = 'connected') as connected)
+  const { rows } = await db.execute<{ next_wake_at: string | Date | null; tick_at: string | Date | null; slack: boolean }>(sql`
     select
       (select min(wake_at) from job_wakes) as next_wake_at,
       (select at from heartbeats where name = 'reconcile') as tick_at,
-      slack.connected as slack,
-      case when slack.connected then (select created_at from events where type <> ${deliveryRecorded.type} order by seq desc limit 1) end as newest_event_at
-    from slack`);
+      exists (select 1 from source_connections where source = 'slack' and state = 'connected') as slack`);
   const row = rows[0];
   const date = (value: string | Date | null | undefined) => (value ? new Date(value) : null);
-  return { nextWakeAt: date(row?.next_wake_at), tickAt: date(row?.tick_at), slack: row?.slack ? { newestEventAt: date(row.newest_event_at) } : null };
+  return { nextWakeAt: date(row?.next_wake_at), tickAt: date(row?.tick_at), slackConnected: row?.slack === true };
 }
