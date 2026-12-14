@@ -224,7 +224,7 @@ describe("the inbox desk", () => {
     current.before(leaving);
     const clicks = { leaving: 0, current: 0 };
     const count = (root: HTMLElement, side: keyof typeof clicks) => {
-      for (const el of root.querySelectorAll('[aria-keyshortcuts="N"], article h4 a'))
+      for (const el of root.querySelectorAll('[aria-keyshortcuts="N"], article h3 a'))
         el.addEventListener("click", (event) => {
           event.preventDefault();
           clicks[side]++;

@@ -9,7 +9,6 @@ import { useTheme } from "next-themes";
 import { createContext, type ReactElement, type ReactNode, use, useEffect, useState, useTransition } from "react";
 import { signOut } from "@/app/actions";
 import { LogoTile } from "@/components/brand/logo";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Keys, usePalette } from "@/components/palette/palette";
@@ -18,11 +17,13 @@ import { Kbd } from "@/components/ui/kbd";
 import { Menu, MenuItem, MenuLinkItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Sheet, SheetPopup, SheetTitle } from "@/components/ui/sheet";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
+import { UserAvatar } from "@/components/user-avatar";
 import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { badgeOf } from "../../live/use-board-feed";
 import { useNow } from "../../live/use-now";
-import { activeHref, type NavBadge, navFor, SIDEBAR_COOKIE } from "./nav";
+import { activeHref, CONTENT_ID, type NavBadge, navFor, SIDEBAR_COOKIE } from "./nav";
+import { NavPending } from "./nav-pending";
 
 export type SetupProgress = { done: number; total: number };
 
@@ -52,13 +53,17 @@ function useInboxCount() {
   return badgeOf(board, new Date(useNow() ?? board.readAt));
 }
 
+const railDot = <span aria-hidden className="absolute top-1.5 left-6 size-1.5 rounded-full bg-primary ring-2 ring-background" />;
+
+/** Expanded, the setup row below the nav shows the progress, so only the collapsed rail marks the Setup item. */
 export function NavItemBadge({ source, collapsed }: { source: NavBadge; collapsed: boolean }) {
   const count = useInboxCount();
-  if (source !== "inbox" || count === 0) return null;
+  if (source === "setup") return collapsed ? railDot : null;
+  if (count === 0) return null;
   return collapsed ? (
-    <span aria-hidden className="absolute top-1.5 left-6 size-1.5 rounded-full bg-primary ring-2 ring-background" />
+    railDot
   ) : (
-    <span data-inbox-badge={count} className="text-xs font-medium text-primary tabular-nums">
+    <span data-inbox-badge={count} className="text-xs font-medium text-primary-text tabular-nums">
       {count}
     </span>
   );
@@ -75,9 +80,7 @@ function AccountMenu({ login, collapsed }: { login: string; collapsed: boolean }
         aria-label={`Account menu for ${login}`}
         className="flex h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
       >
-        <Avatar className="size-5 shrink-0">
-          <AvatarFallback className="text-[10px]">{login.slice(0, 1).toUpperCase()}</AvatarFallback>
-        </Avatar>
+        <UserAvatar login={login} size="sm" />
         <span className={cn("min-w-0 flex-1 truncate", fade)}>{login}</span>
         <ChevronsUpDownIcon className={cn("size-3.5 shrink-0 text-muted-foreground", fade)} />
       </MenuTrigger>
@@ -174,7 +177,7 @@ function SearchButton({ collapsed, onNavigate }: { collapsed: boolean; onNavigat
       >
         <SearchIcon aria-hidden className="size-4 shrink-0" />
         <span className={cn("min-w-0 flex-1 truncate text-left", fade)}>Search</span>
-        <Keys keys={["mod", "k"]} platform={platform} className={fade} />
+        <Keys keys={["mod", "k"]} platform={platform} className={cn(fade, "max-md:hidden")} />
       </button>
     </RailTip>
   );
@@ -214,9 +217,11 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
             </div>
             {group.items.map(({ href, label, icon: Icon, badge }) => {
               const on = active === href;
-              const name = badge === "inbox" && inboxCount > 0 ? `${label}, ${inboxCount} need you` : label;
+              const progress = badge === "setup" && setup ? `${setup.done} of ${setup.total} done` : null;
+              const name = badge === "inbox" && inboxCount > 0 ? `${label}, ${inboxCount} need you` : progress ? `${label}, ${progress}` : label;
+              const tip = badge === "inbox" && inboxCount > 0 ? `${label} · ${inboxCount}` : setup && badge === "setup" ? `${label} · ${setup.done}/${setup.total}` : label;
               return (
-                <RailTip key={href} collapsed={collapsed} label={label}>
+                <RailTip key={href} collapsed={collapsed} label={<span className="tabular-nums">{tip}</span>}>
                   <Link
                     href={href}
                     onClick={onNavigate}
@@ -227,10 +232,11 @@ function Sidebar({ role, login, setup, collapsed, onToggle, onNavigate }: Sideba
                       on ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                     )}
                   >
-                    {on ? <motion.span layoutId="sidebar-active" transition={spring} className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-foreground" /> : null}
+                    {on ? <motion.span layoutId="sidebar-active" transition={spring} className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-primary" /> : null}
                     <Icon aria-hidden className="size-4 shrink-0" />
                     <span className={cn("min-w-0 flex-1 truncate", fade)}>{label}</span>
                     {badge ? <NavItemBadge source={badge} collapsed={collapsed} /> : null}
+                    <NavPending />
                   </Link>
                 </RailTip>
               );
@@ -293,9 +299,13 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
     <MotionConfig reducedMotion="user">
       <PaletteProvider role={role} setupDone={setup === null} collapsed={collapsed} onToggleSidebar={() => setCollapsed((c) => !c)}>
         <Shell value={{ openNav: () => setNavOpen(true) }}>
+          <a href={`#${CONTENT_ID}`} className="fixed top-2 left-2 z-50 -translate-y-16 rounded-md bg-background px-3 py-1.5 text-[13px] font-medium shadow-xs/5 ring-2 ring-ring transition-transform focus-visible:translate-y-0 motion-reduce:transition-none">
+            Skip to content
+          </a>
           <div className="flex min-h-dvh w-full bg-background">
             <LayoutGroup id="sidebar">
-              <motion.header
+              <motion.aside
+                aria-label="Sidebar"
                 animate={{ width: collapsed ? 48 : 232 }}
                 initial={false}
                 transition={spring}
@@ -303,15 +313,15 @@ export function AppShell({ role, login, setup, defaultCollapsed, children }: { r
                 className="sticky top-0 hidden h-dvh shrink-0 self-start overflow-hidden border-e md:block"
               >
                 <Sidebar {...sidebar} collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
-              </motion.header>
+              </motion.aside>
             </LayoutGroup>
             <Sheet open={navOpen} onOpenChange={setNavOpen}>
               <SheetPopup side="left" className="w-64 max-w-[85%] md:hidden">
                 <SheetTitle className="sr-only">Navigation</SheetTitle>
                 <LayoutGroup id="sidebar-sheet">
-                  <header className="h-full">
+                  <div className="h-full">
                     <Sidebar {...sidebar} collapsed={false} onNavigate={() => setNavOpen(false)} />
-                  </header>
+                  </div>
                 </LayoutGroup>
               </SheetPopup>
             </Sheet>

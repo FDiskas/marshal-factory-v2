@@ -104,6 +104,12 @@ describe("the job's controls while another person holds it", () => {
     expect(html, "the message form holds no other form").not.toMatch(/<form(?:(?!<\/form>).)*<form/);
   });
 
+  test("the feed's live region stays mounted: hidden and empty while live, saying Reconnecting once the feed drops", () => {
+    const page = (status: "live" | "reconnecting") => asOwner(<JobDetail job="dashboard:abc" view={running()} status={status} lastInitialKey={null} loadOlder={async () => {}} tab="timeline" onTab={() => {}} readAt={Date.now()} />);
+    expect(page("live")).toMatch(/<span class="[^"]*\bsr-only\b[^"]*" aria-live="polite" data-feed-status="live"><\/span>/);
+    expect(page("reconnecting")).toMatch(/<span class="(?:(?!sr-only)[^"])*" aria-live="polite" data-feed-status="reconnecting"><span aria-hidden="true"[^>]*><\/span>Reconnecting<\/span>/);
+  });
+
   test("the job page leads with the hold strip and its controls, and Stop stays open in the header", () => {
     const html = asOwner(<JobDetail job="dashboard:abc" view={running()} status="live" lastInitialKey={null} loadOlder={async () => {}} tab="timeline" onTab={() => {}} readAt={Date.now()} />);
     expect(text(html)).toContain("Taken over by hubot. The factory starts nothing on its own.");

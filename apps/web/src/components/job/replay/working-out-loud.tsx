@@ -52,7 +52,7 @@ function Clock({ since }: { since: number }) {
 export function WorkingOutLoud({ title, step, since, className }: { title: string; step: string | null; since: number | null; className?: string }) {
   const reduce = useSafeReducedMotion();
   return (
-    <div className={cn("flex w-full max-w-md items-center gap-3 rounded-2xl border bg-card px-4 py-3 text-sm shadow-xs/5", className)}>
+    <div className={cn("flex w-full max-w-md items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm shadow-xs/5", className)}>
       <PulseDot />
       <span className="min-w-0 flex-1">
         <span className="relative block h-5 overflow-hidden font-medium">

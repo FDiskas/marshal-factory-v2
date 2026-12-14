@@ -113,7 +113,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
                       tabIndex={on ? 0 : -1}
                       type="button"
                     >
-                      {on && <motion.span className="absolute inset-y-0 left-0 w-0.5 bg-foreground" layoutId="health-check-rail" transition={{ type: "spring", stiffness: 520, damping: 42 }} />}
+                      {on && <motion.span className="absolute inset-y-0 left-0 w-0.5 bg-primary" layoutId="health-check-rail" transition={{ type: "spring", stiffness: 520, damping: 42 }} />}
                       <span className="flex min-w-0 flex-1 items-center gap-2.5 @xl:w-44 @xl:flex-none">
                         <span className="relative flex size-2 shrink-0">
                           {!calm && <span className={cn("absolute inset-0 rounded-full opacity-60 motion-safe:animate-ping motion-reduce:hidden", level.dot)} />}

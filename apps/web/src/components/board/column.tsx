@@ -20,7 +20,7 @@ export function Column({ column, expanded, onExpand, now, movedAt, nav }: { colu
         <h3 className="font-medium">{meta.label}</h3>
         <span className="text-muted-foreground text-xs tabular-nums">{column.cards.length}</span>
       </header>
-      {column.cards.length === 0 ? <p className="px-2 text-muted-foreground/72 text-xs">No jobs</p> : null}
+      {column.cards.length === 0 ? <p className="px-2 text-faint-foreground text-xs">No jobs</p> : null}
       {/* popLayout takes a leaving card out of flow; `relative` keeps it inside the column instead of widening the page. */}
       <ul className="relative -m-2 flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-y-contain p-2 [scrollbar-width:thin]">
         <AnimatePresence initial={false} mode="popLayout">

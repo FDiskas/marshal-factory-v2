@@ -2,9 +2,10 @@
 
 import { MESSAGE_TEXT_MAX } from "@factory/core";
 import { ChevronDownIcon, SendIcon, XIcon } from "lucide-react";
-import { type ReactNode, type RefObject, useActionState, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useRef, useState } from "react";
 import { z } from "zod";
 import { MergeButton } from "@/app/(dashboard)/jobs/[id]/controls";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverClose, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import { Spinner } from "@/components/ui/spinner";
@@ -49,22 +50,26 @@ export function ReviewForm({ job, drafts, gone, offer, onJump, onDelete, onSent,
   const [summary, setSummary] = useState("");
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const composed = composeReview(summary, drafts.filter((d) => !gone.has(d.id)));
-  const [state, action, pending] = useActionState(async (previous: ControlFormState, form: FormData) => {
-    const sent = sentDraftsOf(form);
-    form.delete(SENT_FIELD);
-    const next = await controlJob(previous, form);
-    if (next.kind === "recorded") {
-      setSummary("");
-      setRequestId(crypto.randomUUID());
-      onSent(sent);
-    }
-    return next;
-  }, { kind: "idle" });
+  const { state, pending, form: reviewForm } = useFormAction(
+    async (previous: ControlFormState, form: FormData) => {
+      const sent = sentDraftsOf(form);
+      form.delete(SENT_FIELD);
+      const next = await controlJob(previous, form);
+      if (next.kind === "recorded") {
+        setSummary("");
+        setRequestId(crypto.randomUUID());
+        onSent(sent);
+      }
+      return next;
+    },
+    { kind: "idle" },
+    kindError,
+  );
   const changes = offer.changes;
   const canSend = changes.kind === "open" && composed.text !== "" && !pending;
   return (
     <div className="flex flex-col gap-3">
-      <form action={action} className="flex flex-col gap-3" aria-label="Finish your review">
+      <form {...reviewForm} className="flex flex-col gap-3" aria-label="Finish your review">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-medium">Finish your review</h2>
           {close}

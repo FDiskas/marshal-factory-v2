@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { config, denied, isPublicPath } from "./proxy";
+import { config, denied, isPublicPath, UNAVAILABLE_PATH, unavailable } from "./proxy";
 import { contentSecurityPolicy, responsePolicy } from "./security";
 
 test.each(["/sign-in", "/sign-in/error", "/api/auth/callback/github", "/api/health"])("lets %p through without a session", (path) => {
@@ -71,4 +71,17 @@ test("a screenshot opened as its own page gets a policy that loads and runs noth
   const page = contentSecurityPolicy("abc123", false);
   expect(responsePolicy(`/api/jobs/${encodeURIComponent("dashboard:1")}/screenshots/${"a".repeat(40)}`, page)).toBe("default-src 'none'; sandbox");
   for (const path of ["/jobs/dashboard:1", "/api/jobs/dashboard:1/stream", "/api/jobs/dashboard:1/screenshots", "/api/jobs/x/screenshots/a/b"]) expect(responsePolicy(path, page), path).toBe(page);
+});
+
+test("when the session cannot be read, a page request shows the unavailable page and an API request gets a 503, never a pass", () => {
+  const rewrites: string[] = [];
+  const pass = (rewrite: string) => {
+    rewrites.push(rewrite);
+    return new Response(null, { status: 503 }) as never;
+  };
+  expect(unavailable(new URL("http://factory.test/jobs?tab=log"), pass).status).toBe(503);
+  expect(rewrites).toEqual([UNAVAILABLE_PATH]);
+  const api = unavailable(new URL("http://factory.test/api/board/stream"), pass);
+  expect(api.status).toBe(503);
+  expect(rewrites).toHaveLength(1);
 });

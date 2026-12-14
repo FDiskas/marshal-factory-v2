@@ -7,6 +7,9 @@ import { settingsSection } from "@/components/settings/sections";
 import { Button } from "@/components/ui/button";
 import { requireCan } from "../../../../principal";
 import { setupSteps } from "../../../../setup-steps";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Integrations", "Settings");
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +42,7 @@ export default async function IntegrationsPage() {
     <>
       <SettingsHeader title={label} description={description} />
       <SettingsSection title="Connections" description="Each one opens its own setup page.">
-        <ul aria-label="Integrations" className="divide-y overflow-hidden rounded-2xl border bg-card shadow-xs/5">
+        <ul aria-label="Integrations" className="divide-y overflow-hidden rounded-xl border bg-card shadow-xs/5">
           {INTEGRATIONS.map((integration) => {
             const { status, open } = progressOf(steps, integration.steps);
             return (

@@ -4,7 +4,7 @@ import { AddPasskeyForm } from "@/components/account/add-passkey-form";
 import { SettingsHeader, SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { settingsSection } from "@/components/settings/sections";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { UserAvatar } from "@/components/user-avatar";
 import { FingerprintIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -15,6 +15,9 @@ import { requirePrincipal } from "../../../../principal";
 import { db } from "../../../../services";
 import { removePasskey } from "./actions";
 import { LinkedAccounts, noticeOf } from "./linked-accounts";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Account", "Settings");
 
 export const dynamic = "force-dynamic";
 
@@ -40,9 +43,7 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
       <SettingsHeader title={label} description={description} />
       <SettingsSection title="Signed in" description="You sign in with this GitHub account.">
         <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3.5">
-          <Avatar className="size-8">
-            <AvatarFallback className="bg-foreground font-medium text-background text-xs">{me.login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase()}</AvatarFallback>
-          </Avatar>
+          <UserAvatar login={me.login} />
           <div className="flex min-w-0 flex-1 flex-col">
             <span className="truncate font-medium font-mono text-[13px]">{me.login}</span>
             <span className="text-muted-foreground text-xs">GitHub login</span>

@@ -9,7 +9,7 @@ export function DetailRow({ label, summary, defaultOpen = false, children }: { l
   return (
     <section aria-label={label}>
       <Collapsible defaultOpen={defaultOpen}>
-        <CollapsibleTrigger className="group/detail flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left text-[13px] outline-none transition-colors hover:bg-accent/50 focus-visible:bg-accent/50">
+        <CollapsibleTrigger className="group/detail flex h-9 w-full min-w-0 items-center gap-2 px-3 text-left text-[13px] focus-ring-inset transition-colors hover:bg-accent/50 focus-visible:bg-accent/50">
           <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-data-[panel-open]/detail:rotate-90" />
           <span className="shrink-0 font-medium">{label}</span>
           <span className="flex min-w-0 items-center gap-1.5 truncate text-muted-foreground">{summary}</span>

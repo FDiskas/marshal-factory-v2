@@ -14,21 +14,20 @@ import { LLM_LIMITS, type LlmProxyDeps, noOpenCalls } from "./llm/proxy";
 /** Below checkHealth's outer deadline, so the driver retires a stalled connection before the probe gives up on it. */
 export const DRIVER_TIMEOUT_MS = 1_500;
 
-let database: Database | undefined;
-
 function env(name: "DATABASE_URL" | "RENDER_API_KEY" | "ANTHROPIC_API_KEY"): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set`);
   return value;
 }
 
-export function db(): Database {
-  database ??= createDatabase(env("DATABASE_URL"));
-  return database;
-}
+// Next loads this module once per bundle layer (pages, route handlers, server actions) in one process. Each copy
+// would open its own pool and LISTEN connection, so both live on globalThis and stay one per process.
+const shared = globalThis as typeof globalThis & { factoryDatabase?: Database; factoryHub?: JobHub };
 
-// Next can load this module more than once per process; the LISTEN connection must stay one per process.
-const shared = globalThis as typeof globalThis & { factoryHub?: JobHub };
+export function db(): Database {
+  shared.factoryDatabase ??= createDatabase(env("DATABASE_URL"));
+  return shared.factoryDatabase;
+}
 
 export function hub(): JobHub {
   shared.factoryHub ??= createHub(env("DATABASE_URL"));

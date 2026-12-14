@@ -10,6 +10,9 @@ import { KbdHint } from "@/components/kit/kbd-hint";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 import { Page } from "@/components/shell/page";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Activity");
 
 export const dynamic = "force-dynamic";
 

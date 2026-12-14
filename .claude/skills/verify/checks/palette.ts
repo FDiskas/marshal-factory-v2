@@ -97,7 +97,7 @@ try {
   await closeWithEscape(palette);
   await task.fill("");
 
-  await page.getByRole("banner").getByRole("button", { name: "Search" }).click();
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("button", { name: "Search" }).click();
   await search.waitFor();
   expect(true, "the sidebar Search button opens the palette");
   await search.fill("dark mode");

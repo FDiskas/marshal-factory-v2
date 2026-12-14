@@ -2,8 +2,9 @@
 
 import type { ProviderId } from "@factory/core";
 import { KeyRoundIcon, TicketIcon } from "lucide-react";
-import { useActionState, useId } from "react";
+import { useId } from "react";
 import { FormError } from "@/components/form-error";
+import { fieldError, useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Spinner } from "@/components/ui/spinner";
@@ -33,12 +34,12 @@ const FORMS = {
 /** One credential field in a connection card: label and a quiet note above, the sealed input and Save below. */
 export function CredentialForm({ kind, provider, label, replacing }: { kind: keyof typeof FORMS; provider: ProviderId; label: string; replacing: boolean }) {
   const form = FORMS[kind];
-  const [state, action, pending] = useActionState(form.action, { error: null });
+  const { state, pending, form: credentialForm } = useFormAction(form.action, { error: null }, fieldError);
   const id = `${provider}-${form.slug}`;
   const helpId = useId();
   const Icon = form.icon;
   return (
-    <form action={action} data-credential-form={kind} className="flex flex-col gap-2">
+    <form {...credentialForm} data-credential-form={kind} className="flex flex-col gap-2">
       <input type="hidden" name="provider" value={provider} />
       <div className="flex items-baseline justify-between gap-2">
         <label className="font-medium text-sm" htmlFor={id}>

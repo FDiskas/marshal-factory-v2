@@ -6,7 +6,7 @@ import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/r
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { EmptyPane } from "@/components/empty-pane";
 import { ComputePrice, ModelPrice, Tokens } from "@/components/spend-cells";
-import { spendText } from "@/live/format";
+import { missingLabel, missingOf, spendText } from "@/live/format";
 import { cn } from "@/lib/utils";
 import { useScrub } from "./scrub";
 
@@ -39,6 +39,17 @@ export function sortRows<R extends { name: string; line: SpendLine }>(rows: read
     .map((row, i) => ({ row, i }))
     .sort((a, b) => (value === null ? a.row.name.localeCompare(b.row.name) * sign : (value(a.row.line, usdPerHour) - value(b.row.line, usdPerHour)) * sign) || a.i - b.i)
     .map(({ row }) => row);
+}
+
+/**
+ * One bucket's readout in a sparkline tooltip. By money it is the known spend, and turns left out of it are named as
+ * `missingLabel` names them, never folded into a bare total: `unpriced` alone, or `~$0.05 + unpriced`.
+ */
+export function trendReadout(line: SpendLine, usdPerHour: number, byUsd: boolean): string {
+  if (!byUsd) return `${line.turns} ${line.turns === 1 ? "turn" : "turns"}`;
+  const known = spendText(line, usdPerHour);
+  const left = missingLabel(missingOf(line.model));
+  return left === null || known === left ? known : `${known} + ${left}`;
 }
 
 interface Trend {
@@ -141,7 +152,7 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
   const trendOf = (row: SpendTableRow): Trend => ({
     values: row.trend.map((l) => (byUsd ? knownSpendUsd(l, usdPerHour) : l.turns)),
     labels: pointLabels,
-    readouts: row.trend.map((l) => (byUsd ? spendText(l, usdPerHour) : `${l.turns} ${l.turns === 1 ? "turn" : "turns"}`)),
+    readouts: row.trend.map((l) => trendReadout(l, usdPerHour, byUsd)),
   });
 
   function toggle(key: SortKey) {
@@ -179,7 +190,7 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
   const headingId = `breakdown-${title.toLowerCase().replaceAll(" ", "-")}`;
 
   return (
-    <section aria-labelledby={headingId} className={cn("@container w-full rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5", className)}>
+    <section aria-labelledby={headingId} className={cn("@container w-full rounded-xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5", className)}>
       <header className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="font-medium text-sm" id={headingId}>

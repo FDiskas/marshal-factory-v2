@@ -7,6 +7,9 @@ import { settingsSection } from "@/components/settings/sections";
 import { requireCan } from "../../../../principal";
 import { db } from "../../../../services";
 import { noticeOf } from "./result";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Harnesses", "Settings");
 
 export const dynamic = "force-dynamic";
 

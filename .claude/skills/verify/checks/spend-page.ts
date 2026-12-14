@@ -20,7 +20,7 @@ try {
   const job = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? "");
   await page.getByRole("list", { name: "Timeline" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
 
-  await page.getByRole("banner").getByRole("link", { name: "Spend" }).click();
+  await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Spend" }).click();
   await page.waitForURL(/\/spend$/);
   const totals = page.getByRole("region", { name: "Totals" });
   await totals.waitFor();

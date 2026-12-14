@@ -77,7 +77,7 @@ export function LoginPanel({ login, providerLabel, note }: { login: OpenLogin; p
         <>
           <div className="flex flex-col gap-1">
             <span className="text-sm font-medium">{login.userCode ? `Open the link and enter the code to sign in to ${providerLabel}.` : `Open the link to sign in to ${providerLabel}.`}</span>
-            <a href={login.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm break-all text-primary underline underline-offset-4">
+            <a href={login.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm break-all text-primary-text underline underline-offset-4">
               {login.userCode ? login.url : "Open the sign-in page"}
               <ExternalLinkIcon className="size-3.5 shrink-0" />
             </a>

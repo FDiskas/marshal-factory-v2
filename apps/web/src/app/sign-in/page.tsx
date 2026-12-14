@@ -3,6 +3,9 @@ import { Button } from "@/components/ui/button";
 import { returnPath } from "@/lib/return-path";
 import { signInWithGitHub } from "./actions";
 import { PasskeySignIn } from "./passkey-sign-in";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Sign in");
 
 export default async function SignIn({ searchParams }: { searchParams: Promise<{ next?: string | string[] }> }) {
   const next = returnPath((await searchParams).next);
@@ -18,7 +21,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
         </form>
         <PasskeySignIn next={next} />
       </div>
-      <p className="text-xs text-muted-foreground/72">Only the owner and invited members can sign in.</p>
+      <p className="text-xs text-faint-foreground">Only the owner and invited members can sign in.</p>
     </StandalonePage>
   );
 }

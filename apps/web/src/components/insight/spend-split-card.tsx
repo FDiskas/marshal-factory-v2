@@ -77,7 +77,7 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
   const estimated = computeUsd(total.computeSeconds, usdPerHour) > 0;
 
   return (
-    <section aria-label="Totals" className="@container flex w-full flex-col gap-4 rounded-2xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
+    <section aria-label="Totals" className="@container flex w-full flex-col gap-4 rounded-xl border bg-card p-4 text-card-foreground shadow-xs/5 sm:p-5">
       <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h2 className="whitespace-nowrap font-medium text-sm">Total spend</h2>
         {groupings.length > 1 ? (
@@ -189,7 +189,7 @@ function TotalStat({ label, title, hint, children }: { label: string; title?: st
       <dd className="truncate font-medium text-sm tabular-nums">
         <span title={title}>{children}</span>
       </dd>
-      {hint ? <dd className="truncate text-muted-foreground/72 text-[11px] tabular-nums">{hint}</dd> : null}
+      {hint ? <dd className="truncate text-faint-foreground text-[11px] tabular-nums">{hint}</dd> : null}
     </div>
   );
 }

@@ -5,6 +5,9 @@ import { Badge } from "@/components/ui/badge";
 import { authConfig } from "../../../../auth";
 import { requireCan } from "../../../../principal";
 import { db } from "../../../../services";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Linear", "Setup");
 
 export const dynamic = "force-dynamic";
 

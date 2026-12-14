@@ -21,6 +21,8 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-faint-foreground: var(--faint-foreground);
+  --color-primary-text: var(--primary-text);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
@@ -135,12 +137,17 @@
   --secondary-foreground: var(--color-neutral-800);
   --muted: --alpha(var(--color-black) / 4%);
   --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
+  /* Text tiers hold 4.5:1 on the darkest surface text sits on, a muted or accent fill (#f0f0f0 here). Faint is the lightest gray that does. */
+  --faint-foreground: color-mix(in srgb, var(--color-neutral-500) 95%, var(--color-black));
+  /* A shade under the fill, so accent text also holds 4.5:1 on its own low-alpha tint. */
+  --primary-text: color-mix(in srgb, var(--primary) 90%, var(--color-black));
   --accent: --alpha(var(--color-black) / 4%);
   --accent-foreground: var(--color-neutral-800);
   --destructive: var(--color-red-500);
   --destructive-foreground: var(--color-red-700);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-700);
+  /* Cyan, not blue: info marks work in progress, and blue is reserved for the accent that means "needs you". */
+  --info: var(--color-cyan-500);
+  --info-foreground: var(--color-cyan-700);
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-700);
   --warning: var(--color-amber-500);
@@ -216,13 +223,17 @@
   --secondary: --alpha(var(--color-white) / 4%);
   --secondary-foreground: var(--color-neutral-100);
   --muted: --alpha(var(--color-white) / 4%);
-  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-white));
+  /* The darkest gray that holds 4.5:1 on a muted fill over a card (#242424). Faint has no room below it, so the two match. */
+  --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 82%, var(--color-white));
+  --faint-foreground: var(--muted-foreground);
+  /* The primary fill must hold white text, so accent text takes a lighter blue that holds 4.5:1 on muted fills and on its own tint. */
+  --primary-text: #6694ff;
   --accent: --alpha(var(--color-white) / 4%);
   --accent-foreground: var(--color-neutral-100);
   --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
   --destructive-foreground: var(--color-red-400);
-  --info: var(--color-blue-500);
-  --info-foreground: var(--color-blue-400);
+  --info: var(--color-cyan-500);
+  --info-foreground: var(--color-cyan-400);
   --success: var(--color-emerald-500);
   --success-foreground: var(--color-emerald-400);
   --warning: var(--color-amber-500);
@@ -305,6 +316,15 @@
   .press:active {
     transform: scale(0.97);
   }
+  /* A pending navigation shows only once it is slow, so a fast one never flashes it. */
+  .nav-pending {
+    animation: nav-pending 200ms var(--ease-out) 250ms both;
+  }
+  @keyframes nav-pending {
+    from {
+      opacity: 0;
+    }
+  }
   .dot-grid {
     background-image: radial-gradient(color-mix(in oklab, var(--color-foreground) 12%, transparent) 1px, transparent 1px);
     background-position: 50%;
@@ -312,7 +332,22 @@
   }
 }
 
+/* The one focus ring: 2px of --ring, for keyboard focus only. The inset form suits rows that touch a clipping edge. */
+@utility focus-ring {
+  @apply outline-none focus-visible:ring-2 focus-visible:ring-ring;
+}
+@utility focus-ring-inset {
+  @apply outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  /* components/ui is generated, so its spinners, pulses and shimmers stop here rather than at each call site. */
+  .animate-spin,
+  .animate-pulse,
+  .animate-ping,
+  .animate-skeleton {
+    animation: none;
+  }
   .timeline-enter {
     transition: opacity 160ms ease;
     @starting-style {

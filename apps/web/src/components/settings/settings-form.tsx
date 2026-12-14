@@ -1,8 +1,9 @@
 "use client";
 
 import { COMPUTE_RATE_LIMIT, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
-import { startTransition, useActionState, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { SettingsRow, SettingsRows, SettingsSection, settingsHelpId } from "@/components/kit/settings";
+import { kindError, reachable, useHydrated } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -25,19 +26,16 @@ const savedValues = (settings: WorkspaceSettings): Values => ({
   computeUsdPerHour: String(settings.computeUsdPerHour),
 });
 
-// A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
-const noSubscribe = () => () => {};
-const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
-
 export function SettingsForm({ settings, connected }: { settings: WorkspaceSettings; connected: Partial<Record<ProviderId, ConnectionMethod>> }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<Draft>({ values: null, revision: 0 });
   const revision = useRef(0);
+  // A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
   const hydrated = useHydrated();
   const [outcome, action, pending] = useActionState(
     async (previous: Outcome, form: FormData): Promise<Outcome> => {
       const submitted = revision.current;
-      const result = await saveSettings(previous.result, form);
+      const result = await reachable(saveSettings, kindError)(previous.result, form);
       setRequestId(crypto.randomUUID());
       if (result.kind === "saved" || result.kind === "unchanged") setDraft((current) => (current.revision === submitted ? { values: null, revision: submitted } : current));
       return { result, revision: submitted };
@@ -126,11 +124,11 @@ export function SettingsForm({ settings, connected }: { settings: WorkspaceSetti
           {status.text}
         </p>
         {dirty ? (
-          <Button type="button" variant="ghost" size="sm" className="press" disabled={pending} onClick={discard}>
+          <Button type="button" variant="ghost" className="press" disabled={pending} onClick={discard}>
             Discard
           </Button>
         ) : null}
-        <Button type="submit" size="sm" className="press min-w-16" disabled={pending || !hydrated}>
+        <Button type="submit" className="press min-w-16" disabled={pending || !hydrated}>
           {pending ? <Spinner /> : null}
           Save
         </Button>

@@ -14,6 +14,9 @@ import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 import { jobPanelContent } from "./job-panel-content";
 import { loadJobPanel } from "./panel-action";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Jobs");
 
 export const dynamic = "force-dynamic";
 

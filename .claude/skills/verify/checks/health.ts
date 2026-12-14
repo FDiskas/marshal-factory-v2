@@ -45,7 +45,7 @@ let member: Dashboard | undefined;
 try {
   await database.db.delete(schema.heartbeats);
   await owner.page.goto("/");
-  await owner.page.getByRole("banner").getByRole("link", { name: "Health" }).click();
+  await owner.page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Health" }).click();
   await owner.page.waitForURL(/\/health$/);
   await owner.page.getByRole("heading", { level: 1, name: "Health" }).waitFor();
   await owner.capture("01-owner-no-readings", "main");
@@ -104,7 +104,7 @@ try {
   expect(joined.ok, active ? "hubot, already a member, signs in" : "hubot joins through the invite link", { output: joined.output });
   member = await openDashboard("health-hubot", { as: "hubot" });
   await member.page.goto("/");
-  await member.page.getByRole("banner").getByRole("link", { name: "Health" }).click();
+  await member.page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Health" }).click();
   await member.page.waitForURL(/\/health$/);
   await member.page.getByRole("heading", { level: 1, name: "Health" }).waitFor();
   await member.capture("04-member", "main");

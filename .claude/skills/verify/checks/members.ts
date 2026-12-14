@@ -78,7 +78,7 @@ try {
   member = await openDashboard("members-hubot", { as: "hubot" });
   const { page } = member;
   await page.goto("/");
-  const header = page.getByRole("banner");
+  const header = page.getByRole("complementary", { name: "Sidebar" });
   const ownerLinks = await Promise.all(["Connect", "GitHub App", "Members", "Settings"].map((name) => header.getByRole("link", { name }).count()));
   expect(ownerLinks.every((count) => count === 0), "hubot's header shows no owner links", { ownerLinks });
   expect((await header.innerText()).includes("hubot"), "the header names hubot");

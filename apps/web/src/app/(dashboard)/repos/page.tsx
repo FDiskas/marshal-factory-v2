@@ -21,6 +21,9 @@ import { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSe
 import { type Reach, reachableRepos, sameRepo } from "./reach";
 import { noticeOf, noticeToneOf } from "./result";
 import { Page } from "@/components/shell/page";
+import { pageTitle } from "@/lib/page-title";
+
+export const metadata = pageTitle("Repositories");
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +45,7 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
   return (
     <Page title="Repositories" width="2xl">
       <div>
-        <p className="text-balance font-semibold text-2xl tracking-tight">Where the factory works</p>
+        <h2 className="text-balance font-semibold text-2xl tracking-tight">Where the factory works</h2>
         <p className="mt-1 text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
       </div>
       {notice ? (

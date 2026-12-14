@@ -131,7 +131,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const openCurrent = () => (root.current ? onCurrentCard<HTMLAnchorElement>(root.current, "article h4 a")?.click() : undefined);
+  const openCurrent = () => (root.current ? onCurrentCard<HTMLAnchorElement>(root.current, "article h3 a")?.click() : undefined);
 
   const later = () => {
     if (items.length < 2) return;
@@ -196,7 +196,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
                 return (
                   <motion.li
                     animate={{ opacity: 1, scale: 1 }}
-                    className={cn("flex h-6 items-center rounded-full text-[11px]", active ? "border bg-muted text-foreground" : "text-muted-foreground")}
+                    className={cn("flex h-6 items-center rounded-full text-[11px]", active ? "bg-muted text-foreground ring-1 ring-border ring-inset" : "text-muted-foreground")}
                     data-item={item.key}
                     data-kind={item.kind}
                     exit={{ opacity: 0, scale: 0.8 }}
