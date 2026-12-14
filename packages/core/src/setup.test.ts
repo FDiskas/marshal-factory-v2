@@ -49,7 +49,7 @@ describe("setupChecklist", () => {
   test("Linear shows the same checking and refused states as Slack", () => {
     const linear = (state: SetupFacts["linear"]) => setupChecklist({ ...FINISHED, linear: state }).find((s) => s.id === "linear");
     expect(linear("connecting")).toMatchObject({ state: "todo", phase: "checking", detail: expect.stringContaining("Checking") });
-    expect(linear("failed")).toMatchObject({ state: "todo", phase: "failed", detail: expect.stringContaining("refused") });
+    expect(linear("failed")).toMatchObject({ state: "todo", phase: "failed", detail: expect.stringContaining("check failed") });
   });
 
   test("every step the owner acts on names its action", () => {
@@ -71,7 +71,7 @@ describe("setupChecklist", () => {
     expect(setupRemaining(setupChecklist({ ...FINISHED, slack: "none" }))).toBe(0);
     const step = (slack: SetupFacts["slack"]) => setupChecklist({ ...FINISHED, slack }).find((s) => s.id === "slack");
     expect(step("none")).toMatchObject({ state: "todo", optional: true, detail: expect.stringContaining("Slack") });
-    expect(step("failed")).toMatchObject({ state: "todo", detail: expect.stringContaining("refused") });
+    expect(step("failed")).toMatchObject({ state: "todo", detail: expect.stringContaining("check failed") });
     expect(step("connected")).toMatchObject({ state: "done" });
   });
 
