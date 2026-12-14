@@ -57,14 +57,14 @@ const BASE_SNAPSHOT: Record<BaseSnapshotPhase, Progress> = {
 const SLACK: Record<SourceSetupState, Progress> = {
   none: { state: "todo", detail: "File jobs and answer questions from Slack." },
   connecting: { state: "todo", detail: "Checking the bot token with Slack.", phase: "checking" },
-  failed: { state: "todo", detail: "Slack refused the credentials. The Slack page says why.", phase: "failed" },
+  failed: { state: "todo", detail: "The last check failed. The Slack page says why.", phase: "failed" },
   connected: { state: "done" },
 };
 
 const LINEAR: Record<SourceSetupState, Progress> = {
   none: { state: "todo", detail: "The factory label on an unstarted issue files a job." },
   connecting: { state: "todo", detail: "Checking the API key with Linear.", phase: "checking" },
-  failed: { state: "todo", detail: "Linear refused the key. The Linear page says why.", phase: "failed" },
+  failed: { state: "todo", detail: "The last check failed. The Linear page says why.", phase: "failed" },
   connected: { state: "done" },
 };
 
