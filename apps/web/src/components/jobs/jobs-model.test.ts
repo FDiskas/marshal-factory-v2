@@ -1,7 +1,7 @@
 import { type BoardCard, type CardCi, JobId, QuestionId, NO_JOB_SPEND, RepoFullName, type Stage, TurnId } from "@factory/core";
 import { describe, expect, test } from "bun:test";
 import { statusOf } from "./job-status";
-import { boardColumnsOf, groupOf, groupRows, type ListedJob, listGroupsOf, listRowOf, listRowsOf, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
+import { boardColumnsOf, cardBeside, groupOf, type ListedJob, type ListFilters, type LiveBoard, listRowOf, livePage, type PageRead, rememberCards, shownCards, TERMINAL_LIMIT } from "./jobs-model";
 import { jobsHref, jobsLocationOf } from "./jobs-url";
 
 const AT = new Date("2026-12-01T12:00:00Z");
@@ -17,6 +17,9 @@ const card = (over: Partial<BoardCard> = {}): BoardCard => ({
   repo: RepoFullName.parse("acme/web"),
   stage: "implementing",
   stageAt: AT,
+  claimedAt: AT,
+  claimTx: "1",
+  lastActivityAt: AT,
   stageCause: null,
   stageEventId: null,
   dismissedItem: null,
@@ -75,55 +78,172 @@ describe("statusOf", () => {
     expect(statusOf(card({ ci: { state: "failed", names: [] }, evidence: failed }))?.label).toBe("CI failed");
   });
 
+  test("a running turn on a job still in Queued reads Starting, so the Queued column never says Working", () => {
+    const live = { kind: "start" as const, state: "running" as const, since: AT };
+    expect(statusOf(card({ stage: "queued", live }))?.label).toBe("Starting");
+    expect(statusOf(card({ stage: "triage", live }))?.label).toBe("Working");
+  });
+
   test("an interrupted turn is a short label, not the sentence", () => {
     expect(statusOf(card({ attention: { kind: "interrupted", turn: TurnId.parse("turn_a") } }))?.line).toBe("Interrupted");
   });
 });
 
-describe("the list groups", () => {
-  test("waiting comes first, archived last, and rows keep the page's order inside a group", () => {
-    const rows = [listed("implementing"), listed("waiting"), listed("failed", true), listed("queued"), listed("merged")].map((job) => listRowOf(job, undefined));
-    const groups = groupRows(rows);
-    expect(groups.map((g) => g.group)).toEqual(["waiting", "active", "merged", "archived"]);
-    expect(groups[1]?.rows.map((r) => r.stage)).toEqual(["implementing", "queued"]);
+describe("the live first page", () => {
+  const at = (seconds: number) => new Date(AT.getTime() + seconds * 1_000);
+  const NONE = { waiting: 0, active: 0, failed: 0, merged: 0, archived: 0 };
+  // The read saw every transaction below 100 and 101; 100 was still running, and 102 on started after it.
+  const SNAPSHOT = "100:102:100";
+  const ALL: ListFilters = { group: null, repo: null, harness: null, model: null, source: null, period: null };
+  const read = (rows: ListedJob[], counts: Partial<typeof NONE> = {}, first = true, boundary: PageRead["boundary"] = null): PageRead => ({ rows, counts: { ...NONE, ...counts }, snapshot: SNAPSHOT, first, boundary });
+  // Later pages exist, and the first page's window ends an hour before AT.
+  const WINDOW = { claimedAt: at(-3_600), id: "dashboard:00000000-0000-4000-8000-000000000000" };
+  const board = (atRead: BoardCard[], now: BoardCard[] = atRead): LiveBoard => ({ atRead: rememberCards(new Map(), atRead), now: rememberCards(new Map(), now) });
+  const shape = (page: ReturnType<typeof livePage>) => page.groups.map((g) => [g.group, g.rows.map((row) => row.title), g.count]);
+
+  test("groups run Needs you, Active, Failed, Merged, Archived, each sorted newest claim first, with the read's totals", () => {
+    const jobs = [{ ...listed("implementing"), title: "older active", claimedAt: at(1) }, listed("waiting"), listed("failed", true), { ...listed("queued"), title: "newer active", claimedAt: at(2) }, listed("merged")];
+    expect(shape(livePage(read(jobs, { waiting: 1, active: 40, merged: 3, archived: 7 }), board([]), ALL))).toEqual([
+      ["waiting", ["waiting job"], 1],
+      ["active", ["newer active", "older active"], 40],
+      ["merged", ["merged job"], 3],
+      ["archived", ["failed job"], 7],
+    ]);
   });
 
-  test("a job still on the board takes its live stage, so it moves group without a reload", () => {
+  test("a card the feed sent before the read never pulls a row's last activity back, and a newer one moves it forward", () => {
+    const job = { ...listed("implementing"), lastActivityAt: new Date(AT.getTime() + 60_000) };
+    expect(listRowOf(job, card({ id: job.id, lastActivityAt: AT })).lastActivityAt).toEqual(job.lastActivityAt);
+    const later = new Date(AT.getTime() + 120_000);
+    expect(listRowOf(job, card({ id: job.id, lastActivityAt: later })).lastActivityAt).toEqual(later);
+  });
+
+  test("a job on the board takes its live stage and moves group; a card that leaves the board keeps its last stage", () => {
     const job = listed("implementing");
-    const live = card({ id: job.id, stage: "waiting" });
-    const row = listRowOf(job, live);
-    expect(groupOf(row.stage, row.archived)).toBe("waiting");
+    const answered = card({ id: job.id, stage: "waiting", title: job.title });
+    const now = rememberCards(rememberCards(new Map(), [answered]), []);
+    const page = livePage(read([job], { active: 5 }), { atRead: new Map(), now }, ALL);
+    expect(shape(page)).toEqual([["waiting", ["implementing job"], 1]]);
   });
 
-  test("a card that leaves the board keeps the row on its last live stage, not the older page read", () => {
-    const job = listed("implementing");
-    const live = card({ id: job.id, stage: "waiting" });
-    const seen = rememberCards(rememberCards(new Map(), [live]), []);
-    expect(listRowsOf([job], seen, null).map((row) => row.stage)).toEqual(["waiting"]);
-  });
-
-  test("a row whose live card moved out of the filtered stage group leaves the list", () => {
-    const moved = listed("implementing");
-    const stays = listed("queued");
-    const seen = rememberCards(new Map(), [card({ id: moved.id, stage: "waiting" }), card({ id: stays.id, stage: "triage" })]);
-    expect(listRowsOf([moved, stays], seen, "active").map((row) => row.id)).toEqual([stays.id]);
-    expect(listRowsOf([moved, stays], seen, "waiting").map((row) => row.id)).toEqual([moved.id]);
-  });
-
-  test("a filtered page whose rows all moved out of its stage group says so, while an empty read does not", () => {
+  test("with a stage filter, rows that moved out leave, and a page whose rows all left says so", () => {
     const first = listed("implementing");
     const second = listed("queued");
-    const seen = rememberCards(new Map(), [card({ id: first.id, stage: "waiting" }), card({ id: second.id, stage: "merged" })]);
-    expect(listGroupsOf([first, second], seen, "active")).toEqual({ groups: [], movedOut: true });
-    expect(listGroupsOf([], seen, "active")).toEqual({ groups: [], movedOut: false });
-    const kept = listGroupsOf([first, second], rememberCards(new Map(), [card({ id: first.id, stage: "waiting" })]), "active");
-    expect(kept.movedOut).toBe(false);
-    expect(kept.groups.flatMap((g) => g.rows.map((row) => row.id))).toEqual([second.id]);
+    const moved = board([], [card({ id: first.id, stage: "waiting" }), card({ id: second.id, stage: "merged" })]);
+    expect(livePage(read([first, second]), moved, { ...ALL, group: "active" })).toEqual({ groups: [], movedOut: true });
+    expect(livePage(read([]), moved, { ...ALL, group: "active" }).movedOut).toBe(false);
+  });
+
+  test("an older job that becomes waiting shows in Needs you, and leaves the Active count it was counted in", () => {
+    const old = card({ title: "old job", stage: "implementing", claimedAt: at(-86_400) });
+    const page = livePage(read([listed("implementing")], { active: 30 }), board([old], [{ ...old, stage: "waiting" }]), ALL);
+    expect(shape(page)).toEqual([
+      ["waiting", ["old job"], 1],
+      ["active", ["implementing job"], 29],
+    ]);
+  });
+
+  test("a claim begun before the read and committed after it joins once, sorted by its claim among the read rows, and counts once", () => {
+    const newer = { ...listed("implementing"), title: "read, claimed later", claimedAt: at(5) };
+    const inFlight = card({ title: "in flight, claimed earlier", stage: "queued", claimTx: "100", claimedAt: at(3) });
+    const page = livePage(read([newer], { active: 10 }), board([], [inFlight]), ALL);
+    expect(shape(page)).toEqual([["active", ["read, claimed later", "in flight, claimed earlier"], 11]]);
+  });
+
+  test("an older job the read saw is not new when it first shows on the board, and a card with no claim never joins", () => {
+    const older = at(-86_400);
+    const seenOlder = card({ title: "seen older", claimTx: "42", claimedAt: older });
+    const committedBefore = card({ title: "committed before", claimTx: "101", claimedAt: older });
+    const noClaim = card({ title: "no claim", claimTx: null, claimedAt: older });
+    const filed = card({ title: "filed since", claimTx: "105" });
+    const page = livePage(read([], { active: 10 }, true, WINDOW), board([], [seenOlder, committedBefore, noClaim, filed]), ALL);
+    expect(shape(page)).toEqual([["active", ["filed since"], 11]]);
+  });
+
+  test("jobs filed since sort among themselves by claim time, then id, not by feed order or claim transaction", () => {
+    const a = card({ id: JobId.parse("dashboard:00000000-0000-4000-8000-0000000000a1"), title: "tie a1", claimTx: "120", claimedAt: at(3) });
+    const b = card({ id: JobId.parse("dashboard:00000000-0000-4000-8000-0000000000b2"), title: "tie b2", claimTx: "110", claimedAt: at(3) });
+    const early = card({ title: "early", claimTx: "1000", claimedAt: at(1) });
+    expect(shape(livePage(read([]), board([], [early, a, b]), ALL))[0]?.[1]).toEqual(["tie b2", "tie a1", "early"]);
+  });
+
+  test("the period applies to the last activity with the server's bounds: a preset runs up to now, a custom range does not", () => {
+    const filed = card({ title: "filed now", claimTx: "105", stageAt: at(0) });
+    const live = board([], [filed]);
+    const titles = (period: ListFilters["period"]) => livePage(read([]), live, { ...ALL, period }).groups.flatMap((g) => g.rows.map((row) => row.title));
+    expect(titles({ from: at(-7 * 86_400), to: null }), "a preset ends now and moves with it").toEqual(["filed now"]);
+    expect(titles({ from: at(-86_400), to: at(86_400) }), "a custom range through today").toEqual(["filed now"]);
+    expect(titles({ from: at(86_400), to: at(2 * 86_400) }), "a custom range that starts later").toEqual([]);
+    expect(titles({ from: at(-2 * 86_400), to: at(-86_400) }), "a custom range that ended").toEqual([]);
+  });
+
+  test("the other filters apply to every live card", () => {
+    const filed = card({ claimTx: "105" });
+    const live = board([], [filed]);
+    expect(livePage(read([]), live, { ...ALL, repo: "acme/api" }).groups).toEqual([]);
+    expect(livePage(read([]), live, { ...ALL, source: "github" }).groups).toEqual([]);
+    expect(livePage(read([]), live, { ...ALL, source: "dashboard" }).groups).toHaveLength(1);
+  });
+
+  test("a later page shows neither the unpaged groups nor jobs filed since, only its own paged rows", () => {
+    const own = listed("merged");
+    const waiting = card({ stage: "waiting" });
+    const filed = card({ claimTx: "105" });
+    expect(shape(livePage(read([own], { merged: 60 }, false), board([waiting], [waiting, filed]), ALL))).toEqual([["merged", ["merged job"], 60]]);
+  });
+
+  test("a job the read saw but filtered out, that comes to match, shows when its claim sorts inside the first page's window", () => {
+    const period = { from: at(-7 * 86_400), to: null };
+    // Claimed eight days ago and quiet since, so the 7-day read left it out; a new turn brings its activity into the period.
+    const quiet = card({ title: "quiet, inside window", claimTx: "42", claimedAt: at(-60), stageAt: at(-8 * 86_400), lastActivityAt: at(-8 * 86_400) });
+    const old = card({ title: "quiet, outside window", claimTx: "43", claimedAt: at(-86_400), stageAt: at(-8 * 86_400), lastActivityAt: at(-8 * 86_400) });
+    const woke = board([quiet, old], [{ ...quiet, lastActivityAt: at(0) }, { ...old, lastActivityAt: at(0) }]);
+    expect(shape(livePage(read([], { active: 50 }, true, WINDOW), woke, { ...ALL, period })), "a reload puts the newer one on page 1, the older one later").toEqual([["active", ["quiet, inside window"], 52]]);
+    expect(shape(livePage(read([], { active: 3 }), woke, { ...ALL, period }))[0]?.[1], "with no later pages, every matching job is on page 1").toEqual(["quiet, inside window", "quiet, outside window"]);
+  });
+
+  test("a woken job stays after its turn ends, because the card carries the server's exact last activity", () => {
+    const period = { from: at(-7 * 86_400), to: null };
+    const quiet = card({ title: "woken", claimTx: "42", claimedAt: at(-60), stage: "implementing", stageAt: at(-8 * 86_400), lastActivityAt: at(-8 * 86_400) });
+    const running = { ...quiet, live: { kind: "steer" as const, state: "running" as const, since: at(0) }, lastActivityAt: at(0) };
+    // The turn ended: no live turn, the stage never moved, and only the turn's end makes the activity recent.
+    const ended = { ...quiet, live: null, lastActivityAt: at(30) };
+    for (const now of [running, ended]) {
+      expect(shape(livePage(read([], { active: 3 }), board([quiet], [now]), { ...ALL, period }))[0]?.[1]).toEqual(["woken"]);
+    }
+  });
+
+  test("moved out means the stage filter lost every row to a stage move, not a period end or a later page", () => {
+    const job = { ...listed("implementing"), lastActivityAt: at(-10) };
+    const ended = { from: at(-86_400), to: at(0) };
+    const ranOn = board([], [card({ id: job.id, stage: "verifying", lastActivityAt: at(10) })]);
+    expect(livePage(read([job]), ranOn, { ...ALL, group: "active", period: ended }), "activity passed the range's end").toEqual({ groups: [], movedOut: false });
+    const nowWaiting = board([], [card({ id: job.id, stage: "waiting" })]);
+    expect(livePage(read([job], {}, false), nowWaiting, ALL), "a later page hides Needs you").toEqual({ groups: [], movedOut: false });
+    expect(livePage(read([job]), nowWaiting, { ...ALL, group: "active" }).movedOut, "the stage filter lost it").toBe(true);
   });
 
   test("an archived job stays in Archived whatever its stage", () => {
     expect(groupOf("failed", true)).toBe("archived");
     expect(groupOf("failed", false)).toBe("failed");
+  });
+});
+
+describe("the board's column keys", () => {
+  const [a1, a2, a3, b1, c1, c2] = ["a1", "a2", "a3", "b1", "c1", "c2"].map((k) => JobId.parse(`dashboard:${k}`)) as [JobId, JobId, JobId, JobId, JobId, JobId];
+  const columns = [[a1, a2, a3], [], [b1], [c1, c2]];
+
+  test("step to the next column with a card, keeping the row or taking its last", () => {
+    expect(cardBeside(columns, a3, 1)).toBe(b1);
+    expect(cardBeside(columns, b1, 1)).toBe(c1);
+    expect(cardBeside(columns, c2, -1)).toBe(b1);
+    expect(cardBeside(columns, b1, -1)).toBe(a1);
+  });
+
+  test("stop at the edges, and start on the first card when nothing is active", () => {
+    expect(cardBeside(columns, c1, 1)).toBeNull();
+    expect(cardBeside(columns, a1, -1)).toBeNull();
+    expect(cardBeside(columns, null, 1)).toBe(a1);
   });
 });
 

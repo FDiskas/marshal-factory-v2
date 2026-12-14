@@ -6,6 +6,7 @@ import { ActivityLive } from "@/components/activity/activity-live";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { Button } from "@/components/ui/button";
 import { EmptyPane } from "@/components/empty-pane";
+import { KbdHint } from "@/components/kit/kbd-hint";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 import { Page } from "@/components/shell/page";
@@ -28,7 +29,17 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   const page = await listActivity(db().db, { before, limit: PAGE });
   const names = await resolveActors(db().db, page.actors);
   return (
-    <Page title="Activity">
+    <Page
+      title="Activity"
+      summary={
+        page.entries.length > 1 ? (
+          <span className="hidden items-center gap-4 lg:flex">
+            <KbdHint keys={["J", "K"]} label="move" />
+            <KbdHint keys={["Enter"]} label="open job" />
+          </span>
+        ) : null
+      }
+    >
       <header className="flex flex-col gap-1">
         <p className="text-sm text-muted-foreground">Who did what, newest first, across every job.</p>
       </header>
@@ -37,7 +48,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         <EmptyPane icon={HistoryIcon} title="No activity yet" body="Filing a job, answering, steering, stopping and merging show up here." />
       ) : (
         <ActorNamesProvider names={names}>
-          <ActivityList entries={page.entries} label="Activity" />
+          <ActivityList entries={page.entries} label="Activity" keys />
         </ActorNamesProvider>
       )}
       {page.next !== null ? (

@@ -74,7 +74,7 @@ function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
   );
 }
 
-function Group({ group, rows, collapsed, onToggle, now, nav }: RowGroup & { collapsed: boolean; onToggle: () => void; now: number; nav: JobsNav }) {
+function Group({ group, rows, count, collapsed, onToggle, now, nav }: RowGroup & { collapsed: boolean; onToggle: () => void; now: number; nav: JobsNav }) {
   const { icon: Icon, tone } = GROUP_ICON[group];
   const label = STAGE_GROUPS[group].label;
   return (
@@ -89,7 +89,7 @@ function Group({ group, rows, collapsed, onToggle, now, nav }: RowGroup & { coll
           <ChevronRightIcon aria-hidden className={cn("size-3.5 text-muted-foreground transition-transform duration-200 ease-out", !collapsed && "rotate-90")} />
           <Icon aria-hidden className={cn("size-3.5", tone)} />
           <span className="font-medium text-[13px]">{label}</span>
-          <span className="text-muted-foreground text-xs tabular-nums">{rows.length}</span>
+          <span className="text-muted-foreground text-xs tabular-nums">{rows.length < count ? `${rows.length} of ${count}` : count}</span>
         </button>
       </div>
       <AnimatePresence initial={false}>
@@ -111,8 +111,8 @@ export function JobsList({ groups, collapsed, onToggle, now, nav }: { groups: re
   return (
     <MotionConfig reducedMotion="user">
       <section aria-label="Jobs" className="min-w-0">
-        {groups.map(({ group, rows }) => (
-          <Group key={group} group={group} rows={rows} collapsed={collapsed.has(group)} onToggle={() => onToggle(group)} now={now} nav={nav} />
+        {groups.map(({ group, rows, count }) => (
+          <Group key={group} group={group} rows={rows} count={count} collapsed={collapsed.has(group)} onToggle={() => onToggle(group)} now={now} nav={nav} />
         ))}
       </section>
     </MotionConfig>

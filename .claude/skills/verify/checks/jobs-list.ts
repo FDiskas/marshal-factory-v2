@@ -39,6 +39,20 @@ try {
   note({ step: "list", titles, firstRow });
   assert(firstRow.includes("Claude Code · Default"), `the row names the agent and model: ${firstRow}`);
   assert(firstRow.includes("Question"), `the row's pill says what the job waits on: ${firstRow}`);
+  const waitingCount = Number((await $`${db} rows ${"select count(*) from jobs where stage = 'waiting' and archived_at is null"}`.text()).trim());
+  const waitingHeader = (await list.locator("section[data-group=waiting] button[aria-expanded]").innerText()).replace(/\s+/g, " ");
+  note({ step: "group total", waitingHeader, waitingCount });
+  assert(waitingHeader.endsWith(` ${waitingCount}`), `the Needs you header counts every waiting job: ${waitingHeader} vs ${waitingCount}`);
+
+  const live = `verify jobs-list live ${stamp}`;
+  const other = await page.context().newPage();
+  await other.goto("/");
+  await other.getByRole("textbox", { name: "Task" }).fill(live);
+  await other.getByRole("button", { name: "Start job" }).click();
+  await other.waitForURL(/\/jobs\/[^/]+$/);
+  await other.close();
+  await list.locator("[data-title]", { hasText: live }).waitFor({ timeout: 30_000 });
+  note({ step: "a job filed in another tab joins the open list without a reload" });
 
   const filters = page.getByRole("button", { name: /^Filter/ });
   await filters.click();
@@ -56,12 +70,21 @@ try {
   await page.getByRole("combobox", { name: "Source" }).selectOption("github");
   await page.getByRole("button", { name: "Apply" }).click();
   await page.waitForURL(/source=github/);
-  await page.getByText("No jobs match").waitFor();
+  await page.getByText("No jobs match these filters").waitFor();
   await capture("03-no-match", "main");
-  note({ step: "source filter", url: page.url() });
+  const pills = await page.getByRole("group", { name: "Applied filters" }).locator("[data-filter]").evaluateAll((els) => els.map((el) => el.getAttribute("data-filter")));
+  note({ step: "source filter", url: page.url(), pills });
+  assert(!/[?&](repo|harness|model|period|from|to)=(&|$)/.test(page.url()), `Apply leaves blank filters out of the URL: ${page.url()}`);
+  assert(pills.join(",") === "stage,source", `each applied filter shows as a pill: ${pills.join(",")}`);
+  await page.getByRole("link", { name: "Remove the source filter" }).click();
+  await page.waitForURL((url) => !url.searchParams.has("source"));
+  await page.getByRole("region", { name: "Jobs" }).waitFor();
+  note({ step: "a pill's x drops its filter", url: page.url() });
 
-  await page.goto("/jobs?period=custom&from=2020-01-01&to=2020-01-31");
-  await page.getByText("No jobs match").waitFor();
+  await page.goto("/jobs?period=custom&from=2020-01-31&to=2020-01-01");
+  await page.getByText("No jobs match these filters").waitFor();
+  const swapped = (await page.getByRole("group", { name: "Applied filters" }).innerText()).replace(/\s+/g, " ");
+  assert(swapped.includes("2020-01-01 to 2020-01-31"), `an inverted range reads back swapped: ${swapped}`);
   note({ step: "period filter before any job", url: page.url() });
 
   await page.goto("/jobs?stage=bogus&after=garbage");

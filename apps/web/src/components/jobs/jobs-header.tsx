@@ -6,7 +6,10 @@ import Link from "next/link";
 import { useId } from "react";
 import { focusComposer } from "@/components/palette/composer";
 import { Button } from "@/components/ui/button";
+import { KbdHint } from "@/components/kit/kbd-hint";
 import { cn } from "@/lib/utils";
+import { useBoard } from "../../live/board-provider";
+import { type BoardFilter, boardColumnsOf } from "./jobs-model";
 import type { JobsLayout } from "./jobs-url";
 import { JobsLink } from "./keep-job";
 
@@ -40,12 +43,26 @@ export function LayoutSwitch({ layout, hrefs }: { layout: JobsLayout; hrefs: Rec
   );
 }
 
-/** Jobs are filed from Home's composer, so this goes there and focuses the task box. */
-export function NewJobButton() {
+/** Jobs are filed from Home's composer, so this goes there and focuses the task box. `labelled` keeps the words at every width, as an empty state's one action. */
+export function NewJobButton({ labelled = false }: { labelled?: boolean }) {
   return (
-    <Button aria-label="New job" size="sm" render={<Link href="/" onClick={() => requestAnimationFrame(focusComposer)} />}>
+    <Button aria-label={labelled ? undefined : "New job"} size="sm" render={<Link href="/" onClick={() => requestAnimationFrame(focusComposer)} />}>
       <PlusIcon />
-      <span className="hidden md:inline">New job</span>
+      <span className={labelled ? undefined : "hidden md:inline"}>New job</span>
     </Button>
+  );
+}
+
+/** The footer's key hints, shown only when there is something to move between: two list rows, or two board cards. */
+export function JobsHints({ layout, listRows, filter }: { layout: JobsLayout; listRows: number; filter: BoardFilter }) {
+  const { cards } = useBoard();
+  const items = layout === "list" ? listRows : boardColumnsOf(cards, filter).reduce((n, column) => n + column.cards.length, 0);
+  if (items < 2) return null;
+  return (
+    <span className="hidden items-center gap-4 lg:flex">
+      <KbdHint keys={["J", "K"]} label="move" />
+      {layout === "board" ? <KbdHint keys={["H", "L"]} label="column" /> : null}
+      <KbdHint keys={["Enter"]} label="open" />
+    </span>
   );
 }

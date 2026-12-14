@@ -120,6 +120,8 @@ function useAnswer(card: BoardCard, question: CardQuestion, drafts: Drafts): Par
   const { state, pending, ready, form: answerForm } = useFormAction<AnswerState>(answerQuestion, { kind: "idle" }, kindError);
   const locked = pending || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const withOptions = question.options.length > 0;
+  // Send answer submits the text alone; an option submits through its own button, so an empty box has nothing to send.
+  const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
   return {
     body: (
       <section aria-label="Question" className="flex flex-col gap-2.5">
@@ -143,8 +145,11 @@ function useAnswer(card: BoardCard, question: CardQuestion, drafts: Drafts): Par
             className={field}
             maxLength={ANSWER_TEXT_MAX}
             disabled={locked}
-            defaultValue={drafts.get(draftKey)}
-            onChange={(e) => drafts.set(draftKey, e.target.value)}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              drafts.set(draftKey, e.target.value);
+            }}
             aria-label={withOptions ? "A note with the option, or an answer of your own" : "Your answer"}
             placeholder={withOptions ? "Add a note, or answer in your own words" : "Tell the agent how to proceed"}
           />
@@ -154,7 +159,7 @@ function useAnswer(card: BoardCard, question: CardQuestion, drafts: Drafts): Par
         </form>
       </section>
     ),
-    actions: <ActionButton form={id} icon={<SendIcon />} label="Send answer" pending={pending || state.kind === "recorded"} disabled={locked || !ready} variant="default" />,
+    actions: <ActionButton form={id} icon={<SendIcon />} label="Send answer" pending={pending || state.kind === "recorded"} disabled={locked || !ready || text.trim() === ""} variant="default" />,
   };
 }
 
@@ -488,12 +493,12 @@ function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindP
       <div className="p-2 pt-3">
         <motion.article aria-label={card.title} custom={dir} variants={reduce ? calmMotion : cardMotion} className="relative overflow-hidden rounded-lg border bg-background p-4">
           <div className="flex items-start gap-3">
-            <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+            <span aria-hidden className={cn("flex size-8 shrink-0 items-center justify-center rounded-full", TONE_TINT[tone])}>
               <Icon className="size-4" />
             </span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-muted-foreground text-xs">
-                {KIND[item.kind].label} · <span className="font-mono">{card.repo}</span>
+                <span className="text-foreground">{reasonOf(item)}</span> · <span className="font-mono">{card.repo}</span>
               </p>
               <h3 className="mt-0.5 font-medium text-sm text-pretty break-words">
                 <Link href={jobPath(card.id)} className="underline-offset-4 hover:underline">
@@ -501,9 +506,8 @@ function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindP
                 </Link>
               </h3>
             </div>
-            <span className={cn("shrink-0 rounded-full px-2 py-0.5 font-medium text-xs tabular-nums", TONE_TINT[tone])}>
-              <span className="max-sm:sr-only">{reasonOf(item)} </span>
-              <span className="font-mono">{age}</span>
+            <span className="shrink-0 font-mono text-muted-foreground text-xs tabular-nums" title={`Waiting ${age}`}>
+              {age}
             </span>
           </div>
           <div className="mt-3 flex flex-col gap-2.5">
@@ -555,7 +559,7 @@ export function InboxRequest({ ref, reduce = false, drafts = noDrafts, ...rest }
   // A leaving card is only a picture: it takes no clicks and names nothing, so the next card's controls are the only ones.
   const present = useIsPresent();
   return (
-    <motion.div ref={ref} initial="enter" animate="center" exit="exit" aria-hidden={present ? undefined : true} inert={!present} className="group/request">
+    <motion.div ref={ref} initial="enter" animate="center" exit="exit" aria-hidden={present ? undefined : true} inert={!present} className="group/request" data-request={item.key}>
       {item.kind === "question" ? (
         attention?.kind === "question" ? (
           <QuestionRequest {...props} question={attention} />

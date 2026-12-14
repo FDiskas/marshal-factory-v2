@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { jobsViewOf } from "../../list-query";
-import { appliedFilters } from "./filter-menu";
+import { appliedFilterPills, appliedFilters } from "./filter-menu";
+import { filterQuery } from "./filter-popover";
 
 const NOW = new Date("2026-12-14T12:00:00Z");
 const appliedOn = (search: Record<string, string>, layout: "list" | "board" = "list") => appliedFilters(jobsViewOf(search, NOW).readParams, layout);
@@ -23,5 +24,26 @@ describe("the filter menu's applied count", () => {
 
   test("the board counts only its own filters", () => {
     expect(appliedOn({ repo: "acme/web", period: "7d", source: "github" }, "board")).toEqual(["repo"]);
+  });
+});
+
+describe("the applied filter pills", () => {
+  test("one pill per filter, each linking to the URL without it, a custom period as one pill", () => {
+    const read = jobsViewOf({ stage: "failed", source: "dashboard", period: "custom", from: "2026-12-10", to: "2026-12-01" }, NOW).readParams;
+    expect(appliedFilterPills(read, "list").map((p) => [p.label, p.value, p.href])).toEqual([
+      ["Stage", "Failed", "/jobs?source=dashboard&period=custom&from=2026-12-01&to=2026-12-10"],
+      ["Source", "Dashboard", "/jobs?stage=failed&period=custom&from=2026-12-01&to=2026-12-10"],
+      ["Period", "2026-12-01 to 2026-12-10", "/jobs?stage=failed&source=dashboard"],
+    ]);
+  });
+
+  test("Apply leaves out blank fields, and the days unless the period is custom", () => {
+    const form = (entries: [string, string][]) => {
+      const data = new FormData();
+      for (const [k, v] of entries) data.append(k, v);
+      return data;
+    };
+    expect(filterQuery(form([["stage", "failed"], ["repo", ""], ["source", "dashboard"], ["period", ""], ["from", "2026-12-01"], ["to", ""]])).toString()).toBe("stage=failed&source=dashboard");
+    expect(filterQuery(form([["period", "custom"], ["from", "2026-12-01"], ["to", "2026-12-05"]])).toString()).toBe("period=custom&from=2026-12-01&to=2026-12-05");
   });
 });

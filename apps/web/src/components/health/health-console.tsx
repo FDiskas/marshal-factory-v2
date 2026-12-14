@@ -4,6 +4,7 @@ import type { HealthLevel, HealthSection } from "@factory/core";
 import { CheckIcon, CircleAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { MotionConfig, motion } from "motion/react";
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
 import { openingCheck } from "../../health-view";
@@ -29,13 +30,15 @@ export interface ConsoleCheck {
   fix: ReactNode;
 }
 
-const typing = (target: EventTarget | null) => target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+const MOVE_BY_KEY: Readonly<Record<string, 1 | -1>> = { j: 1, J: 1, k: -1, K: -1 };
+const ARROW_BY_KEY: Readonly<Record<string, 1 | -1>> = { ArrowDown: 1, ArrowUp: -1 };
 
 /** The checks list and the selected check's detail, after devl's status console. */
 /** `opening` names a check to open on in place of the worst one, such as Snapshots when a base build notice shows there. */
 export function HealthConsole({ checks, history, opening = null }: { checks: ConsoleCheck[]; history: ReactNode; opening?: HealthSection | null }) {
   const [selected, setSelected] = useState(() => openingCheck(checks, opening));
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const listRef = useRef<HTMLDivElement>(null);
 
   const pick = (i: number, focus = true) => {
     const next = Math.max(0, Math.min(checks.length - 1, i));
@@ -43,9 +46,18 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
     if (focus) rowRefs.current[next]?.focus({ preventScroll: true });
   };
 
+  // 1-5 and J/K work from anywhere on the page, as the header's hint says. The arrows move only inside the list, so they still scroll the page.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (typing(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.defaultPrevented || e.isComposing || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      const inList = e.target instanceof Node && listRef.current?.contains(e.target) === true;
+      if (insideLayer(e.target) && !inList) return;
+      const move = MOVE_BY_KEY[e.key];
+      if (move !== undefined) {
+        e.preventDefault();
+        pick(selected + move);
+        return;
+      }
       const n = Number(e.key);
       if (Number.isInteger(n) && n >= 1 && n <= checks.length) pick(n - 1);
     };
@@ -54,8 +66,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
   });
 
   const onListKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    const moves: Record<string, number> = { ArrowDown: 1, ArrowUp: -1, j: 1, k: -1 };
-    const move = moves[e.key];
+    const move = ARROW_BY_KEY[e.key];
     if (move === undefined) return;
     e.preventDefault();
     pick(selected + move);
@@ -64,7 +75,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
   return (
     <MotionConfig reducedMotion="user">
       <div className="@container text-sm">
-        <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,1fr)_340px] @4xl:grid-rows-[auto_1fr]">
+        <div className="grid grid-cols-1 gap-4 @4xl:grid-cols-[minmax(0,1fr)_380px]">
             <section aria-label="Checks" className="min-w-0 self-start overflow-hidden rounded-xl border bg-card @4xl:col-start-1 @4xl:row-start-1">
               <div className="flex h-11 items-center justify-between gap-3 border-b px-3">
                 <h2 className="font-medium">Checks</h2>
@@ -77,7 +88,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
                 <span className="min-w-0 flex-1">Reading</span>
                 <span className="w-24 text-right">Updated</span>
               </div>
-              <div aria-label="Checks" aria-orientation="vertical" className="flex flex-col divide-y" onKeyDown={onListKey} role="listbox">
+              <div aria-label="Checks" aria-orientation="vertical" className="flex flex-col divide-y" onKeyDown={onListKey} ref={listRef} role="listbox">
                 {checks.map((check, i) => {
                   const on = selected === i;
                   const calm = check.level === "ok";
@@ -119,12 +130,12 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
               </div>
             </section>
 
-          <div className="flex min-w-0 flex-col gap-4 self-start @4xl:col-start-2 @4xl:row-span-2 @4xl:row-start-1">
+          <div className="flex min-w-0 flex-col gap-4 self-start @4xl:col-start-2 @4xl:row-start-1 @4xl:self-stretch">
             {checks.map((check, i) => (
               <CheckDetail check={check} key={check.id} on={selected === i} />
             ))}
           </div>
-          <div className="min-w-0 self-start @4xl:col-start-1 @4xl:row-start-2">{history}</div>
+          <div className="min-w-0 @4xl:col-span-2">{history}</div>
         </div>
       </div>
     </MotionConfig>
@@ -138,7 +149,7 @@ function CheckDetail({ check, on }: { check: ConsoleCheck; on: boolean }) {
     <motion.section
       animate={on ? { opacity: 1, y: 0 } : { opacity: 0, y: 4 }}
       aria-label={check.title}
-      className="flex flex-col overflow-hidden rounded-xl border bg-card"
+      className="flex flex-1 flex-col overflow-hidden rounded-xl border bg-card"
       data-level={check.level}
       data-section={check.id}
       hidden={!on}
@@ -162,7 +173,7 @@ function CheckDetail({ check, on }: { check: ConsoleCheck; on: boolean }) {
           {check.reasons.map((reason) => (
             <li className="flex gap-2 text-pretty text-[13px] leading-5" key={reason}>
               <span aria-hidden className={cn("mt-[7px] size-1.5 shrink-0 rounded-full", level.dot)} />
-              <span className={level.text}>{reason}</span>
+              <span>{reason}</span>
             </li>
           ))}
         </ul>

@@ -162,7 +162,8 @@ export function InboxZero({
         aria-hidden
         className="dot-grid pointer-events-none absolute inset-0 opacity-50 [mask-image:radial-gradient(closest-side,black,transparent)]"
       />
-      <div className="relative mx-auto aspect-[5/3] w-full max-w-[400px]">
+      {/* Narrow, the art's window fills its top-left corner, so the count chip moves into a band above the art. */}
+      <div className="relative mx-auto aspect-[5/3] w-full max-w-[400px] max-sm:mt-9">
         <svg aria-hidden className="absolute inset-0 size-full overflow-visible" viewBox={`0 0 ${W} ${H}`}>
           <defs>
             <linearGradient id={`${uid}-dusk`} x1="0" x2="0" y1="0" y2="1">
@@ -351,7 +352,7 @@ export function InboxZero({
           </g>
         </svg>
 
-        <div className="absolute top-0 left-0 flex items-center gap-1.5 rounded-full border bg-popover py-1 pr-1 pl-2.5 text-xs shadow-xs/5">
+        <div className="absolute top-0 left-0 flex items-center gap-1.5 rounded-full border bg-popover py-1 pr-1 pl-2.5 text-xs shadow-xs/5 max-sm:-top-9 max-sm:left-1/2 max-sm:-translate-x-1/2">
           <span className="text-muted-foreground">Inbox</span>
           <span
             className={cn(
@@ -375,7 +376,9 @@ export function InboxZero({
       </div>
 
       <div className="relative mt-3 text-center">
-        <p className="text-balance font-medium text-foreground text-sm">{title}</p>
+        <p data-inbox-zero-title tabIndex={-1} className="text-balance font-medium text-foreground text-sm outline-none">
+          {title}
+        </p>
         <p className="mx-auto mt-1 max-w-[32ch] text-pretty text-muted-foreground text-xs">{description}</p>
       </div>
     </div>

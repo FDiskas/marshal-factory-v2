@@ -405,27 +405,30 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
         ) : null}
       </div>
 
-      <table className="sr-only">
-        <caption>Spend by UTC {text.one}</caption>
-        <thead>
-          <tr>
-            <th scope="col">{text.column}</th>
-            <th scope="col">Model spend</th>
-            <th scope="col">Compute estimate</th>
-            <th scope="col">Turns</th>
-          </tr>
-        </thead>
-        <tbody>
-          {points.map((p) => (
-            <tr key={p.start}>
-              <th scope="row">{text.label(p.start)}</th>
-              <td>{LINES.model.readout(p, usdPerHour)}</td>
-              <td>{LINES.compute.readout(p, usdPerHour)}</td>
-              <td>{p.turns}</td>
+      {/* sr-only on the table itself still lays it out at full width and scrolls a 320px page sideways; a clipped wrapper does not. */}
+      <div className="sr-only">
+        <table>
+          <caption>Spend by UTC {text.one}</caption>
+          <thead>
+            <tr>
+              <th scope="col">{text.column}</th>
+              <th scope="col">Model spend</th>
+              <th scope="col">Compute estimate</th>
+              <th scope="col">Turns</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {points.map((p) => (
+              <tr key={p.start}>
+                <th scope="row">{text.label(p.start)}</th>
+                <td>{LINES.model.readout(p, usdPerHour)}</td>
+                <td>{LINES.compute.readout(p, usdPerHour)}</td>
+                <td>{p.turns}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }

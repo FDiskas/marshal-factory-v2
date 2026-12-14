@@ -176,7 +176,7 @@ function ImageRow({ image }: { image: BarImage }) {
 
       <div className="relative">
         <div
-          aria-label={`${image.name}, newest ${image.builds.length} builds${share === null ? "" : `, ${percent(share)}% succeeded`}. Arrow keys to inspect builds.`}
+          aria-label={`${image.name}, newest ${image.builds.length === 1 ? "build" : `${image.builds.length} builds`}${share === null ? "" : `, ${percent(share)}% succeeded`}. Arrow keys to inspect builds.`}
           className="flex h-8 cursor-default touch-pan-y gap-[2px] rounded-sm outline-none ring-offset-2 ring-offset-card focus-visible:ring-2 focus-visible:ring-ring"
           onBlur={() => setActive(null)}
           onFocus={(e) => e.currentTarget.matches(":focus-visible") && select(SLOTS - 1)}
@@ -244,7 +244,8 @@ function ImageRow({ image }: { image: BarImage }) {
 }
 
 /** Each snapshot image's newest builds as bars, after devl's uptime bars. The factory keeps no uptime history, so builds stand in for days. */
-export function BuildBars({ images, className }: { images: BarImage[]; className?: string }) {
+/** `ticking` is false while reconcile has never run, which is what starts a build. */
+export function BuildBars({ images, ticking, className }: { images: BarImage[]; ticking: boolean; className?: string }) {
   const worst = images.some((i) => i.state === "failed") ? "failed" : images.length === 0 || images.some((i) => i.state !== "ready") ? "waiting" : "ready";
   const affected = images.filter((i) => i.state !== "ready");
   const all = images.flatMap((i) => i.builds);
@@ -262,7 +263,11 @@ export function BuildBars({ images, className }: { images: BarImage[]; className
               {images.length === 0 ? "No snapshot built yet" : worst === "ready" ? "Every snapshot is ready" : `${worst === "failed" ? "Build failed" : "Not ready"}: ${affected.map((i) => i.name).join(", ")}`}
             </h2>
             <p className="text-muted-foreground text-xs tabular-nums">
-              {images.length === 0 ? "Reconcile starts the first base build within a minute." : `${all.length} ${all.length === 1 ? "build" : "builds"} · newest ${SLOTS} per image`}
+              {images.length === 0
+                ? ticking
+                  ? "Reconcile starts the first base build within a minute."
+                  : "Reconcile has not run yet. It starts the first build."
+                : `${all.length} ${all.length === 1 ? "build" : "builds"}. Keeps the newest ${SLOTS} builds per image.`}
             </p>
           </div>
         </div>

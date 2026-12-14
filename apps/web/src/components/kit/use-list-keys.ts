@@ -30,8 +30,9 @@ export function listCommandOf(event: { key: string; altKey: boolean; ctrlKey: bo
 
 /**
  * Moving with nothing active lands on the first item. Moves stop at either end.
- * When the list changes, the active id stays if it is still listed, and otherwise
- * falls to the item now at its old index, or the last item if the list got shorter.
+ * When the list changes, the active id stays if it is still listed. Otherwise it falls to the next item of the old
+ * list that is still listed, or the one before it, so hiding a group lands on the first row after it. A list with
+ * none of the old items falls to the item at the old index, or the last item if the list got shorter.
  */
 export function listKeysReducer<Id extends string>(state: ListKeysState<Id>, action: ListKeysAction<Id>): ListKeysState<Id> {
   switch (action.type) {
@@ -49,7 +50,10 @@ export function listKeysReducer<Id extends string>(state: ListKeysState<Id>, act
       if (state.activeId === null || ids.includes(state.activeId)) return { ids, activeId: state.activeId };
       if (ids.length === 0) return { ids, activeId: null };
       const at = state.ids.indexOf(state.activeId);
-      return { ids, activeId: ids[Math.min(Math.max(at, 0), ids.length - 1)] ?? null };
+      const kept = new Set(ids);
+      const after = state.ids.slice(at + 1).find((id) => kept.has(id));
+      const before = state.ids.slice(0, Math.max(at, 0)).findLast((id) => kept.has(id));
+      return { ids, activeId: after ?? before ?? ids[Math.min(Math.max(at, 0), ids.length - 1)] ?? null };
     }
   }
 }
@@ -172,6 +176,14 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
   }, [activeId]);
 
   const setActiveId = useCallback((id: Id | null) => setState((s) => listKeysReducer(s, { type: "activate", id })), []);
+  /** Moves as J/K do, focusing and scrolling to the item and calling `onMove`, for keys the list itself does not own. */
+  const moveTo = useCallback((id: Id) => {
+    setState((s) => {
+      const next = listKeysReducer(s, { type: "activate", id });
+      if (next.activeId !== s.activeId) movedByKey.current = true;
+      return next;
+    });
+  }, []);
 
   const getItemProps = useCallback(
     (id: Id): ListItemProps => {
@@ -187,5 +199,5 @@ export function useListKeys<Id extends string>({ ids, onOpen, onEscape, initialA
     [activeId, activeAttribute],
   );
 
-  return { activeId, setActiveId, getItemProps };
+  return { activeId, setActiveId, moveTo, getItemProps };
 }

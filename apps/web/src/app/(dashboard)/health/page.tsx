@@ -32,6 +32,7 @@ const HOOK: Record<Exclude<HookReading, "not_asked">, string> = {
 };
 
 const METHOD = { api_key: "API key", subscription: "Subscription" } as const;
+const METHOD_ON = { api_key: "an API key", subscription: "a subscription" } as const;
 
 function When({ at, now }: { at: Date; now: Date }) {
   return (
@@ -78,6 +79,12 @@ function Sources({ r, now }: { r: HealthReadings; now: Date }) {
       )}
     </>
   );
+}
+
+/** Which harnesses can run, and on what: the server key runs Claude Code with no saved connection. */
+function connectionsReading(r: HealthReadings): string {
+  const runs = [...(r.serverKey ? [`${HARNESSES.claude.label} on the server key`] : []), ...r.connections.map((c) => `${HARNESSES[c.provider].label} on ${METHOD_ON[c.method]}`)];
+  return runs.length > 0 ? runs.join(" · ") : "No harness can run";
 }
 
 function Connections({ r, now }: { r: HealthReadings; now: Date }) {
@@ -228,7 +235,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       title: "Sources",
       description: "Where jobs come from, and the last delivery each one sent.",
       ...health.sources,
-      reading: `${r.sources.map((source) => SOURCE_LABEL[source.source]).join(", ")} · ${plural(r.sources.reduce((n, source) => n + source.lastDay, 0), "delivery", "deliveries")} in 24 h`,
+      reading: `${r.sources.map((source) => SOURCE_LABEL[source.source]).join(", ")} · ${plural(r.sources.reduce((n, source) => n + source.lastDay, 0), "delivery", "deliveries")} in 24h`,
       updated: whenOr(lastDelivery, now),
       detail: <Sources r={r} now={now} />,
       fix: fix("/setup/github-app", "Open the GitHub App setup"),
@@ -238,7 +245,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       title: "Provider connections",
       description: "The harnesses a job can run on.",
       ...health.connections,
-      reading: `Server key ${r.serverKey ? "set" : "not set"} · ${plural(r.connections.length, "harness", "harnesses")} connected`,
+      reading: connectionsReading(r),
       updated: whenOr(lastSaved, now),
       detail: <Connections r={r} now={now} />,
       fix: fix("/settings/harnesses", "Open Harnesses"),
@@ -270,7 +277,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       ...health.snapshots,
       reading: `Base ${BASE[r.base].toLowerCase()}${r.warm.length > 0 ? ` · ${warmReady} of ${plural(r.warm.length, "repo")} warm` : ""}`,
       updated: whenOr(newestBase?.finishedAt ?? newestBase?.startedAt, now),
-      detail: <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} /> : null} />,
+      detail: <Snapshots r={r} base={owner ? <BaseSnapshotCard overview={overview} notice={baseNotice(base)} ticking={r.tick !== null} /> : null} />,
       fix: fix("/repos", "Open Repositories"),
     },
   ];
@@ -299,7 +306,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
         </span>
       }
     >
-      <HealthConsole checks={checks} opening={baseNotice(base) ? "snapshots" : null} history={<BuildBars images={imagesOf(r, history, owner)} />} />
+      <HealthConsole checks={checks} opening={baseNotice(base) ? "snapshots" : null} history={<BuildBars images={imagesOf(r, history, owner)} ticking={r.tick !== null} />} />
     </Page>
   );
 }

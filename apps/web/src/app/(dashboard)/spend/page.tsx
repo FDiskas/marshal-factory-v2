@@ -37,6 +37,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
     { id: "repo", label: "Repository", groups: byRepo.map((r) => ({ id: r.key, label: r.name, line: r.line })) },
   ];
   const lastDay = new Date(until.getTime() - 1);
+  const ranNothing = byHarness.length === 0 && byRepo.length === 0;
 
   return (
     <Page crumb="Spend" width="6xl">
@@ -52,9 +53,14 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SpendSplitCard total={summary.total} groupings={groupings} usdPerHour={computeUsdPerHour} />
         <SpendChart series={series} usdPerHour={computeUsdPerHour} />
-        <SpendTable className="lg:col-span-2" title="By harness" noun={{ one: "harness", many: "harnesses" }} rows={byHarness} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
-        <SpendTable className="lg:col-span-2" title="By model" noun={{ one: "model", many: "models" }} rows={byModel} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
-        <SpendTable className="lg:col-span-2" title="By repository" mono noun={{ one: "repository", many: "repositories" }} rows={byRepo} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
+        {/* An empty period says so once, in the totals card, instead of once per breakdown. */}
+        {ranNothing ? null : (
+          <>
+            <SpendTable className="lg:col-span-2" title="By harness" noun={{ one: "harness", many: "harnesses" }} rows={byHarness} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
+            <SpendTable className="lg:col-span-2" title="By model" noun={{ one: "model", many: "models" }} rows={byModel} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
+            <SpendTable className="lg:col-span-2" title="By repository" mono noun={{ one: "repository", many: "repositories" }} rows={byRepo} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
+          </>
+        )}
       </div>
       <p className="text-muted-foreground text-xs">
         A turn counts in the period it ended in, under its job&apos;s harness and repository and the model it ran on. Compute counts each sandbox&apos;s awake time inside the period, under its job&apos;s harness, model and repository. Each job&apos;s own numbers are on the{" "}

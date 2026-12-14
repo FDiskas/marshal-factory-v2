@@ -2,7 +2,7 @@
 
 import type { InboxItem, ItemKey } from "@factory/core";
 import { AnimatePresence, LayoutGroup, motion, MotionConfig, useReducedMotion } from "motion/react";
-import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
+import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { insideLayer, isTyping, useListKeys } from "../kit/use-list-keys";
 import { useInboxCursor, useInboxQueue } from "./inbox-keys";
@@ -28,9 +28,40 @@ function pressShortcut(root: HTMLElement, key: string): boolean {
  * devl's triage desk as the Inbox: a counted header, the queue as chips (most urgent first), the current item's card,
  * and a footer with Later and the item's own buttons. J/K walk the queue, Enter opens the job, Y and N act.
  */
-export function InboxList() {
+/** Past this many chips the rest fold into "+N more", so a crowded queue stays one or two rows. */
+export const CHIP_LIMIT = 12;
+
+/** The chips to show: the most urgent, plus the current item wherever it sits, unless the person asked for all. */
+export function shownChips<T extends { key: string }>(items: readonly T[], current: string | null, all: boolean): { shown: T[]; folded: number } {
+  if (all || items.length <= CHIP_LIMIT) return { shown: [...items], folded: 0 };
+  const shown = items.filter((item, i) => i < CHIP_LIMIT || item.key === current);
+  return { shown, folded: items.length - shown.length };
+}
+
+const itemInUrl = () => new URLSearchParams(window.location.search).get("item");
+
+/**
+ * The current item lives in `?item=`, written with the History API, so Back from a job lands on the item that opened it.
+ * `initialItem` is the request's, which the server render starts from.
+ */
+function useItemInUrl(currentKey: string | null, first: string | undefined) {
+  useEffect(() => {
+    const wanted = currentKey === null || currentKey === first ? null : currentKey;
+    if (itemInUrl() === wanted) return;
+    const params = new URLSearchParams(window.location.search);
+    if (wanted === null) params.delete("item");
+    else params.set("item", wanted);
+    const query = params.toString();
+    window.history.replaceState(window.history.state, "", query ? `?${query}` : window.location.pathname);
+  }, [currentKey, first]);
+}
+
+export function InboxList({ initialItem = null }: { initialItem?: string | null }) {
   const { items, at, now, readAt } = useInboxQueue();
   const ids = items.map((item) => item.key);
+  const [allChips, setAllChips] = useState(false);
+  // Back restores the page from the router's cache, rendered for the request before `?item=` was written, so the browser's URL wins.
+  const [startItem] = useState(() => (typeof window === "undefined" ? initialItem : (itemInUrl() ?? initialItem)));
   const reduce = useReducedMotion() ?? false;
   const uid = useId();
   const root = useRef<HTMLElement>(null);
@@ -39,7 +70,7 @@ export function InboxList() {
 
   const { activeId, getItemProps, setActiveId } = useListKeys({
     ids,
-    initialActiveId: ids[0] ?? null,
+    initialActiveId: (startItem as ItemKey | null) ?? ids[0] ?? null,
     // The card's title link opens the job, so Enter goes through the same client navigation as a click.
     onOpen: () => openCurrent(),
   });
@@ -49,6 +80,33 @@ export function InboxList() {
   const { setKey } = useInboxCursor();
   const currentKey = current?.key ?? null;
   useEffect(() => setKey(currentKey), [setKey, currentKey]);
+  useItemInUrl(currentKey, ids[0]);
+
+  // An action that takes the current item out of the queue unmounts the button that had focus. Focus then goes to the
+  // desk, or to the inbox-zero title once the queue empties, so the keyboard keeps its place instead of falling to the page.
+  const desk = useRef<HTMLElement>(null);
+  const hadFocus = useRef(false);
+  useEffect(() => {
+    // A press outside the inbox means the person moved on, so a later change in the queue leaves focus alone.
+    const onPointerDown = (event: PointerEvent) => {
+      const inside = [root.current, desk.current].some((element) => element?.contains(event.target as Node));
+      if (!inside) hadFocus.current = false;
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, []);
+  useEffect(() => {
+    if (!hadFocus.current) return;
+    // The focused chip or card button may still be on screen, animating out with its item, so "lost" includes focus on a leaving item.
+    const active = document.activeElement;
+    const owner = active?.closest<HTMLElement>("[data-item],[data-request]");
+    const ownerKey = owner?.dataset.item ?? owner?.dataset.request;
+    const leaving = ownerKey !== undefined && !ids.includes(ownerKey as ItemKey);
+    const lost = active === null || active === document.body || !active.isConnected || active.closest("[inert]") !== null || leaving;
+    if (!lost) return;
+    const target = root.current ?? desk.current?.querySelector<HTMLElement>("[data-inbox-zero-title]");
+    target?.focus({ preventScroll: true });
+  });
 
   // The card enters from the side the person moved toward; a card that left the queue exits upward.
   const [shown, setShown] = useState<{ key: ItemKey | null; dir: 1 | -1 }>({ key: current?.key ?? null, dir: 1 });
@@ -90,13 +148,23 @@ export function InboxList() {
     }
   };
 
+  // A blur with nowhere to go is the focused button leaving with its card; a blur to somewhere else is the person moving on.
+  const trackFocus = {
+    onFocus: () => void (hadFocus.current = true),
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      if (event.relatedTarget !== null && !event.currentTarget.contains(event.relatedTarget as Node)) hadFocus.current = false;
+    },
+  };
+
   if (items.length === 0) {
     return (
-      <section aria-label="Inbox items" className="flex justify-center md:mt-10">
+      <section aria-label="Inbox items" className="flex justify-center md:mt-10" ref={desk} {...trackFocus}>
         <InboxZero celebrate={sawItems} />
       </section>
     );
   }
+
+  const chips = shownChips(items, current?.key ?? null, allChips);
 
   const oldest = items.reduce((min, item) => Math.min(min, item.since.getTime()), Number.POSITIVE_INFINITY);
   const spring = reduce ? { duration: 0 } : { type: "spring" as const, stiffness: 380, damping: 32 };
@@ -105,10 +173,11 @@ export function InboxList() {
     <MotionConfig reducedMotion="user">
       <section
         aria-label="Inbox items"
-        className="group/review w-full max-w-[460px] self-center rounded-2xl md:mt-10 border bg-card text-card-foreground shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+        className="group/review w-full max-w-[460px] self-center rounded-2xl border bg-card text-card-foreground shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:mt-10 lg:max-w-[560px]"
         onKeyDown={onKeyDown}
         ref={root}
         tabIndex={-1}
+        {...trackFocus}
       >
         <div className="flex items-center justify-between gap-3 px-4 pt-4">
           <h2 className="font-medium text-sm">Needs you</h2>
@@ -120,14 +189,14 @@ export function InboxList() {
         <LayoutGroup id={uid}>
           <ol aria-label="Queue, most urgent first" className="flex min-h-6 flex-wrap items-center gap-1 px-4 pt-2.5">
             <AnimatePresence initial={false} mode="popLayout">
-              {items.map((item) => {
+              {chips.shown.map((item) => {
                 const active = item.key === current?.key;
                 const { tone } = KIND[item.kind];
                 const props = getItemProps(item.key);
                 return (
                   <motion.li
                     animate={{ opacity: 1, scale: 1 }}
-                    className={cn("flex h-6 items-center rounded-full text-[11px]", active ? "border bg-muted text-foreground" : "text-muted-foreground")}
+                    className={cn("flex h-6 items-center rounded-full text-[11px]", active ? "bg-muted text-foreground ring-1 ring-border ring-inset" : "text-muted-foreground")}
                     data-item={item.key}
                     data-kind={item.kind}
                     exit={{ opacity: 0, scale: 0.8 }}
@@ -171,6 +240,13 @@ export function InboxList() {
                 );
               })}
             </AnimatePresence>
+            {chips.folded > 0 ? (
+              <li className="flex h-6 items-center">
+                <button type="button" onClick={() => setAllChips(true)} className="h-full rounded-full px-1.5 text-[11px] text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+                  +{chips.folded} more
+                </button>
+              </li>
+            ) : null}
           </ol>
         </LayoutGroup>
 
