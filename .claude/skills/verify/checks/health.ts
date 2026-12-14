@@ -57,7 +57,9 @@ try {
   expect((await (await section(owner, "Sources")).locator("[data-hook]").getAttribute("data-hook")) === "missing", "the owner sees the App's webhook is missing");
   expect((await level(owner, "Sources")) === "error", "a missing webhook is a problem", { reasons: await reasons(owner, "Sources") });
   expect((await level(owner, "Provider connections")) === "ok", "the server key alone makes connections ok");
-  expect((await owner.page.locator("[data-fix]").count()) === 3, "the owner sees three fix links");
+  const fixes = await owner.page.locator("[data-fix]").evaluateAll((links) => links.map((link) => link.getAttribute("data-fix")));
+  const warmPending = (await owner.page.locator("[data-warm-state]:not([data-warm-state=ready])").count()) > 0;
+  expect(fixes.includes("/setup/github-app") && fixes.includes("/settings/harnesses") && fixes.includes("/repos") === warmPending, "the owner sees the Sources and Harnesses fix links, and Repositories only while a warm snapshot is not ready", { fixes, warmPending });
 
   served.github.hookConfig = { url: webhookUrl(owner.base), content_type: "json", secret: null, insecure_ssl: "0" };
   const delivery = randomUUID();
