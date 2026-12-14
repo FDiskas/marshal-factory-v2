@@ -474,7 +474,7 @@ Two bundles, `driver.mjs` and `report-mcp.mjs`, built by `bun run build:driver` 
 
 | Command | Behavior |
 |---|---|
-| `driver start <turn>` | Spawns a detached `run` unless the turn has an owner. One driver per turn, ever: a dead owner is `lost`, never restarted |
+| `driver start <turn>` | Spawns a detached `run` unless the turn has an owner, after it kills any process of the agent user a command left behind (§6.4). One driver per turn, ever: a dead owner is `lost`, never restarted |
 | `driver run <turn>` | Claims the turn with `link(2)`, spawns the agent as `runner`, and writes the log |
 | `driver follow <turn> --after <seq> --max-ms <ms>` | A pure viewer: prints complete lines after `seq` and exits `finished`, `lost` (owner dead by `/proc` start ticks, never `pgrep -f`), `not_started` or `paused` |
 | `driver reap <turn>` | Stops the agent's group, the driver, and any process of the agent user |
@@ -504,6 +504,12 @@ If a harness lacks `session/load`, the driver starts a new session and prepends 
 ### 6.4 Stopping
 
 The reactor's `deliver_control` step uploads a `stop` control to `control/<id>.json`. The driver sends `session/cancel`, waits up to 30 s (`CANCEL_GRACE_MS` in `packages/driver/src/bin/harness.ts`), then kills the agent process group and logs `driver.finished` with stop `stopped`.
+
+Every stop has a deadline (`decideStop` in `packages/core/src/job-steps.ts`). A delivered stop whose driver has not ended the turn 5 minutes after delivery (`stoppedTurnAbandonMs`) is abandoned: the turn ends `cancelled` (or `interrupted` for a closed PR), and the sandbox is kept as for any failed job. A stop the file API keeps refusing is tried, with the reactor's backoff (§5.1), until 5 minutes after the press. Then the reactor terminates the sandbox, records `sandbox.released`, and ends the turn, because a driver that never got the stop may still be running.
+
+A command whose `runCommand` run ended without its end is ended `lost` by the reactor's `end_lost_command` step, which first runs `stop-command`. A `stop-command` that keeps failing (a process survived SIGKILL, or the exec fails) is retried with the reactor's backoff until 20 minutes after `command.started` (`COMMAND_STOP_DEADLINE_MS`). Then the reactor terminates the sandbox instead, records `sandbox.released`, and ends the command `lost`, so retry, release, new turns and hand back are no longer held by it.
+
+`stop-command` finds a command's processes by the `FACTORY_COMMAND` marker in their environment, so a process that strips it (`env -i`, a non-dumpable binary whose environ root cannot read as the agent) escapes it. Such a process cannot outlive the next turn's start: `driver start` kills every process of the agent user before it spawns the driver (`killUidProcesses` in `packages/driver/src/bin/processes.ts`), as `driver reap` does at every turn's end. Commands run only between turns, so no legitimate agent process is alive then.
 
 ## 7. Live updates
 

@@ -74,6 +74,23 @@ export async function stopAgent(agent: AgentPid, graceMs: number, kill: Kill = s
   return { group, strays: killAgentProcesses(agent, kill, strays) };
 }
 
+/**
+ * Every process of the agent's uid but this one. `reap` ends each turn this way, and a command runs only between turns, so a
+ * process of the uid alive when a turn starts escaped its command's reap (a stripped FACTORY_COMMAND marker, an unreadable
+ * environ) and must not run beside the agent.
+ */
+export function killUidProcesses(uid: number, kill: Kill = systemKill): number {
+  const frozen = new Set<number>();
+  for (let round = 0; round < 10; round++) {
+    const fresh = listProcesses().filter((p) => p.uid === uid && p.pid !== process.pid && !frozen.has(p.pid));
+    if (fresh.length === 0) break;
+    for (const p of fresh) if (signalUnlessGone(p.pid, "SIGSTOP", kill)) frozen.add(p.pid);
+  }
+  let killed = 0;
+  for (const pid of frozen) if (signalUnlessGone(pid, "SIGKILL", kill)) killed++;
+  return killed;
+}
+
 const MARKED_STOP_MS = 10_000;
 
 const carries = (pid: number, marker: string) => {

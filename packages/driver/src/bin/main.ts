@@ -27,7 +27,7 @@ import { HARNESS_PROFILES, type HarnessProfile } from "./harness";
 import { follow } from "./follow";
 import { LogWriter } from "./log";
 import { Secrets } from "./secrets";
-import { stopAgent, stopGroup } from "./processes";
+import { killUidProcesses, stopAgent, stopGroup } from "./processes";
 import { type AgentUser, runDriver } from "./shell";
 
 const driverPath = process.argv[1] as string;
@@ -71,6 +71,18 @@ function endsWithTerminal(log: string): boolean {
   return HEAD_TYPE.exec(complete.slice(complete.lastIndexOf("\n") + 1))?.[1] === "driver.finished";
 }
 
+/** Only root signals another uid, and only a sandbox has the agent user; a run anywhere else leaves every process alone. */
+function killEscapedProcesses(): void {
+  if (process.getuid?.() !== 0) return;
+  let uid: number;
+  try {
+    uid = agentOf(process.env)?.uid ?? 0;
+  } catch {
+    return;
+  }
+  if (uid !== 0) killUidProcesses(uid);
+}
+
 async function start(paths: TurnPaths): Promise<StartResult> {
   const input = readInput(paths);
   if (input === "missing") return { kind: "no_input" };
@@ -80,6 +92,7 @@ async function start(paths: TurnPaths): Promise<StartResult> {
   if (owner.kind === "alive") return { kind: "running", pid: owner.owner.pid };
   if (owner.kind === "dead") return endsWithTerminal(paths.log) ? { kind: "finished" } : { kind: "lost" };
 
+  killEscapedProcesses();
   const err = openSync(paths.err, "a", 0o600);
   fchmodSync(err, 0o600);
   const child = spawn(process.execPath, [driverPath, "run", paths.dir.slice(paths.dir.lastIndexOf("/") + 1)], { detached: true, stdio: ["ignore", err, err] });

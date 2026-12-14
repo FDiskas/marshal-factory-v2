@@ -4,7 +4,7 @@ import { ActorId } from "./actors";
 import { type ControlId, controlIdOf } from "./controls";
 import { AttemptNumber, JobId, TurnId } from "./ids";
 import { type CheckState, type ChecksAtHead, type PrObservation } from "./pr-view";
-import { COMMAND_POLL_MS, CommandId, type OpenCommand } from "./commands";
+import { COMMAND_POLL_MS, COMMAND_STOP_DEADLINE_MS, CommandId, type OpenCommand } from "./commands";
 import { originOf } from "./takeover";
 import type { MainObservation } from "./watch";
 import type { RunStatus } from "./dispatch";
@@ -292,6 +292,9 @@ describe("nextJobStep", () => {
       test("every row of the stop ladder", () => {
         expect(ladder({ attempt: { turns: [running] } }), "a running turn: its run is cancelled first, so runTurn cannot end the turn").toEqual({ kind: "cancel_run", turn: turnId, runId: "trn-1" });
         expect(ladder({ attempt: { turns: [running] } }, cancelled), "then the stop file goes up").toEqual({ kind: "deliver_control", control: stop, turn: turnId, sandboxId });
+        const deadline = new Date(requestedAt.getTime() + JOB_LIMITS.stoppedTurnAbandonMs);
+        expect(ladder({ attempt: { turns: [running] } }, cancelled, new Date(deadline.getTime() - 1)), "a stop the file API refuses is tried until its deadline").toEqual({ kind: "deliver_control", control: stop, turn: turnId, sandboxId });
+        expect(ladder({ attempt: { turns: [running] } }, cancelled, deadline), "then the turn ends and the sandbox, whose driver never got the stop, goes with it").toEqual({ kind: "abandon_turn", turn: turnId, outcome: "cancelled", release: sandboxId });
         const delivered = control("stop", { delivered: { turn: turnId, at: now } });
         expect(ladder({ attempt: { turns: [running] }, intents: { stop: delivered } }, cancelled), "then this run follows the driver to the turn's end, at most until the abandon time").toEqual({
           kind: "follow_turn",
@@ -307,6 +310,7 @@ describe("nextJobStep", () => {
           kind: "abandon_turn",
           turn: turnId,
           outcome: "cancelled",
+          release: null,
         });
 
         expect(ladder({ attempt: { turns: [pendingTurn] } }), "a dispatched pending turn: its run is cancelled first").toEqual({ kind: "cancel_run", turn: turnId, runId: "trn-1" });
@@ -1089,15 +1093,23 @@ describe("commands in nextJobStep", () => {
     expect(steps.decideCommand(held(requested, { attempt: { released: true } }), fresh, now), "row 2: a released sandbox").toEqual(refused);
     expect(steps.decideCommand(held(requested), fresh, now), "row 3").toEqual({ kind: "dispatch_command", command: id, sandboxId });
     expect(steps.decideCommand(held(running), fresh, now), "row 4 reads the run first").toEqual({ kind: "check_run", runId: "trn-cmd" });
-    for (const over of ["succeeded", "failed", "canceled"] as const) expect(steps.decideCommand(held(running), withRun(over), now), `row 4 stops the command in its sandbox first: ${over}`).toEqual({ kind: "end_lost_command", command: id, sandboxId });
-    expect(steps.decideCommand(held(running, { attempt: { released: true } }), withRun("failed"), now), "row 4: a released sandbox runs nothing").toEqual({ kind: "end_lost_command", command: id, sandboxId: null });
+    for (const over of ["succeeded", "failed", "canceled"] as const) expect(steps.decideCommand(held(running), withRun(over), now), `row 4 stops the command in its sandbox first: ${over}`).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
+    expect(steps.decideCommand(held(running, { attempt: { released: true } }), withRun("failed"), now), "row 4: a released sandbox runs nothing").toEqual({ kind: "end_lost_command", command: id, sandboxId: null, terminate: false });
     for (const live of ["pending", "running", "unknown"] as const) expect(steps.decideCommand(held(running), withRun(live), now), `row 5: ${live}`).toEqual({ kind: "wait", until: poll, on: "command" });
   });
 
+  test("#57: a lost command whose stop keeps failing is ended with its sandbox terminated once the stop deadline passes", () => {
+    const startedAt = new Date(now.getTime() - COMMAND_STOP_DEADLINE_MS);
+    const old: OpenCommand = { ...running, startedAt };
+    expect(steps.decideCommand(held({ ...running, startedAt: new Date(now.getTime() - COMMAND_STOP_DEADLINE_MS + 1) }), withRun("failed"), now), "before the deadline it tries stop-command").toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
+    expect(steps.decideCommand(held(old), withRun("failed"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: true });
+    expect(steps.decideCommand(held(old, { attempt: { released: true } }), withRun("failed"), now), "no sandbox, nothing to terminate").toEqual({ kind: "end_lost_command", command: id, sandboxId: null, terminate: true });
+  });
+
   test("a killed command run ends lost, held or not, and a running command is never dispatched again", () => {
-    expect(nextJobStep(held(running), withRun("canceled"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId });
-    expect(nextJobStep(progress({ job: { stage: "failed", stageCause: "stop" }, commands: { open: running, unpushed: [] } }), withRun("failed"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId });
-    expect(originOf({ kind: "end_lost_command", command: id, sandboxId }), "the hold does not silence it").toBe("human");
+    expect(nextJobStep(held(running), withRun("canceled"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
+    expect(nextJobStep(progress({ job: { stage: "failed", stageCause: "stop" }, commands: { open: running, unpushed: [] } }), withRun("failed"), now)).toEqual({ kind: "end_lost_command", command: id, sandboxId, terminate: false });
+    expect(originOf({ kind: "end_lost_command", command: id, sandboxId, terminate: false }), "the hold does not silence it").toBe("human");
     expect(originOf({ kind: "dispatch_command", command: id, sandboxId })).toBe("human");
   });
 

@@ -309,7 +309,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
           }
           case commandStarted.type: {
             const { id, run_id } = commandStarted.payload.parse(fact.payload);
-            commandFacts.push({ kind: "command_started", id, runId: run_id });
+            commandFacts.push({ kind: "command_started", id, runId: run_id, at: fact.createdAt });
             break;
           }
           case checksStarted.type: {

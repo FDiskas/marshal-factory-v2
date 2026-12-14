@@ -1,5 +1,5 @@
 import type { MergeAssessment } from "./assessment";
-import { COMMAND_POLL_MS, type CommandId, type CommandsView, type OpenCommand } from "./commands";
+import { COMMAND_POLL_MS, COMMAND_STOP_DEADLINE_MS, type CommandId, type CommandsView, type OpenCommand } from "./commands";
 import type { ControlId, ControlKind } from "./controls";
 import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectOf, type EffectView, isOpenEffect, mergedByFactory, mergeEffectId, nextEffectAttempt, NOTE_LIMITS, noteEffectId, revertEffectId, revertMergeEffectId, type SourceNote } from "./effects";
 import { AttemptNumber, type JobId, type RepoFullName, type SandboxId, type TurnId } from "./ids";
@@ -295,7 +295,8 @@ export type JobStep =
   | { kind: "deliver_control"; control: ControlState; turn: TurnId; sandboxId: SandboxId }
   | { kind: "follow_turn"; turn: TurnId; until: Date }
   | { kind: "end_pending_turn"; turn: TurnId; outcome: "cancelled" | "interrupted" }
-  | { kind: "abandon_turn"; turn: TurnId; outcome: "cancelled" | "interrupted" }
+  /** `release`: the stop never reached the driver, which may still run, so the sandbox is terminated with the turn. */
+  | { kind: "abandon_turn"; turn: TurnId; outcome: "cancelled" | "interrupted"; release: SandboxId | null }
   | { kind: "observe_pr"; number: number; only: "mergeability" | null }
   | { kind: "find_pr"; branch: string }
   | { kind: "observe_main"; mergeId: string; sha: string; compare: ComparedCommit }
@@ -305,7 +306,8 @@ export type JobStep =
   | { kind: "give_up_effect"; effect: Effect; attempt: number; error: string }
   | { kind: "perform_effect"; effect: Effect; attempt: number; fresh: boolean; gate: (MergeInput & { observed: PrObservation }) | null }
   | { kind: "dispatch_command"; command: CommandId; sandboxId: SandboxId }
-  | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null }
+  /** `terminate`: the stop kept failing past COMMAND_STOP_DEADLINE_MS, so the sandbox goes instead of another stop-command. */
+  | { kind: "end_lost_command"; command: CommandId; sandboxId: SandboxId | null; terminate: boolean }
   | { kind: "start_checks"; sha: string }
   | { kind: "record"; fact: ReactorFact }
   | { kind: "wait"; until: Date | null; on: WaitReason; handover?: string };
@@ -501,11 +503,16 @@ export function decideStop(p: JobProgress, reads: RunMemory, now: Date): JobStep
   if (live) {
     const abandonAt = stop.delivered?.turn === live.id ? stop.delivered.at.getTime() + JOB_LIMITS.stoppedTurnAbandonMs : null;
     const sandboxId = p.attempt.sandbox.state === "attached" ? p.attempt.sandbox.sandboxId : null;
-    if (abandonAt !== null && now.getTime() >= abandonAt) return { kind: "abandon_turn", turn: live.id, outcome };
+    if (abandonAt !== null && now.getTime() >= abandonAt) return { kind: "abandon_turn", turn: live.id, outcome, release: null };
     if (reads.followedTurns.has(live.id)) return abandonAt === null ? null : wait(new Date(abandonAt), "turn");
     if (live.dispatch && !reads.cancelledRuns.has(live.dispatch.runId)) return { kind: "cancel_run", turn: live.id, runId: live.dispatch.runId };
     if (live.state === "pending") return { kind: "end_pending_turn", turn: live.id, outcome };
-    if (abandonAt === null) return sandboxId ? { kind: "deliver_control", control: stop, turn: live.id, sandboxId } : { kind: "abandon_turn", turn: live.id, outcome };
+    if (abandonAt === null) {
+      // A stop the sandbox's file API keeps refusing has the same deadline as a delivered stop, counted from the press.
+      if (!sandboxId) return { kind: "abandon_turn", turn: live.id, outcome, release: null };
+      const undeliverable = now.getTime() >= stop.requestedAt.getTime() + JOB_LIMITS.stoppedTurnAbandonMs;
+      return undeliverable ? { kind: "abandon_turn", turn: live.id, outcome, release: sandboxId } : { kind: "deliver_control", control: stop, turn: live.id, sandboxId };
+    }
     return { kind: "follow_turn", turn: live.id, until: new Date(abandonAt) };
   }
   if (!isTerminal(p)) {
@@ -1078,7 +1085,9 @@ export function decideCommand(p: JobProgress, reads: RunMemory, now: Date): JobS
   }
   const run = reads.runs.get(command.runId);
   if (run === undefined) return { kind: "check_run", runId: command.runId };
-  return RUN_IS_OVER[run] ? { kind: "end_lost_command", command: command.id, sandboxId: liveSandbox(p) } : wait(later(now, COMMAND_POLL_MS), "command");
+  if (!RUN_IS_OVER[run]) return wait(later(now, COMMAND_POLL_MS), "command");
+  const terminate = command.startedAt != null && now.getTime() >= command.startedAt.getTime() + COMMAND_STOP_DEADLINE_MS;
+  return { kind: "end_lost_command", command: command.id, sandboxId: liveSandbox(p), terminate };
 }
 
 /**

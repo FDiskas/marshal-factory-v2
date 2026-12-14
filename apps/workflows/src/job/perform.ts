@@ -1,4 +1,4 @@
-import { AS_FACTORY, causeKey, checksKey, commandRunKey, type ControlState, JOB_LIMITS, type JobProgress, type JobStep, type MainObservation, mainObservationOf, type RunMemory, STOP_CAUSE, stoppedTurnOutcome } from "@factory/core";
+import { type SandboxId, AS_FACTORY, causeKey, checksKey, commandRunKey, type ControlState, JOB_LIMITS, type JobProgress, type JobStep, type MainObservation, mainObservationOf, type RunMemory, STOP_CAUSE, stoppedTurnOutcome } from "@factory/core";
 import type { PrReader } from "@factory/github";
 import { dispatchFirstPr, failEffect, finishEffect, recordEffectGaveUp, dispatchTurn, endLostTurn, endPendingTurn, kickWaitingJobs, PayloadTooLarge, recordChecksFact, recordCommandFact, recordIntent, recordJobFact, requestTurn, revivePr, reviveTurn } from "@factory/db";
 import { ZodError } from "zod";
@@ -107,6 +107,8 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
       return reads;
     }
     case "abandon_turn": {
+      // An undelivered stop has no follow, and its driver may still run: the sandbox goes first, so a turn the reactor ended never runs on.
+      if (step.release) await releaseSandbox(deps, p, step.release);
       // The turn ends before the sandbox goes, so a follow still running sees an ended turn, not sandbox_gone. decideRelease releases it next.
       await endLostTurn(deps.db, step.turn, { settleMs: deps.llmSettleMs, otherwise: step.outcome });
       deps.log("reactor gave up on a stopped turn's driver and ended the turn", { job: p.job.id, turn: step.turn, outcome: step.outcome });
@@ -121,11 +123,13 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
       return reads;
     }
     case "end_lost_command": {
-      try {
-        if (step.sandboxId) await deps.stopCommand(step.sandboxId, step.command);
-      } catch (error) {
-        if (classify(error).kind !== "gone") throw error;
-      }
+      if (step.sandboxId && step.terminate) await releaseSandbox(deps, p, step.sandboxId);
+      else
+        try {
+          if (step.sandboxId) await deps.stopCommand(step.sandboxId, step.command);
+        } catch (error) {
+          if (classify(error).kind !== "gone") throw error;
+        }
       const recorded = await recordCommandFact(deps.db, { job: p.job.id, attempt: p.attempt.n, id: step.command }, { kind: "ended", outcome: "lost", exitCode: null, bytes: 0, truncated: false }, p.attempt.version);
       deps.log("reactor ended a command whose run is over without its end", { job: p.job.id, command: step.command, recorded });
       return reads;
@@ -196,6 +200,15 @@ export async function performJobStep(deps: JobDeps, p: JobProgress, step: Active
       return reads;
     }
   }
+}
+
+/** Terminates a sandbox the reactor gives up on and records it released, so no later step uses or releases it again. */
+async function releaseSandbox(deps: JobDeps, p: JobProgress, sandboxId: SandboxId): Promise<void> {
+  await deps.sandboxes.terminate(sandboxId).catch((error: unknown) => {
+    if (classify(error).kind !== "gone") throw error;
+  });
+  const recorded = await recordJobFact(deps.db, p, { kind: "sandbox_released", sandboxId });
+  deps.log("reactor terminated the sandbox it gave up on", { job: p.job.id, sandboxId, recorded });
 }
 
 function factLog(fact: Extract<JobStep, { kind: "record" }>["fact"]) {
