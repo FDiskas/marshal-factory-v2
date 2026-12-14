@@ -14,7 +14,7 @@ export interface SettingsSectionLink {
 /** A section without `can` is open to every signed-in person, so a member always has Account. */
 export const SETTINGS_SECTIONS: readonly SettingsSectionLink[] = [
   { href: "/settings", label: "General", icon: SlidersHorizontalIcon, can: "change_settings", group: "Workspace", description: "Defaults for new jobs, and how many run at once." },
-  { href: "/settings/harnesses", label: "Harnesses", icon: KeyRoundIcon, can: "change_settings", group: "Workspace", description: "The agents a job can run on. Connect one with an API key or a subscription." },
+  { href: "/settings/harnesses", label: "Harnesses", icon: KeyRoundIcon, can: "change_settings", group: "Workspace", description: "The harnesses a job can run on. Connect one with an API key or a subscription." },
   { href: "/settings/members", label: "Members", icon: UsersIcon, can: "manage_members", group: "Workspace", description: "Who can get in. Members file, answer, steer, take over and merge; only the owner changes settings." },
   { href: "/settings/integrations", label: "Integrations", icon: BlocksIcon, can: "change_settings", group: "Workspace", description: "Where work comes from and where it goes." },
   { href: "/settings/account", label: "Account", icon: UserIcon, group: "You", description: "How you sign in, and the Slack or Linear accounts that act as you." },

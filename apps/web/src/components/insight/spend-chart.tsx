@@ -1,6 +1,7 @@
 "use client";
 
 import { computeUsd, SPEND_SERIES_MAX, type SpendBucket } from "@factory/core";
+import { KEYS, pressedKey } from "@/components/palette/shortcuts";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
@@ -49,10 +50,10 @@ const VIEWS: Record<View, { label: string; lines: LineId[] }> = {
   turns: { label: "Turns", lines: ["turns"] },
 };
 
+/** The axis says `$0.00` for nothing, as every other money figure does. Steps are whole cents, so `formatUsd` never rounds a tick. */
 function axisUsd(v: number) {
-  if (v === 0) return "$0";
   if (v >= 1000) return `$${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v)}`;
-  return v >= 0.01 ? formatUsd(v) : `$${Number(v.toPrecision(1))}`;
+  return formatUsd(v);
 }
 
 /** What the visible spend lines add up to. While the model line shows, left-out turns are named as `missingLabel` names them, never folded into a bare total: `unpriced` when nothing has a price, `~$0.05 + unpriced` when only part does. */
@@ -87,10 +88,13 @@ function sampleCurve(values: number[], count: number) {
   });
 }
 
-function niceStep(raw: number) {
+/** 1, 2, 2.5 or 5 times a power of ten. Money skips 2.5 below a dollar and never steps under a cent, so each tick is whole cents: $0.05, never $0.025 shown as $0.03. */
+export function niceStep(raw: number, money = false) {
   const pow = 10 ** Math.floor(Math.log10(raw));
   const unit = raw / pow;
-  return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 2.5 ? 2.5 : unit <= 5 ? 5 : 10) * pow;
+  const quarter = !money || pow >= 1;
+  const step = (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 2.5 && quarter ? 2.5 : unit <= 5 ? 5 : 10) * pow;
+  return money ? Math.max(0.01, Math.round(step * 100) / 100) : step;
 }
 
 /** devl's metric card over the spend series core returns: one UTC day, week or month per point. The pointer, a tap or the arrow keys scrub a bucket; a bucket with nothing priced reads `unpriced` or `not metered` and gets a hollow mark on the baseline. The hidden table carries the same numbers for screen readers. */
@@ -123,8 +127,10 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
 
   const plotW = width - AXIS;
   const plotH = HEIGHT - PAD_TOP - PAD_BOTTOM;
-  const rawMax = Math.max(0, ...points.flatMap((p) => lines.filter((l) => shown.has(l.id)).map((l) => l.valueOf(p, usdPerHour)))) || 1;
-  const step = usd ? niceStep(rawMax / 3) : Math.max(1, niceStep(rawMax / 3));
+  const peak = Math.max(0, ...points.flatMap((p) => lines.filter((l) => shown.has(l.id)).map((l) => l.valueOf(p, usdPerHour))));
+  // An all-zero series draws only the zero baseline, not a made-up scale.
+  const rawMax = peak || 1;
+  const step = usd ? niceStep(rawMax / 3, true) : Math.max(1, niceStep(rawMax / 3));
   const max = Math.ceil((rawMax * 1.08) / step) * step;
   const xAt = (i: number) => AXIS + (n === 1 ? plotW / 2 : (i / Math.max(1, n - 1)) * plotW);
   const yAt = (v: number) => PAD_TOP + plotH - (Math.max(0, Math.min(max, v)) / max) * plotH;
@@ -148,7 +154,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
   const headline = focused ? readoutAt(focused) : usd ? spendReadout({ modelUsd: modelSum, missing: anyMissing(points), compute: computeSum }, shown) : String(turnSum);
   const notes = [clipped && `newest ${SPEND_SERIES_MAX} months shown`, firstPartial && `first ${text.one} partial`].filter(Boolean);
   const caption = focused ? `${text.label(focused.start)}, UTC` : `${n} ${n === 1 ? text.one : text.many}, UTC${notes.length > 0 ? ` (${notes.join(", ")})` : ""}`;
-  const gridValues = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+  const gridValues = peak === 0 ? [0] : Array.from({ length: Math.round(max / step) + 1 }, (_, i) => Math.round(i * step * 100) / 100);
   const xLabels = tickIndexes(n);
   const estimated = usd && shown.has("compute") && (focused ? computeUsd(focused.computeSeconds, usdPerHour) : computeSum) > 0;
   const unpricedMarks = usd && shown.has("model") ? points.flatMap((p, i) => (noPrice(p) ? [i] : [])) : [];
@@ -166,11 +172,12 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
     if (n === 0) return;
     let next: number | null = null;
-    if (e.key === "ArrowRight") next = Math.min(n - 1, (active ?? -1) + 1);
-    else if (e.key === "ArrowLeft") next = Math.max(0, (active ?? n) - 1);
-    else if (e.key === "Home") next = 0;
-    else if (e.key === "End") next = n - 1;
-    else if (e.key === "Escape") {
+    const key = pressedKey(KEYS.spend.inspect, e) ?? pressedKey(KEYS.spend.ends, e) ?? pressedKey(KEYS.spend.leave, e);
+    if (key === "right") next = Math.min(n - 1, (active ?? -1) + 1);
+    else if (key === "left") next = Math.max(0, (active ?? n) - 1);
+    else if (key === "home") next = 0;
+    else if (key === "end") next = n - 1;
+    else if (key === "esc") {
       scrub({ type: "clear" });
       return;
     } else return;

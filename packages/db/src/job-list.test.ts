@@ -1,4 +1,4 @@
-import { awakeSeconds, type HarnessId, type JobId, newestClaimFirst, snapshotSaw, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
+import { attentionOf, awakeSeconds, type HarnessId, type JobId, newestClaimFirst, snapshotSaw, RepoFullName, SandboxId, SnapshotId } from "@factory/core";
 import type { ParsedLine } from "@factory/events";
 import { describeDb, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
@@ -10,7 +10,7 @@ import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
 import { seedRepo } from "./repos";
-import { jobs } from "./schema";
+import { jobs, turns } from "./schema";
 import { spendSummary } from "./spend";
 import { appendTurnLines } from "./turn-log";
 import { loadTurnProgress, recordTurnFact, type TurnFact } from "./turns";
@@ -268,6 +268,43 @@ describeDb("the jobs list groups before it pages", () => {
     expect(active.paged).toHaveLength(2);
     expect(active.next).not.toBeNull();
     expect((await read({ repo: api })).counts).toEqual({ waiting: 0, active: 2, failed: 1, merged: 0, archived: 0 });
+  });
+});
+
+describeDb("an interrupted job needs the owner on the jobs list", () => {
+  let database: TestDatabase;
+  let pg: Database;
+
+  beforeAll(async () => {
+    database = await freshDatabase({ setup: migrate });
+    pg = createDatabase(database.url, 2);
+    await seedRepo(pg.db, web);
+  });
+  afterAll(async () => {
+    await pg?.end();
+    await database?.drop();
+  });
+
+  test("its newest turn ended interrupted puts it under Needs you, unless someone drives it or a stop is asked", async () => {
+    const claimOne = (task: string) => claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task, repo: web, claimedBy: "test", harness: "claude", model: null }, NO_LIMIT).then(started);
+    const interrupted = await claimOne("Interrupted");
+    const driven = await claimOne("Interrupted, then taken over");
+    const running = await claimOne("Running");
+    await pg.db.update(jobs).set({ stage: "implementing" }).where(sql`true`);
+    await pg.db.update(turns).set({ outcome: "interrupted", state: "cancelled" }).where(sql`${turns.job} in (${interrupted.job}, ${driven.job})`);
+    await pg.db.update(jobs).set({ driver: "user:owner", driverSince: new Date(), driverActiveAt: new Date() }).where(eq(jobs.id, driven.job));
+
+    const view = await listJobGroups(pg.db, { filter: NO_JOB_FILTER, after: null, limit: 10 });
+    expect(view.unpaged.map((r) => [r.id, r.interrupted])).toEqual([[interrupted.job, true]]);
+    expect(view.paged.map((r) => r.id)).toEqual([running.job, driven.job]);
+    expect(view.counts).toEqual({ waiting: 1, failed: 0, active: 2, merged: 0, archived: 0 });
+    const board = await listBoard(pg.db);
+    const attention = (job: JobId) => {
+      const row = board.find((r) => r.id === job);
+      return row ? attentionOf(row, new Date())?.kind : undefined;
+    };
+    expect(attention(interrupted.job), "the board card's attention agrees with the SQL rule").toBe("interrupted");
+    expect(attention(driven.job)).toBe("taken_over");
   });
 });
 

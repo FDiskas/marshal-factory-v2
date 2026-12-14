@@ -7,6 +7,7 @@ import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { Button } from "@/components/ui/button";
 import { EmptyPane } from "@/components/empty-pane";
 import { KbdHint } from "@/components/kit/kbd-hint";
+import { KEYS } from "@/components/palette/shortcuts";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 import { Page } from "@/components/shell/page";
@@ -34,14 +35,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       summary={
         page.entries.length > 1 ? (
           <span className="hidden items-center gap-4 lg:flex">
-            <KbdHint keys={["J", "K"]} label="move" />
-            <KbdHint keys={["Enter"]} label="open job" />
+            <KbdHint shortcut={KEYS.activity.move} />
+            <KbdHint shortcut={KEYS.activity.open} />
           </span>
         ) : null
       }
     >
       <header className="flex flex-col gap-1">
-        <p className="text-sm text-muted-foreground">Who did what, newest first, across every job.</p>
+        <p className="text-sm text-muted-foreground">Who did what, newest first, across every job. Times are in your time zone.</p>
       </header>
       {before === undefined ? <ActivityLive newest={Number(page.entries[0]?.key ?? 0)} /> : null}
       {page.entries.length === 0 ? (

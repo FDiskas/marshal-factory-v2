@@ -58,7 +58,7 @@ export function Board({ filter = EVERY_JOB, nav, expansion }: { filter?: BoardFi
     return <EmptyPane icon={FunnelXIcon} title="No jobs match these filters" body="The board has jobs, but none for this repository, harness or model." action={<ClearBoardFilters />} />;
   }
   if (shown.length === 0) {
-    return <EmptyPane icon={KanbanIcon} title="No jobs on the board" body="Jobs show up here once they are filed, and move across the stages as the agent works." action={<><NewJobButton />{toggle}</>} />;
+    return <EmptyPane icon={KanbanIcon} title="No jobs on the board" body="Jobs show up here once they are filed, and move across the stages as the agent works." action={<><NewJobButton labelled />{toggle}</>} />;
   }
   return (
     <section aria-label="Board" className="flex min-h-0 min-w-0 flex-1 text-sm snap-x snap-mandatory divide-x overflow-x-auto [scrollbar-width:thin] sm:snap-none">

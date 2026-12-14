@@ -201,7 +201,7 @@ const BASE: Record<BaseSnapshotPhase, Finding | null> = {
   building: warn("The base snapshot is building. Jobs wait for it."),
   not_started: warn("No base snapshot is built yet. Jobs wait for it."),
   failed: error("The last base snapshot build failed. Reconcile tries again."),
-  exhausted: error("Three base snapshot builds failed in a row. Read the error and click Build again under Snapshots."),
+  exhausted: error("Three base snapshot builds failed in a row. Read the error below and click Build again."),
 };
 
 function snapshots(r: HealthReadings): SectionHealth {

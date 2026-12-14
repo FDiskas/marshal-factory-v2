@@ -1,18 +1,39 @@
 import { z } from "zod";
 import { JobId } from "./ids";
+import type { Attention } from "./board";
 import type { Stage } from "./stages";
 
-/** In the jobs list's order: what needs the owner first, then work in flight, then the finished. */
+/**
+ * In the jobs list's order: what needs the owner first (Needs you, then Failed), then work in flight, then the finished.
+ * An interrupted job in an active stage is listed under Needs you (`listGroupOf`).
+ */
 export const STAGE_GROUPS = {
   waiting: { label: "Needs you", stages: ["waiting"], archived: false },
-  active: { label: "Active", stages: ["queued", "triage", "investigating", "implementing", "verifying", "pr"], archived: false },
   failed: { label: "Failed", stages: ["failed"], archived: false },
+  active: { label: "Active", stages: ["queued", "triage", "investigating", "implementing", "verifying", "pr"], archived: false },
   merged: { label: "Merged", stages: ["merged"], archived: false },
   archived: { label: "Archived", stages: ["merged", "failed"], archived: true },
 } as const satisfies Record<string, { label: string; stages: readonly Stage[]; archived: boolean }>;
 
 export type StageGroup = keyof typeof STAGE_GROUPS;
 export const StageGroup = z.enum(Object.keys(STAGE_GROUPS) as [StageGroup, ...StageGroup[]]);
+
+/**
+ * Whether a job waits on the owner although its stage is an active one: its last turn was interrupted and nothing moved
+ * it on. Its page and the Inbox say Needs you, so the list, the board and every count do too. Read from the card's
+ * attention, which `attentionOf` derives; packages/db's `interruptedSql` is the same rule in SQL.
+ */
+export const interruptedNeedsYou = (attention: Attention | null): boolean => attention?.kind === "interrupted";
+
+/** The group the jobs list puts a job in: its stage's group, except that an interrupted job is under Needs you. */
+export function listGroupOf(job: { stage: Stage; archived: boolean; interrupted: boolean }): StageGroup {
+  if (job.archived) return "archived";
+  if (job.interrupted) return "waiting";
+  return (Object.keys(STAGE_GROUPS) as StageGroup[]).find((group) => !STAGE_GROUPS[group].archived && (STAGE_GROUPS[group].stages as readonly Stage[]).includes(job.stage)) ?? "active";
+}
+
+/** The board column a card sits in: its stage, except that an interrupted job sits under Needs you. */
+export const boardColumnOf = (card: { stage: Stage; attention: Attention | null }): Stage => (interruptedNeedsYou(card.attention) ? "waiting" : card.stage);
 
 /** The jobs list shows these groups whole on its first page, so a job that may need the owner is never on a later page. The rest page by claim. */
 export const UNPAGED_GROUPS: readonly StageGroup[] = ["waiting", "failed"];

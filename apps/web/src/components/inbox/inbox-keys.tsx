@@ -3,6 +3,7 @@
 import { type InboxItem, inboxOf, type ItemKey } from "@factory/core";
 import { createContext, type ReactNode, useContext, useState } from "react";
 import { KbdHint } from "@/components/kit/kbd-hint";
+import { KEYS } from "@/components/palette/shortcuts";
 import { useBoard } from "../../live/board-provider";
 import { useNow } from "../../live/use-now";
 import { shortcutsOf } from "./inbox-meta";
@@ -32,8 +33,8 @@ function ActHints({ item, at }: { item: InboxItem; at: Date }) {
   const keys = shortcutsOf(item, useCan(item, at));
   return (
     <>
-      {keys.Y ? <KbdHint keys={["Y"]} label={keys.Y} /> : null}
-      {keys.N ? <KbdHint keys={["N"]} label={keys.N} /> : null}
+      {keys.Y ? <KbdHint label={keys.Y} shortcut={KEYS.inbox.yes} /> : null}
+      {keys.N ? <KbdHint label={keys.N} shortcut={KEYS.inbox.no} /> : null}
     </>
   );
 }
@@ -44,8 +45,8 @@ export function InboxKeys() {
   if (!current) return null;
   return (
     <span className="hidden items-center gap-4 md:flex">
-      {items.length > 1 ? <KbdHint keys={["J", "K"]} label="move" /> : null}
-      <KbdHint keys={["Enter"]} label="open job" />
+      {items.length > 1 ? <KbdHint shortcut={KEYS.inbox.move} /> : null}
+      <KbdHint shortcut={KEYS.inbox.open} />
       <ActHints key={current.key} item={current} at={at} />
     </span>
   );

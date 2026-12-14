@@ -126,7 +126,7 @@ function Sparkline({ name, trend }: { name: string; trend: Trend }) {
         {hover !== null ? (
           <motion.div
             animate={{ opacity: 1 }}
-            className="pointer-events-none absolute bottom-full z-20 mb-1 -translate-x-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md/5"
+            className="pointer-events-none absolute top-full z-20 mt-1 -translate-x-1/2 whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-popover-foreground text-xs shadow-md/5"
             exit={{ opacity: 0, transition: { duration: 0.08 } }}
             initial={{ opacity: 0 }}
             style={{ left: x(at) }}
@@ -137,6 +137,19 @@ function Sparkline({ name, trend }: { name: string; trend: Trend }) {
         ) : null}
       </AnimatePresence>
     </div>
+  );
+}
+
+/** A repository name may wrap after its owner, `acme/` then `web`, rather than inside a word. */
+function BreakAfterSlash({ text }: { text: string }) {
+  const at = text.indexOf("/");
+  if (at === -1) return text;
+  return (
+    <>
+      {text.slice(0, at + 1)}
+      <wbr />
+      {text.slice(at + 1)}
+    </>
   );
 }
 
@@ -184,8 +197,8 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
     );
   };
 
-  // Narrow: name, spend, turns, and the trend once the card has room. Wide: every measure, the known spend first.
-  const cols = "grid grid-cols-[minmax(0,1fr)_80px_52px] items-center gap-x-3 @min-[28rem]:grid-cols-[minmax(0,1fr)_64px_80px_52px] @min-[48rem]:grid-cols-[minmax(0,1fr)_120px_80px_96px_80px_64px_52px_80px]";
+  // Turns is 64px so its sort arrow never runs into the column before it. Narrow: name, spend, turns, and the trend once the card has room. Wide: every measure, the known spend first.
+  const cols = "grid grid-cols-[minmax(0,1fr)_80px_64px] items-center gap-x-3 @min-[28rem]:grid-cols-[minmax(0,1fr)_64px_80px_64px] @min-[48rem]:grid-cols-[minmax(0,1fr)_120px_80px_96px_80px_64px_64px_80px]";
   const wideOnly = "hidden @min-[48rem]:flex";
   const headingId = `breakdown-${title.toLowerCase().replaceAll(" ", "-")}`;
 
@@ -235,8 +248,8 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
                 transition={reduce ? { duration: 0 } : { type: "spring", stiffness: 500, damping: 40 }}
               >
                 <div className="min-w-0" role="cell">
-                  <span className={cn("line-clamp-2 text-foreground [overflow-wrap:anywhere] @min-[48rem]:line-clamp-1", mono ? "font-mono text-xs" : "font-medium")} title={r.name}>
-                    {r.name}
+                  <span className={cn("line-clamp-2 text-foreground @min-[48rem]:line-clamp-1", mono ? "font-mono text-xs break-words" : "font-medium [overflow-wrap:anywhere]")} title={r.name}>
+                    {mono ? <BreakAfterSlash text={r.name} /> : r.name}
                   </span>
                 </div>
                 <div className="hidden @min-[28rem]:block" role="cell">

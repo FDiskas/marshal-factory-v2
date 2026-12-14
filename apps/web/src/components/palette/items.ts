@@ -1,5 +1,5 @@
 import { type BoardCard, jobPath, type Role, type Stage } from "@factory/core";
-import { KeyboardIcon, LogOutIcon, type LucideIcon, MoonIcon, PanelLeftIcon, SquarePenIcon, SunIcon } from "lucide-react";
+import { KanbanIcon, KeyboardIcon, LogOutIcon, type LucideIcon, MoonIcon, PanelLeftIcon, SquarePenIcon, SunIcon } from "lucide-react";
 import { settingsSectionsFor } from "../settings/sections";
 import { navFor } from "../shell/nav";
 import { rank } from "./rank";
@@ -31,8 +31,11 @@ const MATCHED_JOBS = 8;
 export function goToItems(role: Role, setupDone: boolean): PaletteItem[] {
   const nav = navFor(role, setupDone).flatMap((group) => group.items);
   const navHrefs = new Set(nav.map((item) => item.href));
+  const jobs = nav.find((item) => item.href === "/jobs");
   return [
     ...nav.map((item): PaletteItem => ({ kind: "page", id: item.href, label: item.label, href: item.href, icon: item.icon, parent: null })),
+    // The board is a main view without its own sidebar item.
+    ...(jobs ? [{ kind: "page", id: "/jobs?view=board", label: "Board", href: "/jobs?view=board", icon: KanbanIcon, parent: "Jobs" } satisfies PaletteItem] : []),
     ...settingsSectionsFor(role)
       .filter((section) => !navHrefs.has(section.href))
       .map((section): PaletteItem => ({ kind: "page", id: section.href, label: section.label, href: section.href, icon: section.icon, parent: "Settings" })),

@@ -9,7 +9,7 @@ import { SpendTable, type SpendTableRow } from "@/components/insight/spend-table
 import { Page } from "@/components/shell/page";
 import { type SearchParams, spendViewOf } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
-import { formatRange } from "../../../live/format";
+import { formatDayRange, formatRange } from "../../../live/format";
 import { db } from "../../../services";
 import { pageTitle } from "@/lib/page-title";
 
@@ -40,14 +40,11 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
   const ranNothing = byHarness.length === 0 && byRepo.length === 0;
 
   return (
-    <Page crumb="Spend" width="6xl">
-      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="font-semibold text-xl tracking-tight">Spend</h1>
-          <p className="text-muted-foreground text-[13px] tabular-nums">
-            Model spend and the compute estimate, from {formatRange(view.period.from, until, now, "UTC")} UTC.
-          </p>
-        </div>
+    <Page title="Spend" width="6xl">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <p className="min-w-0 text-muted-foreground text-sm tabular-nums">
+          Model spend and the compute estimate, {view.choice === "custom" ? `${formatDayRange(view.period.from, lastDay)} (UTC days)` : `from ${formatRange(view.period.from, until, now, "UTC")} UTC`}.
+        </p>
         <PeriodControl path="/spend" choice={view.choice} from={view.from ?? utcDay(view.period.from)} to={view.to ?? utcDay(lastDay < view.period.from ? view.period.from : lastDay)} />
       </header>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

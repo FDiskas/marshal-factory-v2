@@ -1,13 +1,14 @@
 import { Kbd, KbdGroup } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
+import { keyLabel, type Shortcut } from "../palette/shortcuts";
 
-/** A footer hint such as `J K move`: the keys, then what they do. */
-export function KbdHint({ keys, label, className }: { keys: readonly string[]; label: string; className?: string }) {
+/** A footer hint such as `J K move`: a registered shortcut's keys, then its hint word (or `label`). */
+export function KbdHint({ shortcut, label = shortcut.hint ?? shortcut.label, className }: { shortcut: Shortcut; label?: string; className?: string }) {
   return (
     <span className={cn("inline-flex items-center gap-1.5 text-muted-foreground text-xs", className)}>
       <KbdGroup>
-        {keys.map((key) => (
-          <Kbd key={key}>{key}</Kbd>
+        {shortcut.keys.map((key) => (
+          <Kbd key={key}>{keyLabel(key, "other")}</Kbd>
         ))}
       </KbdGroup>
       {label}

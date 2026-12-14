@@ -5,9 +5,10 @@ import { AnimatePresence, LayoutGroup, motion, MotionConfig, useReducedMotion } 
 import { type FocusEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { insideLayer, isTyping, useListKeys } from "../kit/use-list-keys";
+import { KEYS, pressedKey } from "../palette/shortcuts";
 import { useInboxCursor, useInboxQueue } from "./inbox-keys";
 import { formatAge } from "../../live/format";
-import { KIND, reasonOf, TONE_TINT } from "./inbox-meta";
+import { reasonOf, TONE_TINT, toneOf } from "./inbox-meta";
 import { type Drafts, InboxRequest } from "./inbox-request";
 import { InboxZero } from "./inbox-zero";
 
@@ -31,11 +32,16 @@ function pressShortcut(root: HTMLElement, key: string): boolean {
 /** Past this many chips the rest fold into "+N more", so a crowded queue stays one or two rows. */
 export const CHIP_LIMIT = 12;
 
-/** The chips to show: the most urgent, plus the current item wherever it sits, unless the person asked for all. */
-export function shownChips<T extends { key: string }>(items: readonly T[], current: string | null, all: boolean): { shown: T[]; folded: number } {
-  if (all || items.length <= CHIP_LIMIT) return { shown: [...items], folded: 0 };
-  const shown = items.filter((item, i) => i < CHIP_LIMIT || item.key === current);
-  return { shown, folded: items.length - shown.length };
+/**
+ * The chips to show: the most urgent, the first item of every kind (so a failure behind sixty questions still shows), and
+ * the current item wherever it sits, unless the person asked for all. `foldable` is how many the folded row hides.
+ */
+export function shownChips<T extends { key: string; kind: string }>(items: readonly T[], current: string | null, all: boolean): { shown: T[]; folded: number; foldable: number } {
+  if (items.length <= CHIP_LIMIT) return { shown: [...items], folded: 0, foldable: 0 };
+  const firstOfKind = new Set(items.filter((item, i) => items.findIndex((other) => other.kind === item.kind) === i).map((item) => item.key));
+  const folded = items.filter((item, i) => i < CHIP_LIMIT || firstOfKind.has(item.key) || item.key === current);
+  const foldable = items.length - folded.length;
+  return all ? { shown: [...items], folded: 0, foldable } : { shown: folded, folded: foldable, foldable };
 }
 
 const itemInUrl = () => new URLSearchParams(window.location.search).get("item");
@@ -124,8 +130,8 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       if (isTyping(event.target) || insideLayer(event.target) || !root.current) return;
-      const key = event.key.toUpperCase();
-      if ((key === "Y" || key === "N") && pressShortcut(root.current, key)) event.preventDefault();
+      const key = pressedKey(KEYS.inbox.yes, event) ? "Y" : pressedKey(KEYS.inbox.no, event) ? "N" : null;
+      if (key !== null && pressShortcut(root.current, key)) event.preventDefault();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -173,7 +179,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
     <MotionConfig reducedMotion="user">
       <section
         aria-label="Inbox items"
-        className="group/review w-full max-w-[460px] self-center rounded-2xl border bg-card text-card-foreground shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:mt-10 lg:max-w-[560px]"
+        className="group/review w-full max-w-[460px] self-center rounded-xl border bg-card text-card-foreground shadow-xs/5 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background md:mt-10 lg:max-w-[560px]"
         onKeyDown={onKeyDown}
         ref={root}
         tabIndex={-1}
@@ -182,7 +188,7 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
         <div className="flex items-center justify-between gap-3 px-4 pt-4">
           <h2 className="font-medium text-sm">Needs you</h2>
           <p className="text-muted-foreground text-xs tabular-nums">
-            {items.length} waiting · oldest {formatAge((now ?? readAt) - oldest)}
+            {items.length} need you · oldest {formatAge((now ?? readAt) - oldest)}
           </p>
         </div>
 
@@ -191,12 +197,12 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
             <AnimatePresence initial={false} mode="popLayout">
               {chips.shown.map((item) => {
                 const active = item.key === current?.key;
-                const { tone } = KIND[item.kind];
+                const tone = toneOf(item);
                 const props = getItemProps(item.key);
                 return (
                   <motion.li
                     animate={{ opacity: 1, scale: 1 }}
-                    className={cn("flex h-6 items-center rounded-full text-[11px]", active ? "bg-muted text-foreground ring-1 ring-border ring-inset" : "text-muted-foreground")}
+                    className={cn("flex h-6 items-center rounded-full text-[11px] max-sm:h-8", active ? "bg-muted text-foreground ring-1 ring-border ring-inset" : "text-muted-foreground")}
                     data-item={item.key}
                     data-kind={item.kind}
                     exit={{ opacity: 0, scale: 0.8 }}
@@ -240,10 +246,16 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
                 );
               })}
             </AnimatePresence>
-            {chips.folded > 0 ? (
-              <li className="flex h-6 items-center">
-                <button type="button" onClick={() => setAllChips(true)} className="h-full rounded-full px-1.5 text-[11px] text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-                  +{chips.folded} more
+            {chips.foldable > 0 ? (
+              <li className="flex h-6 items-center max-sm:h-8">
+                <button
+                  type="button"
+                  aria-expanded={allChips}
+                  aria-label={allChips ? "Show fewer items" : `Show ${chips.foldable} more items`}
+                  onClick={() => setAllChips((all) => !all)}
+                  className="h-full rounded-full px-1.5 text-[11px] text-muted-foreground tabular-nums outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {allChips ? "Show fewer" : `+${chips.foldable} more`}
                 </button>
               </li>
             ) : null}

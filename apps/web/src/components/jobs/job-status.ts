@@ -1,4 +1,4 @@
-import type { Attention, BoardCard } from "@factory/core";
+import { type Attention, type BoardCard, FAILURE_CAUSES, type FailureCause } from "@factory/core";
 
 export type StatusTone = "primary" | "warning" | "info" | "error" | "success" | "secondary";
 
@@ -45,12 +45,34 @@ const withDetail = (entry: Entry, detail: string | null) => status(entry, detail
 
 const evidenceStatus = (evidence: NonNullable<BoardCard["evidence"]>) => status({ label: evidence.text.split(" at ")[0] ?? evidence.text, tone: EVIDENCE_TONE[evidence.tone] }, evidence.text);
 
+const FAILED_REASON: Readonly<Record<FailureCause, string>> = {
+  stop: "Stopped",
+  closed: "PR closed",
+  turn_failed: "Turn failed",
+  report: "Agent gave up",
+  watchdog: "Given up",
+  reclaim: "Given up",
+};
+
+const isFailureCause = (cause: string | null): cause is FailureCause => (FAILURE_CAUSES as readonly string[]).includes(cause ?? "");
+
+/** A failed job's reason in a few words, such as `Stopped`. The Inbox chip, the list pill and the board card all say this. */
+export function failedReasonOf(card: Pick<BoardCard, "attention" | "stageCause">): string {
+  const { attention } = card;
+  if (attention?.kind === "failed" && attention.setup) return "Setup failed";
+  if (isFailureCause(card.stageCause)) return FAILED_REASON[card.stageCause];
+  if (attention?.kind === "closed") return "PR closed";
+  return attention?.kind === "failed" ? "Turn failed" : "Failed";
+}
+
 /**
  * What needs the owner wins, then a failure: CI's first, then the recipe's checks failing or not covering the head. A
  * passing or running CI never hides a recipe problem, since the chip is the list's only status. A turn at work comes last.
  * Null when nothing is worth a chip.
  */
-export function statusOf(card: Pick<BoardCard, "attention" | "ci" | "evidence" | "live"> & Partial<Pick<BoardCard, "stage">>): JobStatus | null {
+export function statusOf(card: Pick<BoardCard, "attention" | "ci" | "evidence" | "live"> & Partial<Pick<BoardCard, "stage" | "stageCause">>): JobStatus | null {
+  // A failed job's group or column already says Failed, so its chip gives the reason instead. A person's stop is neutral.
+  if (card.stage === "failed") return status({ label: failedReasonOf({ attention: card.attention, stageCause: card.stageCause ?? null }), tone: card.stageCause === "stop" ? "secondary" : "error" });
   if (card.attention) return withDetail(ATTENTION_STATUS[card.attention.kind], attentionDetail(card.attention));
   if (card.ci?.state === "failed") return withDetail({ label: "CI failed", tone: "error" }, card.ci.names.join(", ") || null);
   if (card.evidence && (card.evidence.tone === "destructive" || card.evidence.tone === "warning")) return evidenceStatus(card.evidence);

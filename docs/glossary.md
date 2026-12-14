@@ -54,7 +54,7 @@ The dashboard uses one word for each concept below. Use it in labels, pills, ban
 | job | run, task, ticket | everywhere a unit of work is named |
 | PR | pull request | every label and sentence. GitHub's own permission names keep "pull requests". |
 | harness | agent (as a product) | the harness picker, the Jobs filter, Spend's `By harness`. "The agent" is still the running model doing the work, as in "the agent failed". |
-| Needs you | Waiting, Waiting on you, Needs answer (as a state) | the `waiting` stage, its list group, the board column, the Plan rail, the Inbox title. It takes the accent blue, and so does a question's pill. |
+| Needs you | Waiting, Waiting on you, Needs answer (as a state) | the `waiting` stage and an interrupted job, its list group, the board column, the Plan rail, the Inbox title. It takes the accent blue, and so does a question's pill. |
 | Queued, Triage, Investigating, Implementing, Verifying, PR · CI, Merged, Failed | lower-case stage ids | stage badges, board columns, the Plan rail, the trace |
 | Starting | Queued, for a turn's work | the Plan rail, the trace and the job's activity groups, for the agent's work at Queued before its first stage report. The stage itself stays Queued. |
 | Failed, then the reason | Stopped as a stage | the stage stays Failed. The reason line or chip says why: `Stopped` when a person stopped the job, `PR closed`, `Turn failed`, `Setup failed`. A person's stop is never an error: it takes the neutral tone, and on the job page the status pill, the Plan's current step and the Retry panel say `Stopped`. |

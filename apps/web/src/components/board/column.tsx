@@ -17,7 +17,7 @@ export function Column({ column, expanded, onExpand, now, movedAt, nav }: { colu
     <section data-column={stage} aria-label={meta.label} className="flex min-h-0 w-[85%] shrink-0 snap-start flex-col gap-1.5 p-2 sm:w-auto sm:min-w-64 sm:max-w-sm sm:flex-1 sm:basis-0">
       <header className="flex h-8 shrink-0 items-center gap-2 px-2">
         <meta.icon aria-hidden className={cn("size-3.5", meta.tone)} />
-        <h3 className="font-medium">{meta.label}</h3>
+        <h2 className="font-medium">{meta.label}</h2>
         <span className="text-muted-foreground text-xs tabular-nums">{column.cards.length}</span>
       </header>
       {column.cards.length === 0 ? <p className="px-2 text-faint-foreground text-xs">No jobs</p> : null}

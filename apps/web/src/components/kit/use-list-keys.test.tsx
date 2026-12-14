@@ -4,7 +4,7 @@ import { afterAll, afterEach, expect, jest, test } from "bun:test";
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, cleanup, render, within } = await import("@testing-library/react");
-const { useListKeys } = await import("./use-list-keys");
+const { insideLayer, useListKeys } = await import("./use-list-keys");
 
 afterEach(cleanup);
 afterAll(() => GlobalRegistrator.unregister());
@@ -124,6 +124,63 @@ test("keys inside a dialog belong to the dialog", async () => {
   await press("Escape", inside);
   expect(active()).toBeNull();
   expect(onEscape).not.toHaveBeenCalled();
+});
+
+test("a dialog playing its exit animation no longer owns keys", () => {
+  render(
+    <div role="dialog" data-closed="">
+      <button type="button">Closing</button>
+    </div>,
+  );
+  expect(insideLayer(screen().getByRole("button", { name: "Closing" }))).toBe(false);
+});
+
+test("a closing menu inside an open dialog leaves its keys to the dialog", () => {
+  render(
+    <div role="dialog">
+      <div role="menu" data-closed="">
+        <button type="button">In a closing menu</button>
+      </div>
+    </div>,
+  );
+  expect(insideLayer(screen().getByRole("button", { name: "In a closing menu" }))).toBe(true);
+});
+
+test("a listbox on the page is not a layer, but an open popup listbox is", () => {
+  render(
+    <>
+      <div role="listbox" aria-label="Checks">
+        <button role="option" aria-selected type="button">
+          Page option
+        </button>
+      </div>
+      <button aria-controls="popup" aria-expanded="true" role="combobox" type="button">
+        Model
+      </button>
+      <div id="popup" role="listbox">
+        <div role="option" aria-selected={false} tabIndex={-1}>
+          Popup option
+        </div>
+      </div>
+    </>,
+  );
+  expect(insideLayer(screen().getByRole("option", { name: "Page option" }))).toBe(false);
+  expect(insideLayer(screen().getByRole("option", { name: "Popup option" }))).toBe(true);
+});
+
+test("J moves the list while a page listbox option has focus", async () => {
+  render(
+    <>
+      <List ids={["a", "b"]} onOpen={() => {}} />
+      <div role="listbox" aria-label="Checks">
+        <button role="option" aria-selected type="button">
+          Check
+        </button>
+      </div>
+    </>,
+  );
+  await press("j", screen().getByRole("option", { name: "Check" }));
+  expect(active()).toBe("a");
 });
 
 test("onMove reports key moves only: a list change that reassigns the active item never calls it", async () => {

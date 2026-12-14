@@ -7,10 +7,12 @@ import { useId } from "react";
 import { focusComposer } from "@/components/palette/composer";
 import { Button } from "@/components/ui/button";
 import { KbdHint } from "@/components/kit/kbd-hint";
+import { KEYS } from "@/components/palette/shortcuts";
 import { cn } from "@/lib/utils";
 import { useBoard } from "../../live/board-provider";
 import { type BoardFilter, boardColumnsOf } from "./jobs-model";
 import type { JobsLayout } from "./jobs-url";
+import { useLiveSummary } from "./jobs-summary";
 import { JobsLink } from "./keep-job";
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
@@ -21,12 +23,12 @@ export function LayoutSwitch({ layout, hrefs }: { layout: JobsLayout; hrefs: Rec
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup id={group}>
-        <nav aria-label="Layout" className="flex items-center rounded-md border p-0.5">
+        <nav aria-label="Layout" className="flex h-8 items-center rounded-md border p-0.5 sm:h-7">
           {(["list", "board"] as const).map((v) => (
             <JobsLink
               aria-current={layout === v ? "page" : undefined}
               className={cn(
-                "relative flex h-6 cursor-pointer items-center rounded-[calc(var(--radius)*0.5)] px-2 text-xs capitalize outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "relative flex h-full cursor-pointer items-center rounded-[calc(var(--radius)*0.5)] px-2 text-xs capitalize outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 layout === v ? "text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
               href={hrefs[v]}
@@ -43,26 +45,30 @@ export function LayoutSwitch({ layout, hrefs }: { layout: JobsLayout; hrefs: Rec
   );
 }
 
-/** Jobs are filed from Home's composer, so this goes there and focuses the task box. `labelled` keeps the words at every width, as an empty state's one action. */
+/**
+ * Jobs are filed from Home's composer, so this goes there and focuses the task box. `labelled` keeps the words at every
+ * width, as an empty state's action; it is an outline there, so the header's blue button stays the page's one primary.
+ */
 export function NewJobButton({ labelled = false }: { labelled?: boolean }) {
   return (
-    <Button aria-label={labelled ? undefined : "New job"} size="sm" render={<Link href="/" onClick={() => requestAnimationFrame(focusComposer)} />}>
+    <Button aria-label={labelled ? undefined : "New job"} variant={labelled ? "outline" : "default"} size="sm" render={<Link href="/" onClick={() => requestAnimationFrame(focusComposer)} />}>
       <PlusIcon />
       <span className={labelled ? undefined : "hidden md:inline"}>New job</span>
     </Button>
   );
 }
 
-/** The footer's key hints, shown only when there is something to move between: two list rows, or two board cards. */
+/** The footer's key hints, shown only when there is something to move between: two list rows, or two board cards, as listed now. */
 export function JobsHints({ layout, listRows, filter }: { layout: JobsLayout; listRows: number; filter: BoardFilter }) {
   const { cards } = useBoard();
-  const items = layout === "list" ? listRows : boardColumnsOf(cards, filter).reduce((n, column) => n + column.cards.length, 0);
+  const initial = layout === "list" ? listRows : boardColumnsOf(cards, filter).reduce((n, column) => n + column.cards.length, 0);
+  const { items } = useLiveSummary({ total: 0, items: initial });
   if (items < 2) return null;
   return (
     <span className="hidden items-center gap-4 lg:flex">
-      <KbdHint keys={["J", "K"]} label="move" />
-      {layout === "board" ? <KbdHint keys={["H", "L"]} label="column" /> : null}
-      <KbdHint keys={["Enter"]} label="open" />
+      <KbdHint shortcut={KEYS.jobs.move} />
+      {layout === "board" ? <KbdHint shortcut={KEYS.jobs.column} /> : null}
+      <KbdHint shortcut={KEYS.jobs.open} />
     </span>
   );
 }

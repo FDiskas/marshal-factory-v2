@@ -9,7 +9,7 @@ The board is the `Board` layout of `/jobs` (`/jobs?view=board`). It shows every 
 - `board-evidence` shows the recipe's checks as a mark on the card's meta line: a checklist icon, `k/n`, and the full line as its title and accessible name (`Verified at <sha> · n/n checks`, `Checks failed at <sha> · k/n checks`, `Checks did not run at <sha>`, or `Not verified at head` when the PR moved on). It sits apart from the status line, so a question does not hide it. Local through `checks/recipe-checks.ts`, which starts the checks by hand, since no PR opens locally.
 - `board-filters` keeps `Repository`, `Harness` and `Model` from the `Filter` menu and applies them to the cards. `The harness's default` matches a job with no model. The cards carry no source or claim time, so those filters, and `Stage`, show only in the list. Local.
 - `board-live` moves a card between columns as the agent reports stages. Local.
-- `board-waiting` puts a job with an open question in `Needs you`. Local.
+- `board-waiting` puts a job with an open question, or an interrupted job, in `Needs you`. A failed card gives its reason (`Stopped`). Local.
 - `board-failed` adds a `Failed` region once a job has failed, and puts the job there. Local, after a stop.
 - `board-archived` drops a merged or failed job once the retention task archives it, unless it still has an inbox item. The job page then shows `The job was archived and left the board.`, and after the prune only a summary card (`Its timeline was deleted on …`) with its turns and spend. Not reachable through the page locally: reconcile, which starts `retention`, is not registered, so `checks/retention.ts` calls the task function with a future `at` and settles the kept-sandbox wake by hand.
 

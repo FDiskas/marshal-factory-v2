@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import type { ComponentProps } from "react";
 import { KbdHint } from "@/components/kit/kbd-hint";
+import { KEYS } from "@/components/palette/shortcuts";
 import { jobsHref } from "./jobs-url";
 
 /**
@@ -25,8 +26,8 @@ export function OpenJobHints() {
   if (!useSearchParams().get("job")) return null;
   return (
     <>
-      <KbdHint keys={["Esc"]} label="close" />
-      <KbdHint keys={["F"]} label="full screen" />
+      <KbdHint shortcut={KEYS.jobs.close} />
+      <KbdHint shortcut={KEYS.jobs.fullScreen} />
     </>
   );
 }

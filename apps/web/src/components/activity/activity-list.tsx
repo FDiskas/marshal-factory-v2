@@ -29,9 +29,10 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { type MouseEvent, useEffect } from "react";
 import { type ListItemProps, useListKeys } from "@/components/kit/use-list-keys";
 import { LocalTime } from "@/components/local-time";
-import { jobPath } from "@factory/core";
+import { INBOX_KINDS, type InboxKind, jobPath } from "@factory/core";
 import { cn } from "@/lib/utils";
 import { Who } from "./actor-names";
 
@@ -48,7 +49,7 @@ const ACTION: Record<ActivityAction, { verb: string; icon: LucideIcon }> = {
   retried_job: { verb: "retried", icon: RotateCcwIcon },
   retried_pr: { verb: "retried the PR of", icon: RotateCcwIcon },
   retried_revert: { verb: "retried the revert of", icon: RotateCcwIcon },
-  dismissed: { verb: "dismissed an inbox item of", icon: EyeOffIcon },
+  dismissed: { verb: "dismissed an Inbox item of", icon: EyeOffIcon },
   ran_command: { verb: "ran a command in", icon: TerminalIcon },
   invited: { verb: "invited", icon: UserPlusIcon },
   revoked_invite: { verb: "revoked the invite of", icon: UserXIcon },
@@ -86,10 +87,27 @@ function Subject({ entry }: { entry: ActivityEntry }) {
   );
 }
 
+/** What a dismissed Inbox item was, read from its item key (`<kind>:<job>#…`), which the row never shows. */
+const DISMISSED: Readonly<Record<InboxKind, string>> = {
+  question: "dismissed the question of",
+  review: "dismissed the review of",
+  failed: "dismissed the failure of",
+  revert_failed: "dismissed the failed revert of",
+  idle: "dismissed the interrupted turn of",
+  held_idle: "dismissed the idle hold of",
+};
+
+function verbOf(entry: ActivityEntry): string {
+  if (entry.action !== "dismissed") return ACTION[entry.action].verb;
+  const kind = INBOX_KINDS.find((k) => entry.detail?.startsWith(`${k}:`));
+  return kind ? DISMISSED[kind] : ACTION.dismissed.verb;
+}
+
 function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
-  const { verb, icon: Icon } = ACTION[entry.action];
+  const { icon: Icon } = ACTION[entry.action];
+  const verb = verbOf(entry);
   const subject = <Subject entry={entry} />;
-  const detail = entry.action === "filed" && entry.subject !== undefined ? "" : entry.detail;
+  const detail = (entry.action === "filed" && entry.subject !== undefined) || entry.action === "dismissed" ? "" : entry.detail;
   return (
     <li {...item} className={cn("flex gap-3 py-2.5 outline-none", item && "-mx-2 scroll-mt-12 scroll-mb-12 rounded-md px-2 data-active:bg-accent/60")} data-key={entry.key}>
       <span aria-hidden className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
@@ -109,19 +127,49 @@ function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
 
 const jobOf = (entry: ActivityEntry) => (entry.subject?.kind === "job" ? entry.subject.job : null);
 
+const ROW_STATE = "activityRow";
+
+/**
+ * Marks the current history entry with the row that opened a job, so Back to this entry lands on it, as the Inbox's
+ * `?item=` does. A fresh visit is a new entry without the mark, so it starts at the top. Next keeps its own keys in
+ * `history.state`; this keeps them.
+ */
+export function rememberRow(key: string) {
+  window.history.replaceState({ ...(window.history.state as object | null), [ROW_STATE]: key }, "");
+}
+
+/** The row this history entry was left from, if any. */
+export function rememberedRow(): string | null {
+  const row = (window.history.state as Record<string, unknown> | null)?.[ROW_STATE];
+  return typeof row === "string" ? row : null;
+}
+
 /** The feed with J/K and the arrows moving through it, and Enter opening the job a row is about. */
 function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; label: string }) {
   const router = useRouter();
-  const { getItemProps } = useListKeys({
+  const { getItemProps, setActiveId } = useListKeys({
     ids: entries.map((entry) => entry.key),
     onOpen: (key) => {
       const entry = entries.find((e) => e.key === key);
       const job = entry ? jobOf(entry) : null;
-      if (job) router.push(jobPath(job));
+      if (!job) return;
+      rememberRow(key);
+      router.push(jobPath(job));
     },
   });
+  // Read after mount, since the server render cannot see the history entry.
+  useEffect(() => {
+    const row = rememberedRow();
+    if (row !== null) setActiveId(row);
+  }, [setActiveId]);
+  // A click on a row's job link leaves from that row as well.
+  const onClickCapture = (event: MouseEvent<HTMLOListElement>) => {
+    const target = event.target as Element;
+    const row = target.closest("a") ? target.closest<HTMLElement>("li[data-key]")?.dataset.key : undefined;
+    if (row) rememberRow(row);
+  };
   return (
-    <ol aria-label={label} className="flex flex-col divide-y">
+    <ol aria-label={label} className="flex flex-col divide-y" onClickCapture={onClickCapture}>
       {entries.map((entry) => (
         <Row key={entry.key} entry={entry} item={getItemProps(entry.key)} />
       ))}

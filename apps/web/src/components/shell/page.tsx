@@ -27,40 +27,40 @@ type PageProps = Heading & {
 
 /** The bands pin only on a viewport tall enough to keep most of it for content, so 200% zoom on a laptop still shows the page. */
 export function Page({ title, crumb, parent, actions, trail, summary, width = "3xl", center = false, bleed = false, children }: PageProps) {
+  // The band belongs to the page, so `main` (the skip link's target) holds it: the h1 sits in the main landmark, and
+  // "Skip to content" lands before the band's actions, not past them.
   return (
     <>
-      <header className="top-0 z-10 flex h-11 [@media(min-height:32rem)]:sticky shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
-        <NavButton />
-        <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-sm md:ps-0">
-          {parent ? (
-            <>
-              <Link href={parent.href} className="-my-1 inline-flex min-h-7 shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground">
-                {parent.label}
-              </Link>
-              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
-            </>
-          ) : null}
-          {title === undefined ? <span className="min-w-0 truncate font-medium">{crumb}</span> : <h1 className={cn("min-w-0 truncate font-medium", trail && "shrink-0")}>{title}</h1>}
-          {trail ? (
-            <>
-              <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
-              <span className="min-w-0 truncate text-muted-foreground">{trail}</span>
-            </>
-          ) : null}
+      <main id={CONTENT_ID} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
+        <div data-page-band className="top-0 z-10 flex h-11 [@media(min-height:32rem)]:sticky shrink-0 items-center gap-2 border-b bg-background px-2 md:px-4">
+          <NavButton />
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 ps-1 text-sm md:ps-0">
+            {parent ? (
+              <>
+                <Link href={parent.href} className="-my-1 inline-flex min-h-7 shrink-0 items-center text-muted-foreground transition-colors hover:text-foreground">
+                  {parent.label}
+                </Link>
+                <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
+              </>
+            ) : null}
+            {title === undefined ? <span className="min-w-0 truncate font-medium">{crumb}</span> : <h1 className={cn("min-w-0 truncate font-medium", trail && "shrink-0")}>{title}</h1>}
+            {trail ? (
+              <>
+                <ChevronRightIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground/60" />
+                <span className="min-w-0 truncate text-muted-foreground">{trail}</span>
+              </>
+            ) : null}
+          </div>
+          {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
         </div>
-        {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
-      </header>
-      {bleed ? (
-        <main id={CONTENT_ID} tabIndex={-1} className="flex w-full min-w-0 flex-1 flex-col overflow-x-clip outline-none">
-          {children}
-        </main>
-      ) : (
-        <div className={cn("min-w-0 flex-1 overflow-x-auto", center && "flex flex-col")}>
-          <main id={CONTENT_ID} tabIndex={-1} className={cn("mx-auto flex w-full min-w-0 flex-col gap-6 px-4 py-8 outline-none", center && "flex-1 justify-center pb-16 sm:px-8", WIDTH[width])}>
-            {children}
-          </main>
-        </div>
-      )}
+        {bleed ? (
+          <div className="flex w-full min-w-0 flex-1 flex-col overflow-x-clip">{children}</div>
+        ) : (
+          <div className={cn("min-w-0 flex-1 overflow-x-auto", center && "flex flex-col")}>
+            <div className={cn("mx-auto flex w-full min-w-0 flex-col gap-6 px-4 py-8", center && "flex-1 justify-center pb-16 sm:px-8", WIDTH[width])}>{children}</div>
+          </div>
+        )}
+      </main>
       <footer className="bottom-0 z-10 flex h-10 [@media(min-height:32rem)]:sticky shrink-0 items-center gap-3 border-t bg-background px-4 text-xs text-muted-foreground">
         {summary ? <span className="min-w-0 truncate tabular-nums">{summary}</span> : null}
         <span className="ms-auto flex items-center gap-4">
