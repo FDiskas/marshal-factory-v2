@@ -33,6 +33,14 @@ describe("agent text", () => {
     ]);
   });
 
+  test("an indented fence, as in a list item, opens a block and drops its indent", () => {
+    expect(textParts("1. Run:\n   ```sh\n   bun test\n     --watch\n   ```\n2. Done.")).toEqual([
+      { kind: "text", text: "1. Run:\n" },
+      { kind: "fence", text: "bun test\n  --watch" },
+      { kind: "text", text: "\n2. Done." },
+    ]);
+  });
+
   test("a shell tool's JSON input reads as its command, and a printed fence drops its fence lines", () => {
     expect(commandOf('{"command":"cd /workspace/demo && git status --short"}')).toBe("cd /workspace/demo && git status --short");
     expect(commandOf("ls -la")).toBe("ls -la");

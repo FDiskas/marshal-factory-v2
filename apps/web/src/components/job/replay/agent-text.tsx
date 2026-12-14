@@ -3,8 +3,8 @@ import { Fragment, type ReactNode } from "react";
 /** A piece of agent text: prose, a code span, or a fenced block. */
 export type TextPart = { kind: "text"; text: string } | { kind: "code"; text: string } | { kind: "fence"; text: string };
 
-/** A fence opens only on a line of its own (``` plus an optional language), and closes on a line starting with ```. A ``` inside prose stays text. An open fence runs to the end, as a message still streaming. */
-const FENCE = /(?<=^|\n)```[^\n`]*\n([\s\S]*?)(?:(?<=\n)```[^\n]*(?=\n|$)|$)/g;
+/** A fence opens only on a line of its own (``` plus an optional language, indented as in a list item), and closes on a line starting with ```. A ``` inside prose stays text. An open fence runs to the end, as a message still streaming. */
+const FENCE = /(?<=^|\n)([ \t]*)```[^\n`]*\n([\s\S]*?)(?:(?<=\n)[ \t]*```[^\n]*(?=\n|$)|$)/g;
 const SPAN = /`([^`\n]+)`/g;
 
 function spans(text: string): TextPart[] {
@@ -25,7 +25,9 @@ export function textParts(text: string): TextPart[] {
   let at = 0;
   for (const match of text.matchAll(FENCE)) {
     if (match.index > at) parts.push(...spans(text.slice(at, match.index)));
-    parts.push({ kind: "fence", text: match[1]!.replace(/\n$/, "") });
+    const indent = match[1]!;
+    const body = match[2]!.replace(/\n$/, "");
+    parts.push({ kind: "fence", text: indent === "" ? body : body.replace(new RegExp(`^${indent}`, "gm"), "") });
     at = match.index + match[0].length;
   }
   if (at < text.length) parts.push(...spans(text.slice(at)));
