@@ -71,7 +71,16 @@ export function SecretForm({ repo, name }: { repo: string; name: string | null }
   const label = name ?? "a new secret";
   const errorId = `${id}-error`;
   return (
-    <form ref={formRef} {...form} onInput={() => setCleared(sent)} className="flex flex-col gap-1.5">
+    <form
+      ref={formRef}
+      {...form}
+      onSubmit={(event) => {
+        if (pending) event.preventDefault();
+        else form.onSubmit(event);
+      }}
+      onInput={() => setCleared(sent)}
+      className="flex flex-col gap-1.5"
+    >
       <div className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="repo" value={repo} />
         <input type="hidden" name="requestId" value={requestId} />
@@ -102,7 +111,8 @@ export function SecretForm({ repo, name }: { repo: string; name: string | null }
           className="h-8 w-56 font-mono text-xs"
           {...refusalProps(state, "value", errorId)}
         />
-        <Button type="submit" variant="outline" size="sm" className="press" disabled={pending} aria-label={`Save ${label} of ${repo}`}>
+        {/* aria-disabled, not disabled: a disabled button drops focus to the page, and focus stays on Save through a save. */}
+        <Button type="submit" variant="outline" size="sm" className="press aria-disabled:opacity-64" aria-disabled={pending || undefined} aria-label={`Save ${label} of ${repo}`}>
           {pending ? <Spinner /> : null}
           Save
         </Button>

@@ -68,12 +68,15 @@ async function saveSecret(repo: string, name: string, value: string) {
   await page.goto(reposPath(repo));
   await secretsOf(repo).getByLabel(`Value of ${name} of ${repo}`, { exact: true }).fill(value);
   const save = secretsOf(repo).getByRole("button", { name: `Save ${name} of ${repo}` });
+  // Playwright scrolls a button into view to click it, so the place to keep is measured once it is in view.
+  await save.scrollIntoViewIfNeeded();
   const before = { url: page.url(), scrollY: Number(await page.evaluate("window.scrollY")) };
   await save.click();
   await secretsOf(repo).getByRole("status").getByText(`${name} saved for ${repo}.`).waitFor();
   check(!page.url().includes(value) && !decodeURIComponent(page.url()).includes(value), "the URL holds the value");
   check(page.url() === before.url, `a save stays on the page instead of navigating: ${before.url} -> ${page.url()}`);
-  check(Math.abs((Number(await page.evaluate("window.scrollY"))) - before.scrollY) < 2, "a save keeps the scroll position");
+  const after = Number(await page.evaluate("window.scrollY"));
+  check(Math.abs(after - before.scrollY) < 2, `a save keeps the scroll position: ${before.scrollY} -> ${after}`);
   check((await page.evaluate("document.activeElement?.getAttribute('aria-label')")) === `Save ${name} of ${repo}`, "a save keeps focus on its Save button");
 }
 

@@ -22,17 +22,16 @@ const DateOnly = ({ at }: { at: Date }) => <LocalTime iso={at.toISOString()} for
 
 const grid = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_8rem_6.5rem_2rem]";
 
-/** A list of seats beside People with access, headed at the same level and size. */
+/** A list of seats under People with access: its h3 is at the size of the section's own heading, so it reads as a peer list, not a footnote. */
 function SubList({ title, count, children }: { title: string; count: number; children: ReactNode }) {
-  const id = `seats-${title.toLowerCase().replaceAll(" ", "-")}`;
   return (
-    <section aria-labelledby={id} className="flex flex-col gap-3">
-      <h2 id={id} className="flex items-center gap-1.5 font-medium text-sm">
+    <>
+      <h3 className="mt-3 flex items-center gap-1.5 font-medium text-sm">
         {title}
         <span className="font-normal text-muted-foreground tabular-nums">{count}</span>
-      </h2>
+      </h3>
       <div className="overflow-hidden rounded-xl border bg-card">{children}</div>
-    </section>
+    </>
   );
 }
 
@@ -144,24 +143,24 @@ export default async function MembersPage() {
             ))}
           </SeatList>
         </div>
-      </section>
-      <SubList title="Invites" count={pending.length}>
-        <SeatList label="Invites">
-          {pending.map((row) => (
-            <PendingRow key={row.login} row={row} inviter={inviters[row.invitedBy] ?? row.invitedBy} now={now} />
-          ))}
-        </SeatList>
-        {pending.length === 0 ? <p className="px-4 py-6 text-center text-muted-foreground text-sm">No invites waiting.</p> : null}
-      </SubList>
-      {removed.length > 0 ? (
-        <SubList title="Revoked and removed" count={removed.length}>
-          <SeatList label="Revoked and removed">
-            {removed.map((row) => (
+        <SubList title="Invites" count={pending.length}>
+          <SeatList label="Invites">
+            {pending.map((row) => (
               <PendingRow key={row.login} row={row} inviter={inviters[row.invitedBy] ?? row.invitedBy} now={now} />
             ))}
           </SeatList>
+          {pending.length === 0 ? <p className="px-4 py-6 text-center text-muted-foreground text-sm">No invites waiting.</p> : null}
         </SubList>
-      ) : null}
+        {removed.length > 0 ? (
+          <SubList title="Revoked and removed" count={removed.length}>
+            <SeatList label="Revoked and removed">
+              {removed.map((row) => (
+                <PendingRow key={row.login} row={row} inviter={inviters[row.invitedBy] ?? row.invitedBy} now={now} />
+              ))}
+            </SeatList>
+          </SubList>
+        ) : null}
+      </section>
     </InviteLinks>
   );
 }

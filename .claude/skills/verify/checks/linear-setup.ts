@@ -64,10 +64,9 @@ try {
   fake.scripted.set("Viewer", Array.from({ length: 60 }, () => down));
   await save({ apiKey: API_KEY, defaultRepo: REPO });
   for (let i = 0; i < 30 && !fake.calls.some((c) => c.operation === "Viewer"); i++) await page.waitForTimeout(500);
-  await page.reload();
-  expect((await state()) === "connecting", "an outage Render still retries leaves the connection checking", { state: await state() });
-  await owner.capture("03b-linear-checking", "main");
-  expect(await settle("failed", 60), "an outage that outlasts every retry ends in failed, so the page stops promising an answer");
+  // Locally a run carries no task run id, so its first attempt counts as its last; on Render the run is retried twice first,
+  // which connect-linear.test.ts covers.
+  expect(await settle("failed", 60), "an outage on the last attempt ends in failed, so the page stops promising an answer");
   const unreached = await page.locator("[data-linear-failure]").innerText();
   expect(unreached.includes("Linear could not be reached"), "the page says Linear could not be reached", { unreached });
   const checkAgain = page.getByRole("button", { name: "Check again" });

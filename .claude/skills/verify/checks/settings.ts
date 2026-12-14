@@ -24,12 +24,13 @@ async function signIn(who: string, out: string, invite: string): Promise<{ ok: b
 async function save(owner: Dashboard, values: { harness?: string; model?: string; maxRunning?: string; rate?: string; noBrowserLimits?: boolean }): Promise<string> {
   const { page } = owner;
   await page.goto("/settings");
-  if (values.noBrowserLimits) for (const name of ["Max running jobs", "Compute rate (USD an hour)"]) await page.getByRole("spinbutton", { name }).evaluate((input) => input.removeAttribute("min"));
+  // The rate is a text field with no browser limit, so only the cap's needs lifting.
+  if (values.noBrowserLimits) await page.getByRole("spinbutton", { name: "Max running jobs" }).evaluate((input) => input.removeAttribute("min"));
   const form = page.getByRole("form", { name: "Settings" });
   if (values.harness !== undefined) await form.getByRole("combobox", { name: "Default harness" }).selectOption(values.harness);
   if (values.model !== undefined) await form.getByRole("combobox", { name: "Default model" }).selectOption(values.model);
   if (values.maxRunning !== undefined) await form.getByRole("spinbutton", { name: "Max running jobs" }).fill(values.maxRunning);
-  if (values.rate !== undefined) await form.getByRole("spinbutton", { name: "Compute rate (USD an hour)" }).fill(values.rate);
+  if (values.rate !== undefined) await form.getByRole("textbox", { name: "Compute rate (USD an hour)" }).fill(values.rate);
   await form.getByRole("button", { name: "Save" }).click();
   const outcome = form.locator("[data-save-bar] [role=status]:not(svg)").filter({ hasNotText: /unsaved changes|^Saving/i });
   await outcome.waitFor();
@@ -121,8 +122,14 @@ try {
   expect(response?.status() === 404, "/settings answers 404 to a member", { status: response?.status() });
   await member.capture("06-member-settings-404");
 
-  await save(owner, { model: "", maxRunning: "3", rate: "0.158" });
-  expect((await settingsRow()) === "claude|-|3|0.158", "the check puts the defaults back for later checks");
+  await page.goto("/settings");
+  const shownRate = await page.getByRole("textbox", { name: "Compute rate (USD an hour)" }).inputValue();
+  expect(shownRate === "0.316", "the rate reads with a decimal point whatever the browser's locale", { shownRate });
+  const saveButton = page.getByRole("form", { name: "Settings" }).getByRole("button", { name: "Save" });
+  const background = String(await saveButton.evaluate("(button) => getComputedStyle(button).backgroundColor"));
+  expect(background !== "rgb(0, 87, 255)", "with nothing changed, Save is not the solid blue primary", { background });
+  await save(owner, { model: "", maxRunning: "3", rate: "0,158" });
+  expect((await settingsRow()) === "claude|-|3|0.158", "a rate typed with a decimal comma saves as the same price, and the check puts the defaults back", { row: await settingsRow() });
 
   await page.goto("/settings/members");
   const seat = page.getByRole("region", { name: "People with access" }).locator('li[data-login="hubot"]');
