@@ -139,7 +139,8 @@
   --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 90%, var(--color-black));
   /* Text tiers hold 4.5:1 on the darkest surface text sits on, a muted or accent fill (#f0f0f0 here). Faint is the lightest gray that does. */
   --faint-foreground: color-mix(in srgb, var(--color-neutral-500) 95%, var(--color-black));
-  --primary-text: var(--primary);
+  /* A shade under the fill, so accent text also holds 4.5:1 on its own low-alpha tint. */
+  --primary-text: color-mix(in srgb, var(--primary) 90%, var(--color-black));
   --accent: --alpha(var(--color-black) / 4%);
   --accent-foreground: var(--color-neutral-800);
   --destructive: var(--color-red-500);
@@ -225,8 +226,8 @@
   /* The darkest gray that holds 4.5:1 on a muted fill over a card (#242424). Faint has no room below it, so the two match. */
   --muted-foreground: color-mix(in srgb, var(--color-neutral-500) 82%, var(--color-white));
   --faint-foreground: var(--muted-foreground);
-  /* The primary fill must hold white text, so accent text takes a lighter blue that holds 4.5:1 on the same surfaces. */
-  --primary-text: #4d86ff;
+  /* The primary fill must hold white text, so accent text takes a lighter blue that holds 4.5:1 on muted fills and on its own tint. */
+  --primary-text: #6694ff;
   --accent: --alpha(var(--color-white) / 4%);
   --accent-foreground: var(--color-neutral-100);
   --destructive: color-mix(in srgb, var(--color-red-500) 90%, var(--color-white));
