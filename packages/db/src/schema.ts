@@ -170,8 +170,16 @@ export const jobs = pgTable(
     harnessFrom: text("harness_from").$type<HarnessFrom>(),
     claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull(),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /** The transaction that wrote the job's job.claimed event. */
+    claimTx: xid8("claim_tx"),
+    /** The newest request, start or end of any of the job's turns. */
+    turnActivityAt: timestamp("turn_activity_at", { withTimezone: true }),
   },
-  (t) => [index("jobs_claimed").on(t.claimedAt.desc().nullsFirst(), t.id.desc().nullsFirst()), check("jobs_harness_from", sql`${t.harnessFrom} in (${HARNESS_FROM_LIST})`)],
+  (t) => [
+    index("jobs_claimed").on(t.claimedAt.desc().nullsFirst(), t.id.desc().nullsFirst()),
+    index("jobs_board").on(t.stageAt.desc().nullsFirst(), t.id).where(sql`${t.archivedAt} is null`),
+    check("jobs_harness_from", sql`${t.harnessFrom} in (${HARNESS_FROM_LIST})`),
+  ],
 );
 
 export const merges = pgTable(
@@ -209,6 +217,15 @@ export const attempts = pgTable(
     baseSha: text("base_sha"),
     sessionId: text("session_id"),
     keepUntil: timestamp("keep_until", { withTimezone: true }),
+    /** A sandbox.released named this attempt. */
+    sandboxReleased: boolean("sandbox_released").notNull().default(false),
+    /** The attempt dispatched a PR for some turn. */
+    prDispatched: boolean("pr_dispatched").notNull().default(false),
+    /** A person asked for a command in the attempt's sandbox. */
+    hasCommands: boolean("has_commands").notNull().default(false),
+    /** The step and exit code of the attempt's first failed workspace.set_up. */
+    setupStep: text("setup_step"),
+    setupExitCode: integer("setup_exit_code"),
   },
   (t) => [primaryKey({ columns: [t.job, t.n] })],
 );
@@ -241,6 +258,12 @@ export const turns = pgTable(
     requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    /** How many pr.dispatched and pr.failed name this turn, and whether a pr.opened did: a PR push is open while dispatches outnumber failures and none opened. */
+    prDispatches: integer("pr_dispatches").notNull().default(0),
+    prFailures: integer("pr_failures").notNull().default(0),
+    prOpened: boolean("pr_opened").notNull().default(false),
+    /** The reason of the turn's pr.failed, while that is its latest PR fact. */
+    prFailure: text("pr_failure"),
   },
   (t) => [
     unique("turns_job_attempt_n").on(t.job, t.attempt, t.n),

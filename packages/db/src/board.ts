@@ -1,12 +1,16 @@
-import { ActorId, type BoardRow, boardCard, parseSummary, causeOf, type CommandFact, commandsOf, INBOX_FAILED_MAX_AGE_MS, inboxItemOf, NO_COMMANDS, type ItemKey, type RetryRow, type WatchRow, type ChecksAtHead, type DecisionRow, type HarnessId, type JobId, NO_JOB_SPEND, type Readable, type RepoFullName, type Stage, TurnId, type TurnKind, type TurnOutcome, type TurnState } from "@factory/core";
-import { commandEnded, jobClaimed, commandRequested, commandStarted, prDispatched, sandboxReleased, prFailed, prOpened, StoredPrFailure, turnRequested, workspaceSetUp } from "@factory/events";
+import { ActorId, AttemptNumber, type BoardRow, boardCard, parseSummary, causeOf, type CommandFact, commandsOf, INBOX_FAILED_MAX_AGE_MS, inboxItemOf, NO_COMMANDS, type ItemKey, type RetryRow, type WatchRow, type ChecksAtHead, type DecisionRow, type HarnessId, type JobId, NO_JOB_SPEND, type Readable, type RepoFullName, type Stage, TurnId, type TurnKind, TurnOutcome, type TurnState, WATCH_ENDS } from "@factory/core";
+import { commandEnded, commandRequested, commandStarted, prFailed, prOpened, StoredPrFailure, turnRequested } from "@factory/events";
 import { type SQL, sql } from "drizzle-orm";
 import type { Queryable } from "./pool";
 import { type QuestionRow, questionOf } from "./question";
 import { lastActivityOf } from "./job-list";
 import { jobSpends } from "./spend";
+import { attemptStream } from "./streams";
 
 export const BOARD_LIMIT = 200;
+
+const WATCH_STATES: ReadonlySet<string> = new Set<NonNullable<WatchRow["state"]>>([...WATCH_ENDS, "reverting", "retrying"]);
+const isWatchState = (state: string | null): state is WatchRow["state"] => state === null || WATCH_STATES.has(state);
 
 interface Raw extends Record<string, unknown> {
   id: string;
@@ -27,7 +31,7 @@ interface Raw extends Record<string, unknown> {
   turn_id: TurnId | null;
   turn_kind: TurnKind | null;
   turn_state: TurnState | null;
-  turn_outcome: TurnOutcome | null;
+  turn_outcome: string | null;
   turn_since: Date | string | null;
   pr_failure: string | null;
   question: QuestionRow | null;
@@ -39,7 +43,7 @@ interface Raw extends Record<string, unknown> {
   decision: DecisionRow | null;
   merging: string | null;
   merged_at: Date | string | null;
-  watch_state: WatchRow["state"];
+  watch_state: string | null;
   watch_detail: string | null;
   revert_number: number | null;
   revert_retried: boolean | null;
@@ -49,7 +53,8 @@ interface Raw extends Record<string, unknown> {
   driver_since: Date | string | null;
   driver_active_at: Date | string | null;
   turns: number;
-  command_facts: RawCommandFact[] | null;
+  has_commands: boolean;
+  command_facts?: RawCommandFact[] | null;
   sandbox_live: boolean;
   pr_pushing: boolean;
   pr_dispatched: boolean;
@@ -59,7 +64,7 @@ interface Raw extends Record<string, unknown> {
   pr_head: string | null;
 }
 
-interface RawCommandFact {
+interface RawCommandFact extends Record<string, unknown> {
   type: string;
   turn: string | null;
   id: string | null;
@@ -96,19 +101,37 @@ function commandFactOf(raw: RawCommandFact): CommandFact {
   }
 }
 
-const mayNeedAPerson = (now: Date) => sql`((j.stage = 'failed' and j.stage_at >= ${new Date(now.getTime() - INBOX_FAILED_MAX_AGE_MS)}) or j.stage = 'waiting' or (j.stage = 'pr' and j.decision is not null) or (j.stage = 'merged' and m.watch_state = 'revert_failed') or t.outcome = 'interrupted' or j.driver is not null)`;
+/** Jobs whose newest turn of the current attempt ended interrupted, from the few interrupted turns rather than every job's newest. */
+const interruptedJobs = sql`select i.job from turns i join jobs ij on ij.id = i.job and ij.attempt = i.attempt
+  where i.outcome = 'interrupted' and not exists (select 1 from turns later where later.job = i.job and later.attempt = i.attempt and later.n > i.n)`;
+
+const mayNeedAPerson = (now: Date, listed: readonly JobId[]) =>
+  sql`((j.stage = 'failed' and j.stage_at >= ${new Date(now.getTime() - INBOX_FAILED_MAX_AGE_MS)}) or j.stage = 'waiting' or (j.stage = 'pr' and j.decision is not null) or (j.stage = 'merged' and m.watch_state = 'revert_failed') or j.driver is not null or j.id in (${interruptedJobs}))${listed.length ? sql` and j.id not in ${listed}` : sql``}`;
 
 export async function listBoard(db: Queryable, limit = BOARD_LIMIT, now = new Date()): Promise<BoardRow[]> {
-  const newest = await readRows(db, sql`j.archived_at is null`, limit);
-  const listed = new Set(newest.map((row) => row.id));
-  const older = (await readRows(db, mayNeedAPerson(now), null)).filter((row) => !listed.has(row.id) && inboxItemOf(boardCard({ ...row, spend: NO_JOB_SPEND }, now), now) !== null);
+  const newest = cardableRows(await readRows(db, sql`j.archived_at is null`, limit), now);
+  const older = cardableRows(await readRows(db, mayNeedAPerson(now, newest.map((row) => row.id)), null), now).filter((row) => inboxItemOf(boardCard({ ...row, spend: NO_JOB_SPEND }, now), now) !== null);
   return withSpend(db, [...newest, ...older]);
 }
 
 /** One job's board row. recordIntent reads it under the jobs row lock to ask jobActions, so the page and the intent agree. */
 export async function loadBoardRow(db: Queryable, job: JobId): Promise<BoardRow | null> {
-  const [row] = await withSpend(db, await readRows(db, sql`j.id = ${job}`, 1));
+  const [row] = await withSpend(db, (await readRows(db, sql`j.id = ${job}`, 1)).map(boardRowOf));
   return row ?? null;
+}
+
+/** The rows that make a card. One that cannot is left off the board with a warning, so it never fails every other card's read. */
+function cardableRows(raws: readonly Raw[], now: Date): Omit<BoardRow, "spend">[] {
+  return raws.flatMap((raw) => {
+    try {
+      const row = boardRowOf(raw);
+      boardCard({ ...row, spend: NO_JOB_SPEND }, now);
+      return [row];
+    } catch (error) {
+      console.error(JSON.stringify({ level: "warn", component: "board", msg: "a job's row does not make a card; the board leaves it off", job: raw.id, error: String(error) }));
+      return [];
+    }
+  });
 }
 
 async function withSpend(db: Queryable, rows: Omit<BoardRow, "spend">[]): Promise<BoardRow[]> {
@@ -116,49 +139,52 @@ async function withSpend(db: Queryable, rows: Omit<BoardRow, "spend">[]): Promis
   return rows.map((row) => ({ ...row, spend: spends.get(row.id) ?? NO_JOB_SPEND }));
 }
 
-async function readRows(db: Queryable, where: SQL, limit: number | null): Promise<Omit<BoardRow, "spend">[]> {
+async function readRows(db: Queryable, where: SQL, limit: number | null): Promise<Raw[]> {
   const result = await db.execute<Raw>(sql`
-    select j.id, j.key, j.title, j.repo, j.stage, j.stage_at, j.claimed_at, j.stage_event_id, j.attempt, j.harness, j.model, j.pr_number, j.pr_url, j.pr_head, j.evidence, j.pr_state, j.checks, j.pr_head_owned, j.pr_mergeable, j.decision, j.merging, j.retry, j.dismissed_item, j.driver, j.driver_since, j.driver_active_at, cmd.facts as command_facts,
+    select j.id, j.key, j.title, j.repo, j.stage, j.stage_at, j.claimed_at, j.claim_tx::text as claim_tx, j.stage_event_id, j.attempt, j.harness, j.model, j.pr_number, j.pr_url, j.pr_head, j.evidence, j.pr_state, j.checks, j.pr_head_owned, j.pr_mergeable, j.decision, j.merging, j.retry, j.dismissed_item, j.driver, j.driver_since, j.driver_active_at, coalesce(a.has_commands, false) as has_commands,
       (select count(*)::int from turns where job = j.id and attempt = j.attempt) as turns,
       ${lastActivityOf(sql`j`)} as last_activity_at,
-      (select c.tx::text from events c where c.stream = 'job:' || j.id and c.type = ${jobClaimed.type} limit 1) as claim_tx,
-      t.id as turn_id, t.kind as turn_kind, t.state as turn_state, t.outcome as turn_outcome,
-      coalesce(t.started_at, t.requested_at) as turn_since, case when pr.type = ${prFailed.type} then pr.reason end as pr_failure,
-      coalesce((
-        select count(*) filter (where e.type = ${prDispatched.type}) > count(*) filter (where e.type = ${prFailed.type}) and count(*) filter (where e.type = ${prOpened.type}) = 0
-        from events e where e.stream = 'attempt:' || j.id || '#' || j.attempt and e.payload->>'turn_id' = t.id and e.type in (${prDispatched.type}, ${prFailed.type}, ${prOpened.type})
-      ), false) as pr_pushing,
-      exists (select 1 from events e where e.stream = 'attempt:' || j.id || '#' || j.attempt and e.type = ${prDispatched.type}) as pr_dispatched,
+      t.id as turn_id, t.kind as turn_kind, t.state as turn_state, t.outcome as turn_outcome, coalesce(t.started_at, t.requested_at) as turn_since,
+      t.pr_failure, coalesce(t.pr_dispatches > t.pr_failures and not t.pr_opened, false) as pr_pushing, coalesce(a.pr_dispatched, false) as pr_dispatched,
       j.question, j.stop_requested_at is not null as stop_requested,
-      coalesce(a.sandbox_id is not null and a.workspace_path is not null and not exists (
-        select 1 from events r where r.stream = 'job:' || j.id and r.type = ${sandboxReleased.type} and (r.payload->>'attempt')::int = j.attempt
-      ), false) as sandbox_live,
+      coalesce(a.sandbox_id is not null and a.workspace_path is not null and not a.sandbox_released, false) as sandbox_live,
       m.at as merged_at, m.watch_state, m.watch_detail, m.revert_number, m.revert_retried,
-      su.step as setup_step, su.exit_code as setup_exit_code
+      case when j.stage = 'failed' then a.setup_step end as setup_step, case when j.stage = 'failed' then a.setup_exit_code end as setup_exit_code
     from jobs j
     left join attempts a on a.job = j.id and a.n = j.attempt
-    left join merges m on m.job = j.id and m.attempt = j.attempt and m.via = 'factory' 
-    left join lateral (select id, kind, state, outcome, started_at, requested_at from turns where job = j.id and attempt = j.attempt order by n desc limit 1) t on true
+    left join merges m on m.job = j.id and m.attempt = j.attempt and m.via = 'factory'
     left join lateral (
-      select e.type, e.payload->>'reason' as reason from events e
-      where e.stream = 'attempt:' || j.id || '#' || j.attempt and e.type in (${prDispatched.type}, ${prFailed.type}, ${prOpened.type}) and e.payload->>'turn_id' = t.id
-      order by e.stream_version desc limit 1
-    ) pr on true
-    left join lateral (
-      select jsonb_agg(jsonb_build_object('type', e.type, 'turn', e.payload->>'turn_id', 'id', e.payload->>'id', 'text', e.payload->>'text', 'by', e.payload->>'by', 'outcome', e.payload->>'outcome', 'exit_code', e.payload->'exit_code', 'reason', e.payload->>'reason', 'run_id', e.payload->>'run_id') order by e.stream_version) as facts
-      from events e
-      where e.stream = 'attempt:' || j.id || '#' || j.attempt and e.type in (${sql.join(COMMAND_FACT_TYPES.map((type) => sql`${type}`), sql`, `)})
-        and exists (select 1 from events c where c.stream = 'attempt:' || j.id || '#' || j.attempt and c.type = ${commandRequested.type})
-    ) cmd on true
-    left join lateral (
-      select e.payload->>'step' as step, (e.payload->>'exit_code')::int as exit_code from events e
-      where j.stage = 'failed' and e.stream = 'attempt:' || j.id || '#' || j.attempt and e.type = ${workspaceSetUp.type} and e.payload->>'ok' = 'false'
-      limit 1
-    ) su on true
+      select id, kind, state, outcome, started_at, requested_at, pr_dispatches, pr_failures, pr_opened, pr_failure from turns where job = j.id and attempt = j.attempt order by n desc limit 1
+    ) t on true
     where ${where}
     order by j.stage_at desc, j.id
     limit ${limit}`);
-  return result.rows.map((r) => ({
+  return withCommandFacts(db, result.rows);
+}
+
+/** The command facts of each row whose attempt took a command: the few attempts a person typed into, not every card's stream. */
+async function withCommandFacts(db: Queryable, rows: Raw[]): Promise<Raw[]> {
+  const streams = rows.filter((row) => row.has_commands).map((row) => attemptStream(row.id as JobId, AttemptNumber.parse(row.attempt)));
+  if (streams.length === 0) return rows;
+  const { rows: facts } = await db.execute<RawCommandFact & { stream: string }>(sql`
+    select e.stream, e.type, e.payload->>'turn_id' as turn, e.payload->>'id' as id, e.payload->>'text' as text, e.payload->>'by' as by, e.payload->>'outcome' as outcome,
+      (e.payload->>'exit_code')::int as exit_code, e.payload->>'reason' as reason, e.payload->>'run_id' as run_id
+    from events e
+    where e.stream in ${streams} and e.type in ${COMMAND_FACT_TYPES}
+    order by e.stream, e.stream_version`);
+  const byStream = new Map<string, RawCommandFact[]>();
+  for (const fact of facts) byStream.set(fact.stream, [...(byStream.get(fact.stream) ?? []), fact]);
+  return rows.map((row) => (row.has_commands ? { ...row, command_facts: byStream.get(attemptStream(row.id as JobId, AttemptNumber.parse(row.attempt))) ?? null } : row));
+}
+
+/**
+ * A row as the board shows it. A value this build does not know, such as a turn outcome or watch state a newer
+ * workflows build wrote, reads as unknown: the card loses that detail instead of failing the read.
+ */
+function boardRowOf(r: Raw): Omit<BoardRow, "spend"> {
+  const outcome = r.turn_outcome === null ? null : (TurnOutcome.safeParse(r.turn_outcome).data ?? null);
+  const watchState = isWatchState(r.watch_state) ? r.watch_state : undefined;
+  return {
     id: r.id as JobId,
     key: r.key,
     title: r.title,
@@ -174,15 +200,15 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
     harness: r.harness,
     model: r.model,
     pr: r.pr_number !== null && r.pr_url !== null ? { number: r.pr_number, url: r.pr_url } : null,
-    turn: r.turn_id && r.turn_kind && r.turn_state && r.turn_since ? { id: r.turn_id, kind: r.turn_kind, state: r.turn_state, outcome: r.turn_outcome, since: new Date(r.turn_since) } : null,
-    prFailure: r.pr_failure === null ? null : StoredPrFailure.parse(r.pr_failure),
+    turn: r.turn_id && r.turn_kind && r.turn_state && r.turn_since ? { id: r.turn_id, kind: r.turn_kind, state: r.turn_state, outcome, since: new Date(r.turn_since) } : null,
+    prFailure: r.pr_failure === null ? null : (StoredPrFailure.safeParse(r.pr_failure).data ?? null),
     question: questionOfRow(r.question),
     stopRequested: r.stop_requested,
     prState: r.pr_state,
     observed: r.pr_state && r.checks ? { state: r.pr_state, checks: r.checks, headOwned: r.pr_head_owned ?? true, mergeable: r.pr_mergeable ?? "unknown" } : null,
     decision: r.decision,
     merging: r.merging,
-    watch: r.merged_at === null ? null : { at: new Date(r.merged_at), state: r.watch_state, detail: r.watch_detail, revertNumber: r.revert_number, retried: r.revert_retried ?? false },
+    watch: r.merged_at === null || watchState === undefined ? null : { at: new Date(r.merged_at), state: watchState, detail: r.watch_detail, revertNumber: r.revert_number, retried: r.revert_retried ?? false },
     retry: r.retry,
     dismissedItem: r.dismissed_item,
     driver: r.driver && r.driver_since && r.driver_active_at ? { by: ActorId.parse(r.driver), since: new Date(r.driver_since), activeAt: new Date(r.driver_active_at) } : null,
@@ -194,7 +220,7 @@ async function readRows(db: Queryable, where: SQL, limit: number | null): Promis
     setupFailure: r.setup_step === null ? null : { step: r.setup_step, exitCode: r.setup_exit_code },
     evidence: parseSummary(r.evidence),
     prHead: r.pr_head,
-  }));
+  };
 }
 
 function questionOfRow(row: QuestionRow | null): BoardRow["question"] {

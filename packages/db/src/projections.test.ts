@@ -87,6 +87,8 @@ describeDb("jobs projection", () => {
       model: null,
       harnessFrom: null,
       archivedAt: null,
+      claimTx: claimed.tx,
+      turnActivityAt: null,
     });
 
     const at = new Date(claimed.createdAt.getTime() + 1_000);
@@ -410,6 +412,7 @@ describeDb("jobs projection", () => {
     expect(check.tables.map((t) => ({ table: t.table, keys: Object.keys(t.differing).filter((key) => key.startsWith(id)) })), "db:rebuild --check, the live check's script").toEqual([
       { table: "jobs", keys: [] },
       { table: "attempts", keys: [] },
+      { table: "turns", keys: [] },
       { table: "members", keys: [] },
     ]);
     expect(await row(id), "the check writes no stored row").toEqual(live.job);

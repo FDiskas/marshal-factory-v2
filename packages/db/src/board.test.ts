@@ -5,10 +5,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { BOARD_LIMIT, listBoard, loadBoardRow } from "./board";
-import { loadJobProgress } from "./job-progress";
+import { loadJobProgress, recordJobFact } from "./job-progress";
 import { claimJob } from "./jobs";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
+import { checkRebuild, rebuild } from "./projections";
 import { seedRepo } from "./repos";
 import { jobs, merges, turns } from "./schema";
 import { streamHead } from "./read";
@@ -194,4 +195,77 @@ describeDb("the board read past its limit", () => {
     expect(board.some((row) => row.id === quiet.job), "an old job with nothing for a person stays off").toBe(false);
     expect(board.some((row) => row.id === busy.job), "a hold whose driver is active is not an item").toBe(false);
   }, 60_000);
+});
+
+describeDb("the board's projected facts", () => {
+  let database: TestDatabase;
+  let pg: Database;
+
+  beforeAll(async () => {
+    database = await freshDatabase({ setup: migrate });
+    pg = createDatabase(database.url, 2);
+    await seedRepo(pg.db, RepoFullName.parse("acme/web"));
+  });
+  afterAll(async () => {
+    await pg?.end();
+    await database?.drop();
+  });
+
+  const claim = (task: string) => claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task, repo: RepoFullName.parse("acme/web"), claimedBy: "test" }, NO_LIMIT).then(started);
+  const sandboxId = SandboxId.parse("sbx-facts1");
+
+  test("each card fact folds from its event into a column: the board reads the same after db:rebuild, and db:rebuild --check finds no difference", async () => {
+    const a = await claim("Fold the facts");
+    const record = async (fact: TurnFact) => recordTurnFact(pg.db, await loadTurnProgress(pg.db, a.turn), fact);
+    const facts: TurnFact[] = [
+      { kind: "sandbox_reserved", name: "fx-facts", recipeHash: null },
+      { kind: "sandbox_attached", name: "fx-facts", sandboxId, snapshotId: SnapshotId.parse("snp-facts1"), credential: "proxy" },
+      { kind: "workspace_prepared", path: "/workspace/facts", baseSha: "a".repeat(40), mode: "scratch" },
+      { kind: "turn_started", runId: "trn-facts", sandboxId, deadline: new Date(Date.now() + 3_600_000), credential: "proxy" },
+    ];
+    for (const fact of facts) expect(await record(fact)).toBe("recorded");
+    const stream = attemptStream(a.job, AttemptNumber.parse(1));
+    await pg.db.transaction(async (tx) =>
+      insertEvents(tx, stream, [{ type: commandRequested, source: "web", payload: { id: CommandId.parse(`cmd_${"f".repeat(24)}`), text: "ls", by: "user:owner", request_id: randomUUID() } }], { expectedVersion: await streamHead(tx, stream) }),
+    );
+    expect(await record({ kind: "turn_ended", outcome: "done", lastSeq: 0, costUsd: null })).toBe("recorded");
+    expect(await record({ kind: "pr_dispatched", requestSeq: null, runId: "trn-pr", generation: 1 })).toBe("recorded");
+
+    const live = (await loadBoardRow(pg.db, a.job))!;
+    const [claimed] = await pg.db.execute<{ tx: string }>(sql`select tx::text as tx from events where stream = ${`job:${a.job}`} and type = 'job.claimed'`).then((r) => r.rows);
+    const [ended] = await pg.db.select({ at: turns.endedAt }).from(turns).where(eq(turns.id, a.turn));
+    expect(live).toMatchObject({ claimTx: claimed!.tx, lastActivityAt: ended!.at, sandboxLive: true, prPushing: true, prDispatched: true, commands: { open: { text: "ls" } } });
+
+    expect(await recordJobFact(pg.db, await loadJobProgress(pg.db, a.job, NO_LIMIT), { kind: "sandbox_released", sandboxId })).toBe("recorded");
+    expect((await loadBoardRow(pg.db, a.job))?.sandboxLive, "a released sandbox is no longer live").toBe(false);
+
+    const check = await checkRebuild(pg.db);
+    expect(check.tables.filter((t) => Object.keys(t.differing).length > 0)).toEqual([]);
+    const before = await listBoard(pg.db);
+    await rebuild(pg.db);
+    expect(await listBoard(pg.db)).toEqual(before);
+  });
+
+  test("a turn outcome, watch state or PR failure this build does not know degrades its card, an unreadable row leaves the board, and every other card still reads", async () => {
+    const [failed, merged, waiting, broken, plain] = [await claim("A newer outcome"), await claim("A newer watch"), await claim("A newer PR failure"), await claim("Unreadable"), await claim("Plain")];
+    await pg.db.update(turns).set({ state: "failed", outcome: "failed_from_the_future" as never }).where(eq(turns.id, failed.turn));
+    await pg.db.update(jobs).set({ stage: "failed", stageEventId: `report:${"z".repeat(2_000)}` }).where(eq(jobs.id, failed.job));
+    await pg.db.update(jobs).set({ stage: "merged" }).where(eq(jobs.id, merged.job));
+    await pg.db.insert(merges).values({ job: merged.job, attempt: 1, number: 7, via: "factory", at: new Date(), watchState: "a_watch_from_the_future" as never });
+    await pg.db.update(turns).set({ prFailure: "a_failure_from_the_future" }).where(eq(turns.id, waiting.turn));
+    await pg.db.update(jobs).set({ stage: "waiting" }).where(eq(jobs.id, waiting.job));
+    await pg.db.update(jobs).set({ driver: "not an actor", driverSince: new Date(), driverActiveAt: new Date() }).where(eq(jobs.id, broken.job));
+
+    const now = new Date();
+    const board = await listBoard(pg.db, undefined, now);
+    const cards = new Map(board.map((row) => [row.id, boardCard(row, now)]));
+    const ours = new Set<string>([failed.job, merged.job, waiting.job, broken.job, plain.job]);
+    expect([...cards.keys()].filter((id) => ours.has(id)).sort(), "the unreadable row is left off, every other card reads").toEqual([failed.job, merged.job, waiting.job, plain.job].sort());
+    expect(board.find((row) => row.id === failed.job)?.turn?.outcome, "an unknown outcome reads as none").toBeNull();
+    expect(cards.get(failed.job)?.acts.dismissible, "a failed item whose key is too long for an ItemKey has no Dismiss").toBeNull();
+    expect(board.find((row) => row.id === merged.job)?.watch, "an unknown watch state reads as no watch").toBeNull();
+    expect(board.find((row) => row.id === waiting.job)?.prFailure).toBeNull();
+    expect(inboxOf([...cards.values()], now).map((item) => item.card.id)).not.toContain(failed.job);
+    expect(await loadBoardRow(pg.db, merged.job)).toMatchObject({ watch: null });
+  });
 });
