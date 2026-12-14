@@ -3,7 +3,7 @@ import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { ActorId, type BoardCard, JobId, NO_JOB_SPEND, QuestionId, RepoFullName } from "@factory/core";
 import type { BoardFrame } from "../../live/board-stream";
 
-GlobalRegistrator.register();
+GlobalRegistrator.register({ url: "http://localhost/inbox" });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // The board feed never opens in a test; frames reach the list only through `feed`.
 class FakeEventSource {
@@ -24,12 +24,15 @@ const { act, cleanup, fireEvent, render, waitFor, within } = await import("@test
 const { BoardProvider } = await import("../../live/board-provider");
 const { MeProvider } = await import("@/components/me");
 const { ActorNamesProvider } = await import("@/components/activity/actor-names");
-const { InboxList } = await import("./inbox-list");
+const { CHIP_LIMIT, InboxList, shownChips } = await import("./inbox-list");
 const { InboxCursor, InboxKeys } = await import("./inbox-keys");
 const { MotionGlobalConfig } = await import("motion/react");
 MotionGlobalConfig.skipAnimations = true;
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/inbox");
+});
 // A card leaving through AnimatePresence finishes on a scheduler task, which must run before the DOM goes away.
 afterAll(async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -64,12 +67,12 @@ const base = (n: number, over: Partial<BoardCard>): BoardCard => ({
 const failed = base(1, { title: "Failed job", stage: "failed", stageCause: "stop", stageEventId: "stop:job1#1", acts: { ...acts, stage: "failed", question: false } });
 const asking = base(2, { title: "Asking job", attention: { kind: "question", id: QuestionId.parse("q:t-1:1"), text: "Which branch?", options: [] } });
 
-const mount = (cards: BoardCard[]) =>
+const mount = (cards: BoardCard[], initialItem: string | null = null) =>
   render(
     <BoardProvider initial={cards} readAt={READ_AT}>
       <MeProvider me={{ actor: ActorId.parse("user:me"), role: "owner" }}>
         <ActorNamesProvider names={{}}>
-          <InboxList />
+          <InboxList initialItem={initialItem} />
         </ActorNamesProvider>
       </MeProvider>
     </BoardProvider>,
@@ -173,6 +176,9 @@ describe("the inbox desk", () => {
     await press("j");
     await waitFor(() => expect(hints()).toBe("JKmoveEnteropen jobYretryNdismiss"));
     unmount();
+    const { unmount: unmountOne } = withHints([failed]);
+    expect(hints(), "one item has nothing to move to").toBe("Enteropen jobYretryNdismiss");
+    unmountOne();
     withHints([]);
     expect(hints()).toBe("");
   });
@@ -229,6 +235,42 @@ describe("the inbox desk", () => {
     await press("n");
     await press("Enter");
     expect(clicks).toEqual({ leaving: 0, current: 2 });
+  });
+
+  test("the current item is kept in the URL, so Back from its job lands on it again", async () => {
+    mount([failed, asking]);
+    await press("j");
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("item")).toBeTruthy());
+    const kept = new URLSearchParams(window.location.search).get("item");
+    cleanup();
+    mount([failed, asking], kept);
+    expect(card().getAttribute("aria-label")).toBe("Failed job");
+    expect(chip("Failed job").getAttribute("aria-current")).toBe("true");
+  });
+
+  test("when the focused item leaves the queue, focus stays on the desk instead of falling to the page", async () => {
+    mount([failed, asking]);
+    await press("j");
+    expect(document.activeElement).toBe(chip("Failed job"));
+    await feed({ type: "remove", ids: [failed.id] });
+    await waitFor(() => expect(card().getAttribute("aria-label")).toBe("Asking job"));
+    await waitFor(() => expect(document.activeElement).toBe(desk()));
+  });
+
+  test("Send answer waits for an answer to send", async () => {
+    mount([asking]);
+    const send = () => within(desk()).getByRole("button", { name: /Send answer/ }) as HTMLButtonElement;
+    expect(send().disabled).toBe(true);
+    await act(() => fireEvent.change(within(desk()).getByRole("textbox", { name: "Your answer" }), { target: { value: "Use main" } }));
+    expect(send().disabled).toBe(false);
+  });
+
+  test("a crowded queue folds its chips past the limit, always keeping the current one", () => {
+    const items = Array.from({ length: CHIP_LIMIT + 5 }, (_, i) => ({ key: `k${i}` }));
+    expect(shownChips(items, "k0", false)).toMatchObject({ folded: 5 });
+    const { shown, folded } = shownChips(items, `k${CHIP_LIMIT + 3}`, false);
+    expect([shown.length, folded, shown.at(-1)?.key]).toEqual([CHIP_LIMIT + 1, 4, `k${CHIP_LIMIT + 3}`]);
+    expect(shownChips(items, null, true).folded).toBe(0);
   });
 
   test("an empty inbox reads Inbox zero", () => {

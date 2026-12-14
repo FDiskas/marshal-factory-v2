@@ -38,13 +38,13 @@ function ActHints({ item, at }: { item: InboxItem; at: Date }) {
   );
 }
 
-/** The footer's key hints for the current item: Y and N only when its card has them, nothing on an empty inbox. */
+/** The footer's key hints for the current item: J and K only with a second item to move to, Y and N only when its card has them, nothing on an empty inbox. */
 export function InboxKeys() {
-  const { current, at } = useInboxQueue();
+  const { items, current, at } = useInboxQueue();
   if (!current) return null;
   return (
     <span className="hidden items-center gap-4 md:flex">
-      <KbdHint keys={["J", "K"]} label="move" />
+      {items.length > 1 ? <KbdHint keys={["J", "K"]} label="move" /> : null}
       <KbdHint keys={["Enter"]} label="open job" />
       <ActHints key={current.key} item={current} at={at} />
     </span>

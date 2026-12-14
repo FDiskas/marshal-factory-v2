@@ -5,12 +5,13 @@ import { requirePrincipal } from "../../../principal";
 
 export const dynamic = "force-dynamic";
 
-export default async function InboxPage() {
+export default async function InboxPage({ searchParams }: { searchParams: Promise<{ item?: string | string[] }> }) {
   await requirePrincipal();
+  const { item } = await searchParams;
   return (
     <InboxCursor>
       <Page title="Inbox" summary={<InboxKeys />}>
-        <InboxList />
+        <InboxList initialItem={(Array.isArray(item) ? item[0] : item) ?? null} />
       </Page>
     </InboxCursor>
   );
