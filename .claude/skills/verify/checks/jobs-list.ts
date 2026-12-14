@@ -48,9 +48,9 @@ try {
   await capture("02-waiting", "main");
   const waiting = await page.getByRole("region", { name: "Jobs" }).locator("[data-title]").allInnerTexts();
   const crumb = (await page.getByRole("heading", { level: 1, name: "Jobs" }).locator("..").innerText()).replace(/\s+/g, " ");
-  assert(crumb.includes("Waiting"), `the header crumb names the stage filter: ${crumb}`);
+  assert(crumb.includes("Needs you"), `the header crumb names the stage filter: ${crumb}`);
   note({ step: "stage filter", url: page.url(), waiting });
-  assert(waiting.includes(first), `the job that ended turn 1 at waiting is in Waiting: ${waiting.join(" | ")}`);
+  assert(waiting.includes(first), `the job that ended turn 1 at waiting is in Needs you: ${waiting.join(" | ")}`);
 
   await page.getByRole("button", { name: "Filter, 1 active" }).click();
   await page.getByRole("combobox", { name: "Source" }).selectOption("github");

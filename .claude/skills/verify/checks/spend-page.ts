@@ -53,14 +53,14 @@ try {
   await page.getByLabel("To", { exact: true }).fill("2020-01-31");
   await page.getByRole("button", { name: "Apply" }).click();
   await page.waitForURL(/period=custom/);
-  await page.getByText("Nothing ran in this period.").first().waitFor();
+  await page.getByText("Nothing ran in this period").first().waitFor();
   await capture("02-empty-range", "main");
   const emptyTotals = (await page.getByRole("region", { name: "Totals" }).innerText()).replace(/\s+/g, " ");
   note({ step: "custom range before any job", url: page.url(), emptyTotals });
-  assert(/Turns 0/.test(emptyTotals) && emptyTotals.includes("no price"), `a range before any job is empty, with no price rather than $0: ${emptyTotals}`);
+  assert(/Turns 0/.test(emptyTotals) && emptyTotals.includes("Model spend $0.00") && !emptyTotals.includes("unpriced"), `a range before any job costs $0.00 and calls nothing unpriced: ${emptyTotals}`);
   const range = await page.getByRole("main").locator("header p").first().innerText();
   note({ step: "custom range header", range });
-  assert(range.includes("from 2020-01-01 00:00 to 2020-02-01 00:00 UTC"), `the header names the custom range in UTC days, whatever the browser's zone: ${range}`);
+  assert(range.includes("from Jan 1, 2020, 00:00 to Feb 1, 2020, 00:00 UTC"), `the header names the custom range in UTC days, whatever the browser's zone: ${range}`);
 
   await page.goto("/spend?period=month");
   await totals.waitFor();

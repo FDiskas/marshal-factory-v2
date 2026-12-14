@@ -44,3 +44,30 @@ Each term below has one meaning in this repo. The third column names the file th
 | note | A comment the factory writes on a job's source thread: that it took the job or retries it, a question, its pull request, why the job failed or stopped, or its merge. Each is one `source_note` effect, found again by its marker, and the job's link words it for its source. A note can also move the thread to a thread state, such as the `factory-failed` label after a failure. A stop the person made from the thread writes no comment and only moves it. | `SourceNote` in `packages/core/src/effects.ts`, `decideSourceNotes` in `packages/core/src/job-steps.ts` |
 | inbox item | Something on a job that needs a person, such as a question, a review or a failure. The inbox is a pure function of the board's cards, not a table. | `InboxItem`, `INBOX_KINDS` and `inboxOf` in `packages/core/src/inbox.ts` |
 | ActorId, by | Who did something, as `user:<id>`, `github:<numeric id>/<login>` (a GitHub user with no factory account, acting on an issue, shown as `@login`), `linear:<user uuid>/<name slug>` (a Linear user with no factory account, shown as `<name> (Linear)`) or `factory`. Facts that a person causes carry it in their `by` field, and the activity log lists those facts. | `ActorId` in `packages/core/src/actors.ts`, `HUMAN_TYPES` in `packages/events/src/activity.ts` |
+
+## Words on screen
+
+The dashboard uses one word for each concept below. Use it in labels, pills, banners and copy, and keep the other words out. Stage names and colours come only from `STAGE_META` in `apps/web/src/components/board/stage-meta.ts`. Numbers and times come only from the formatters in `apps/web/src/live/format.ts`.
+
+| Say | Not | Where it shows |
+|---|---|---|
+| job | run, task, ticket | everywhere a unit of work is named |
+| PR | pull request | every label and sentence. GitHub's own permission names keep "pull requests". |
+| harness | agent (as a product) | the harness picker, the Jobs filter, Spend's `By harness`. "The agent" is still the running model doing the work, as in "the agent failed". |
+| Needs you | Waiting, Waiting on you, Needs answer (as a state) | the `waiting` stage, its list group, the board column, the Plan rail, the Inbox title. It takes the accent blue, and so does a question's pill. |
+| Queued, Triage, Investigating, Implementing, Verifying, PR · CI, Merged, Failed | lower-case stage ids | stage badges, board columns, the stepper, the trace |
+| Failed, then the reason | Stopped as a stage | the stage stays Failed. The reason line or chip says why: `Stopped` when a person stopped the job, `PR closed`, `Turn failed`, `Setup failed`. |
+| Turn n done, stopped, interrupted, failed: why | cancelled | the job header (`Turn 2 interrupted`) and the activity row (`Turn 2 ended: interrupted`). A turn ended by stopping the job is `stopped`; by Interrupt or a takeover, `interrupted`. |
+| unpriced | no price, nothing has a price | turns whose harness reports tokens and no price |
+| not metered | unmetered | turns that reported neither a price nor tokens |
+| never | -, n/a | a time that has not happened yet |
+
+| Value | Format | Formatter |
+|---|---|---|
+| money | `$0.00` for nothing, `<$0.01` under a cent, otherwise two decimals; `~` marks an estimate above a cent; four decimals only in a hover title | `formatUsd`, `estimateUsd`, `preciseUsd` |
+| tokens | `840`, `12.3k`, `4.1M`; exact counts in the title | `formatTokens`, `formatCount` |
+| age in a dense row | one unit: `12s`, `4m`, `3h`, `2d` | `formatAge` |
+| age in a sentence | `just now`, `4m ago` | `formatAgo` |
+| duration and running clocks | `<1s`, `9s`, `1m 12s`, `2h 5m` | `formatDuration` |
+| absolute time | 24-hour, viewer's zone: `14:05` today, `Dec 13, 23:25` this year, `Dec 13, 2025, 23:25` before; the hover title adds seconds and the zone | `LocalTime` (browser), `formatDateTime`, `formatFullTime` |
+| a time the server renders | the same format with `UTC` after it | `formatUtc` |

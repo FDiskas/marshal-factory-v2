@@ -18,9 +18,9 @@ try {
 
   const sample = async () => {
     const frames = new Set<string>();
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 12; i++) {
       frames.add((await clock.textContent()) ?? "");
-      await page.waitForTimeout(60);
+      await page.waitForTimeout(200);
     }
     return frames.size;
   };

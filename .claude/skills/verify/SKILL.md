@@ -87,7 +87,7 @@ bun .claude/skills/verify/checks/repo-policy.ts  # add a repo → save autonomy,
 bun .claude/skills/verify/checks/account-links.ts # fake Slack and Linear → Connect on /account → linked → replay refused → wrong workspace → member links → signed-out start returns after sign-in
 bun .claude/skills/verify/checks/passkey.ts    # virtual authenticator → add passkey on /account → sign out → passkey sign-in as octocat → remove → passkey refused
 bun .claude/skills/verify/checks/spend.ts         # turn ends → end row shows its price → header and board card show model spend and ~$ compute, labeled Estimate → turn row keeps tokens → board and page agree → rebuild-check
-bun .claude/skills/verify/checks/spend-page.ts    # turn ends → /spend totals count the stored turns → By agent, model and repository → empty custom range → This month → rebuild-check
+bun .claude/skills/verify/checks/spend-page.ts    # turn ends → /spend totals count the stored turns → By harness, model and repository → empty custom range → This month → rebuild-check
 bun .claude/skills/verify/checks/jobs-list.ts     # two jobs → /jobs newest first with spend → Stage and Source filters → custom range → row opens the job → claimed_at equals job.claimed → rebuild-check
 bun .claude/skills/verify/checks/retention.ts     # job stopped → retention task archives it → /jobs Archived, not Failed → prune → not listed, summary page keeps spend → /spend and spendSummary unchanged → rebuild-check
 bun .claude/skills/verify/checks/health.ts     # no readings → errors and owner fix links → delivery and stale, full readings → fresh readings → hubot sees the same, no fix links, no hook
@@ -105,7 +105,7 @@ To fill a fresh run with varied state for design work, run:
 .claude/skills/verify/scripts/seed.sh
 ```
 
-It runs `repositories`, `new-job`, `jobs-list`, `takeover` and `spend-page` in that order, in about 2.5 minutes. The board then holds four `waiting` jobs with a question each, one `failed` job, and a disabled repository. Every turn has compute spend. Model spend stays $0.0000, because local turns record `cost_usd` 0. A check that fails is skipped, its output goes to `.verify/current/logs/seed-<check>.log`, and the summary names it. Set `SEED_CHECKS="new-job takeover"` to run a different list.
+It runs `repositories`, `new-job`, `jobs-list`, `takeover` and `spend-page` in that order, in about 2.5 minutes. The board then holds four `waiting` jobs with a question each, one `failed` job, and a disabled repository. Every turn has compute spend. Model spend stays $0.00, because local turns record `cost_usd` 0. A check that fails is skipped, its output goes to `.verify/current/logs/seed-<check>.log`, and the summary names it. Set `SEED_CHECKS="new-job takeover"` to run a different list.
 
 Snapshot any page:
 
