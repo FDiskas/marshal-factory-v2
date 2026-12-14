@@ -32,7 +32,9 @@ import { useRouter } from "next/navigation";
 import { type MouseEvent, useEffect } from "react";
 import { type ListItemProps, useListKeys } from "@/components/kit/use-list-keys";
 import { LocalTime } from "@/components/local-time";
-import { INBOX_KINDS, type InboxKind, jobPath } from "@factory/core";
+import { can, INBOX_KINDS, type InboxKind, jobPath, type Role } from "@factory/core";
+import { useMe } from "@/components/me";
+import { ownerOnlyArea } from "@/components/not-found-copy";
 import { cn } from "@/lib/utils";
 import { Who } from "./actor-names";
 
@@ -128,8 +130,13 @@ function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
   );
 }
 
-/** Where Enter takes an entry: its job, or the page that holds what it changed. */
-export function targetOf(entry: ActivityEntry): string | null {
+/** Where Enter takes an entry: its job, or the page that holds what it changed when the viewer's role can open it. */
+export function targetOf(entry: ActivityEntry, role: Role): string | null {
+  const target = pageOf(entry);
+  return target !== null && ownerOnlyArea(target) !== null && !can(role, "change_settings") ? null : target;
+}
+
+function pageOf(entry: ActivityEntry): string | null {
   const { subject } = entry;
   switch (subject?.kind) {
     case undefined:
@@ -168,12 +175,13 @@ export function rememberedRow(): string | null {
 
 /** The feed with J/K and the arrows moving through it, and Enter opening the job a row is about. */
 function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; label: string }) {
+  const { role } = useMe();
   const router = useRouter();
   const { getItemProps, setActiveId } = useListKeys({
     ids: entries.map((entry) => entry.key),
     onOpen: (key) => {
       const entry = entries.find((e) => e.key === key);
-      const target = entry ? targetOf(entry) : null;
+      const target = entry ? targetOf(entry, role) : null;
       if (!target) return;
       rememberRow(key);
       router.push(target);
