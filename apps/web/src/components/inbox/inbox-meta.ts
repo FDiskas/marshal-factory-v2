@@ -1,11 +1,11 @@
 import { FAILURE_CAUSES, type FailureCause, type InboxItem, type InboxKind, type JobActions } from "@factory/core";
 import { CircleAlertIcon, GitPullRequestIcon, HandIcon, type LucideIcon, MessageCircleQuestionIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 
-export type Tone = "neutral" | "info" | "warning" | "destructive";
+export type Tone = "neutral" | "primary" | "info" | "warning" | "destructive";
 
 /** What each kind is called on the card, and the tone its age pill and reason badge take. */
 export const KIND: Readonly<Record<InboxKind, { label: string; icon: LucideIcon; tone: Tone }>> = {
-  question: { label: "Question", icon: MessageCircleQuestionIcon, tone: "warning" },
+  question: { label: "Question", icon: MessageCircleQuestionIcon, tone: "primary" },
   revert_failed: { label: "Revert failed", icon: TriangleAlertIcon, tone: "destructive" },
   review: { label: "Review", icon: GitPullRequestIcon, tone: "info" },
   idle: { label: "Interrupted", icon: PauseIcon, tone: "neutral" },
@@ -16,6 +16,7 @@ export const KIND: Readonly<Record<InboxKind, { label: string; icon: LucideIcon;
 /** devl's risk tint, carried by the age pill: how urgent the kind is, at a glance. */
 export const TONE_TINT: Readonly<Record<Tone, string>> = {
   neutral: "bg-muted text-muted-foreground",
+  primary: "bg-primary/8 text-primary dark:bg-primary/16",
   info: "bg-info/12 text-info-foreground",
   warning: "bg-warning/14 text-warning-foreground",
   destructive: "bg-destructive/12 text-destructive-foreground",
@@ -52,17 +53,6 @@ export function reasonOf(item: InboxItem): string {
       if (attention?.kind === "closed") return "PR closed";
       return attention?.kind === "failed" ? "Turn failed" : "Failed";
   }
-}
-
-/** "12s", "4m", "3h", "2d": one unit, for a dense column. */
-export function shortAge(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  if (s < 60) return `${s}s`;
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
 }
 
 export interface Shortcuts {

@@ -36,7 +36,7 @@ const softSpring = { type: "spring", duration: 0.4, bounce: 0 } as const;
 const fade = { duration: 0.2, ease: easeOut } as const;
 
 const PLACEHOLDERS = [
-  "Describe a change, and an agent turns it into a pull request…",
+  "Describe a change, and an agent turns it into a PR…",
   "Add a /health route that returns the build's commit sha",
   "Fix the flaky test in the signup flow",
   "Bump the dependencies and fix what breaks",
@@ -348,14 +348,9 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   );
 }
 
-const STARTER_ICONS: Record<StarterIcon, { Icon: LucideIcon; tone: string }> = {
-  bug: { Icon: BugIcon, tone: "text-destructive-foreground" },
-  test: { Icon: FlaskConicalIcon, tone: "text-success-foreground" },
-  feature: { Icon: SquarePlusIcon, tone: "text-info-foreground" },
-  upgrade: { Icon: PackageIcon, tone: "text-warning-foreground" },
-};
+const STARTER_ICONS: Record<StarterIcon, LucideIcon> = { bug: BugIcon, test: FlaskConicalIcon, feature: SquarePlusIcon, upgrade: PackageIcon };
 
 function StarterGlyph({ icon }: { icon: StarterIcon }) {
-  const { Icon, tone } = STARTER_ICONS[icon];
-  return <Icon aria-hidden className={cn("size-3.5 shrink-0", tone)} />;
+  const Icon = STARTER_ICONS[icon];
+  return <Icon aria-hidden className="size-3.5 shrink-0" />;
 }

@@ -10,7 +10,7 @@ import { StageBadge } from "@/components/stage-badge";
 import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, outcomeText, STATE_TEXT } from "../../live/format";
+import { CREDENTIAL_TEXT, STATE_TEXT, turnEndText } from "../../live/format";
 import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, type MessageRoute, messageRoute, type TurnSummary } from "../../live/timeline";
 import type { FeedStatus } from "../../live/use-event-source";
 import { useNow } from "../../live/use-now";
@@ -34,8 +34,7 @@ function TurnStatus({ turn, repo }: { turn: TurnSummary | null; repo: string | n
   return (
     <span className={cn("flex items-center gap-1.5", turn.state === "failed" && "text-destructive-foreground")}>
       {live ? <Spinner className="size-3" /> : null}
-      Turn {turn.n} {STATE_TEXT[turn.state].toLowerCase()}
-      {turn.outcome && turn.outcome !== "done" ? <span className="text-muted-foreground">({outcomeText(turn.outcome, repo)})</span> : null}
+      {turn.outcome ? turnEndText(turn.n, turn.outcome, repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
     </span>
   );
 }
@@ -63,7 +62,7 @@ function JobHeader({ job, view, status, readAt }: { job: string; view: JobView; 
         <h1 className="min-w-0 flex-1 text-lg font-semibold tracking-tight text-balance break-words">{view.title}</h1>
         <div className="flex shrink-0 flex-wrap items-start gap-2">
           {free ? <DriverBar job={job} view={view} /> : null}
-          {can.stop === true ? <StopButton job={job} /> : null}
+          {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
         </div>
       </div>
       <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground [&>*+*]:before:me-2 [&>*+*]:before:text-muted-foreground/50 [&>*+*]:before:content-['·']">
@@ -114,7 +113,7 @@ function useDiffHeading(job: string, view: JobView): ReviewHeading {
     actions: (
       <>
         {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
-        {can.stop === true ? <StopButton job={job} /> : null}
+        {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
       </>
     ),
   };

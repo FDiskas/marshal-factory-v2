@@ -211,7 +211,7 @@ function InterruptButton({ job, blocked }: { job: string; blocked: No | null }) 
   );
 }
 
-export function StopButton({ job }: { job: string }) {
+export function StopButton({ job, pr = false }: { job: string; pr?: boolean }) {
   const { state, formAction, pending, fields } = useControl(job, "stop");
   return (
     <div className="flex flex-col items-end gap-1">
@@ -223,7 +223,7 @@ export function StopButton({ job }: { job: string }) {
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>Stop this job?</AlertDialogTitle>
-            <AlertDialogDescription>Ends the job and frees its slot. The PR stays open.</AlertDialogDescription>
+            <AlertDialogDescription>{pr ? "Ends the job and frees its slot. Its PR stays open." : "Ends the job and frees its slot."}</AlertDialogDescription>
           </AlertDialogHeader>
           <form action={formAction}>
             {fields}

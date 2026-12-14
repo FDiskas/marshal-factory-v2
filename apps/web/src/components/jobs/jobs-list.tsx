@@ -6,21 +6,21 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { STAGE_META } from "@/components/board/stage-meta";
-import { shortAge } from "@/components/home/home-model";
+import { formatAge, formatUtc } from "@/live/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { ListRow, RowGroup } from "./jobs-model";
 import { type JobsNav, openOnPlainClick } from "./jobs-nav";
 import { jobsHref } from "./jobs-url";
 import { JobsLink } from "./keep-job";
-import { EmptyPane } from "./empty-pane";
+import { EmptyPane } from "@/components/empty-pane";
 import { StatusMark, toneDot } from "./status-pill";
 
 const spring = { type: "spring", stiffness: 500, damping: 40 } as const;
 
 const GROUP_ICON: Readonly<Record<StageGroup, { icon: LucideIcon; tone: string }>> = {
   waiting: { icon: CircleAlertIcon, tone: STAGE_META.waiting.tone },
-  active: { icon: CircleDotIcon, tone: "text-warning-foreground" },
+  active: { icon: CircleDotIcon, tone: "text-muted-foreground" },
   failed: { icon: CircleXIcon, tone: STAGE_META.failed.tone },
   merged: { icon: CircleCheckIcon, tone: STAGE_META.merged.tone },
   archived: { icon: ArchiveIcon, tone: "text-muted-foreground/72" },
@@ -66,8 +66,8 @@ function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
         </span>
         <RowStatus row={row} />
         <span className="hidden w-40 shrink-0 truncate text-right text-muted-foreground text-xs @3xl:block">{row.agent}</span>
-        <span className="hidden w-8 shrink-0 text-right text-muted-foreground text-xs tabular-nums @xl:block" title={`Last activity ${row.lastActivityAt.toISOString().slice(0, 16).replace("T", " ")} UTC`}>
-          {shortAge(now - row.lastActivityAt.getTime())}
+        <span className="hidden w-8 shrink-0 text-right text-muted-foreground text-xs tabular-nums @xl:block" title={`Last activity ${formatUtc(row.lastActivityAt, new Date(now))}`}>
+          {formatAge(now - row.lastActivityAt.getTime())}
         </span>
       </Link>
     </motion.li>

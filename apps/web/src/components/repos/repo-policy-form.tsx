@@ -15,9 +15,9 @@ import { type RepoPolicyState, saveRepoPolicy } from "../../app/(dashboard)/repo
 const STATUS: Partial<Record<RepoPolicyState["kind"], string>> = { saved: "Saved.", unchanged: "Nothing changed." };
 
 const AUTONOMY_HINT: Record<Autonomy, string> = {
-  auto: "The factory merges a pull request once nothing blocks it.",
+  auto: "The factory merges a PR once nothing blocks it.",
   trial: "The factory says when it would merge, and you press Merge.",
-  off: "The factory never merges on its own and hands every pull request to you.",
+  off: "The factory never merges on its own and hands every PR to you.",
 };
 
 export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPolicy }) {
@@ -95,7 +95,7 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
               <Collapsible render={<span />}>
                 <CollapsibleTrigger type="button" className="cursor-pointer rounded-sm underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-panel-open:hidden">Learn more</CollapsibleTrigger>
                 <CollapsiblePanel render={<span />} className="block">
-                  Your Merge is never held and shows a warning instead. If Bugbot never reviews a pull request, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
+                  Your Merge is never held and shows a warning instead. If Bugbot never reviews a PR, the factory hands it to you {BUGBOT_WAIT_MS / 60_000} minutes after its latest commit, or when its checks finish if that is later.
                 </CollapsiblePanel>
               </Collapsible>
             </FieldDescription>

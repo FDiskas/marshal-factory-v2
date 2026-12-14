@@ -4,6 +4,7 @@ import { LockIcon, MailIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { InviteForm, MemberMenu, NewLink, RevokeButton, SeatList, SeatRow } from "@/components/members/member-forms";
 import { SettingsHeader } from "@/components/kit/settings";
+import { LocalTime } from "@/components/local-time";
 import { settingsSection } from "@/components/settings/sections";
 import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +17,7 @@ export const metadata = pageTitle("Members", "Settings");
 
 export const dynamic = "force-dynamic";
 
-const DateOnly = ({ at }: { at: Date }) => <time dateTime={at.toISOString()}>{at.toISOString().slice(0, 10)}</time>;
+const DateOnly = ({ at }: { at: Date }) => <LocalTime iso={at.toISOString()} format="date" />;
 
 const grid = "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_8rem_6.5rem_2rem]";
 

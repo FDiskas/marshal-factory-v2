@@ -11,6 +11,7 @@ import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { healthReadings } from "../../../health-readings";
+import { formatAgo, formatUtc, NEVER } from "../../../live/format";
 import { tickSummary, warmLabel, warmLine } from "../../../health-view";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
@@ -32,23 +33,15 @@ const HOOK: Record<Exclude<HookReading, "not_asked">, string> = {
 
 const METHOD = { api_key: "API key", subscription: "Subscription" } as const;
 
-function ago(at: Date, now: Date): string {
-  const minutes = Math.floor((now.getTime() - at.getTime()) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 120) return `${minutes} min ago`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
-}
-
 function When({ at, now }: { at: Date; now: Date }) {
   return (
-    <time dateTime={at.toISOString()} title={at.toISOString()}>
-      {ago(at, now)}
+    <time dateTime={at.toISOString()} title={formatUtc(at, now)}>
+      {formatAgo(now.getTime() - at.getTime())}
     </time>
   );
 }
 
-const whenOr = (at: Date | null | undefined, now: Date, none = "never") => (at ? <When at={at} now={now} /> : none);
+const whenOr = (at: Date | null | undefined, now: Date) => (at ? <When at={at} now={now} /> : NEVER);
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
@@ -151,7 +144,7 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
   return (
     <Rows>
       <dt>Last tick</dt>
-      <dd data-tick={r.tick?.at.toISOString() ?? "never"}>{r.tick ? <When at={r.tick.at} now={now} /> : "never"}</dd>
+      <dd data-tick={r.tick?.at.toISOString() ?? "never"}>{whenOr(r.tick?.at, now)}</dd>
       {r.tick?.steps.map((step) => (
         <div key={step.name} className="contents" data-step={step.name} data-state={step.state}>
           <dt>{step.name} step</dt>
@@ -165,7 +158,7 @@ function Reconcile({ r, now, owner }: { r: HealthReadings; now: Date; owner: boo
             <When at={r.sweep.at} now={now} />, {swept.length > 0 ? `terminated ${swept.join(", ")}` : "terminated nothing"}
           </>
         ) : (
-          "never"
+          NEVER
         )}
       </dd>
     </Rows>
@@ -246,7 +239,7 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       description: "The harnesses a job can run on.",
       ...health.connections,
       reading: `Server key ${r.serverKey ? "set" : "not set"} · ${plural(r.connections.length, "harness", "harnesses")} connected`,
-      updated: whenOr(lastSaved, now, "-"),
+      updated: whenOr(lastSaved, now),
       detail: <Connections r={r} now={now} />,
       fix: fix("/settings/harnesses", "Open Harnesses"),
     },

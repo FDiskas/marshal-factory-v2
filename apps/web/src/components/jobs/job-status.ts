@@ -1,6 +1,6 @@
 import type { Attention, BoardCard } from "@factory/core";
 
-export type StatusTone = "warning" | "info" | "error" | "success" | "secondary";
+export type StatusTone = "primary" | "warning" | "info" | "error" | "success" | "secondary";
 
 /** One terse status per job: `label` for a list chip, `line` for the board card's one status line. `busy` marks work in flight. The long sentences stay in the job panel. */
 export interface JobStatus {
@@ -14,7 +14,7 @@ type Entry = Pick<JobStatus, "label" | "tone"> & { busy?: true };
 
 /** One short label per attention kind. The full sentence lives in the job panel. */
 const ATTENTION_STATUS: Readonly<Record<Attention["kind"], Entry>> = {
-  question: { label: "Question", tone: "warning" },
+  question: { label: "Question", tone: "primary" },
   handover: { label: "Review", tone: "info" },
   failed: { label: "Failed", tone: "error" },
   revert_failed: { label: "Revert failed", tone: "error" },

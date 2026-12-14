@@ -14,7 +14,7 @@ export const metadata = pageTitle("Integrations", "Settings");
 export const dynamic = "force-dynamic";
 
 const INTEGRATIONS: readonly { id: string; label: string; summary: string; href: string; steps: readonly SetupStepId[] }[] = [
-  { id: "github-app", label: "GitHub App", summary: "Reads repositories, pushes branches and opens pull requests.", href: "/setup/github-app", steps: ["github_app", "install_app"] },
+  { id: "github-app", label: "GitHub App", summary: "Reads repositories, pushes branches and opens PRs.", href: "/setup/github-app", steps: ["github_app", "install_app"] },
   { id: "linear", label: "Linear", summary: "The factory label on an unstarted issue files a job.", href: "/setup/linear", steps: ["linear"] },
   { id: "slack", label: "Slack", summary: "File jobs and answer questions from Slack.", href: "/setup/slack", steps: ["slack"] },
 ];

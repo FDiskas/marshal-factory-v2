@@ -28,6 +28,15 @@ export type RepoResult = keyof typeof RESULTS;
 export const resultPath = (result: RepoResult, repo: RepoFullName, secret?: string) =>
   `${REPOS_PATH}?result=${result}&repo=${encodeURIComponent(repo)}${secret ? `&name=${encodeURIComponent(secret)}` : ""}`;
 
+const DONE: ReadonlySet<RepoResult> = new Set(["added", "enabled", "disabled", "secret_saved", "secret_deleted"]);
+const UNDER_WAY: ReadonlySet<RepoResult> = new Set(["recipe_reading", "warm_rebuilding"]);
+
+/** The notice's status tint: a refusal reads as an error, never as neutral info. */
+export function noticeToneOf(result: unknown): "success" | "info" | "error" {
+  if (typeof result !== "string" || !Object.hasOwn(RESULTS, result)) return "info";
+  return DONE.has(result as RepoResult) ? "success" : UNDER_WAY.has(result as RepoResult) ? "info" : "error";
+}
+
 export function noticeOf(result: unknown, repo: unknown, secret?: unknown): string | null {
   const name = RepoFullName.safeParse(repo);
   if (typeof result !== "string" || !Object.hasOwn(RESULTS, result) || !name.success) return null;

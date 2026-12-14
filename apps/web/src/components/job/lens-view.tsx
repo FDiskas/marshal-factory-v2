@@ -59,7 +59,7 @@ export function ProblemNotice({
       <div className="flex max-w-sm flex-col gap-1">
         <p className="text-sm font-medium">{text.title}</p>
         <p className="text-xs text-muted-foreground">{text.body}</p>
-        {text.showPr && pr ? <p className="text-xs text-muted-foreground">Its pull request holds what was pushed.</p> : null}
+        {text.showPr && pr ? <p className="text-xs text-muted-foreground">Its PR holds what was pushed.</p> : null}
         {text.tone === "destructive" && detail ? <p className="font-mono text-[11px] break-words text-faint-foreground">{detail}</p> : null}
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">

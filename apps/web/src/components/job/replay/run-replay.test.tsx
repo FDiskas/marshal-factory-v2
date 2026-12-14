@@ -69,7 +69,7 @@ describe("the run replay", () => {
   test("a tool call shows its output's first line past the code fence, and its duration once it finished", () => {
     const rows = text(timeline(render(foldFeed(EMPTY_VIEW, finished()))));
     expect(rows).toContain("?? hello.txt");
-    expect(rows).toMatch(/printf hi > hello\.txt .*1\.0s/);
+    expect(rows).toMatch(/printf hi > hello\.txt .*1s/);
   });
 
   test("the plan marks the current stage and names the call the agent is in", () => {
@@ -87,9 +87,9 @@ describe("the run replay", () => {
   test("the output leads with the next action, then the PR card and the agent's latest message", () => {
     const html = render(foldFeed(EMPTY_VIEW, finished()));
     const output = html.slice(html.indexOf('aria-label="Output"'), html.indexOf('aria-label="Run activity"'));
-    expect(text(output)).toMatch(/Pull request .*No PR yet .*Latest from the agent .*I created hello\.txt\./);
+    expect(text(output)).toMatch(/PR .*No PR yet .*Latest from the agent .*I created hello\.txt\./);
     const live = render(foldFeed(EMPTY_VIEW, running()));
-    const liveOutput = live.slice(live.indexOf('aria-label="Output"'), live.indexOf("Pull request", live.indexOf('aria-label="Output"')));
+    const liveOutput = live.slice(live.indexOf('aria-label="Output"'), live.indexOf("No PR yet", live.indexOf('aria-label="Output"')));
     expect(liveOutput).toContain('aria-label="Controls"');
   });
 });

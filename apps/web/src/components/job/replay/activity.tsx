@@ -39,10 +39,10 @@ import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, FAILURE_TEXT, meteringText, outcomeText, SCREENSHOT_REJECTION_TEXT } from "../../../live/format";
+import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatFullTime, meteringText, outcomeText, SCREENSHOT_REJECTION_TEXT, turnEndLine } from "../../../live/format";
 import type { ControlPhase, TimelineItem, TurnMark } from "../../../live/timeline";
 import { useNow } from "../../../live/use-now";
-import { type Entry, shortElapsed } from "./model";
+import type { Entry } from "./model";
 import { ToolReceipt } from "./tool-receipt";
 
 type Of<K extends TimelineItem["kind"]> = Extract<TimelineItem, { kind: K }>;
@@ -71,14 +71,13 @@ const TONE: Record<Tone, string> = {
 };
 
 const noSubscription = () => () => {};
-const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" });
 
 /** The time since the group began, with the wall-clock time on hover once in the browser. */
 function Offset({ entry }: { entry: Entry }) {
   const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
   return (
-    <time dateTime={entry.item.at} title={inBrowser ? dayFormat.format(new Date(entry.item.at)) : undefined} className="pt-px text-right font-mono text-[11px] text-muted-foreground tabular-nums">
-      {shortElapsed(entry.offset)}
+    <time dateTime={entry.item.at} title={inBrowser ? formatFullTime(new Date(entry.item.at)) : undefined} className="whitespace-nowrap pt-px text-right font-mono text-[11px] text-muted-foreground tabular-nums">
+      {formatDuration(entry.offset)}
     </time>
   );
 }
@@ -86,7 +85,7 @@ function Offset({ entry }: { entry: Entry }) {
 /** devl's activity row: offset, icon, then what happened. */
 function Line({ entry, icon: Icon, tone = "muted", children }: { entry: Entry; icon: LucideIcon; tone?: Tone; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-[2.5rem_1rem_minmax(0,1fr)] items-start gap-x-3 px-2 py-2 text-xs">
+    <div className="grid grid-cols-[3.25rem_1rem_minmax(0,1fr)] items-start gap-x-3 px-2 py-2 text-xs">
       <Offset entry={entry} />
       <Icon aria-hidden className={cn("mt-px size-4", TONE[tone])} />
       <div className="flex min-w-0 flex-col gap-1.5 pt-px leading-relaxed">{children}</div>
@@ -103,7 +102,7 @@ function Expandable({ entry, icon: Icon, iconClass, head, aside, children }: { e
       <button
         aria-controls={panelId}
         aria-expanded={open}
-        className="grid w-full cursor-pointer grid-cols-[2.5rem_1rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-lg px-2 py-2 text-left text-xs outline-none transition-colors duration-150 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
+        className="grid w-full cursor-pointer grid-cols-[3.25rem_1rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-lg px-2 py-2 text-left text-xs outline-none transition-colors duration-150 hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => setOpen((o) => !o)}
         type="button"
       >
@@ -118,7 +117,7 @@ function Expandable({ entry, icon: Icon, iconClass, head, aside, children }: { e
       <AnimatePresence initial={false}>
         {open && (
           <motion.div animate={{ height: "auto", opacity: 1 }} className="overflow-hidden" exit={{ height: 0, opacity: 0 }} id={panelId} initial={{ height: 0, opacity: 0 }} transition={spring}>
-            <div className="ms-[4.75rem] me-2 mb-2">{children}</div>
+            <div className="ms-[5.5rem] me-2 mb-2">{children}</div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -204,7 +203,7 @@ function Tool({ entry, item }: { entry: Entry; item: Of<"tool"> }) {
                 failed
               </span>
             ) : (
-              <span>{entry.ms === null ? "done" : shortElapsed(entry.ms)}</span>
+              <span>{entry.ms === null ? "done" : formatDuration(entry.ms)}</span>
             )}
           </span>
         </>
@@ -263,7 +262,7 @@ function Turn({ entry, item }: { entry: Entry; item: Of<"turn"> }) {
       return (
         <Line entry={entry} icon={ok ? CheckIcon : halted ? SquareIcon : XIcon} tone={ok ? "success" : halted ? "muted" : "destructive"}>
           <span className={cn(!ok && !halted && "text-destructive-foreground")}>
-            Turn {item.n} ended: {mark.text}
+            {turnEndLine(item.n, mark.text)}
             <TurnSpend metering={mark.metering} />
           </span>
         </Line>

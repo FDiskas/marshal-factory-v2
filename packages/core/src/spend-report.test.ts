@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { RepoFullName } from "./ids";
-import { SPEND_SERIES_MAX, type SpendCompute, type SpendTurn, type SpendWindow, summarizeSpend as summarizeIn } from "./spend-report";
+import { addSpendLine, NO_SPEND_LINE, SPEND_SERIES_MAX, type SpendCompute, type SpendLine, type SpendTurn, type SpendWindow, summarizeSpend as summarizeIn } from "./spend-report";
 import { SANDBOX_USD_PER_HOUR as RATE } from "./usage";
 
 const web = RepoFullName.parse("acme/web");
@@ -143,4 +143,12 @@ describe("summarizeSpend over time", () => {
       });
     }
   });
+});
+
+test("summing an unpriced line with a priced one keeps the unpriced tokens and the unmetered turns", () => {
+  const tokens = { input: 100, output: 10, cacheRead: 0, cacheWrite: 0 };
+  const priced: SpendLine = { model: { usd: 0.5, tokens, unpricedTokens: null, unmeteredTurns: 0 }, computeSeconds: 60, turns: 1 };
+  const unpriced: SpendLine = { model: { usd: null, tokens, unpricedTokens: tokens, unmeteredTurns: 1 }, computeSeconds: 0, turns: 2 };
+  expect(addSpendLine(priced, unpriced)).toEqual({ model: { usd: 0.5, tokens: { input: 200, output: 20, cacheRead: 0, cacheWrite: 0 }, unpricedTokens: tokens, unmeteredTurns: 1 }, computeSeconds: 60, turns: 3 });
+  expect(addSpendLine(NO_SPEND_LINE, unpriced)).toEqual(unpriced);
 });

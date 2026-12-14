@@ -6,7 +6,8 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { insideLayer, isTyping, useListKeys } from "../kit/use-list-keys";
 import { useInboxCursor, useInboxQueue } from "./inbox-keys";
-import { KIND, reasonOf, shortAge, TONE_TINT } from "./inbox-meta";
+import { formatAge } from "../../live/format";
+import { KIND, reasonOf, TONE_TINT } from "./inbox-meta";
 import { type Drafts, InboxRequest } from "./inbox-request";
 import { InboxZero } from "./inbox-zero";
 
@@ -112,7 +113,7 @@ export function InboxList() {
         <div className="flex items-center justify-between gap-3 px-4 pt-4">
           <h2 className="font-medium text-sm">Needs you</h2>
           <p className="text-muted-foreground text-xs tabular-nums">
-            {items.length} waiting · oldest {shortAge((now ?? readAt) - oldest)}
+            {items.length} waiting · oldest {formatAge((now ?? readAt) - oldest)}
           </p>
         </div>
 
@@ -154,7 +155,7 @@ export function InboxList() {
                       className={cn("flex h-full scroll-mt-12 scroll-mb-12 items-center gap-1.5 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring", active && "pr-2 pl-0.5")}
                     >
                       <motion.span className={cn("rounded-full px-1.5 py-px font-medium font-mono tabular-nums", TONE_TINT[tone])} layout="position" transition={spring}>
-                        {shortAge((now ?? readAt) - item.since.getTime())}
+                        {formatAge((now ?? readAt) - item.since.getTime())}
                       </motion.span>
                       {active ? (
                         <motion.span className="max-w-32 truncate" layout="position" transition={spring}>

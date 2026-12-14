@@ -33,7 +33,7 @@ const commands = (n: number) => (n === 1 ? "1 command" : `${n} commands`);
 export function commandsNotice(acts: Pick<ActionState, "stage" | "live" | "commandsUnpushed">): string | null {
   const n = acts.commandsUnpushed;
   if (n === 0) return null;
-  if (acts.stage === "waiting") return `You ran ${commands(n)}. The answer to the open question starts the turn that pushes them.`;
+  if (acts.stage === "waiting") return `You ran ${commands(n)}. The answer to the open question starts the turn that pushes your changes.`;
   if (acts.live) return `The changes of ${commands(n)} are not pushed yet. The turn under way pushes them, and the factory merges nothing on its own until it has.`;
   return `You ran ${commands(n)}. Handing back starts a turn that pushes your changes.`;
 }
@@ -129,7 +129,7 @@ export function HandBackButton({ job, acts, holder, forced, quiet = false }: { j
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>{forced ? <>Hand back <Who actor={holder} className="" />&rsquo;s hold?</> : "Hand the job back to the factory?"}</AlertDialogTitle>
-            <AlertDialogDescription>The factory picks the job up from its current stage. A red head gets its fix round, and an allowed merge runs.</AlertDialogDescription>
+            <AlertDialogDescription>The factory picks the job up from its current stage. If CI failed, the agent gets a round to fix it, and a merge the repository allows goes ahead.</AlertDialogDescription>
           </AlertDialogHeader>
           <form {...form} className="flex flex-col gap-4">
             <input type="hidden" name="job" value={job} />

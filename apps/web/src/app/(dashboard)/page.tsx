@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { Greeting } from "@/components/home/greeting";
 import { NeedsYouLink } from "@/components/home/needs-you-link";
 import { Page } from "@/components/shell/page";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { EmptyPane } from "@/components/empty-pane";
 import { requirePrincipal } from "../../principal";
 import { db } from "../../services";
 import { NewJobForm } from "./new-job-form";
@@ -30,15 +30,7 @@ export default async function Home() {
         ) : (
           <>
             <Greeting login={me.login} />
-            <Empty className="rounded-xl border">
-              <EmptyHeader>
-                <EmptyMedia variant="icon">
-                  <GitBranchIcon />
-                </EmptyMedia>
-                <EmptyTitle>No repository to work on</EmptyTitle>
-                <EmptyDescription>{mayChangeSettings ? <>Add one on the <Link href="/repos">Repositories</Link> page.</> : "Ask the owner to add one."}</EmptyDescription>
-              </EmptyHeader>
-            </Empty>
+            <EmptyPane icon={GitBranchIcon} title="No repository to work on" body={mayChangeSettings ? <>Add one on the <Link href="/repos" className="text-foreground underline underline-offset-4">Repositories</Link> page.</> : "Ask the owner to add one."} />
           </>
         )}
       </section>

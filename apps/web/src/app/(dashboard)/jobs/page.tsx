@@ -3,7 +3,7 @@ import { jobKeyOf, listJobs, listRepos } from "@factory/db";
 import { ChevronDownIcon, ListIcon } from "lucide-react";
 import { FilterMenu, filterScope } from "@/components/jobs/filter-menu";
 import { LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-header";
-import { EmptyPane } from "@/components/jobs/empty-pane";
+import { EmptyPane } from "@/components/empty-pane";
 import { jobsHref, jobsLocationOf } from "@/components/jobs/jobs-url";
 import { JobsLink, OpenJobHints } from "@/components/jobs/keep-job";
 import { JobsWorkspace } from "@/components/jobs/jobs-workspace";

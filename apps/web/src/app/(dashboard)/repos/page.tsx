@@ -19,7 +19,7 @@ import { requireCan } from "../../../principal";
 import { db } from "../../../services";
 import { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSecret, setRepositoryEnabled } from "./actions";
 import { type Reach, reachableRepos, sameRepo } from "./reach";
-import { noticeOf } from "./result";
+import { noticeOf, noticeToneOf } from "./result";
 import { Page } from "@/components/shell/page";
 import { pageTitle } from "@/lib/page-title";
 
@@ -49,9 +49,9 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
         <p className="mt-1 text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
       </div>
       {notice ? (
-        <p role="status" className="rounded-xl border bg-card px-4 py-3 text-sm">
-          {notice}
-        </p>
+        <Alert role="status" variant={noticeToneOf(result)}>
+          <AlertDescription className="text-foreground">{notice}</AlertDescription>
+        </Alert>
       ) : null}
       <Registered repos={registered} recipes={recipes} secrets={secrets} warm={warm} reach={reach} onboarding={onboarding} acted={listOf(repo)} />
       <Available repos={registered} reach={reach} />
@@ -106,9 +106,8 @@ function Registered({
                       label={<span className="font-mono text-[13px]">{repo.fullName}</span>}
                       mark={repo.fullName}
                       tone={noAccess ? "failed" : summary.tone}
-                      status={<SummaryLine enabled={repo.enabled} parts={summary.parts} />}
+                      status={<SummaryLine enabled={repo.enabled} noAccess={noAccess} parts={summary.parts} />}
                     >
-                      {noAccess ? <Badge variant="destructive">GitHub App has no access</Badge> : null}
                       <form action={setRepositoryEnabled}>
                         <input type="hidden" name="repo" value={repo.fullName} />
                         <input type="hidden" name="enabled" value={String(!repo.enabled)} />
@@ -186,10 +185,12 @@ function summaryOf(repo: RepoRow, read: RepoRecipe | null, job: OnboardingJobVie
   return { parts, attention, tone: attention ? "partial" : repo.enabled ? "on" : "off" };
 }
 
-function SummaryLine({ enabled, parts }: { enabled: boolean; parts: SummaryPart[] }) {
+/** "Enabled" never sits next to a lost App: the problem takes its place. */
+function SummaryLine({ enabled, noAccess, parts }: { enabled: boolean; noAccess: boolean; parts: SummaryPart[] }) {
   return (
     <>
-      <span className="text-foreground">{enabled ? "Enabled" : "Disabled"}</span>
+      {noAccess && enabled ? null : <span className="text-foreground">{enabled ? "Enabled" : "Disabled"}</span>}
+      {noAccess ? <span className="text-destructive-foreground">{enabled ? "" : " · "}GitHub App has no access</span> : null}
       {parts.map((part) => (
         <span key={part.text} className={part.warn ? "text-warning-foreground" : undefined}>
           {" · "}
@@ -257,7 +258,7 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-medium font-mono text-xs">{name}</span>
         {required ? <Badge variant="secondary">Required</Badge> : null}
-        {saved ? <Badge variant="success">Set</Badge> : required ? <Badge variant="destructive">Missing</Badge> : <Badge variant="outline">Not set</Badge>}
+        {saved ? <Badge variant="success">Set</Badge> : required ? <Badge variant="error">Missing</Badge> : <Badge variant="outline">Not set</Badge>}
         {saved ? (
           <span className="text-xs text-muted-foreground">
             Updated <LocalTime iso={saved.updatedAt.toISOString()} />.
