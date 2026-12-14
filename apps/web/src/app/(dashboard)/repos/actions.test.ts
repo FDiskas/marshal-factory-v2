@@ -110,7 +110,7 @@ describeDb("the Repositories page's actions", () => {
     expect(starts).toEqual([]);
     await redirectOf(addRepository(form({ repo: "acme/web" })));
     starts = [];
-    expect(await redirectOf(refreshRecipe(form({ repo: "acme/web", requestId: "0e0d5b8a-3c2f-4e1d-8a7b-6c5d4e3f2a1b" })))).toBe("/repos?result=recipe_reading&repo=acme%2Fweb");
+    expect(await redirectOf(refreshRecipe(form({ repo: "acme/web", requestId: "0e0d5b8a-3c2f-4e1d-8a7b-6c5d4e3f2a1b" })))).toMatch(/^\/repos\?result=recipe_reading&repo=acme%2Fweb&since=\d+$/);
     expect(starts.map((s) => s.key)).toEqual(["syncRepo:acme/web:request:0e0d5b8a-3c2f-4e1d-8a7b-6c5d4e3f2a1b"]);
     expect(await redirectOf(refreshRecipe(form({ repo: "acme/web", requestId: "not-a-uuid" })))).toBe("/repos");
     startRefusal = new Error("Render 503");
@@ -243,10 +243,13 @@ describeDb("the Repositories page's actions", () => {
       expect(await saved()).toEqual([["acme/web", "API_TOKEN"]]);
     });
 
-    test("Save refuses a bad name, a bad value, an unregistered repo, and a name the recipe does not list, without echoing the value", async () => {
+    test("Save refuses a bad, reserved or overlong name, a bad value, an unregistered repo, and a name the recipe does not list, without echoing the value", async () => {
       expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })))).toBe("/repos?result=not_registered&repo=acme%2Fweb");
       await added();
       expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "1BAD", value: VALUE })))).toBe("/repos?result=secret_bad_name&repo=acme%2Fweb");
+      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "PATH", value: VALUE })))).toBe("/repos?result=secret_reserved_name&repo=acme%2Fweb&name=PATH");
+      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "FACTORY_X", value: VALUE })))).toBe("/repos?result=secret_reserved_name&repo=acme%2Fweb&name=FACTORY_X");
+      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "A".repeat(80), value: VALUE })))).toBe("/repos?result=secret_long_name&repo=acme%2Fweb");
       const multiline = await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: `${VALUE}\nsecond` })));
       expect(multiline).toBe("/repos?result=secret_bad_value&repo=acme%2Fweb&name=API_TOKEN");
       expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: "" })))).toBe("/repos?result=secret_bad_value&repo=acme%2Fweb&name=API_TOKEN");

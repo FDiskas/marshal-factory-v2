@@ -1,5 +1,5 @@
 import { type Action, actorOf, can, DEFAULT_REPO_POLICY, RepoFullName, type Role } from "@factory/core";
-import { claimJob, createDatabase, type Database, listRepos, repoStream, schema, seedRepo } from "@factory/db";
+import { claimJob, createDatabase, type Database, listRepos, repoStream, saveConnection, schema, sealingKeysFrom, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
@@ -61,6 +61,7 @@ describeDb("the Repositories page's policy action", () => {
     await seedRepo(database!.db, REPO);
     await database!.db.update(schema.repos).set(DEFAULT_REPO_POLICY).where(eq(schema.repos.fullName, REPO));
     await database!.db.delete(schema.events).where(eq(schema.events.stream, repoStream(REPO)));
+    await database!.db.delete(schema.connections);
   });
   afterAll(async () => {
     await database?.end();
@@ -73,6 +74,7 @@ describeDb("the Repositories page's policy action", () => {
     const held = await claimJob(database!.db, { source: "dashboard", externalId: randomUUID(), task: "Wait for repo A", repo: REPO, claimedBy: "owner" }, 50);
     expect([first.turn === null, held.turn === null]).toEqual([false, true]);
 
+    await saveConnection(database!.db, sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") }), "codex", { method: "api_key", apiKey: "sk-test-p3-000000000000" }, actorOf("owner1"));
     const next = { autonomy: "trial", maxRunning: "2", defaultHarness: "codex", defaultModel: "gpt-6.2-sol", requireBugbot: "on" };
     expect(await saveRepoPolicy({ kind: "idle" }, formOf(next))).toEqual({ kind: "saved" });
     expect(asked).toEqual(["change_settings", "change_settings"]);
@@ -98,13 +100,14 @@ describeDb("the Repositories page's policy action", () => {
   });
 
   test.each([
-    [{ defaultHarness: "claude", defaultModel: "gpt-6.2-sol" }, "That harness does not offer this model. Pick one from the list."],
-    [{ maxRunning: "0" }, "At least one job must be able to run."],
-    [{ maxRunning: "lots" }, "Enter a whole number of jobs."],
-    [{ defaultHarness: "gemini" }, "Pick a harness."],
-    [{ repo: "acme/unknown" }, "acme/unknown is not registered, so nothing changed."],
-  ])("refuses %p with a reason and writes nothing", async (fields, message) => {
-    expect(await saveRepoPolicy({ kind: "idle" }, formOf({ autonomy: "trial", ...fields }))).toEqual({ kind: "error", message });
+    [{ defaultHarness: "claude", defaultModel: "gpt-6.2-sol" }, { message: "That harness does not offer this model. Pick one from the list.", field: "defaultModel" }],
+    [{ maxRunning: "0" }, { message: "At least one job must be able to run.", field: "maxRunning" }],
+    [{ maxRunning: "lots" }, { message: "Enter a whole number of jobs.", field: "maxRunning" }],
+    [{ defaultHarness: "gemini" }, { message: "Pick a harness.", field: "defaultHarness" }],
+    [{ defaultHarness: "codex" }, { message: "Codex is not connected, so jobs from issues would fail on it. Connect it under Harnesses, or pick another harness.", field: "defaultHarness" }],
+    [{ repo: "acme/unknown" }, { message: "acme/unknown is not registered, so nothing changed." }],
+  ] as const)("refuses %p with a reason and writes nothing", async (fields, refusal) => {
+    expect(await saveRepoPolicy({ kind: "idle" }, formOf({ autonomy: "trial", ...fields }))).toEqual({ kind: "error", ...refusal });
     expect(await policy()).toEqual(DEFAULT_REPO_POLICY);
     expect(await facts()).toEqual([]);
   });
