@@ -1,4 +1,6 @@
 import type { ConnectedSource } from "@factory/core";
+import Link from "next/link";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
 import { SettingsSection } from "@/components/kit/settings";
@@ -18,13 +20,27 @@ const NOTICES: Record<LinkOutcome, (label: string) => string> = {
   exchange_failed: (label) => `${label} did not confirm your account. Try again.`,
 };
 
-export const noticeOf = (outcome: LinkOutcome, provider: ConnectedSource): string => NOTICES[outcome](LABELS[provider]);
+/** The owner is the one who connects a source, so they are told where to finish it rather than to ask themselves. */
+export const noticeOf = (outcome: LinkOutcome, provider: ConnectedSource, owner = false): string =>
+  outcome === "not_connected" && owner ? `${LABELS[provider]} is not connected yet. Finish it on its setup page, then link your account.` : NOTICES[outcome](LABELS[provider]);
 
-function statusOf({ provider, connection, link }: LinkRow): string {
+const link = "underline underline-offset-4 hover:text-foreground";
+
+function statusOf({ provider, connection, link: linked }: LinkRow, owner: boolean): ReactNode {
   const label = LABELS[provider];
   if (connection === "unavailable") return `The ${label} connection could not be read. Try again later.`;
-  if (link) return link.inConnectedWorkspace ? `Linked as ${link.displayName}` : "Linked to another workspace";
-  return connection === "linkable" ? "Not linked" : `Ask the owner to connect ${label}.`;
+  if (linked) return linked.inConnectedWorkspace ? `Linked as ${linked.displayName}` : "Linked to another workspace";
+  if (connection === "linkable") return "Not linked";
+  if (!owner) return `Ask the owner to connect ${label}.`;
+  return (
+    <>
+      {label} is not connected yet.{" "}
+      <Link className={link} href={`/setup/${provider}`}>
+        Finish it under Setup
+      </Link>
+      .
+    </>
+  );
 }
 
 function toneOf({ connection, link }: LinkRow): ConnectionTone {
@@ -66,7 +82,7 @@ export function LinkedAccounts({ rows, notice, owner }: { rows: LinkRow[]; notic
             const offerLink = row.connection === "linkable" && !row.link?.inConnectedWorkspace;
             return (
               <li key={row.provider} data-provider={row.provider}>
-                <ConnectionHeader label={label} tone={toneOf(row)} status={statusOf(row)}>
+                <ConnectionHeader label={label} tone={toneOf(row)} status={statusOf(row, owner)}>
                   {offerLink && (
                     <ProviderForm action={startLinking} provider={row.provider} label={`${row.link ? "Reconnect" : "Connect"} ${label}`}>
                       {row.link ? "Reconnect" : `Connect ${label}`}

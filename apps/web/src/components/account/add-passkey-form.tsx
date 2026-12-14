@@ -30,7 +30,8 @@ export function deviceName(userAgent: string): string {
   return system ? `${browser} on ${system}` : browser;
 }
 
-export function AddPasskeyForm() {
+/** `first`: no passkey yet, so adding one is the step Setup sent the owner here for, and the button is the primary one, as there. */
+export function AddPasskeyForm({ first = false }: { first?: boolean }) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +58,7 @@ export function AddPasskeyForm() {
           </InputGroupAddon>
           <InputGroupInput aria-label="Passkey name (optional)" aria-describedby="passkey-name-help" name="name" autoComplete="off" placeholder="Name it, like Work laptop" aria-invalid={error ? true : undefined} />
         </InputGroup>
-        <Button type="submit" variant="outline" disabled={pending} className="shrink-0 transition-[scale,background-color,box-shadow] duration-150 ease-out active:scale-[0.97]">
+        <Button type="submit" variant={first ? "default" : "outline"} disabled={pending} className="shrink-0 transition-[scale,background-color,box-shadow] duration-150 ease-out active:scale-[0.97]">
           {pending ? <Spinner /> : <PlusIcon />}
           Add passkey
         </Button>
