@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
+import { useHydrated } from "@/components/kit/use-form-action";
 import { cn } from "@/lib/utils";
 import { CREDENTIAL_TEXT, FAILURE_TEXT, formatDuration, formatUsd, modelSpendText, STATE_TEXT, turnEndText } from "../../../live/format";
 import { actsOf, driverOfView, idleAfterInterrupt, jobComputeSeconds, jobModel, type JobView, latestTurn, stopOf } from "../../../live/timeline";
@@ -41,11 +42,20 @@ const toneBg: Record<Tone, string> = {
   muted: "bg-muted-foreground",
 };
 
-function LiveDot({ tone, live }: { tone: Tone; live: boolean }) {
+/**
+ * Whether to run an endless pulse: never under reduced motion, and only once hydrated, since the server cannot know the
+ * preference and a pulse it rendered would not match the client's first render.
+ */
+function usePulse(): boolean {
   const reduce = useReducedMotion();
+  return useHydrated() && !reduce;
+}
+
+function LiveDot({ tone, live }: { tone: Tone; live: boolean }) {
+  const pulse = usePulse();
   return (
     <span aria-hidden className="relative inline-flex size-4 shrink-0 items-center justify-center">
-      {live && !reduce && (
+      {live && pulse && (
         <motion.span
           animate={{ scale: [1, 2.2], opacity: [0.45, 0] }}
           className={cn("absolute size-2 rounded-full", toneBg[tone])}
@@ -74,7 +84,7 @@ const nodeShown = { opacity: 1, scale: 1 };
 
 /** `live`: a turn is under way, so the current step spins. Without one it holds still, as nothing is happening there. */
 function StepNode({ status, live }: { status: StepStatus; live: boolean }) {
-  const reduce = useReducedMotion();
+  const pulse = usePulse();
   const solid = "flex size-5 items-center justify-center rounded-full";
   return (
     <span className="relative z-10 flex size-5 shrink-0 items-center justify-center bg-background">
@@ -92,7 +102,7 @@ function StepNode({ status, live }: { status: StepStatus; live: boolean }) {
           </motion.span>
         ) : status === "waiting" ? (
           <motion.span animate={nodeShown} className={cn(solid, "relative bg-primary text-primary-foreground")} exit={nodeIn} initial={nodeIn} key="wait" transition={enter}>
-            {reduce ? null : <motion.span animate={{ scale: [1, 1.8], opacity: [0.5, 0] }} className="absolute inset-0 rounded-full bg-primary" transition={{ duration: 1.4, repeat: Infinity, ease: "easeOut" }} />}
+            {pulse ? <motion.span animate={{ scale: [1, 1.8], opacity: [0.5, 0] }} className="absolute inset-0 rounded-full bg-primary" transition={{ duration: 1.4, repeat: Infinity, ease: "easeOut" }} /> : null}
             <HandIcon className="relative size-3" strokeWidth={2.5} />
           </motion.span>
         ) : status === "revisit" ? (
@@ -612,18 +622,18 @@ function workingText(view: JobView, status: FeedStatus): string | null {
 
 const arrivedLive = (key: string, lastInitialKey: string | null) => lastInitialKey !== null && isAfter(parseCursor(key) ?? JOB_START, parseCursor(lastInitialKey) ?? JOB_START);
 
-/** A group's stage, Starting for a first turn's work before its stage report, and the turn when a later one opens the group. */
-function groupLabel({ stage, item }: Entry): string {
+/** A group's stage, Starting for Queued once the attempt's first turn was requested, and the turn when a later one opens the group. */
+function groupLabel({ stage, item }: Entry, firstTurnAt: string | undefined): string {
+  if (stage === "queued" && firstTurnAt !== undefined && Date.parse(item.at) >= Date.parse(firstTurnAt)) return STARTING;
   const turn = item.kind === "turn" && item.mark.phase === "requested" ? item.n : null;
-  if (stage === "queued" && turn !== null) return STARTING;
   return turn !== null && turn > 1 ? `${STAGE_META[stage].label} · Turn ${turn}` : STAGE_META[stage].label;
 }
 
-function GroupHead({ entry, first }: { entry: Entry; first: boolean }) {
+function GroupHead({ entry, first, firstTurnAt }: { entry: Entry; first: boolean; firstTurnAt: string | undefined }) {
   return (
     <div className={cn("flex items-center gap-2 px-2 pb-1 text-xs text-muted-foreground", first ? "pt-0" : "pt-4")}>
       <span aria-hidden className={cn("size-2 rounded-full", STAGE_META[entry.stage].dot)} />
-      <span className="truncate font-medium">{groupLabel(entry)}</span>
+      <span className="truncate font-medium">{groupLabel(entry, firstTurnAt)}</span>
     </div>
   );
 }
@@ -663,13 +673,14 @@ export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab,
       <div className="@container relative isolate flex w-full flex-col bg-background text-sm text-foreground">
         <TraceStrip trace={trace} starting={latestTurn(view)?.started === false} />
         <div className="grid grid-cols-[minmax(0,1fr)] [grid-template-areas:'output'_'rail'_'activity'] @3xl:grid-cols-[17.5rem_minmax(0,1fr)] @3xl:grid-rows-[auto_1fr] @3xl:[grid-template-areas:'rail_output'_'rail_activity'] @6xl:grid-cols-[17.5rem_minmax(0,1fr)_minmax(0,26rem)] @6xl:grid-rows-1 @6xl:[grid-template-areas:'rail_activity_output']">
+          {/* The shell's header and footer stick only on windows at least 32rem tall, so below that the rail and output stick to the top. */}
           <aside aria-label="Plan" className="border-b [grid-area:rail] @3xl:border-e @3xl:border-b-0">
-            <div className="flex flex-col gap-4 p-4 @3xl:sticky @3xl:top-11 @3xl:h-full @3xl:max-h-[calc(100svh-5.25rem)] @3xl:overflow-y-auto">
+            <div className="flex flex-col gap-4 p-4 @3xl:sticky @3xl:top-0 @3xl:h-full @3xl:max-h-svh @3xl:overflow-y-auto @3xl:[@media(min-height:32rem)]:top-11 @3xl:[@media(min-height:32rem)]:max-h-[calc(100svh-5.25rem)]">
               <Plan steps={steps} live={working !== null} footer={<Stats view={view} computeSeconds={computeSeconds} />} />
             </div>
           </aside>
           <section aria-label="Output" className="border-b p-4 [grid-area:output] @6xl:border-s @6xl:border-b-0">
-            <div className="flex flex-col gap-4 @6xl:sticky @6xl:top-15 @6xl:max-h-[calc(100svh-6.25rem)] @6xl:overflow-y-auto">
+            <div className="flex flex-col gap-4 @6xl:sticky @6xl:top-4 @6xl:max-h-[calc(100svh-2rem)] @6xl:overflow-y-auto @6xl:[@media(min-height:32rem)]:top-15 @6xl:[@media(min-height:32rem)]:max-h-[calc(100svh-6.25rem)]">
               <h2 className="-mb-2 hidden font-medium @6xl:block">Output</h2>
               <NextAction job={job} view={view} />
               <JobOutput view={view} live={working !== null} onTab={onTab} />
@@ -684,7 +695,7 @@ export function RunReplay({ job, view, status, lastInitialKey, loadOlder, onTab,
             <ol className="flex flex-col" aria-label="Activity log" data-events={view.events}>
               {entries.map((entry, i) => (
                 <li key={entry.item.key} data-key={entry.item.key} className={arrivedLive(entry.item.key, lastInitialKey) ? "timeline-enter" : undefined}>
-                  {entry.heads && entry.item.kind !== "attempt" ? <GroupHead entry={entry} first={i === 0} /> : null}
+                  {entry.heads && entry.item.kind !== "attempt" ? <GroupHead entry={entry} first={i === 0} firstTurnAt={view.trace.turns[0]?.start} /> : null}
                   <ActivityRow entry={entry} job={job} />
                 </li>
               ))}
