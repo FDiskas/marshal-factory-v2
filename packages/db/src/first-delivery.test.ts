@@ -50,15 +50,12 @@ describeDb("the GitHub App's first delivery on Postgres", () => {
     expect(await firstDeliveryAt(), "the stamp outlives the pruned delivery events").toEqual(first);
   });
 
-  test("a reset GitHub refuses keeps the stamp; one it accepts clears it until the next delivery", async () => {
-    expect(await firstDeliveryAt()).not.toBeNull();
+  test("Reset webhook, accepted or refused, keeps the stamp", async () => {
+    const first = await firstDeliveryAt();
+    expect(first).not.toBeNull();
     await expect(rotateWebhookSecret(pg.db, keys, "refused", () => Promise.reject(new Error("GitHub answered 502")))).rejects.toThrow("502");
-    expect(await firstDeliveryAt(), "the old hook still works").not.toBeNull();
-
     await rotateWebhookSecret(pg.db, keys, SECRET, async () => "published");
-    expect(await firstDeliveryAt(), "the re-pointed hook has not delivered yet").toBeNull();
-    await recordDelivery(pg.db, push(), new Date());
-    expect(await firstDeliveryAt()).toBeInstanceOf(Date);
+    expect(await firstDeliveryAt()).toEqual(first);
   });
 
   test("a recreated App starts without a delivery", async () => {

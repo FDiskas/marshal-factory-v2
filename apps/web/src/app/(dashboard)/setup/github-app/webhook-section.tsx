@@ -13,7 +13,7 @@ export interface WebhookView {
   secretStored: boolean;
   events: readonly string[] | null;
   hook: HookState;
-  /** The App's first signed delivery since its hook was last set. It outlives retention, which prunes `deliveries`. */
+  /** The App's first signed delivery. It outlives retention, which prunes `deliveries`. */
   firstDeliveryAt: Date | null;
   deliveries: readonly RecentDelivery[];
 }

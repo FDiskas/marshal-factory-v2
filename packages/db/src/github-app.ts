@@ -1,4 +1,4 @@
-import { eq, isNull, lt, sql } from "drizzle-orm";
+import { eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Queryable } from "./pool";
 import { githubApp, webhookRuns } from "./schema";
@@ -13,7 +13,7 @@ export interface GitHubAppInfo {
   ownerLogin: string;
   clientId: string;
   createdAt: Date;
-  /** Null until GitHub's first signed delivery since the hook was last set. */
+  /** Null until the App's first signed delivery. */
   firstDeliveryAt: Date | null;
 }
 
@@ -102,33 +102,16 @@ export async function rotateWebhookSecret<T>(db: Db, keys: SealingKeys, secret: 
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('github_app.webhook_rotation'))`);
     const previous = await webhookSecret(db, keys);
     await setWebhookSecret(db, keys, secret);
-    const sealedAt = await clockNow(db);
-    let published: T;
     try {
-      published = await publish();
+      return await publish();
     } catch (error) {
       await setWebhookSecret(db, keys, previous);
       throw error;
     }
-    await forgetDeliveriesBefore(db, sealedAt);
-    return published;
   });
 }
 
-const clockNow = async (db: Queryable): Promise<Date> => {
-  const { rows } = await db.execute<{ now: string | Date }>(sql`select clock_timestamp() as now`);
-  return new Date(rows[0]!.now);
-};
-
-/**
- * A hook GitHub accepted anew proves nothing until it delivers, so a delivery from before the seal no longer counts. One
- * signed with the new secret can only come after the seal, and it stays.
- */
-async function forgetDeliveriesBefore(db: Queryable, sealedAt: Date): Promise<void> {
-  await db.update(githubApp).set({ firstDeliveryAt: null }).where(lt(githubApp.firstDeliveryAt, sealedAt));
-}
-
-/** Stamps the stored App's first signed delivery. Every later delivery, and a retry of this one, leaves the stamp as it is. */
+/** Stamps the stored App's first signed delivery. Every later delivery, a retry of this one and Reset webhook leave it as it is. */
 export async function markFirstDelivery(db: Queryable): Promise<void> {
   await db.update(githubApp).set({ firstDeliveryAt: sql`now()` }).where(isNull(githubApp.firstDeliveryAt));
 }
