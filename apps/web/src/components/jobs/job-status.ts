@@ -14,6 +14,7 @@ type Entry = Pick<JobStatus, "label" | "tone"> & { busy?: true };
 
 /** One short label per attention kind. The full sentence lives in the job panel. */
 const ATTENTION_STATUS: Readonly<Record<Attention["kind"], Entry>> = {
+  stuck: { label: "Factory failing", tone: "error" },
   question: { label: "Question", tone: "primary" },
   handover: { label: "Review", tone: "info" },
   failed: { label: "Failed", tone: "error" },

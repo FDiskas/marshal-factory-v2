@@ -89,6 +89,7 @@ import { sandboxNameOf } from "./jobs";
 import { type PrState, prStateOf } from "./pr";
 import type { Db, Queryable } from "./pool";
 import { questionOf } from "./question";
+import { reactorFailureOf } from "./reactor-failures";
 import { readStream, streamHead } from "./read";
 import { loadPinnedRecipe } from "./recipes";
 import { slotOf } from "./requests";
@@ -111,7 +112,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
   return db.transaction(
     async (tx) => {
       const [row] = await tx
-        .select({ key: jobs.key, title: jobs.title, repo: jobs.repo, harness: jobs.harness, autonomy: repos.autonomy, requireBugbot: repos.requireBugbot, task: jobs.task, stage: jobs.stage, stageAt: jobs.stageAt, stageEventId: jobs.stageEventId, attempt: jobs.attempt, question: jobs.question })
+        .select({ key: jobs.key, title: jobs.title, repo: jobs.repo, harness: jobs.harness, autonomy: repos.autonomy, requireBugbot: repos.requireBugbot, task: jobs.task, stage: jobs.stage, stageAt: jobs.stageAt, stageEventId: jobs.stageEventId, attempt: jobs.attempt, question: jobs.question, reactorFailure: jobs.reactorFailure })
         .from(jobs)
         .innerJoin(repos, eq(repos.fullName, jobs.repo))
         .where(eq(jobs.id, job));
@@ -375,6 +376,7 @@ export function loadJobProgress(db: Db, job: JobId, maxRunning: number, { keptSa
         commands: commandsOf(commandFacts),
         checks: { planned: recipe !== null && planChecks({ recipe, packageJson: null, files: [] }).checks.length > 0, started: checkRuns, finished: checked },
         webhooks: { lastDeliveryAt: await lastDeliveryAt(tx, "github") },
+        reactorFailure: reactorFailureOf(row.reactorFailure),
       };
     },
     { isolationLevel: "repeatable read", accessMode: "read only" },

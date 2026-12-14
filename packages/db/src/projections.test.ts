@@ -1,5 +1,5 @@
 import { actorOf, agentQuestionId, AttemptNumber, CommandId, controlIdOf, RepoFullName, SandboxId, factoryEventId, type JobId, jobId, reportMoveId, settleMoveId, type StageMove, TurnId } from "@factory/core";
-import { checksFinished, checksStarted, answerRecorded, attemptStarted, attentionDismissed, commandRequested, controlRequested, driverChanged, baseRefreshed, jobClaimed, jobStageChanged, prFailed, prOpened, sandboxAttached, workspacePrepared } from "@factory/events";
+import { checksFinished, checksStarted, answerRecorded, attemptStarted, attentionDismissed, commandRequested, controlRequested, driverChanged, baseRefreshed, jobClaimed, jobStageChanged, prFailed, prOpened, reactorFailed, reactorRecovered, sandboxAttached, workspacePrepared } from "@factory/events";
 import { describeDb, freshDatabase, NO_LIMIT, started, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
@@ -80,6 +80,7 @@ describeDb("jobs projection", () => {
       merging: null,
       retry: null,
       dismissedItem: null,
+      reactorFailure: null,
       driver: null,
       driverSince: null,
       driverActiveAt: null,
@@ -338,6 +339,21 @@ describeDb("jobs projection", () => {
     await pg.db.update(jobs).set({ dismissedItem: null }).where(eq(jobs.id, id));
     await rebuild(pg.db);
     expect((await row(id))?.dismissedItem, "db:rebuild").toBe(key as never);
+  });
+
+  test("reactor.failed sets jobs.reactor_failure, reactor.recovered clears a running failure but not a give-up, attempt 1's late failure changes no row, and db:rebuild reproduces it", async () => {
+    const { id } = await retriedJob();
+    const now = new Date("2026-12-01T10:00:00Z");
+    const failed = (attempt: number, n: number, retryAt: Date | null) => ({ type: reactorFailed, source, payload: { attempt, step: "release", error: "TypeError: boom", n, since: now.toISOString(), retry_at: retryAt?.toISOString() ?? null } });
+    await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [failed(1, 1, now)]));
+    expect((await row(id))?.reactorFailure, "attempt 2 never saw attempt 1's failure").toBeNull();
+    await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [failed(2, 2, new Date(now.getTime() + 120_000))]));
+    expect((await row(id))?.reactorFailure).toMatchObject({ step: "release", n: 2, retryAt: "2026-12-01T10:02:00.000Z" });
+    await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [{ type: reactorRecovered, source, payload: { attempt: 2, n: 2 } }]));
+    expect((await row(id))?.reactorFailure).toBeNull();
+    await pg.db.transaction((tx) => insertEvents(tx, jobStream(id), [failed(2, 6, null), { type: reactorRecovered, source, payload: { attempt: 2, n: 1 } }]));
+    expect((await row(id))?.reactorFailure, "a give-up outlives a recovery").toMatchObject({ n: 6, retryAt: null });
+    expect((await checkRebuild(pg.db)).tables.find((t) => t.table === "jobs")!.differing[id], "db:rebuild --check").toBeUndefined();
   });
 
   test("jobs.driver_active_at moves on the driver's own steer, interrupt, answer and command, not on another person's, and db:rebuild reproduces it", async () => {

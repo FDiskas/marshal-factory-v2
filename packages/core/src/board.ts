@@ -8,6 +8,7 @@ import { STEER_STAGES } from "./job-steps";
 import type { DecisionOutcome } from "./merge-decision";
 import type { ChecksAtHead, Readable } from "./pr-view";
 import type { Question } from "./questions";
+import { isReactorStuck, type ReactorFailure, reactorFailureText } from "./reactor-failure";
 import { MAX_ATTEMPTS, type RetryRow } from "./retry";
 import { type Stage, STAGES, type StoredCause } from "./stages";
 import { OUTCOMES, type TurnKind, type TurnOutcome, type TurnState } from "./turns";
@@ -87,6 +88,8 @@ export interface BoardRow {
   /** jobs.evidence: the attempt's latest checks.finished, and jobs.pr_head to hold it against. */
   evidence: EvidenceSummary | null;
   prHead: string | null;
+  /** jobs.reactor_failure: the attempt's newest reactor failure, until a run recovers. */
+  reactorFailure: ReactorFailure | null;
 }
 
 export interface SetupFailure {
@@ -97,6 +100,7 @@ export interface SetupFailure {
 export type CardQuestion = Pick<Question, "id" | "text" | "options">;
 
 export type Attention =
+  | { kind: "stuck"; text: string; since: Date; gaveUp: boolean }
   | { kind: "stopping" }
   | { kind: "failed"; outcome: TurnOutcome; setup: SetupFailure | null }
   | ({ kind: "question" } & CardQuestion)
@@ -116,7 +120,7 @@ export type Attention =
 
 export type CardCi = { state: "running" } | { state: "passed" } | { state: "failed"; names: string[] } | { state: "none" };
 
-export interface BoardCard extends Omit<BoardRow, "turn" | "prFailure" | "question" | "stopRequested" | "prState" | "observed" | "decision" | "merging" | "watch" | "retry" | "turns" | "commands" | "sandboxLive" | "prPushing" | "setupFailure" | "evidence" | "prHead"> {
+export interface BoardCard extends Omit<BoardRow, "turn" | "prFailure" | "question" | "stopRequested" | "prState" | "observed" | "decision" | "merging" | "watch" | "retry" | "turns" | "commands" | "sandboxLive" | "prPushing" | "setupFailure" | "evidence" | "prHead" | "reactorFailure"> {
   live: { kind: TurnKind; state: "pending" | "running"; since: Date } | null;
   attention: Attention | null;
   ci: CardCi | null;
@@ -323,6 +327,8 @@ function watchAttention(watch: WatchRow, now: Date): Attention | null {
 }
 
 export function attentionOf(row: BoardRow, now: Date): Attention | null {
+  const failure = row.reactorFailure;
+  if (failure && isReactorStuck(failure)) return { kind: "stuck", text: reactorFailureText(failure), since: failure.since, gaveUp: failure.retryAt === null };
   const outcome = row.turn?.outcome;
   const terminal = row.stage === "failed" || row.stage === "merged";
   if (row.stopRequested && !terminal) return { kind: "stopping" };
@@ -344,7 +350,7 @@ export function attentionOf(row: BoardRow, now: Date): Attention | null {
 }
 
 export function boardCard(full: BoardRow, now: Date = new Date()): BoardCard {
-  const { turn, prFailure: _f, question: _q, stopRequested: _s, prState: _p, observed: _o, decision: _d, merging: _m, watch: _w, retry: _r, turns: _t, commands: _c, sandboxLive: _l, prPushing: _pp, setupFailure: _sf, evidence, prHead, ...row } = full;
+  const { turn, prFailure: _f, question: _q, stopRequested: _s, prState: _p, observed: _o, decision: _d, merging: _m, watch: _w, retry: _r, turns: _t, commands: _c, sandboxLive: _l, prPushing: _pp, setupFailure: _sf, evidence, prHead, reactorFailure: _rf, ...row } = full;
   const live = turn && (turn.state === "pending" || turn.state === "running") ? { kind: turn.kind, state: turn.state, since: turn.since } : null;
   const card = { ...row, live, attention: attentionOf(full, now), ci: ciOf(full), evidence: evidenceLine(evidence, prHead, { expected: false }) };
   return { ...card, acts: actionStateOf(full, dismissibleItemOf(card, now)) };

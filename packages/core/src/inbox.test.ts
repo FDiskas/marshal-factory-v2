@@ -54,6 +54,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   setupFailure: null,
   evidence: null,
   prHead: null,
+  reactorFailure: null,
   ...over,
 });
 
@@ -81,6 +82,7 @@ describe("the inbox", () => {
       revert_failed: { attention: { kind: "revert_failed", reason: "FORBIDDEN", retried: false }, item: "revert_failed" },
       red_preexisting: { attention: { kind: "red_preexisting" }, item: null },
       taken_over: { attention: { kind: "taken_over", by: ActorId.parse("user:alice"), since: NOW, activeAt: NOW }, item: null },
+      stuck: { attention: { kind: "stuck", text: "The factory keeps failing to advance this job: TypeError: boom", since, gaveUp: false }, item: "stuck" },
     };
     for (const [kind, { attention, item }] of Object.entries(ROWS)) {
       expect(itemAt(withAttention(attention))?.kind ?? null, kind).toBe(item);
@@ -107,6 +109,7 @@ describe("the inbox", () => {
         revert_failed: [`${mergeIdOf(job, 3)}`, `${mergeIdOf(job, 3)}:retry`],
         idle: [TURN],
         held_idle: [NOW.toISOString()],
+        stuck: [NOW.toISOString()],
       };
       for (const kind of INBOX_KINDS)
         for (const instance of instances[kind]) expect(itemKeyParts(itemKey(kind, job, 3, instance), job), `${kind} ${instance}`).toEqual({ kind, attempt: 3, instance });
@@ -248,7 +251,7 @@ describe("the inbox", () => {
     expect(jobActions(old.acts, OWNER).dismiss, "and nothing to dismiss").toEqual({ no: "not_offered" });
   });
 
-  test("questions, reviews, failed reverts, idle and held_idle items never age out", () => {
+  test("questions, reviews, failed reverts, idle, held_idle and stuck items never age out", () => {
     const stageAt = new Date(NOW.getTime() - 8 * 24 * 3_600_000);
     const ended = { id: TURN, kind: "steer" as const, state: "done" as const, since: stageAt };
     const cards: Record<Exclude<InboxKind, "failed">, BoardCard> = {
@@ -257,6 +260,7 @@ describe("the inbox", () => {
       revert_failed: boardCard(row({ stage: "merged", stageAt, watch: { at: stageAt, state: "revert_failed", detail: "FORBIDDEN", revertNumber: null, retried: false } }), NOW),
       idle: boardCard(row({ stageAt, turn: { ...ended, outcome: "interrupted" } }), NOW),
       held_idle: boardCard(row({ stageAt, driver: { by: ActorId.parse("user:alice"), since: stageAt, activeAt: stageAt } }), NOW),
+      stuck: boardCard(row({ stageAt, reactorFailure: { step: "deliver_control", error: "Error: 409", n: 3, since: stageAt, at: stageAt, retryAt: NOW } }), NOW),
     };
     for (const [kind, card] of Object.entries(cards)) expect(itemAt(card)?.kind, kind).toBe(kind as InboxKind);
   });

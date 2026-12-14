@@ -49,6 +49,7 @@ const row = (over: Partial<BoardRow> = {}): BoardRow => ({
   setupFailure: null,
   evidence: null,
   prHead: null,
+  reactorFailure: null,
   ...over,
 });
 

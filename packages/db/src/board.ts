@@ -3,6 +3,7 @@ import { commandEnded, commandRequested, commandStarted, prFailed, prOpened, Sto
 import { type SQL, sql } from "drizzle-orm";
 import type { Queryable } from "./pool";
 import { type QuestionRow, questionOf } from "./question";
+import { reactorFailureOf, type ReactorFailureRow } from "./reactor-failures";
 import { lastActivityOf } from "./job-list";
 import { jobSpends } from "./spend";
 import { attemptStream } from "./streams";
@@ -62,6 +63,7 @@ interface Raw extends Record<string, unknown> {
   setup_exit_code: number | null;
   evidence: unknown;
   pr_head: string | null;
+  reactor_failure: ReactorFailureRow | null;
 }
 
 interface RawCommandFact extends Record<string, unknown> {
@@ -106,7 +108,7 @@ const interruptedJobs = sql`select i.job from turns i join jobs ij on ij.id = i.
   where i.outcome = 'interrupted' and not exists (select 1 from turns later where later.job = i.job and later.attempt = i.attempt and later.n > i.n)`;
 
 const mayNeedAPerson = (now: Date, listed: readonly JobId[]) =>
-  sql`((j.stage = 'failed' and j.stage_at >= ${new Date(now.getTime() - INBOX_FAILED_MAX_AGE_MS)}) or j.stage = 'waiting' or (j.stage = 'pr' and j.decision is not null) or (j.stage = 'merged' and m.watch_state = 'revert_failed') or j.driver is not null or j.id in (${interruptedJobs}))${listed.length ? sql` and j.id not in ${listed}` : sql``}`;
+  sql`((j.stage = 'failed' and j.stage_at >= ${new Date(now.getTime() - INBOX_FAILED_MAX_AGE_MS)}) or j.stage = 'waiting' or (j.stage = 'pr' and j.decision is not null) or (j.stage = 'merged' and m.watch_state = 'revert_failed') or j.driver is not null or j.reactor_failure is not null or j.id in (${interruptedJobs}))${listed.length ? sql` and j.id not in ${listed}` : sql``}`;
 
 export async function listBoard(db: Queryable, limit = BOARD_LIMIT, now = new Date()): Promise<BoardRow[]> {
   const newest = cardableRows(await readRows(db, sql`j.archived_at is null`, limit), now);
@@ -141,7 +143,7 @@ async function withSpend(db: Queryable, rows: Omit<BoardRow, "spend">[]): Promis
 
 async function readRows(db: Queryable, where: SQL, limit: number | null): Promise<Raw[]> {
   const result = await db.execute<Raw>(sql`
-    select j.id, j.key, j.title, j.repo, j.stage, j.stage_at, j.claimed_at, j.claim_tx::text as claim_tx, j.stage_event_id, j.attempt, j.harness, j.model, j.pr_number, j.pr_url, j.pr_head, j.evidence, j.pr_state, j.checks, j.pr_head_owned, j.pr_mergeable, j.decision, j.merging, j.retry, j.dismissed_item, j.driver, j.driver_since, j.driver_active_at, coalesce(a.has_commands, false) as has_commands,
+    select j.id, j.key, j.title, j.repo, j.stage, j.stage_at, j.claimed_at, j.claim_tx::text as claim_tx, j.stage_event_id, j.attempt, j.harness, j.model, j.pr_number, j.pr_url, j.pr_head, j.evidence, j.pr_state, j.checks, j.pr_head_owned, j.pr_mergeable, j.decision, j.merging, j.retry, j.dismissed_item, j.driver, j.driver_since, j.driver_active_at, j.reactor_failure, coalesce(a.has_commands, false) as has_commands,
       (select count(*)::int from turns where job = j.id and attempt = j.attempt) as turns,
       ${lastActivityOf(sql`j`)} as last_activity_at,
       t.id as turn_id, t.kind as turn_kind, t.state as turn_state, t.outcome as turn_outcome, coalesce(t.started_at, t.requested_at) as turn_since,
@@ -220,6 +222,7 @@ function boardRowOf(r: Raw): Omit<BoardRow, "spend"> {
     setupFailure: r.setup_step === null ? null : { step: r.setup_step, exitCode: r.setup_exit_code },
     evidence: parseSummary(r.evidence),
     prHead: r.pr_head,
+    reactorFailure: reactorFailureOf(r.reactor_failure),
   };
 }
 

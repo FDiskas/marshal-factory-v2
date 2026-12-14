@@ -32,6 +32,8 @@ import {
   prFailureQuestion,
   prObserved,
   prOpened,
+  reactorFailed,
+  reactorRecovered,
   revertRetryRequested,
   watchEnded,
   sandboxAttached,
@@ -47,6 +49,7 @@ import {
 import { and, asc, eq, gt, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "./pool";
 import { type QuestionRow, questionRow } from "./question";
+import { reactorFailureRow } from "./reactor-failures";
 import { EVENT_COLUMNS, type LogEvent } from "./read";
 import { boardFactsProjection } from "./board-facts";
 import { attempts, events, jobs, members, merges, turns } from "./schema";
@@ -81,6 +84,7 @@ export const ATTEMPT_RESET = {
   merging: null,
   retry: null,
   dismissedItem: null,
+  reactorFailure: null,
   driver: null,
   driverSince: null,
   driverActiveAt: null,
@@ -248,6 +252,19 @@ const jobsProjection: Projection = {
       case attentionDismissed.type: {
         const { attempt, item_key } = attentionDismissed.payload.parse(event.payload);
         await tx.update(jobs).set({ dismissedItem: item_key }).where(ofCurrentAttempt(JobId.parse(event.job), attempt));
+        return;
+      }
+      case reactorFailed.type: {
+        const payload = reactorFailed.payload.parse(event.payload);
+        await tx.update(jobs).set({ reactorFailure: reactorFailureRow(payload, event.createdAt) }).where(ofCurrentAttempt(JobId.parse(event.job), payload.attempt));
+        return;
+      }
+      case reactorRecovered.type: {
+        const { attempt } = reactorRecovered.payload.parse(event.payload);
+        await tx
+          .update(jobs)
+          .set({ reactorFailure: null })
+          .where(and(ofCurrentAttempt(JobId.parse(event.job), attempt), sql`${jobs.reactorFailure}->>'retryAt' is not null`));
         return;
       }
       case attemptRetryRefused.type: {

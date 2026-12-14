@@ -1,5 +1,5 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/events/catalog.ts@21ce196
-import { ActorId, ComputeRate, CONNECTED_SOURCES, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError, SCREENSHOT_CAPTION_MAX, SCREENSHOT_LIMITS, SCREENSHOT_REF_PREFIX, SCREENSHOT_REJECTIONS, ScreenshotName } from "@factory/core";
+import { ActorId, ComputeRate, CONNECTED_SOURCES, CREDENTIAL_SOURCES, GITHUB_LOGIN, HARNESS_FROM, HARNESS_IDS, MaxRunning, WATCH_DETAIL_MAX, WATCH_ENDS, ANSWER_TEXT_MAX, AttemptNumber, COMMAND_LIMITS, CommandId, ItemKey, NOTE_MAX, RetryRecord, REACTOR_LIMITS, AUTONOMY_LEVELS, DECISION_OUTCOMES, Effect, EffectId, EffectResult, MERGE_METHODS, MERGE_TRIGGERS, CONTROL_KINDS, PrSnapshot, ControlId, JobId, MESSAGE_TEXT_MAX, QuestionId, RepoFullName, SandboxId, SnapshotId, Stage, StoredCause, TURN_KINDS, TurnCause, TurnId, TurnKind, TurnOutcome, turnPrompt, RecipeHash, SecretName, SETUP_EXCERPT_MAX, evidenceShape, checksError, SCREENSHOT_CAPTION_MAX, SCREENSHOT_LIMITS, SCREENSHOT_REF_PREFIX, SCREENSHOT_REJECTIONS, ScreenshotName } from "@factory/core";
 import { z } from "zod";
 import { defineEvent } from "./define";
 import { ID_MAX, MODEL_MAX, TEXT_MAX, TITLE_MAX } from "./limits";
@@ -397,6 +397,28 @@ export const effectFailed = defineEvent(
   1,
   z.strictObject({ effect_id: EffectId, attempt: z.number().int().positive(), error: z.string().max(TITLE_MAX), next_at: z.iso.datetime({ offset: true }).nullable() }),
 );
+
+/**
+ * A reactor run for the job threw, or an effect gave up for good after an error no rule classifies. `n` counts failures in
+ * a row; `retry_at` is when the job's wake runs it again, null for an effect that gave up. Key `reactor-failed:<job>@<job
+ * stream version>`, or `reactor-gave-up:<effect id>`. Written only by recordReactorFailure.
+ */
+export const reactorFailed = defineEvent(
+  "job",
+  "reactor.failed",
+  1,
+  z.strictObject({
+    attempt: AttemptNumber,
+    step: z.string().min(1).max(REACTOR_LIMITS.step),
+    error: z.string().max(REACTOR_LIMITS.error),
+    n: z.number().int().positive(),
+    since: z.iso.datetime({ offset: true }),
+    retry_at: z.iso.datetime({ offset: true }).nullable(),
+  }),
+);
+
+/** A run reached a wait after `n` failures in a row. Key `reactor-recovered:<job>@<job stream version>`. Written only by recordReactorRecovered. */
+export const reactorRecovered = defineEvent("job", "reactor.recovered", 1, z.strictObject({ attempt: AttemptNumber, n: z.number().int().positive() }));
 
 /** A person asks for attempt `from` + 1 of a failed job. Key `retry-job:<job>#<from>:<request_id>`. Written only by recordIntent. */
 export const attemptRetryRequested = defineEvent(

@@ -97,6 +97,7 @@ const DISMISSED: Readonly<Record<InboxKind, string>> = {
   revert_failed: "dismissed the failed revert of",
   idle: "dismissed the interrupted turn of",
   held_idle: "dismissed the idle hold of",
+  stuck: "dismissed the factory failure of",
 };
 
 /**

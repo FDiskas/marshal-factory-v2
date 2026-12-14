@@ -1,6 +1,6 @@
 import type { InboxItem, InboxKind, JobActions } from "@factory/core";
 import { failedReasonOf } from "../jobs/job-status";
-import { CircleAlertIcon, GitPullRequestIcon, HandIcon, type LucideIcon, MessageCircleQuestionIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleAlertIcon, GitPullRequestIcon, HandIcon, type LucideIcon, MessageCircleQuestionIcon, OctagonAlertIcon, PauseIcon, TriangleAlertIcon } from "lucide-react";
 
 export type Tone = "neutral" | "primary" | "info" | "warning" | "destructive";
 
@@ -12,6 +12,7 @@ export const KIND: Readonly<Record<InboxKind, { label: string; icon: LucideIcon;
   idle: { label: "Interrupted", icon: PauseIcon, tone: "primary" },
   held_idle: { label: "Idle hold", icon: HandIcon, tone: "warning" },
   failed: { label: "Failed", icon: CircleAlertIcon, tone: "destructive" },
+  stuck: { label: "Factory failing", icon: OctagonAlertIcon, tone: "destructive" },
 };
 
 /** The kind's tone, except that a stop a person asked for is neutral: it is a decision, not an error. */
@@ -42,6 +43,8 @@ export function reasonOf(item: InboxItem): string {
       return "Hold idle";
     case "failed":
       return failedReasonOf(item.card);
+    case "stuck":
+      return attention?.kind === "stuck" && attention.gaveUp ? "Gave up" : "Keeps failing";
   }
 }
 
@@ -62,6 +65,7 @@ export function shortcutsOf(item: InboxItem, can: Pick<JobActions, "dismiss" | "
       return { Y: "no" in can.merge ? undefined : "merge", N: dismiss };
     case "held_idle":
     case "idle":
+    case "stuck":
       return { N: dismiss };
     case "question":
       return {};

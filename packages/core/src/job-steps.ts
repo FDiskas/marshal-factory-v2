@@ -5,6 +5,7 @@ import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, ty
 import { AttemptNumber, type JobId, type RepoFullName, type SandboxId, type TurnId } from "./ids";
 import { type Autonomy, BUGBOT_WAIT_MS, CHECKS_TIMEOUT_MS, decideMerge, DEFAULT_NO_CI_GRACE_MS, MERGE_METHOD, type MergeInput, type MergeMethod, type MergeVerdict, refusedReason } from "./merge-decision";
 import { purposeOf } from "./onboarding";
+import type { ReactorFailure } from "./reactor-failure";
 import { clipText, type FailedCheck, fingerprintOf, hashOf, type PrObservation, type PrSnapshot } from "./pr-view";
 import { factoryEventId, type Stage, type StoredCause } from "./stages";
 import type { RunStatus } from "./dispatch";
@@ -218,6 +219,8 @@ export interface JobProgress {
   checks: ChecksView;
   /** When GitHub last delivered any webhook to the factory, which tells the CI fallback poll whether webhooks still arrive. */
   webhooks: { lastDeliveryAt: Date | null };
+  /** The current attempt's newest reactor.failed, until a run that reaches a wait records reactor.recovered. */
+  reactorFailure: ReactorFailure | null;
 }
 
 export interface RunMemory {
