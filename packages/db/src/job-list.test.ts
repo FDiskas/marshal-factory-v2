@@ -228,6 +228,18 @@ describeDb("the jobs list groups before it pages", () => {
     expect(rows.map((r) => r.id), "SQL orders as core's newestClaimFirst, the rule rows added live follow").toEqual([...rows].sort(newestClaimFirst).map((r) => r.id));
   });
 
+  test("Newer steps back one page at a time to the first page", async () => {
+    const pages = [await read({})];
+    while (pages.at(-1)!.next !== null) pages.push(await read({}, pages.at(-1)!.next));
+    expect(pages.length, "the seed spans three pages of two").toBe(3);
+    expect(pages[0]!.newer, "the first page has nothing newer").toBeNull();
+    for (let i = pages.length - 1; i > 0; i--) {
+      const back = await read({}, pages[i]!.newer!.after);
+      expect(back.paged.map((r) => r.id), `Newer from page ${i + 1}`).toEqual(pages[i - 1]!.paged.map((r) => r.id));
+    }
+    expect(pages[1]!.newer, "the page before page 2 is the first page").toEqual({ after: null });
+  });
+
   test("a claim committed between the read and the live feed is in neither the rows nor the counts, and the board card says so once", async () => {
     const draft = (task: string) => ({ source: "dashboard" as const, externalId: randomUUID(), task, repo: web, claimedBy: "test", harness: "claude" as const, model: null });
     const before = await claimJob(pg.db, draft("Committed before the read"), NO_LIMIT).then(started);

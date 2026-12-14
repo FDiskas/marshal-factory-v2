@@ -79,6 +79,8 @@ export function InboxList({ initialItem = null }: { initialItem?: string | null 
     initialActiveId: (startItem as ItemKey | null) ?? ids[0] ?? null,
     // The card's title link opens the job, so Enter goes through the same client navigation as a click.
     onOpen: () => openCurrent(),
+    // Later sends the item to the back of the queue, and J is Later, so both go round from the last item to the first.
+    wrap: true,
   });
   if (activeId === null && ids[0] !== undefined) setActiveId(ids[0]);
   const current: InboxItem | undefined = items.find((item) => item.key === activeId) ?? items[0];

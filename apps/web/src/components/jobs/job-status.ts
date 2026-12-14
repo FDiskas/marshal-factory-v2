@@ -19,7 +19,7 @@ const ATTENTION_STATUS: Readonly<Record<Attention["kind"], Entry>> = {
   failed: { label: "Failed", tone: "error" },
   revert_failed: { label: "Revert failed", tone: "error" },
   pr_failed: { label: "PR not opened", tone: "warning" },
-  interrupted: { label: "Interrupted", tone: "secondary" },
+  interrupted: { label: "Interrupted", tone: "primary" },
   taken_over: { label: "Taken over", tone: "info" },
   would_merge: { label: "Ready to merge", tone: "success" },
   reverted: { label: "Reverted", tone: "warning" },

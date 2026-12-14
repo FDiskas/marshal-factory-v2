@@ -1,6 +1,6 @@
 "use client";
 
-import { knownSpendUsd, type SpendLine } from "@factory/core";
+import { knownSpendUsd, type SpendLine, totalTokens } from "@factory/core";
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, ReceiptIcon } from "lucide-react";
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
@@ -18,7 +18,7 @@ export interface SpendTableRow {
   trend: SpendLine[];
 }
 
-type SortKey = "spend" | "name" | "model" | "compute" | "turns";
+type SortKey = "spend" | "name" | "model" | "compute" | "tokens" | "turns" | "unmetered";
 export interface TableSort {
   key: SortKey;
   dir: "asc" | "desc";
@@ -28,7 +28,9 @@ const SORT_VALUE: Record<Exclude<SortKey, "name">, (line: SpendLine, usdPerHour:
   spend: knownSpendUsd,
   model: (line) => line.model.usd ?? -1,
   compute: (line) => line.computeSeconds,
+  tokens: (line) => (line.model.tokens ? totalTokens(line.model.tokens) : -1),
   turns: (line) => line.turns,
+  unmetered: (line) => line.model.unmeteredTurns,
 };
 
 /** `spend` is the known spend the trend draws, model spend with a price plus the compute estimate. Ties keep the order rows came in. */
@@ -197,8 +199,8 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
     );
   };
 
-  // Turns is 64px so its sort arrow never runs into the column before it. Narrow: name, spend, turns, and the trend once the card has room. Wide: every measure, the known spend first.
-  const cols = "grid grid-cols-[minmax(0,1fr)_80px_64px] items-center gap-x-3 @min-[28rem]:grid-cols-[minmax(0,1fr)_64px_80px_64px] @min-[48rem]:grid-cols-[minmax(0,1fr)_120px_80px_96px_80px_64px_64px_80px]";
+  // Turns is 64px and Tokens 72px so their sort arrows never run into the column before them. Narrow: name, spend, turns, and the trend once the card has room. Wide: every measure, the known spend first.
+  const cols = "grid grid-cols-[minmax(0,1fr)_80px_64px] items-center gap-x-3 @min-[28rem]:grid-cols-[minmax(0,1fr)_64px_80px_64px] @min-[48rem]:grid-cols-[minmax(0,1fr)_112px_80px_96px_80px_72px_64px_96px]";
   const wideOnly = "hidden @min-[48rem]:flex";
   const headingId = `breakdown-${title.toLowerCase().replaceAll(" ", "-")}`;
 
@@ -231,9 +233,9 @@ export function SpendTable({ title, noun, rows, pointLabels, usdPerHour, mono = 
           {head("spend", "Spend", "end")}
           {head("model", "Model spend", "end", wideOnly)}
           {head("compute", "Compute", "end", wideOnly)}
-          {head(null, "Tokens", "end", wideOnly)}
+          {head("tokens", "Tokens", "end", wideOnly)}
           {head("turns", "Turns", "end")}
-          {head(null, "Not metered", "end", wideOnly)}
+          {head("unmetered", "Not metered", "end", wideOnly)}
         </div>
         <LayoutGroup>
           <div role="rowgroup">

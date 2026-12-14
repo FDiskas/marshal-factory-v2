@@ -125,7 +125,7 @@ function CommandPalette({ open, onOpenChange, sources, onRun, opener }: { open: 
               )}
             </CommandList>
           </CommandPanel>
-          <CommandFooter className="px-4 py-2.5">
+          <CommandFooter className="px-4 py-2.5 pointer-coarse:hidden max-sm:hidden">
             <span className="flex items-center gap-3">
               <span className="flex items-center gap-1.5">
                 <KbdGroup>

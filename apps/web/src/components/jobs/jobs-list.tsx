@@ -39,7 +39,8 @@ function RowStatus({ row }: { row: ListRow }) {
 function Row({ row, now, nav }: { row: ListRow; now: number; nav: JobsNav }) {
   const selected = nav.selected === row.id;
   const open = () => nav.open(row.id);
-  const stage = STAGE_META[row.stage];
+  // An interrupted job is listed under Needs you, so its mark says so instead of naming the stage it stopped in.
+  const stage = STAGE_META[row.interrupted && !row.archived ? "waiting" : row.stage];
   return (
     <motion.li
       {...nav.itemProps(row.id)}
@@ -134,10 +135,10 @@ export function MovedOutState() {
       body="Every job on this page moved to another stage while the page was open."
       action={
         <>
-          <Button variant="outline" size="sm" onClick={() => router.refresh()}>
+          <Button variant="outline" onClick={() => router.refresh()}>
             Reload
           </Button>
-          <Button variant="ghost" size="sm" render={<JobsLink href={jobsHref(unfiltered, {})} />}>
+          <Button variant="ghost" render={<JobsLink href={jobsHref(unfiltered, {})} />}>
             Clear the stage filter
           </Button>
         </>

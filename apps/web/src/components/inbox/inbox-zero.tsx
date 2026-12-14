@@ -153,7 +153,7 @@ export function InboxZero({
     <div
       ref={root}
       className={cn(
-        "relative w-full max-w-[440px] overflow-hidden rounded-2xl border bg-card p-4 shadow-xs/5 sm:p-6",
+        "relative w-full max-w-[440px] overflow-hidden rounded-xl border bg-card p-4 shadow-xs/5 sm:p-6",
         "[--tint:color-mix(in_oklab,var(--color-foreground)_5%,var(--color-card))] [--sky-top:var(--scene-sky-top)] [--sky-low:var(--scene-sky-low)] [--dawn:var(--scene-dawn)] [--dusk-top:var(--scene-dusk-top)] [--dusk-low:var(--scene-dusk-low)] [--hue:var(--scene-hue)] [--hue-deep:var(--scene-hue-deep)]",
         className,
       )}
