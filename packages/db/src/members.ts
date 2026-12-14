@@ -53,7 +53,8 @@ export async function seatFor(db: Queryable, account: GitHubAccount): Promise<Se
   return login === null ? null : seatOfLogin(db, login);
 }
 
-export type MemberRow = Pick<MemberRecord, "login" | "state" | "githubLogin" | "invitedBy" | "invitedAt" | "joinedAt" | "removedAt" | "expiresAt">;
+/** `version` is the seat's stream version, which a New link, Revoke or Remove sends back so a stale page cannot act on a seat that changed under it. */
+export type MemberRow = Pick<MemberRecord, "login" | "state" | "githubLogin" | "invitedBy" | "invitedAt" | "joinedAt" | "removedAt" | "expiresAt" | "version">;
 
 export async function listMembers(db: Queryable): Promise<MemberRow[]> {
   return db
@@ -66,6 +67,7 @@ export async function listMembers(db: Queryable): Promise<MemberRow[]> {
       joinedAt: members.joinedAt,
       removedAt: members.removedAt,
       expiresAt: members.expiresAt,
+      version: members.version,
     })
     .from(members)
     .orderBy(members.login);
@@ -80,15 +82,23 @@ export async function inviteByToken(db: Queryable, token: string): Promise<{ log
   return row?.expiresAt ? { login: row.login, expiresAt: row.expiresAt } : null;
 }
 
+/** True when the page acted on a seat version that is no longer current: another tab invited, revoked or a join landed since. */
+const staleSeat = (row: MemberRecord | undefined, basedOn: number | undefined) => basedOn !== undefined && (row?.version ?? 0) !== basedOn;
+
 const keyed = async (tx: Tx, key: string) => (await tx.select({ key: events.idempotencyKey }).from(events).where(eq(events.idempotencyKey, key))).length > 0;
 
 export type InviteResult =
   | { kind: "invited"; login: string; token: string; expiresAt: Date }
   | { kind: "repeated" }
+  | { kind: "stale" }
   | { kind: "refused"; reason: "bad_login" | Extract<SeatDecisions["invite"], { kind: "refuse" }>["reason"] };
 
-/** Invites a login, or gives an open or removed seat a new link. Only the token's hash is stored, so the token in the result is its one showing. */
-export async function inviteMember(db: Db, input: { login: string; by: ActorId; requestId: string; ownerLogin: string | undefined; now: Date }): Promise<InviteResult> {
+/**
+ * Invites a login, or gives an open or removed seat a new link. Only the token's hash is stored, so the token in the result
+ * is its one showing. `basedOn` is the seat version the page showed: a New link from a page that missed a revoke or a join
+ * is `stale`, so it cannot revive a seat the owner just closed. Without it the invite applies to whatever seat is current.
+ */
+export async function inviteMember(db: Db, input: { login: string; by: ActorId; requestId: string; ownerLogin: string | undefined; now: Date; basedOn?: number }): Promise<InviteResult> {
   const login = normalizeLogin(input.login);
   if (login === null) return { kind: "refused", reason: "bad_login" };
   const key = `member.invited:${login}:${input.requestId}`;
@@ -96,6 +106,7 @@ export async function inviteMember(db: Db, input: { login: string; by: ActorId; 
     db.transaction(async (tx): Promise<InviteResult> => {
       if (await keyed(tx, key)) return { kind: "repeated" };
       const row = await lockSeat(tx, login);
+      if (staleSeat(row, input.basedOn)) return { kind: "stale" };
       const decision = decideSeatChange(row ? seatOf(row) : null, { kind: "invite", login, ownerLogin: input.ownerLogin }, input.now);
       if (decision.kind === "refuse") return { kind: "refused", reason: decision.reason };
       const token = randomBytes(32).toString("base64url");
@@ -129,14 +140,16 @@ export async function joinMember(db: Db, join: JoinRequest): Promise<"joined" | 
   }
 }
 
-export type RemoveResult = { kind: "removed"; login: string; was: "invited" | "member" | "removed"; handedBack: JobId[] } | { kind: "refused"; reason: "bad_login" | "not_invited" };
+export type RemoveResult = { kind: "removed"; login: string; was: "invited" | "member" | "removed"; handedBack: JobId[] } | { kind: "stale" } | { kind: "refused"; reason: "bad_login" | "not_invited" };
 
 /**
  * Revokes an invite or removes a member. In the same transaction it ends that member's sessions and hands back, as `by`,
  * every job the member drives, so no removed member is left holding a job. A repeat writes the removal once and hands back
  * whatever the member still drives. `handedBack` names the jobs this call handed back, so the caller can kick them.
+ * `basedOn` is the seat version the page showed, as for inviteMember: a revoke from a page that missed a new link or a join
+ * is `stale`, so the owner sees what changed before acting on it.
  */
-export async function removeMember(db: Db, input: { login: string; by: ActorId; requestId: string; now: Date }): Promise<RemoveResult> {
+export async function removeMember(db: Db, input: { login: string; by: ActorId; requestId: string; now: Date; basedOn?: number }): Promise<RemoveResult> {
   const login = normalizeLogin(input.login);
   if (login === null) return { kind: "refused", reason: "bad_login" };
   const key = `member.removed:${login}:${input.requestId}`;
@@ -144,6 +157,7 @@ export async function removeMember(db: Db, input: { login: string; by: ActorId; 
     db.transaction(async (tx): Promise<RemoveResult> => {
       const row = await lockSeat(tx, login);
       const alreadyRemoved = await keyed(tx, key);
+      if (!alreadyRemoved && staleSeat(row, input.basedOn)) return { kind: "stale" };
       const decision = alreadyRemoved ? ({ kind: "unchanged" } as const) : decideSeatChange(row ? seatOf(row) : null, { kind: "remove" }, input.now);
       if (decision.kind === "refuse") return { kind: "refused", reason: decision.reason };
       if (decision.kind === "remove") {

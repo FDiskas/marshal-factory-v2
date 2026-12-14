@@ -70,7 +70,7 @@ describeDb("the Members screen's actions", () => {
   });
 
   test.each([
-    ["octocat", "That login is the owner's."],
+    ["octocat", "octocat is already the owner."],
     ["not a login", "That is not a GitHub login."],
   ])("invite refuses %p with a reason", async (login, message) => {
     expect(await invite({ kind: "idle" }, formOf({ login, requestId: randomUUID() }))).toEqual({ kind: "error", message: expect.stringContaining(message) });
@@ -94,6 +94,16 @@ describeDb("the Members screen's actions", () => {
     const changes = (await readStream(db, jobStream(job))).filter((e) => e.type === "driver.changed").map((e) => e.payload);
     expect(changes.at(-1)).toMatchObject({ how: "force", driver: null, previous: actorOf("mona1"), by: OWNER.actor });
     expect(kicked, "the handed-back job is kicked").toEqual([{ name: "advanceJob", args: [{ job }] }]);
+  });
+
+  test("a stale tab's New link after a revoke is refused and does not invite the login again", async () => {
+    const db = database!.db;
+    expect((await invite({ kind: "idle" }, formOf({ login: "monalisa", requestId: randomUUID() }))).kind).toBe("invited");
+    expect(await remove({ kind: "idle" }, formOf({ login: "monalisa", requestId: randomUUID(), version: "1" }))).toEqual({ kind: "removed" });
+    const state = await invite({ kind: "idle" }, formOf({ login: "monalisa", requestId: randomUUID(), version: "1" }));
+    expect(state).toEqual({ kind: "stale", message: expect.stringContaining("changed in another tab") });
+    expect((await db.select({ state: schema.members.state }).from(schema.members).where(eq(schema.members.login, "monalisa")))[0]).toEqual({ state: "removed" });
+    expect(await remove({ kind: "idle" }, formOf({ login: "monalisa", requestId: randomUUID(), version: "1" })), "a stale revoke is refused too").toEqual({ kind: "stale", message: expect.any(String) });
   });
 
   test("remove refuses a login with no seat", async () => {

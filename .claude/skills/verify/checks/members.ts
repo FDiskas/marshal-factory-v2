@@ -36,7 +36,7 @@ const tokenOf = (link: string) => new URL(link).pathname.split("/").at(-1) ?? ""
 
 async function seatRow(owner: Dashboard, login: string) {
   await owner.page.goto("/settings/members");
-  return owner.page.getByRole("region", { name: "Members" }).locator(`li[data-login="${login}"]`);
+  return owner.page.getByRole("region", { name: "People with access" }).locator(`li[data-login="${login}"]`);
 }
 
 async function removeOnMembersPage(owner: Dashboard, login: string, button: "Remove" | "Revoke", step: string): Promise<void> {
@@ -48,7 +48,7 @@ async function removeOnMembersPage(owner: Dashboard, login: string, button: "Rem
     await row.getByRole("button", { name: button }).click();
   }
   await owner.page.getByRole("alertdialog").getByRole("button", { name: button }).click();
-  await owner.page.getByRole("region", { name: "Members" }).locator(`li[data-login="${login}"][data-state="removed"]`).waitFor();
+  await owner.page.getByRole("region", { name: "People with access" }).locator(`li[data-login="${login}"][data-state="removed"]`).waitFor();
   await owner.capture(step, "main");
 }
 
@@ -143,9 +143,9 @@ try {
 
   const relink = await (async () => {
     const row = await seatRow(owner, "hubot");
-    await row.getByRole("button", { name: "New link" }).click();
-    expect((await owner.page.getByRole("alertdialog").innerText()).includes("stops working"), "New link asks first, since the old link stops working");
-    await owner.page.getByRole("alertdialog").getByRole("button", { name: "New link" }).click();
+    await row.getByRole("button", { name: "Invite again" }).click();
+    expect((await owner.page.getByRole("alertdialog").innerText()).includes("new link"), "Invite again asks first");
+    await owner.page.getByRole("alertdialog").getByRole("button", { name: "Invite again" }).click();
     const value = await owner.page.getByTestId("invite-link").inputValue();
     await owner.capture("10-owner-new-link", "main");
     return value;

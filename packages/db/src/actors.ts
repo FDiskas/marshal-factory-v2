@@ -25,6 +25,12 @@ const ownerQuery = (db: Queryable) =>
     .innerJoin(accounts, and(eq(accounts.providerId, "github"), eq(accounts.accountId, ownerBinding.githubId)))
     .innerJoin(users, eq(users.id, accounts.userId));
 
+/** When the owner's GitHub account was bound, on their first sign-in; null before it. */
+export async function ownerBoundAt(db: Queryable): Promise<Date | null> {
+  const [row] = await db.select({ boundAt: ownerBinding.boundAt }).from(ownerBinding);
+  return row?.boundAt ?? null;
+}
+
 export async function ownerPrincipal(db: Queryable): Promise<Principal | null> {
   const [owner] = await ownerQuery(db);
   return owner ? principalOf(owner, "owner") : null;

@@ -1,7 +1,7 @@
 export { endAccessOf } from "./access";
 export { type ActivityEntry, type ActivityPage, type ActivitySubject, listActivity, newestActivity } from "./activity";
 export { hashInviteToken, INVITE_TOKEN, inviteByToken, inviteMember, type InviteResult, invitePath, type JoinRequest, joinMember, listMembers, type MemberRow, removeMember, type RemoveResult, seatFor } from "./members";
-export { ownerPrincipal, principalOfGitHubUser, resolveActors } from "./actors";
+export { ownerBoundAt, ownerPrincipal, principalOfGitHubUser, resolveActors } from "./actors";
 export * from "./base-snapshots";
 export * from "./warm-snapshots";
 export * from "./snapshot-history";
