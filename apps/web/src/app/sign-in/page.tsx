@@ -13,7 +13,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
   const next = returnPath((await searchParams).next);
   return (
     <StandalonePage>
-      <StandaloneHeading title="Sign in to Marshal Factory">Coding agents work your team&apos;s tickets in cloud sandboxes and hand back PRs.</StandaloneHeading>
+      <StandaloneHeading title="Sign in to Marshal Factory">Coding agents run each of your team&apos;s jobs in a cloud sandbox and hand back a PR.</StandaloneHeading>
       <div className="flex flex-col gap-2">
         <form action={signInWithGitHub}>
           {next && <input type="hidden" name="next" value={next} />}

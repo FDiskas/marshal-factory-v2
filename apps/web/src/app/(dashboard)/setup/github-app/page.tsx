@@ -43,6 +43,7 @@ export default async function GitHubAppSetup({ searchParams }: { searchParams: P
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
+      width="2xl"
       crumb="GitHub App"
       actions={
         <Badge variant={app ? "success" : "outline"} data-github-app={app ? "stored" : "none"}>

@@ -6,7 +6,13 @@ import { usePathname } from "next/navigation";
 import { type ReactNode, useEffect, useRef } from "react";
 import { cn } from "@/lib/utils";
 import { NAV_MARK, navItemTone } from "@/components/shell/nav-item";
-import { settingsSectionsFor } from "./sections";
+import { SETTINGS_SECTIONS, settingsSectionsFor } from "./sections";
+
+/** The section's name in the band after Settings, as every Configure page names itself in the band and not in its content. */
+export function SettingsTrail() {
+  const pathname = usePathname();
+  return SETTINGS_SECTIONS.find((section) => section.href === pathname)?.label ?? null;
+}
 
 /** The settings frame: a grouped section rail beside the content from lg up, a row of pills above it below that, where the app sidebar and a rail would leave the form too narrow. Hidden when a person has one section. */
 export function SettingsShell({ role, children }: { role: Role; children: ReactNode }) {
@@ -85,7 +91,7 @@ export function SettingsShell({ role, children }: { role: Role; children: ReactN
             </div>
           </nav>
         ) : null}
-        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10 px-4 pt-8 pb-24 sm:px-6 lg:px-10 lg:pt-10">{children}</div>
+        <div className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-10 px-4 pt-8 pb-24 lg:px-10 lg:pt-10">{children}</div>
       </div>
     </div>
   );

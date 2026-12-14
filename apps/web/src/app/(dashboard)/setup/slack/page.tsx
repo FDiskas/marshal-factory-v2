@@ -41,6 +41,7 @@ export default async function SlackSetup() {
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
+      width="2xl"
       crumb="Slack"
       actions={
         <Badge variant={state.variant} data-slack-badge={connection?.state ?? "none"}>

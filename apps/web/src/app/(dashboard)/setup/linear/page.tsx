@@ -30,6 +30,7 @@ export default async function LinearSetup() {
   return (
     <Page
       parent={{ href: "/setup", label: "Setup" }}
+      width="2xl"
       crumb="Linear"
       actions={
         state ? (

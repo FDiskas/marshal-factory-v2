@@ -52,10 +52,9 @@ export default async function RepositoriesPage({ searchParams }: { searchParams:
   const inCard = notice !== null && registered.some((row) => actedOn.includes(row.fullName));
   const card = inCard ? { repo: actedOn[0] ?? "", text: notice, tone: noticeToneOf(result), reading: result === "recipe_reading" ? { after: numberParam(after), since: numberParam(since) } : null } : null;
   return (
-    <Page crumb="Repositories" width="2xl">
+    <Page title="Repositories" width="2xl">
       <div>
-        <h1 className="text-balance font-semibold text-2xl tracking-tight">Where the factory works</h1>
-        <p className="mt-1 text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
+        <p className="text-pretty text-muted-foreground text-sm">The New job form offers the enabled repositories. A disabled one keeps its settings, and jobs already running in it carry on.</p>
       </div>
       {notice && !inCard ? (
         <Alert role="status" variant={noticeToneOf(result)}>

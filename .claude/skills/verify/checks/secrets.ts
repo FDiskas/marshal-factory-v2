@@ -68,13 +68,13 @@ async function saveSecret(repo: string, name: string, value: string) {
   await page.goto(reposPath(repo));
   await secretsOf(repo).getByLabel(`Value of ${name} of ${repo}`, { exact: true }).fill(value);
   const save = secretsOf(repo).getByRole("button", { name: `Save ${name} of ${repo}` });
-  const before = { url: page.url(), scrollY: await page.evaluate(() => window.scrollY) };
+  const before = { url: page.url(), scrollY: Number(await page.evaluate("window.scrollY")) };
   await save.click();
   await secretsOf(repo).getByRole("status").getByText(`${name} saved for ${repo}.`).waitFor();
   check(!page.url().includes(value) && !decodeURIComponent(page.url()).includes(value), "the URL holds the value");
   check(page.url() === before.url, `a save stays on the page instead of navigating: ${before.url} -> ${page.url()}`);
-  check(Math.abs((await page.evaluate(() => window.scrollY)) - before.scrollY) < 2, "a save keeps the scroll position");
-  check(await save.evaluate((button) => button === document.activeElement), "a save keeps focus on its Save button");
+  check(Math.abs((Number(await page.evaluate("window.scrollY"))) - before.scrollY) < 2, "a save keeps the scroll position");
+  check((await page.evaluate("document.activeElement?.getAttribute('aria-label')")) === `Save ${name} of ${repo}`, "a save keeps focus on its Save button");
 }
 
 async function startJob(repo: string, task: string): Promise<string> {
