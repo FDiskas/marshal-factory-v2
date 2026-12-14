@@ -64,6 +64,9 @@ export type TurnMark = { phase: "requested"; prompt: string } | { phase: "starte
 
 export type Diff = { path: string; added: number; removed: number };
 
+/** A tool call's state. `interrupted`: its turn ended before the agent reported the call finished, so it will never finish. */
+export type ToolStatus = "running" | "completed" | "failed" | "interrupted";
+
 /** The stages a job walks from filing to merge. `waiting` and `failed` are not on it: they halt the job at one of these. */
 export const MAIN_PATH = ["queued", "triage", "investigating", "implementing", "verifying", "pr", "merged"] as const satisfies readonly Stage[];
 export type PathStage = (typeof MAIN_PATH)[number];
@@ -84,7 +87,7 @@ export type TimelineItem = { key: string; at: string } & (
   | { kind: "stage_refused"; from: Stage; to: Stage; reason: string }
   | { kind: "turn"; turn: TurnId; n: number; mark: TurnMark }
   | { kind: "message"; turn: TurnId; messageId: string; role: "assistant" | "thought"; text: string; clipped: boolean }
-  | { kind: "tool"; turn: TurnId; callId: string; title: string; toolKind: string; status: "running" | "completed" | "failed"; input: string; output: string | null; diffs: Diff[]; endedAt: string | null }
+  | { kind: "tool"; turn: TurnId; callId: string; title: string; toolKind: string; status: ToolStatus; input: string; output: string | null; diffs: Diff[]; endedAt: string | null }
   | { kind: "plan"; turn: TurnId; entries: { content: string; status: string }[] }
   | { kind: "report"; turn: TurnId; report: StageReport }
   | { kind: "pr"; turn: TurnId; request: PrRequest | null }
@@ -333,6 +336,13 @@ export function messageRoute(view: JobView): MessageRoute | null {
   return view.stage === "pr" || turn.state === "done" ? "send_back" : "continue";
 }
 
+/**
+ * Whether the job sits idle until a person writes: its turn was interrupted and nothing else is under way. The factory
+ * starts no turn on its own here, and the Inbox lists the job as idle.
+ */
+export const idleAfterInterrupt = (view: JobView, turn: TurnSummary | null = latestTurn(view)): boolean =>
+  turn?.outcome === "interrupted" && stopOf(view) === null && driverOfView(view) === null && view.stage !== "failed" && view.stage !== "merged" && view.stage !== "waiting";
+
 export const canInterrupt = (view: JobView): boolean => messageRoute(view) !== null && latestTurn(view)?.state === "running";
 
 const sessionReportBefore = (turns: readonly TurnSummary[], turn: TurnSummary, sessionId: string): number =>
@@ -503,6 +513,9 @@ function applyEvent(view: JobView, feed: FeedEvent, add: Add, update: Update): v
       const t = summary(turn_id);
       if (t) Object.assign(t, { state: OUTCOMES[outcome].state, outcome, costUsd: cost_usd ?? t.costUsd });
       const metering = turnMetering(t ?? { credential: null, costUsd: cost_usd, tokens: null });
+      view.items.forEach((item, i) => {
+        if (item.kind === "tool" && item.turn === turn_id && item.status === "running") view.items[i] = { ...item, status: "interrupted", endedAt: at };
+      });
       return add({ key, at, kind: "turn", turn: turn_id, n: nOf(turn_id), mark: { phase: "ended", outcome, text: outcomeText(outcome, view.repo), metering } });
     }
     case "pr.dispatched": {
