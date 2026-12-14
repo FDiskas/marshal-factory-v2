@@ -12,3 +12,6 @@ export const pageTitle = (...parts: string[]): Metadata => ({ title: parts.join(
 
 /** The whole tab title, for a client that sets document.title itself. */
 export const documentTitle = (...parts: string[]): string => [...parts, APP_TITLE].join(SEPARATOR);
+
+/** The Inbox's own title with its count, worded alike by the server's metadata and the live tab. */
+export const inboxPageTitle = (count: number) => (count > 0 ? `Inbox (${count})` : "Inbox");
