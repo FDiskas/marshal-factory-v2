@@ -94,7 +94,9 @@ describe("the live first page", () => {
   // The read saw every transaction below 100 and 101; 100 was still running, and 102 on started after it.
   const SNAPSHOT = "100:102:100";
   const ALL: ListFilters = { group: null, repo: null, harness: null, model: null, source: null, period: null };
-  const read = (rows: ListedJob[], counts: Partial<typeof NONE> = {}, first = true): PageRead => ({ rows, counts: { ...NONE, ...counts }, snapshot: SNAPSHOT, first });
+  const read = (rows: ListedJob[], counts: Partial<typeof NONE> = {}, first = true, boundary: PageRead["boundary"] = null): PageRead => ({ rows, counts: { ...NONE, ...counts }, snapshot: SNAPSHOT, first, boundary });
+  // Later pages exist, and the first page's window ends an hour before AT.
+  const WINDOW = { claimedAt: at(-3_600), id: "dashboard:00000000-0000-4000-8000-000000000000" };
   const board = (atRead: BoardCard[], now: BoardCard[] = atRead): LiveBoard => ({ atRead: rememberCards(new Map(), atRead), now: rememberCards(new Map(), now) });
   const shape = (page: ReturnType<typeof livePage>) => page.groups.map((g) => [g.group, g.rows.map((row) => row.title), g.count]);
 
@@ -141,11 +143,12 @@ describe("the live first page", () => {
   });
 
   test("an older job the read saw is not new when it first shows on the board, and a card with no claim never joins", () => {
-    const seenOlder = card({ title: "seen older", claimTx: "42" });
-    const committedBefore = card({ title: "committed before", claimTx: "101" });
-    const noClaim = card({ title: "no claim", claimTx: null });
+    const older = at(-86_400);
+    const seenOlder = card({ title: "seen older", claimTx: "42", claimedAt: older });
+    const committedBefore = card({ title: "committed before", claimTx: "101", claimedAt: older });
+    const noClaim = card({ title: "no claim", claimTx: null, claimedAt: older });
     const filed = card({ title: "filed since", claimTx: "105" });
-    const page = livePage(read([], { active: 10 }), board([], [seenOlder, committedBefore, noClaim, filed]), ALL);
+    const page = livePage(read([], { active: 10 }, true, WINDOW), board([], [seenOlder, committedBefore, noClaim, filed]), ALL);
     expect(shape(page)).toEqual([["active", ["filed since"], 11]]);
   });
 
@@ -179,6 +182,26 @@ describe("the live first page", () => {
     const waiting = card({ stage: "waiting" });
     const filed = card({ claimTx: "105" });
     expect(shape(livePage(read([own], { merged: 60 }, false), board([waiting], [waiting, filed]), ALL))).toEqual([["merged", ["merged job"], 60]]);
+  });
+
+  test("a job the read saw but filtered out, that comes to match, shows when its claim sorts inside the first page's window", () => {
+    const period = { from: at(-7 * 86_400), to: null };
+    // Claimed eight days ago and quiet since, so the 7-day read left it out; a new turn brings its activity into the period.
+    const quiet = card({ title: "quiet, inside window", claimTx: "42", claimedAt: at(-60), stageAt: at(-8 * 86_400) });
+    const old = card({ title: "quiet, outside window", claimTx: "43", claimedAt: at(-86_400), stageAt: at(-8 * 86_400) });
+    const woke = board([quiet, old], [{ ...quiet, stageAt: at(0) }, { ...old, stageAt: at(0) }]);
+    expect(shape(livePage(read([], { active: 50 }, true, WINDOW), woke, { ...ALL, period })), "a reload puts the newer one on page 1, the older one later").toEqual([["active", ["quiet, inside window"], 52]]);
+    expect(shape(livePage(read([], { active: 3 }), woke, { ...ALL, period }))[0]?.[1], "with no later pages, every matching job is on page 1").toEqual(["quiet, inside window", "quiet, outside window"]);
+  });
+
+  test("moved out means the stage filter lost every row to a stage move, not a period end or a later page", () => {
+    const job = { ...listed("implementing"), lastActivityAt: at(-10) };
+    const ended = { from: at(-86_400), to: at(0) };
+    const ranOn = board([], [card({ id: job.id, stage: "verifying", stageAt: at(10) })]);
+    expect(livePage(read([job]), ranOn, { ...ALL, group: "active", period: ended }), "activity passed the range's end").toEqual({ groups: [], movedOut: false });
+    const nowWaiting = board([], [card({ id: job.id, stage: "waiting" })]);
+    expect(livePage(read([job], {}, false), nowWaiting, ALL), "a later page hides Needs you").toEqual({ groups: [], movedOut: false });
+    expect(livePage(read([job]), nowWaiting, { ...ALL, group: "active" }).movedOut, "the stage filter lost it").toBe(true);
   });
 
   test("an archived job stays in Archived whatever its stage", () => {

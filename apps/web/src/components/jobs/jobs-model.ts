@@ -77,6 +77,11 @@ export interface PageRead {
   counts: JobGroupCounts;
   snapshot: string;
   first: boolean;
+  /**
+   * The oldest paged row when later pages exist: the first page's window ends there. Null when this page holds every
+   * paged job, so any paged job that comes to match belongs on it.
+   */
+  boundary: { claimedAt: Date; id: string } | null;
 }
 
 /** The board as the page knows it: each job's card when the page was read, and the newest card since. */
@@ -111,13 +116,15 @@ const isUnpaged = (group: StageGroup) => UNPAGED_GROUPS.includes(group);
  *
  * - Membership. A job is listed when it matches the filters (the period on its last activity, with the server's
  *   bounds), and either its group is unpaged (Needs you, Failed: every matching job, on the first page only), or its
- *   group pages and the read listed it, or the read's snapshot never saw its claim (filed since, first page only).
+ *   group pages and the read listed it, or, on the first page, its claim sorts inside the page's window (`boundary`)
+ *   or the read's snapshot never saw its claim (filed since).
  * - Order. Each group sorts with `newestClaimFirst`, the keys `jobListQuery` sorts by.
  * - Counts. An unpaged group counts its rows. A paged group counts the read's total, plus jobs that joined it since and
  *   minus jobs that left it, among the jobs whose state at the read the page knows (a row it read, or a card the board
  *   held then).
  *
- * `movedOut` marks a page that read rows when none of them is listed any more.
+ * `movedOut` marks a stage-filtered page whose every read row left because its job moved to a group the filter
+ * excludes. A list emptied any other way (a period that ended, a page boundary) is not "moved out".
  */
 export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters): { groups: RowGroup[]; movedOut: boolean } {
   const readById = new Map(read.rows.map((job) => [job.id, job] as const));
@@ -125,6 +132,8 @@ export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters)
   const delta = new Map<StageGroup, number>();
   const shift = (group: StageGroup, by: 1 | -1) => delta.set(group, (delta.get(group) ?? 0) + by);
   const inGroup = (group: StageGroup) => filters.group === null || filters.group === group;
+  const inWindow = (job: ListedJob) => read.boundary === null || newestClaimFirst(job, read.boundary) <= 0;
+  let leftByStage = 0;
 
   for (const id of new Set([...readById.keys(), ...board.now.keys()])) {
     const card = board.now.get(id);
@@ -149,7 +158,8 @@ export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters)
       if (counted && !isUnpaged(group)) shift(group, 1);
     }
 
-    const listed = counted && (isUnpaged(group) ? read.first : readById.has(id) || (read.first && filedSince));
+    const listed = counted && (isUnpaged(group) ? read.first : readById.has(id) || (read.first && (filedSince || inWindow(job))));
+    if (readJob && !inGroup(group)) leftByStage++;
     if (listed) rows.set(group, [...(rows.get(group) ?? []), row]);
   }
 
@@ -159,7 +169,7 @@ export function livePage(read: PageRead, board: LiveBoard, filters: ListFilters)
     const count = isUnpaged(group) ? listed.length : Math.max(listed.length, read.counts[group] + (delta.get(group) ?? 0));
     return [{ group, rows: listed, count }];
   });
-  return { groups, movedOut: read.rows.length > 0 && groups.length === 0 };
+  return { groups, movedOut: filters.group !== null && read.rows.length > 0 && groups.length === 0 && leftByStage === read.rows.length };
 }
 
 export interface BoardFilter {

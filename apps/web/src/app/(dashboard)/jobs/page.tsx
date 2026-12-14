@@ -85,6 +85,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         }}
         snapshot={read?.snapshot ?? ""}
         firstPage={view.after === null}
+        boundary={read?.next ? (read.paged.at(-1) ?? null) : null}
         appliedFilters={<AppliedFilters read={view.readParams} layout={location.layout} />}
         selected={location.job}
         panel={panel?.body ?? null}

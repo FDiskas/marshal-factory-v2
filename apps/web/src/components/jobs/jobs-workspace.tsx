@@ -28,6 +28,8 @@ interface WorkspaceProps {
   snapshot: string;
   /** False on a page after the first, which never shows the unpaged groups or jobs filed since. */
   firstPage: boolean;
+  /** The oldest paged row when later pages exist; null when this page holds every paged job. */
+  boundary: { claimedAt: Date; id: string } | null;
   /** The job the request's URL opened, and the server's render of its panel. */
   selected: JobId | null;
   panel: ReactNode;
@@ -193,7 +195,7 @@ function useLiveBoard(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
   return next;
 }
 
-export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snapshot, firstPage, appliedFilters, selected, panel, panelOk, loadPanel, pager, empty }: WorkspaceProps) {
+export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snapshot, firstPage, boundary, appliedFilters, selected, panel, panelOk, loadPanel, pager, empty }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
@@ -206,7 +208,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
   const [expanded, setExpanded] = useState<ReadonlySet<Stage>>(new Set());
   const live = useLiveBoard(jobs, cards);
   const seen = live.now;
-  const { groups, movedOut } = livePage({ rows: jobs, counts, snapshot, first: firstPage }, live, filters);
+  const { groups, movedOut } = livePage({ rows: jobs, counts, snapshot, first: firstPage, boundary }, live, filters);
   const boardColumns = layout === "board" ? boardColumnsOf(cards, boardFilter).map((column) => shownCards(column, expanded).cards.map((card) => card.id)) : [];
   const ids = layout === "list" ? groups.filter((g) => !collapsed.has(g.group)).flatMap((g) => g.rows.map((row) => row.id)) : boardColumns.flat();
 
