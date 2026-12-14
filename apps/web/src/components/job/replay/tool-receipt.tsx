@@ -6,7 +6,7 @@ import { LocalTime } from "@/components/local-time";
 import { cn } from "@/lib/utils";
 import type { TimelineItem } from "../../../live/timeline";
 import { formatDuration } from "../../../live/format";
-import { commandOf, unfenced } from "./agent-text";
+import { commandOf, inputFields, unfenced } from "./agent-text";
 
 type Tool = Extract<TimelineItem, { kind: "tool" }>;
 
@@ -59,6 +59,23 @@ function Printout({ children }: { children: string }) {
   return <pre className="max-h-80 overflow-auto whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{children}</pre>;
 }
 
+/** A shell command as it ran, an object's fields one per line, or the input as it came. */
+function Input({ tool }: { tool: Tool }) {
+  if (tool.toolKind === "execute") return <Printout>{commandOf(tool.input)}</Printout>;
+  const fields = inputFields(tool.input);
+  if (!fields) return <Printout>{tool.input}</Printout>;
+  return (
+    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+      {fields.map((field) => (
+        <div key={field.key} className="contents">
+          <dt className="text-muted-foreground">{field.key}</dt>
+          <dd className="whitespace-pre-wrap text-foreground [overflow-wrap:anywhere]">{field.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 const Rule = ({ double }: { double?: boolean }) => <div aria-hidden className={cn("border-foreground/20", double ? "h-[3px] border-y" : "border-t border-dashed")} />;
 
 /** devl's tool receipt as a tool call's details: what went in, the files it changed, what came out, and when. A failed call is stamped void. */
@@ -71,7 +88,7 @@ export function ToolReceipt({ tool, className }: { tool: Tool; className?: strin
       <div className="relative flex flex-col gap-2 bg-card pt-3 pr-4 pb-5 pl-4 font-mono text-xs text-card-foreground" style={paper}>
         {tool.input ? (
           <Section title={tool.toolKind === "execute" ? "Command" : "Input"}>
-            <Printout>{tool.toolKind === "execute" ? commandOf(tool.input) : tool.input}</Printout>
+            <Input tool={tool} />
           </Section>
         ) : null}
         {tool.diffs.length > 0 ? (

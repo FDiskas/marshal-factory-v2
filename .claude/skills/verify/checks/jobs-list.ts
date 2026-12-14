@@ -23,7 +23,7 @@ try {
     return decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? "");
   };
   const firstJob = await file(first);
-  await page.getByRole("list", { name: "Timeline" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
+  await page.getByRole("list", { name: "Activity log" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
   const secondJob = await file(second);
   for (let i = 0; i < TURN_BUDGET_MS / 1_000 && (await $`${db} rows ${`select stage from jobs where id = '${secondJob}'`}`.text()).trim() !== "waiting"; i++) await Bun.sleep(1_000);
   note({ step: "filed", firstJob, secondJob });
@@ -94,7 +94,7 @@ try {
   await page.getByRole("region", { name: "Jobs" }).getByRole("link", { name: first }).click();
   await page.waitForURL((url) => url.searchParams.get("job") === firstJob);
   const panel = page.getByRole("complementary", { name: "Job" });
-  await panel.getByRole("list", { name: "Timeline" }).waitFor();
+  await panel.getByRole("list", { name: "Activity log" }).waitFor();
   assert((await page.locator(`li[data-job="${firstJob}"][data-selected]`).count()) === 1, "the opened row is the selected one");
   const header = (await panel.locator("header").first().innerText()).replace(/\s+/g, " ");
   const repo = (await $`${db} rows ${`select repo from jobs where id = '${firstJob}'`}`.text()).trim();

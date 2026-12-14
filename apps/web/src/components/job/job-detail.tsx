@@ -11,6 +11,7 @@ import { Attempts } from "./attempts";
 import { ChecksPanel } from "./checks";
 import { CommandBox } from "./command-box";
 import { DetailRow } from "./detail-row";
+import { FeedReachProvider } from "./feed-reach";
 import type { JobTab } from "./job-tab";
 import { controlsApply, focusOf, NextAction } from "./next-action";
 import { ReplayHeader, RunReplay } from "./replay/run-replay";
@@ -67,6 +68,7 @@ export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, o
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[role="tabpanel"]:not([hidden]) [${ANSWER_FIELD}]`)?.focus());
   }, [onTab]);
   return (
+    <FeedReachProvider value={status}>
     <div className="@container flex min-w-0 flex-col">
       <ReplayHeader job={job} view={view} status={status} readAt={readAt} titled={titled} />
       <JobTabs
@@ -81,5 +83,6 @@ export function JobDetail({ job, view, status, lastInitialKey, loadOlder, tab, o
         activity={<JobActivity activity={view.activity} />}
       />
     </div>
+    </FeedReachProvider>
   );
 }

@@ -113,7 +113,7 @@ try {
   await saveSecret(repos.echoes, "API_TOKEN", VALUES.echoed);
   note({ step: "saved both secrets; the page shows Set and never a value", url: page.url() });
 
-  const timeline = page.getByRole("list", { name: "Timeline" });
+  const timeline = page.getByRole("list", { name: "Activity log" });
   const okJob = await startJob(repos.ok, `verify secrets ok ${new Date().toISOString()}`);
   await timeline.getByText("Ran the repository's setup.").waitFor({ timeout: 120_000 });
   await timeline.getByText("Turn 1 started").waitFor({ timeout: 60_000 });

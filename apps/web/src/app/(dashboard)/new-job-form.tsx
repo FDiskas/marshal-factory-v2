@@ -8,7 +8,7 @@ import { ArrowUpIcon, ChevronRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, Gi
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { flushSync } from "react-dom";
-import { type FormEvent, type KeyboardEvent, type ReactNode, startTransition, useActionState, useEffect, useRef, useState } from "react";
+import { type FormEvent, type KeyboardEvent, type ReactNode, startTransition, useActionState, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { FormError } from "@/components/form-error";
 import { Greeting } from "@/components/home/greeting";
 import { placeholderRange, STARTERS, type StarterIcon } from "@/components/home/home-model";
@@ -104,6 +104,18 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
     const timer = setInterval(() => setPlaceholder((p) => (p + 1) % PLACEHOLDERS.length), 3200);
     return () => clearInterval(timer);
   }, [reduce, task]);
+
+  // The column is centered, so a growing task would push the composer's top up. The hidden starters below give up the
+  // height the task gains, so the box grows downward over their space and its top stays where the person is looking.
+  const [growth, setGrowth] = useState(0);
+  useLayoutEffect(() => {
+    const el = textarea.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const base = el.offsetHeight;
+    const observer = new ResizeObserver(() => setGrowth(Math.max(0, el.offsetHeight - base)));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const stopStarter = () => {
     if (starter.current) clearInterval(starter.current.timer);
@@ -340,7 +352,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
           </FormError>
         ) : null}
         {/* The column is centered, so the starters keep their space while hidden or the composer would jump. */}
-        <div role="group" aria-label="Starting points" inert={task !== ""} className={cn("mt-6 flex flex-wrap justify-center gap-2 transition-[opacity,visibility] duration-150 ease-out", task !== "" && "invisible opacity-0")}>
+        <div role="group" aria-label="Starting points" inert={task !== ""} style={task !== "" ? { marginBottom: -growth } : undefined} className={cn("mt-6 flex flex-wrap justify-center gap-2 transition-[opacity,visibility] duration-150 ease-out", task !== "" && "invisible opacity-0")}>
           {STARTERS.map((starter, i) => (
             <motion.button
               key={starter.label}
@@ -373,7 +385,7 @@ function ConnectHarnesses({ labels }: { labels: readonly string[] }) {
         className={cn(pill, "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-muted-foreground text-xs hover:bg-accent hover:text-foreground")}
       >
         <PlusIcon aria-hidden className="size-3.5" />
-        <span className="hidden @lg:inline">Connect</span>
+        <span>Connect</span>
       </TooltipTrigger>
       <TooltipPopup>{reason}</TooltipPopup>
     </Tooltip>

@@ -3,6 +3,7 @@
 import { jobActions } from "@factory/core";
 import type { DiffView } from "@factory/driver/lens";
 import { FileDiffIcon } from "lucide-react";
+import type { ReactNode } from "react";
 import { useMe } from "@/components/me";
 import { cn } from "@/lib/utils";
 import { lensUrl, useLensRead, useRefresh } from "../../lens/client";
@@ -17,9 +18,11 @@ interface DiffTabProps {
   view: JobView;
   /** Moves to the open question, which Request changes waits on. */
   onQuestion?: () => void;
+  /** The job's next action, which leads the tab while there is no diff to review. */
+  lead?: ReactNode;
 }
 
-export function DiffTab({ job, view, onQuestion }: DiffTabProps) {
+export function DiffTab({ job, view, onQuestion, lead = null }: DiffTabProps) {
   const [presses, refresh] = useRefresh();
   const read = useLensRead<DiffView>(lensUrl(job, { kind: "diff" }), presses);
   const answer = onScreen(read);
@@ -46,7 +49,8 @@ export function DiffTab({ job, view, onQuestion }: DiffTabProps) {
           {tools}
         </span>
       </ReviewToolbar>
-      <div className="p-3 @3xl:p-4">
+      <div className="flex flex-col gap-4 p-3 @3xl:p-4">
+        {lead}
         {answer === null ? (
           <LensSkeleton />
         ) : !answer.ok ? (

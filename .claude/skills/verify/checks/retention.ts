@@ -31,7 +31,7 @@ try {
   await page.waitForURL(/\/jobs\/[^/]+$/);
   const job = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? "");
   const jobPage = page.url();
-  await page.getByRole("list", { name: "Timeline" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
+  await page.getByRole("list", { name: "Activity log" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
   await page.getByRole("button", { name: "Stop job" }).click();
   await page.getByRole("alertdialog", { name: "Stop this job?" }).getByRole("button", { name: "Stop job" }).click();
   for (let i = 0; i < 60 && (await $`${db} rows ${`select stage from jobs where id = '${job}'`}`.text()).trim() !== "failed"; i++) await Bun.sleep(1_000);

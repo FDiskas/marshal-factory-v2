@@ -69,7 +69,7 @@ try {
   await page.getByRole("button", { name: "Start job" }).click();
   await page.waitForURL(/\/jobs\/[^/]+$/);
   const job = JobId.parse(decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? ""));
-  const timeline = page.getByRole("list", { name: "Timeline" });
+  const timeline = page.getByRole("list", { name: "Activity log" });
   await timeline.getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
   note({ step: "turn 1 ended in the scratch workspace", job });
 

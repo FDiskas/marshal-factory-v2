@@ -1,7 +1,7 @@
 "use client";
 
 import { type JobActions, jobActions, NOTE_MAX } from "@factory/core";
-import { CircleXIcon, RotateCcwIcon, TriangleAlertIcon } from "lucide-react";
+import { CircleXIcon, RotateCcwIcon, SquareIcon, TriangleAlertIcon } from "lucide-react";
 import { type FormEvent, useState } from "react";
 import { Who } from "@/components/activity/actor-names";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
@@ -9,6 +9,7 @@ import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { type RetryJobState, retryJob } from "../../jobs/actions";
 import { NO_TEXT, retryRefusedText } from "../../jobs/refusals";
 import { FAILURE_TEXT, outcomeText } from "../../live/format";
@@ -67,10 +68,11 @@ interface RetryFormViewProps {
 export function RetryFormView({ job, view, state, pending, offer, action, onSubmit, requestId }: RetryFormViewProps) {
   const waiting = pending || (state.kind === "recorded" && !retryAnswered(view, state.requestId));
   const next = view.attempt + 1;
+  const stopped = view.failedBy === "stop";
   return (
-    <section aria-label="Retry job" className="flex flex-col gap-3 rounded-xl border border-destructive/24 bg-destructive/6 px-3.5 py-3 text-[13px]">
-      <p className="flex items-center gap-2 font-medium text-destructive-foreground">
-        <CircleXIcon aria-hidden className="size-4 shrink-0" />
+    <section aria-label="Retry job" className={cn("flex flex-col gap-3 rounded-xl border px-3.5 py-3 text-[13px]", stopped ? "bg-muted/40" : "border-destructive/24 bg-destructive/6")}>
+      <p className={cn("flex items-center gap-2 font-medium", !stopped && "text-destructive-foreground")}>
+        {stopped ? <SquareIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : <CircleXIcon aria-hidden className="size-4 shrink-0" />}
         <span className="min-w-0 break-words">{failureLine(view)}</span>
       </p>
       {view.retryRefused ? (

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { sentenceOf } from "./activity";
-import { commandOf, textParts, unfenced } from "./agent-text";
+import { prFailureLine } from "./activity";
+import { commandOf, inputFields, inputSummary, textParts, unfenced } from "./agent-text";
 
 describe("agent text", () => {
   test("code spans and fenced blocks become code, and the rest stays text", () => {
@@ -55,8 +55,19 @@ describe("agent text", () => {
     expect(unfenced("```console\n?? hello.txt\n```")).toBe("?? hello.txt");
   });
 
-  test("a factory detail reads as a sentence with a short commit hash", () => {
-    expect(sentenceOf(`the base ${"db119efca6335842228fa7eb4020ad97f0f5d5d4"} exists only in the sandbox`)).toBe("The base db119ef exists only in the sandbox.");
-    expect(sentenceOf("Already a sentence.")).toBe("Already a sentence.");
+  test("a tool's JSON object input reads as named fields, strings unescaped, and anything else stays as it came", () => {
+    expect(inputFields('{"title":"Add hello.txt containing \\"hi\\"","draft":false}')).toEqual([
+      { key: "title", value: 'Add hello.txt containing "hi"' },
+      { key: "draft", value: "false" },
+    ]);
+    expect(inputFields("ls -la")).toBeNull();
+    expect(inputFields("[1,2]")).toBeNull();
+    expect(inputSummary("other", '{"query":"select:report_stage"}')).toBe("select:report_stage");
+    expect(inputSummary("execute", '{"command":"git status"}')).toBe("git status");
+  });
+
+  test("a failed PR's row words it as its question does, with a short commit hash", () => {
+    expect(prFailureLine("scratch_workspace", `base ${"db119efca6335842228fa7eb4020ad97f0f5d5d4"} lives only in the sandbox`)).toBe("No PR: the workspace has no GitHub remote (base db119ef lives only in the sandbox).");
+    expect(prFailureLine("no_changes", "")).toBe("No PR: the turn changed no files.");
   });
 });

@@ -1,7 +1,7 @@
 export type Platform = "mac" | "other";
 
 /** A key token. `mod` is ⌘ on a Mac and Ctrl elsewhere. */
-export type KeyToken = "mod" | "shift" | "enter" | "esc" | "up" | "down" | "j" | "k" | "c" | "/" | "?" | "[";
+export type KeyToken = "mod" | "shift" | "enter" | "esc" | "up" | "down" | "j" | "k" | "c" | "v" | "s" | "n" | "r" | "/" | "?" | "[";
 
 export interface Shortcut {
   label: string;
@@ -51,6 +51,18 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
     ],
   },
   {
+    title: "Job · Diff",
+    shortcuts: [
+      { label: "Next file", keys: ["j"] },
+      { label: "Previous file", keys: ["k"] },
+      { label: "Mark the file viewed", keys: ["v"] },
+      { label: "Split or unified view", keys: ["s"] },
+      { label: "Comment on the focused line", keys: ["c"] },
+      { label: "Next comment", keys: ["n"] },
+      { label: "Finish your review", keys: ["r"] },
+    ],
+  },
+  {
     title: "Forms",
     shortcuts: [
       { label: "Run a takeover command", keys: ["enter"] },
@@ -60,13 +72,13 @@ export const SHORTCUTS: readonly ShortcutGroup[] = [
 ];
 
 const LABELS: Record<Platform, Record<KeyToken, string>> = {
-  mac: { mod: "⌘", shift: "⇧", enter: "↵", esc: "Esc", up: "↑", down: "↓", j: "J", k: "K", c: "C", "/": "/", "?": "?", "[": "[" },
-  other: { mod: "Ctrl", shift: "Shift", enter: "Enter", esc: "Esc", up: "↑", down: "↓", j: "J", k: "K", c: "C", "/": "/", "?": "?", "[": "[" },
+  mac: { mod: "⌘", shift: "⇧", enter: "↵", esc: "Esc", up: "↑", down: "↓", j: "J", k: "K", c: "C", v: "V", s: "S", n: "N", r: "R", "/": "/", "?": "?", "[": "[" },
+  other: { mod: "Ctrl", shift: "Shift", enter: "Enter", esc: "Esc", up: "↑", down: "↓", j: "J", k: "K", c: "C", v: "V", s: "S", n: "N", r: "R", "/": "/", "?": "?", "[": "[" },
 };
 
 const SPOKEN: Record<Platform, Record<KeyToken, string>> = {
-  mac: { mod: "Command", shift: "Shift", enter: "Return", esc: "Escape", up: "Up", down: "Down", j: "J", k: "K", c: "C", "/": "Slash", "?": "Question mark", "[": "Left bracket" },
-  other: { mod: "Control", shift: "Shift", enter: "Enter", esc: "Escape", up: "Up", down: "Down", j: "J", k: "K", c: "C", "/": "Slash", "?": "Question mark", "[": "Left bracket" },
+  mac: { mod: "Command", shift: "Shift", enter: "Return", esc: "Escape", up: "Up", down: "Down", j: "J", k: "K", c: "C", v: "V", s: "S", n: "N", r: "R", "/": "Slash", "?": "Question mark", "[": "Left bracket" },
+  other: { mod: "Control", shift: "Shift", enter: "Enter", esc: "Escape", up: "Up", down: "Down", j: "J", k: "K", c: "C", v: "V", s: "S", n: "N", r: "R", "/": "Slash", "?": "Question mark", "[": "Left bracket" },
 };
 
 export const keyLabel = (key: KeyToken, platform: Platform): string => LABELS[platform][key];

@@ -11,7 +11,7 @@ try {
   await page.waitForURL(/\/jobs\/[^/]+$/);
   const job = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? "");
 
-  const region = page.locator('ol[aria-label="Timeline"] + [role="status"]');
+  const region = page.locator('ol[aria-label="Activity log"] + [role="status"]');
   const clock = region.locator("[data-tick]");
   await region.getByText("Agent working").waitFor({ timeout: 60_000 });
   await capture("01-agent-working", "main");

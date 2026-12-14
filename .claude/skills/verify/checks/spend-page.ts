@@ -18,7 +18,7 @@ try {
   await page.getByRole("button", { name: "Start job" }).click();
   await page.waitForURL(/\/jobs\/[^/]+$/);
   const job = decodeURIComponent(new URL(page.url()).pathname.split("/").at(-1) ?? "");
-  await page.getByRole("list", { name: "Timeline" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
+  await page.getByRole("list", { name: "Activity log" }).getByText(/Turn 1 ended/).waitFor({ timeout: TURN_BUDGET_MS });
 
   await page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Spend" }).click();
   await page.waitForURL(/\/spend$/);
