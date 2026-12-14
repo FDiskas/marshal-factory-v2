@@ -87,11 +87,14 @@ function Subject({ entry }: { entry: ActivityEntry }) {
   );
 }
 
-/** What a dismissed Inbox item was, read from its item key (`<kind>:<job>#…`), which the row never shows. */
+/**
+ * What a dismissed Inbox item was, read from its item key (`<kind>:<job>#…`), which the row never shows. The key of a
+ * failed item does not say whether a person stopped the job, so its wording covers both.
+ */
 const DISMISSED: Readonly<Record<InboxKind, string>> = {
   question: "dismissed the question of",
   review: "dismissed the review of",
-  failed: "dismissed the failure of",
+  failed: "dismissed the stop or failure of",
   revert_failed: "dismissed the failed revert of",
   idle: "dismissed the interrupted turn of",
   held_idle: "dismissed the idle hold of",
@@ -125,7 +128,26 @@ function Row({ entry, item }: { entry: ActivityEntry; item?: ListItemProps }) {
   );
 }
 
-const jobOf = (entry: ActivityEntry) => (entry.subject?.kind === "job" ? entry.subject.job : null);
+/** Where Enter takes an entry: its job, or the page that holds what it changed. */
+export function targetOf(entry: ActivityEntry): string | null {
+  const { subject } = entry;
+  switch (subject?.kind) {
+    case undefined:
+      return null;
+    case "job":
+      return jobPath(subject.job);
+    case "repo":
+      return "/repos";
+    case "member":
+      return "/settings/members";
+    case "settings":
+      return "/settings";
+    case "account":
+      return "/settings/account";
+    case "source":
+      return `/setup/${subject.source}`;
+  }
+}
 
 const ROW_STATE = "activityRow";
 
@@ -151,10 +173,10 @@ function KeyedActivity({ entries, label }: { entries: readonly ActivityEntry[]; 
     ids: entries.map((entry) => entry.key),
     onOpen: (key) => {
       const entry = entries.find((e) => e.key === key);
-      const job = entry ? jobOf(entry) : null;
-      if (!job) return;
+      const target = entry ? targetOf(entry) : null;
+      if (!target) return;
       rememberRow(key);
-      router.push(jobPath(job));
+      router.push(target);
     },
   });
   // Read after mount, since the server render cannot see the history entry.
