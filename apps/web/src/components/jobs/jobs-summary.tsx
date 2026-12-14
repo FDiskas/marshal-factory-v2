@@ -26,8 +26,9 @@ export function useLiveSummary(initial: LiveSummary): LiveSummary {
   return useContext(Summary).live ?? initial;
 }
 
-/** The footer's `N jobs`, agreeing with the group headers as the live feed moves them. */
-export function JobsTotal({ initial }: { initial: number }) {
-  const { total } = useLiveSummary({ total: initial, items: 0 });
-  return <span className="tabular-nums">{total === 1 ? "1 job" : `${total} jobs`}</span>;
+/** The footer's `N jobs`, agreeing with the group headers as the live feed moves them. A later page says how many of them it lists. */
+export function JobsTotal({ initial, laterPage = false }: { initial: { total: number; items: number }; laterPage?: boolean }) {
+  const { total, items } = useLiveSummary(initial);
+  const jobs = total === 1 ? "1 job" : `${total} jobs`;
+  return <span className="tabular-nums">{laterPage ? `${items} of ${jobs}` : jobs}</span>;
 }

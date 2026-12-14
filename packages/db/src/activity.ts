@@ -15,6 +15,8 @@ export interface ActivityPage {
   entries: ActivityEntry[];
   actors: string[];
   next: number | null;
+  /** Where the page before this one starts: `{ before: null }` for the first page, null on the first page itself. */
+  newer: { before: number | null } | null;
 }
 
 const FACTORY_CONTROL_LIST = sql.raw(FACTORY_CONTROL_REASONS.map((reason) => `'${reason}'`).join(", "));
@@ -33,6 +35,16 @@ export const activityQuery = ({ before, limit }: { before?: number | undefined; 
 export async function newestActivity(db: Queryable): Promise<number> {
   const { rows } = await db.execute<{ seq: string | null }>(sql`select max(e.seq) as seq from events e where ${HUMAN}`);
   return Number(rows[0]?.seq ?? 0);
+}
+
+/**
+ * The `before` of the page ahead of the one `before` opens. That page ends on the entry at `before` and holds the
+ * `limit` entries from it upward, so it opens below the next newer entry, or is the first page when there is none.
+ */
+async function newerPageStart(db: Queryable, before: number, limit: number): Promise<number | null> {
+  const { rows } = await db.execute<{ seq: string }>(sql`select e.seq from events e where ${HUMAN} and e.seq >= ${before} order by e.seq asc limit ${limit + 1}`);
+  const start = rows[limit];
+  return start ? Number(start.seq) : null;
 }
 
 function subjectOf(key: StreamKey, job: JobId, title: string | null): ActivitySubject {
@@ -59,5 +71,6 @@ export async function listActivity(db: Queryable, page: { before?: number | unde
     return { ...a, subject: subjectOf(parseStream(stream), job as JobId, title) };
   });
   const last = rows.length > page.limit ? shown.at(-1) : undefined;
-  return { entries, actors: [...new Set(entries.map((e) => e.actor))], next: last ? Number(last.seq) : null };
+  const newer = page.before === undefined ? null : { before: await newerPageStart(db, page.before, page.limit) };
+  return { entries, actors: [...new Set(entries.map((e) => e.actor))], next: last ? Number(last.seq) : null, newer };
 }
