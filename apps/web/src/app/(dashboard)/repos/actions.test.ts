@@ -45,9 +45,9 @@ mock.module("next/cache", () => ({ revalidatePath: (path: string) => void revali
 const { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSecret, setRepositoryEnabled } = await import("./actions");
 
 const IDLE = { kind: "idle" } as const;
-const savedNote = (name: string) => ({ kind: "saved", message: `${name} saved for acme/web. Jobs that start from now on get it; its value is not shown again.` });
-const deletedNote = (name: string) => ({ kind: "deleted", message: `${name} deleted from acme/web. Jobs that start from now on run without it.` });
-const notFound = (name: string) => ({ kind: "error", message: `acme/web has no secret ${name}, so nothing changed.` });
+const savedNote = (name: string) => ({ kind: "saved" as const, message: `${name} saved for acme/web. Jobs that start from now on get it; its value is not shown again.` });
+const deletedNote = (name: string) => ({ kind: "deleted" as const, message: `${name} deleted from acme/web. Jobs that start from now on run without it.` });
+const notFound = (name: string) => ({ kind: "error" as const, message: `acme/web has no secret ${name}, so nothing changed.` });
 
 const REQUEST = "5f0c7f8e-2b1d-4c3a-9e8f-1a2b3c4d5e6f";
 
