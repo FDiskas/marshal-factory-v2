@@ -381,7 +381,8 @@ export function ReplayHeader({ job, view, status, readAt, titled = true }: { job
  * A meta line that wraps. Each item draws its separator in the padding before it, and the line starts that far left of
  * its clipping box, so a wrapped line never begins with a separator. A visually hidden item, such as the live
  * connection status while Live, takes no separator. A screen reader reads each separator as a comma, so the items do not run together.
- * Below the container's md width the line holds three lines from the start, so a cost or sandbox that arrives later never pushes the tabs down.
+ * Below the container's md width the line holds three lines from the start, so a cost or sandbox that arrives later
+ * never pushes the tabs down, and it leaves out how the last turn ended, which the pill and the activity already say.
  */
 const META =
   "-ms-3 flex min-w-0 flex-wrap content-start items-center gap-y-0.5 @max-md:min-h-[3.25rem] text-xs text-muted-foreground [&>*:not(.sr-only)]:relative [&>*:not(.sr-only)]:ps-3 [&>*:not(.sr-only)]:before:absolute [&>*:not(.sr-only)]:before:start-1 [&>*:not(.sr-only)]:before:text-faint-foreground [&>*:not(.sr-only)]:before:content-['·'_/_',_']";
@@ -443,7 +444,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
             {!turn && view.stage === "queued" ? (
               <WaitingForSlot />
             ) : turn && isTerminalTurn(turn.state) ? (
-              <span className={cn(turn.state === "failed" && "text-destructive-foreground")}>
+              <span className={cn("@max-md:hidden", turn.state === "failed" && "text-destructive-foreground")}>
                 {turn.outcome ? turnEndText(turn.n, turn.outcome, view.repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
               </span>
             ) : null}
