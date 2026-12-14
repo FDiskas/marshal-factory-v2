@@ -3,8 +3,8 @@ import { Fragment, type ReactNode } from "react";
 /** A piece of agent text: prose, a code span, or a fenced block. */
 export type TextPart = { kind: "text"; text: string } | { kind: "code"; text: string } | { kind: "fence"; text: string };
 
-/** A fence opens only on a line of its own (``` plus an optional language, indented as in a list item), and closes on a line starting with ```. A ``` inside prose stays text. An open fence runs to the end, as a message still streaming. */
-const FENCE = /(?<=^|\n)([ \t]*)```[^\n`]*\n([\s\S]*?)(?:(?<=\n)[ \t]*```[^\n]*(?=\n|$)|$)/g;
+/** A fence opens only on a line of its own (``` plus an optional language, indented as in a list item), and closes only on a ``` line at that same indent, and closes on a line starting with ```. A ``` inside prose stays text. An open fence runs to the end, as a message still streaming. */
+const FENCE = /(?<=^|\n)([ \t]*)```[^\n`]*\n([\s\S]*?)(?:(?<=\n)\1```[^\n]*(?=\n|$)|$)/g;
 const SPAN = /`([^`\n]+)`/g;
 
 function spans(text: string): TextPart[] {

@@ -41,6 +41,13 @@ describe("agent text", () => {
     ]);
   });
 
+  test("a ``` line indented deeper than the opener is content, not the close", () => {
+    expect(textParts("```md\nExample:\n  ```\n  nested\n  ```\n```\nAfter.")).toEqual([
+      { kind: "fence", text: "Example:\n  ```\n  nested\n  ```" },
+      { kind: "text", text: "\nAfter." },
+    ]);
+  });
+
   test("a shell tool's JSON input reads as its command, and a printed fence drops its fence lines", () => {
     expect(commandOf('{"command":"cd /workspace/demo && git status --short"}')).toBe("cd /workspace/demo && git status --short");
     expect(commandOf("ls -la")).toBe("ls -la");
