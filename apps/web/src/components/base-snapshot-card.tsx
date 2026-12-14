@@ -11,8 +11,10 @@ const NEEDED = "Jobs and subscription sign-ins need it.";
 
 type Shown = { state: BaseSnapshotPhase; badge: ReactNode; description: ReactNode; error?: string; again?: true };
 
-function shownOf(overview: BaseSnapshotOverview | null): Shown {
-  if (!overview) return { state: "not_started", badge: <Badge variant="outline">Not started</Badge>, description: "Reconcile starts the first build within a minute." };
+const STARTS = (ticking: boolean, build: string) => (ticking ? `${build} starts within a minute.` : `Reconcile has not run yet. It starts ${build.toLowerCase()}.`);
+
+function shownOf(overview: BaseSnapshotOverview | null, ticking: boolean): Shown {
+  if (!overview) return { state: "not_started", badge: <Badge variant="outline">Not started</Badge>, description: STARTS(ticking, "The first build") };
   const { state, newest } = overview;
   switch (state.kind) {
     case "ready":
@@ -23,7 +25,7 @@ function shownOf(overview: BaseSnapshotOverview | null): Shown {
       return {
         state: baseSnapshotPhase(state),
         badge: baseSnapshotPhase(state) === "failed" ? <Badge variant="error">Failed</Badge> : <Badge variant="outline">Not started</Badge>,
-        description: `Build ${state.failures + 1} of ${SNAPSHOT_BUILD_MAX_FAILURES} starts within a minute.`,
+        description: STARTS(ticking, `Build ${state.failures + 1} of ${SNAPSHOT_BUILD_MAX_FAILURES}`),
         error: newest.status === "failed" ? newest.error : undefined,
       };
     case "exhausted":
@@ -40,8 +42,9 @@ function shownOf(overview: BaseSnapshotOverview | null): Shown {
 const NOTICE = { started: "The build started.", not_started: "The build could not start. Try again." } as const;
 
 /** One hairline status row. It grows only to show a failed build's error. */
-export function BaseSnapshotCard({ overview, notice }: { overview: BaseSnapshotOverview | null; notice: keyof typeof NOTICE | null }) {
-  const shown = shownOf(overview);
+/** `ticking` is false while reconcile has never run, which is what starts a build. */
+export function BaseSnapshotCard({ overview, notice, ticking = true }: { overview: BaseSnapshotOverview | null; notice: keyof typeof NOTICE | null; ticking?: boolean }) {
+  const shown = shownOf(overview, ticking);
   return (
     <section aria-label="Base sandbox snapshot" data-base-snapshot={shown.state} className="flex flex-col gap-2 text-xs">
       <div className="flex min-h-7 flex-wrap items-center gap-x-2 gap-y-1">
