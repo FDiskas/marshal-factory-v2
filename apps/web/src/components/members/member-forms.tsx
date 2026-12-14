@@ -13,6 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { FormError } from "@/components/form-error";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -115,19 +116,47 @@ export function InviteForm() {
   );
 }
 
-export function NewLink({ login }: { login: string }) {
+/**
+ * A pending invite's controls and their result. The buttons sit in the row's action group, and the new link panel takes
+ * the row's full width below. A new link voids the old one at once, so it asks first.
+ */
+export function InviteActions({ login, revocable }: { login: string; revocable: boolean }) {
   const { requestId, state, form, pending } = useInvite();
+  const [confirming, setConfirming] = useState(false);
   return (
-    <form {...form} className="contents">
-      <input type="hidden" name="login" value={login} />
-      <input type="hidden" name="requestId" value={requestId} />
-      <Button type="submit" variant="outline" size="sm" className={cn(press, "min-w-[5.5rem]")} disabled={pending}>
-        {pending ? <Spinner /> : null}
-        New link
-      </Button>
+    <>
+      <div className="ms-11 flex flex-wrap items-center gap-1.5 sm:ms-auto">
+        <Button type="button" variant="outline" size="sm" className={cn(press, "min-w-[5.5rem]")} disabled={pending} onClick={() => setConfirming(true)}>
+          {pending ? <Spinner /> : null}
+          New link
+        </Button>
+        {revocable ? <RevokeButton login={login} /> : null}
+      </div>
+      <AlertDialog open={confirming} onOpenChange={setConfirming}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Make a new link for {login}?</AlertDialogTitle>
+            <AlertDialogDescription>The link you sent {login} stops working at once. The new one is shown only once.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <form
+            {...form}
+            onSubmit={(event) => {
+              form.onSubmit(event);
+              setConfirming(false);
+            }}
+          >
+            <input type="hidden" name="login" value={login} />
+            <input type="hidden" name="requestId" value={requestId} />
+            <AlertDialogFooter>
+              <AlertDialogClose render={<Button variant="ghost" />}>Keep the old link</AlertDialogClose>
+              <Button type="submit">New link</Button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogPopup>
+      </AlertDialog>
       {state.kind === "invited" ? <InviteLink login={state.login} path={state.path} expiresAt={state.expiresAt} /> : null}
-      {state.kind === "error" ? <p className="basis-full text-destructive-foreground text-xs">{state.message}</p> : null}
-    </form>
+      {state.kind === "error" ? <FormError className="basis-full text-xs">{state.message}</FormError> : null}
+    </>
   );
 }
 
