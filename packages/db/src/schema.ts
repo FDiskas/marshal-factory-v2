@@ -408,6 +408,11 @@ export const githubApp = pgTable(
     clientId: text("client_id").notNull(),
     secrets: text("secrets").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * The first signed delivery since this App's hook was last set: the setup page's proof that the webhook works. Retention
+     * prunes `delivery.recorded` events, so the log alone cannot tell a quiet factory from one GitHub never reached.
+     */
+    firstDeliveryAt: timestamp("first_delivery_at", { withTimezone: true }),
   },
   (t) => [check("github_app_one_row", sql`${t.singleton}`)],
 );

@@ -21,7 +21,7 @@ beforeEach(() => {
     save: async (app, secrets) => {
       saves.push(secrets);
       if (stored) return { kind: "already_stored", app: stored };
-      stored = { ...app, createdAt: new Date(now) };
+      stored = { ...app, createdAt: new Date(now), firstDeliveryAt: null };
       return { kind: "saved", app: stored };
     },
   };

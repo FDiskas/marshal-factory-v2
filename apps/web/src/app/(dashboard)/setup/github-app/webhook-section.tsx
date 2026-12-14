@@ -13,21 +13,23 @@ export interface WebhookView {
   secretStored: boolean;
   events: readonly string[] | null;
   hook: HookState;
+  /** The App's first signed delivery since its hook was last set. It outlives retention, which prunes `deliveries`. */
+  firstDeliveryAt: Date | null;
   deliveries: readonly RecentDelivery[];
 }
 
 const link = "underline underline-offset-4 hover:text-foreground";
 
-/** Whether GitHub's deliveries reach the factory: one has arrived, the App holds a secret and none has yet, or it holds none. */
+/** Whether GitHub's deliveries reach the factory: one has ever arrived, the App holds a secret and none has yet, or it holds none. */
 type WebhookHealth = "working" | "waiting" | "no_secret";
 
 const STATUS: Record<WebhookHealth, string> = { working: "Working: deliveries arrive signed", waiting: "Waiting for the first delivery", no_secret: "No secret yet" };
 
-export function WebhookSection({ origin, slug, secretStored, events, hook, deliveries }: WebhookView) {
+export function WebhookSection({ origin, slug, secretStored, events, hook, firstDeliveryAt, deliveries }: WebhookView) {
   const url = webhookUrl(origin);
   const missing = events ? missingEvents(events) : null;
   const settings = `https://github.com/settings/apps/${encodeURIComponent(slug)}`;
-  const health: WebhookHealth = !secretStored ? "no_secret" : deliveries.length > 0 ? "working" : "waiting";
+  const health: WebhookHealth = !secretStored ? "no_secret" : firstDeliveryAt !== null ? "working" : "waiting";
   const tone = health === "no_secret" ? "off" : health === "working" && hook.kind !== "missing" && hook.kind !== "elsewhere" && missing?.length === 0 ? "on" : "partial";
   return (
     <WebhookRun>
