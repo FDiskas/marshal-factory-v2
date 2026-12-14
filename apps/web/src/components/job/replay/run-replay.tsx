@@ -369,7 +369,7 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
           </p>
         </div>
       </div>
-      <div className="ms-auto flex items-center justify-end gap-2">
+      <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
         <span className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border bg-card ps-2 pe-2.5 text-xs font-medium whitespace-nowrap">
           <LiveDot live={state.live} tone={state.tone} />
           <AnimatePresence initial={false} mode="wait">
@@ -380,8 +380,10 @@ function Header({ job, view, status, now, liveSince, titled }: { job: string; vi
         </span>
         {liveSince !== null ? <time className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{formatDuration(now - liveSince)}</time> : null}
         {view.checks ? <ChecksPill checks={view.checks} className="hidden @2xl:flex" /> : null}
-        {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
-        {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
+        <div className="flex items-start gap-2 empty:hidden">
+          {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
+          {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
+        </div>
       </div>
     </header>
   );
