@@ -25,6 +25,11 @@ describe("fuzzyScore", () => {
     expect(fuzzyScore("ngl", "login")).toBeNull();
     expect(fuzzyScore("inboxx", "Inbox")).toBeNull();
   });
+
+  test("letters scattered across a long title do not match, but a tight run later in it does", () => {
+    expect(fuzzyScore("spend", "Document rate limiting so paste requests are handled when sending")).toBeNull();
+    expect(fuzzyScore("spnd", "Document rate limiting, then cut the spend")).not.toBeNull();
+  });
 });
 
 describe("rank", () => {
