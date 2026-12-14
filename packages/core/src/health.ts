@@ -2,13 +2,14 @@ import { z } from "zod";
 import type { LoginState } from "./connect-login";
 import type { ConnectionMethod, ProviderId } from "./harness";
 import type { Source } from "./ids";
+import { RECONCILE_CADENCE } from "./reconcile-gate";
 import type { BaseSnapshotPhase } from "./setup";
 import type { WarmSnapshotState } from "./snapshot-build";
 import { SWEEP_REASONS } from "./sweep";
 
 export const HEALTH = { tickStaleMs: 3 * 60_000, tickDeadMs: 15 * 60_000, sweepStaleMs: 25 * 60_000, sandboxWarnShare: 0.8, stepMessageChars: 200 } as const;
 
-export const HEARTBEAT_NAMES = ["reconcile", "sweep"] as const;
+export const HEARTBEAT_NAMES = ["reconcile", "sweep", "cron"] as const;
 export type HeartbeatName = (typeof HEARTBEAT_NAMES)[number];
 
 export const GroupLimit = z.union([z.number().int().positive(), z.literal("none"), z.literal("unreadable")]);
@@ -99,6 +100,8 @@ export interface HealthReadings {
   connections: readonly ConnectionReading[];
   serverKey: boolean;
   tick: { at: Date; steps: readonly TickStep[] } | null;
+  /** The cron's last minute, which starts reconcile only when something is due. Null before the cron recorded one. */
+  cron: { at: Date } | null;
   sweep: { at: Date; reading: SweepReading } | null;
   base: BaseSnapshotPhase;
   warm: readonly WarmReading[];
@@ -172,9 +175,15 @@ function sandboxes(r: HealthReadings, now: Date): SectionHealth {
   return sectionOf([groupFinding(r.sweep.reading.group), age > HEALTH.sweepStaleMs ? warn(`The count is ${minutes(age)} old, so it may be out of date.`) : null]);
 }
 
-function tickFinding(tickAge: number): Finding | null {
-  if (tickAge > HEALTH.tickDeadMs) return error(`Reconcile has not ticked for ${minutes(tickAge)}. Check the factory-reconcile Cron Job on Render.`);
-  return tickAge > HEALTH.tickStaleMs ? warn(`The last tick was ${minutes(tickAge)} ago.`) : null;
+/** `restMs` is how long reconcile may rest between ticks while the cron finds nothing due. */
+function tickFinding(tickAge: number, restMs: number): Finding | null {
+  if (tickAge - restMs > HEALTH.tickDeadMs) return error(`Reconcile has not ticked for ${minutes(tickAge)}. Check the factory-reconcile Cron Job on Render.`);
+  return tickAge - restMs > HEALTH.tickStaleMs ? warn(`The last tick was ${minutes(tickAge)} ago.`) : null;
+}
+
+function cronFinding(cronAge: number): Finding | null {
+  if (cronAge > HEALTH.tickDeadMs) return error(`The factory-reconcile Cron Job has not run for ${minutes(cronAge)}. Check it on Render.`);
+  return cronAge > HEALTH.tickStaleMs ? warn(`The factory-reconcile Cron Job last ran ${minutes(cronAge)} ago.`) : null;
 }
 
 function stepFinding(step: TickStep): Finding | null {
@@ -190,7 +199,8 @@ function reconcile(r: HealthReadings, now: Date): SectionHealth {
   const tickAge = now.getTime() - at.getTime();
   const sweepAge = r.sweep ? now.getTime() - r.sweep.at.getTime() : null;
   return sectionOf([
-    tickFinding(tickAge),
+    r.cron ? cronFinding(now.getTime() - r.cron.at.getTime()) : null,
+    tickFinding(tickAge, r.cron ? RECONCILE_CADENCE.sweepEveryMinutes * 60_000 : 0),
     ...steps.map(stepFinding),
     sweepAge === null ? warn("No sweep has run yet.") : sweepAge > HEALTH.sweepStaleMs ? warn(`The last sweep was ${minutes(sweepAge)} ago.`) : null,
   ]);

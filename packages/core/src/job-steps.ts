@@ -3,7 +3,7 @@ import { COMMAND_POLL_MS, type CommandId, type CommandsView, type OpenCommand } 
 import type { ControlId, ControlKind } from "./controls";
 import { closeEffectId, commentEffectId, type Effect, EffectId, EFFECT_RETRY, type EffectOf, type EffectView, isOpenEffect, mergedByFactory, mergeEffectId, nextEffectAttempt, NOTE_LIMITS, noteEffectId, revertEffectId, revertMergeEffectId, type SourceNote } from "./effects";
 import { AttemptNumber, type JobId, type RepoFullName, type SandboxId, type TurnId } from "./ids";
-import { type Autonomy, decideMerge, MERGE_METHOD, type MergeInput, type MergeMethod, type MergeVerdict, refusedReason } from "./merge-decision";
+import { type Autonomy, BUGBOT_WAIT_MS, CHECKS_TIMEOUT_MS, decideMerge, DEFAULT_NO_CI_GRACE_MS, MERGE_METHOD, type MergeInput, type MergeMethod, type MergeVerdict, refusedReason } from "./merge-decision";
 import { purposeOf } from "./onboarding";
 import { clipText, type FailedCheck, fingerprintOf, hashOf, type PrObservation, type PrSnapshot } from "./pr-view";
 import { factoryEventId, type Stage, type StoredCause } from "./stages";
@@ -23,10 +23,18 @@ export const JOB_LIMITS = {
   turnGenerations: 5,
   pendingTurnPollMs: 2_000,
   stoppedTurnAbandonMs: 5 * 60_000,
+  /** A wait that only yields the run's GitHub budget, so the next run picks the work up. */
   busyPrPollMs: 60_000,
-  quietPrPollMs: 10 * 60_000,
+  /** The fallback read while checks run. check_run, check_suite and status webhooks wake the job as soon as CI moves. */
+  ciPollMs: 60 * 60_000,
+  /** The CI fallback while GitHub has delivered no webhook for `webhooksQuietMs`, so a broken webhook costs minutes, not an hour. */
+  ciPollWebhooksQuietMs: 5 * 60_000,
+  /** Longer than `CHECKS_TIMEOUT_MS`, so a CI run that goes silent between its start and its end never trips it. */
+  webhooksQuietMs: 2 * 3_600_000,
+  /** The read of a PR waiting for its owner, of a failed job's open PR, and of a PR GitHub would not show. */
+  quietPrPollMs: 60 * 60_000,
   freshHeadMs: 15 * 60_000,
-  failedPrWatchMs: 30 * 24 * 3_600_000,
+  failedPrWatchMs: 7 * 24 * 3_600_000,
   ciFixRounds: 3,
   conflictRounds: 3,
   reviewRounds: 5,
@@ -208,6 +216,8 @@ export interface JobProgress {
   driver: Driver | null;
   commands: CommandsView;
   checks: ChecksView;
+  /** When GitHub last delivered any webhook to the factory, which tells the CI fallback poll whether webhooks still arrive. */
+  webhooks: { lastDeliveryAt: Date | null };
 }
 
 export interface RunMemory {
@@ -570,7 +580,7 @@ export function decideSettle(p: JobProgress, reads: RunMemory, now: Date): JobSt
   const pr = p.pr;
   if (!pr || p.job.stage === "merged" || p.live || (p.attempt.turns.at(-1)?.pr === "dispatched" && !retryStoppedWaitingForPush(p, reads, now))) return null;
   const watchEnd = p.job.stage === "failed" ? p.job.stageAt.getTime() + JOB_LIMITS.failedPrWatchMs : Infinity;
-  // The wake at the window's end still reads once, so a merge in its last 10 minutes is seen.
+  // The wake at the window's end still reads once, so a merge in its last hour is seen.
   const poll = (ms: number) => (now.getTime() >= watchEnd ? null : wait(new Date(Math.min(watchEnd, now.getTime() + ms)), "pr"));
   if (reads.prUnreadable) return poll(reads.prUnreadable.retryMs);
   const read = currentRead(p, reads);
@@ -613,10 +623,35 @@ function verdictAt(p: JobProgress, { pr, read }: { pr: PrView; read: PrObservati
   if (p.decision?.fingerprint !== fingerprint) return { kind: "record", fact: { kind: "merge_decided", headSha: read.headSha, verdict, fingerprint } };
   if (read.mergeable === "unknown") return wait(later(now, MERGEABILITY_POLL.thenMs), "mergeability");
   const seenAt = pr.headSeenAt.get(read.headSha) ?? read.at;
-  if (verdict.outcome === "pending" || (p.attempt.ownedHeads.has(read.headSha) && read.checks.kind === "read" && read.checks.value.kind === "pending")) return wait(later(now, JOB_LIMITS.busyPrPollMs), "ci");
-  const quiet = wait(later(now, now.getTime() - seenAt.getTime() < JOB_LIMITS.freshHeadMs ? JOB_LIMITS.busyPrPollMs : JOB_LIMITS.quietPrPollMs), "owner");
+  if (verdict.outcome === "pending" || (p.attempt.ownedHeads.has(read.headSha) && read.checks.kind === "read" && read.checks.value.kind === "pending")) return wait(ciWakeAt(p, read, seenAt, now), "ci");
+  const quiet = wait(later(now, now.getTime() - seenAt.getTime() < JOB_LIMITS.freshHeadMs ? ciPollMs(p, now) : JOB_LIMITS.quietPrPollMs), "owner");
   const why = verdict.outcome === "handover" ? (verdict.blockers[0] ?? verdict.reasons[0]) : undefined;
   return why ? { ...quiet, handover: why } : quiet;
+}
+
+export const webhooksQuiet = (lastDeliveryAt: Date | null, now: Date): boolean => lastDeliveryAt === null || now.getTime() - lastDeliveryAt.getTime() >= JOB_LIMITS.webhooksQuietMs;
+
+export const ciPollMs = (p: Pick<JobProgress, "webhooks">, now: Date): number => (webhooksQuiet(p.webhooks.lastDeliveryAt, now) ? JOB_LIMITS.ciPollWebhooksQuietMs : JOB_LIMITS.ciPollMs);
+
+/**
+ * How long after a head is first seen a pending verdict changes with no new GitHub event, so no webhook would wake the
+ * job: a head with no check yet counts as having no CI, checks still running time out, and Bugbot's wait ends.
+ */
+function pendingDeadlinesMs(p: Pick<JobProgress, "policy">, read: PrObservation): number[] {
+  const checks = read.checks.kind === "read" ? read.checks.value : null;
+  return [
+    ...(checks?.kind === "pending" && checks.names.length === 0 ? [DEFAULT_NO_CI_GRACE_MS] : []),
+    ...(checks?.kind === "pending" ? [CHECKS_TIMEOUT_MS] : []),
+    ...(p.policy.requireBugbot && read.bugbot.state === "pending" ? [BUGBOT_WAIT_MS] : []),
+  ];
+}
+
+/** The CI fallback poll, brought forward to the next deadline that changes the verdict on its own. */
+export function ciWakeAt(p: Pick<JobProgress, "webhooks" | "policy">, read: PrObservation, seenAt: Date, now: Date): Date {
+  const deadlines = pendingDeadlinesMs(p, read)
+    .map((ms) => seenAt.getTime() + ms)
+    .filter((at) => at > now.getTime());
+  return new Date(Math.min(now.getTime() + ciPollMs(p, now), ...deadlines));
 }
 
 export function mergeInputOf(p: JobProgress, read: PrObservation, now: Date): MergeInput {

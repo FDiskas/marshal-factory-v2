@@ -4,8 +4,8 @@ import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
-import { deliveriesBySource } from "./deliveries";
-import { readHeartbeats, recordHeartbeat } from "./heartbeats";
+import { deliveriesBySource, lastDeliveryAt } from "./deliveries";
+import { readGate, readHeartbeats, recordHeartbeat } from "./heartbeats";
 import { migrate } from "./migrate";
 import { pruneDeliveries } from "./retention";
 import { createDatabase, type Database } from "./pool";
@@ -38,6 +38,7 @@ describeDb("heartbeats and delivery summaries on Postgres", () => {
     expect(await readHeartbeats(pg.db), "a tick keeps its step order").toEqual({
       tick: { at: t("12:11:00"), steps: [...steps] },
       sweep: { at: t("12:10:00"), reading: reading(4) },
+      cron: null,
     });
     expect(await pg.db.$count(heartbeats), "one row per name").toBe(2);
   });
@@ -72,5 +73,32 @@ describeDb("heartbeats and delivery summaries on Postgres", () => {
 
     expect(await pruneDeliveries(pg.db, new Date(now.getTime() - 40 * 3_600_000), 100), "retention prunes only the linear delivery").toBe(1);
     expect((await deliveriesBySource(pg.db, now)).map(({ source, lastDay }) => ({ source, lastDay })), "a source whose deliveries were all pruned drops out, and the last day's count holds").toEqual([{ source: "github", lastDay: 2 }]);
+  });
+
+  test("the cron's beat records whether it started reconcile and why", async () => {
+    await recordHeartbeat(pg.db, { name: "cron", detail: { started: false, reasons: [] } }, t("12:12:00"));
+    expect((await readHeartbeats(pg.db)).cron).toEqual({ at: t("12:12:00"), reading: { started: false, reasons: [] } });
+  });
+
+  test("the gate reads the earliest wake, the last tick, and the newest job event only while Slack is connected", async () => {
+    const gateDb = await freshDatabase({ setup: migrate });
+    const gate = createDatabase(gateDb.url, 1);
+    try {
+      expect(await readGate(gate.db), "a fresh factory has nothing").toEqual({ nextWakeAt: null, tickAt: null, slack: null });
+      await gate.db.execute(sql`insert into job_wakes (job, wake_at, version) values ('dashboard:a', ${t("12:30:00").toISOString()}::timestamptz, 1), ('dashboard:b', ${t("12:20:00").toISOString()}::timestamptz, 1), ('dashboard:c', null, 1)`);
+      await recordHeartbeat(gate.db, { name: "reconcile", detail: [] }, t("12:15:00"));
+      expect(await readGate(gate.db)).toEqual({ nextWakeAt: t("12:20:00"), tickAt: t("12:15:00"), slack: null });
+
+      await gate.db.execute(sql`insert into source_connections (source, config, inbound, outbound, state, updated_by) values ('slack', '{}'::jsonb, '', '', 'connected', 'owner')`);
+      expect((await readGate(gate.db)).slack, "no event yet").toEqual({ newestEventAt: null });
+      const id = DeliveryId.parse(randomUUID());
+      await gate.db.transaction((tx) => append(tx, deliveryStream("github", id), [{ type: deliveryRecorded, source: "github", payload: { event: "push", verdict: "no job", jobs: [] } }]));
+      expect((await readGate(gate.db)).slack, "a webhook delivery is not a job event").toEqual({ newestEventAt: null });
+      expect(await lastDeliveryAt(gate.db, "github"), "but it is GitHub's last delivery").toBeInstanceOf(Date);
+      expect(await lastDeliveryAt(gate.db, "linear")).toBeNull();
+    } finally {
+      await gate.end();
+      await gateDb.drop();
+    }
   });
 });

@@ -10,6 +10,7 @@ const HEALTHY: HealthReadings = {
   connections: [{ provider: "codex", method: "api_key", updatedAt: ago(86_400_000), login: null }],
   serverKey: true,
   tick: { at: ago(30_000), steps: [{ name: "kicks", state: "ran" }, { name: "sweep", state: "skipped" }] },
+  cron: null,
   sweep: { at: ago(5 * 60_000), reading: { listed: 3, group: { state: "counted", inGroup: 2, limit: 10 }, swept: {} } },
   base: "ready",
   warm: [{ repo: "acme/web", ready: true, newest: "ready", state: "ready" }],
@@ -36,6 +37,14 @@ describe("healthOf", () => {
       level: "error",
       reasons: ["Reconcile has not ticked for 180 minutes. Check the factory-reconcile Cron Job on Render."],
     });
+  });
+
+  test("while the cron runs each minute, reconcile may rest up to the sweep cadence before its tick counts as stale", () => {
+    const resting = { ...HEALTHY, cron: { at: ago(30_000) }, tick: { at: ago(10 * 60_000 + HEALTH.tickStaleMs), steps: [] } };
+    expect(levels(resting).reconcile).toBe("ok");
+    expect(healthOf({ ...resting, tick: { at: ago(10 * 60_000 + HEALTH.tickStaleMs + 60_000), steps: [] } }, NOW).reconcile).toEqual({ level: "warn", reasons: ["The last tick was 14 minutes ago."] });
+    expect(healthOf({ ...resting, cron: { at: ago(HEALTH.tickStaleMs + 60_000) } }, NOW).reconcile).toEqual({ level: "warn", reasons: ["The factory-reconcile Cron Job last ran 4 minutes ago."] });
+    expect(healthOf({ ...resting, cron: { at: ago(HEALTH.tickDeadMs + 60_000) } }, NOW).reconcile.level).toBe("error");
   });
 
   test("a factory whose reconcile never ticked is an error, a step's first failure warns with its kind and no message, and a repeated failure is an error", () => {
