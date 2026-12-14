@@ -3,8 +3,10 @@
 import { computeUsd, formatRate, knownSpendUsd, type SpendLine, totalTokens } from "@factory/core";
 import { motion, useReducedMotion } from "motion/react";
 import { type ReactNode, useState } from "react";
+import { ReceiptIcon } from "lucide-react";
+import { EmptyPane } from "@/components/empty-pane";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
-import { computePrice, formatTokens, formatUsd, spendText, unpricedText } from "@/live/format";
+import { computePrice, formatTokens, formatUsd, spendText, UNPRICED, unpricedText } from "@/live/format";
 import { cn } from "@/lib/utils";
 import { Roll } from "./roll";
 
@@ -20,7 +22,8 @@ export interface SpendGrouping {
   groups: SpendSplitGroup[];
 }
 
-const COLORS = ["var(--color-chart-1)", "var(--color-chart-2)", "var(--color-chart-3)", "var(--color-chart-4)", "var(--color-chart-5)"];
+/** Neutral steps, so a group never borrows the chart's Model spend or Compute estimate color. */
+const COLORS = [88, 64, 44, 28, 16].map((alpha) => `color-mix(in srgb, var(--color-foreground) ${alpha}%, transparent)`);
 const GAP_PX = 3;
 const MAX_ROWS = 5;
 const OTHER = "__other";
@@ -57,7 +60,7 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
 
   const parts: Part[] = groups.map((g) => ({ ...g, value: valueOf(g.line) }));
   const colorIndex = new Map(parts.map((p, i) => [p.id, i]));
-  const colorOf = (id: string) => (id === OTHER ? "var(--color-muted-foreground)" : COLORS[(colorIndex.get(id) ?? 0) % COLORS.length]);
+  const colorOf = (id: string) => (id === OTHER ? "color-mix(in srgb, var(--color-foreground) 10%, transparent)" : COLORS[(colorIndex.get(id) ?? 0) % COLORS.length]);
 
   const sum = parts.reduce((s, p) => s + p.value, 0);
   const ranked = [...parts].sort((a, b) => b.value - a.value);
@@ -112,20 +115,20 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
       </div>
 
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-y py-3 sm:grid-cols-4">
-        <TotalStat label="Model spend" title="What the harnesses priced. Codex and Cursor report no price; their turns count in Tokens.">
-          {total.model.usd === null ? "no price" : formatUsd(total.model.usd)}
+        <TotalStat label="Model spend" title="What the harnesses priced. Codex and Cursor report no price, so their turns are unpriced and count in Tokens.">
+          {total.model.usd === null && total.turns > 0 ? UNPRICED : formatUsd(total.model.usd ?? 0)}
         </TotalStat>
         <TotalStat label="Compute estimate" title={`Up to ${formatRate(usdPerHour)} while a sandbox is awake, the compute rate on the Settings page. Render records no suspend, so each piece of work counts until 15 minutes after it ends.`}>
-          {total.computeSeconds > 0 ? computePrice(total.computeSeconds, usdPerHour) : "none"}
+          {computePrice(total.computeSeconds, usdPerHour)}
         </TotalStat>
         <TotalStat label="Turns" title="Turns that ran and ended in the period. Not metered turns reported neither a price nor tokens." hint={total.model.unmeteredTurns > 0 ? `${total.model.unmeteredTurns} not metered` : undefined}>
           {total.turns}
         </TotalStat>
-        <TotalStat label="Tokens">{total.model.tokens === null ? "none" : formatTokens(totalTokens(total.model.tokens))}</TotalStat>
+        <TotalStat label="Tokens">{total.model.tokens === null ? "0" : formatTokens(totalTokens(total.model.tokens))}</TotalStat>
       </dl>
 
       {rows.length === 0 ? (
-        <p className="py-6 text-center text-muted-foreground text-[13px]">Nothing ran in this period.</p>
+        <EmptyPane size="inline" icon={ReceiptIcon} title="Nothing ran in this period" body="Spend shows up once a turn ends in the period." />
       ) : (
         <>
           <div aria-hidden className="relative h-2.5">
@@ -181,7 +184,7 @@ export function SpendSplitCard({ total, groupings, usdPerHour }: { total: SpendL
               })}
             </ol>
           </div>
-          {!byUsd ? <p className="-mt-2 text-muted-foreground text-xs">Split by turns, since nothing in this period has a price.</p> : null}
+          {!byUsd ? <p className="-mt-2 text-muted-foreground text-xs">Split by turns, since every turn in this period is unpriced.</p> : null}
         </>
       )}
     </section>

@@ -7,7 +7,7 @@ import { type LineId, SpendChart, type SpendChartSeries, spendReadout } from "./
 const day = Date.UTC(2026, 11, 1);
 const series = (over: Partial<SpendChartSeries>): SpendChartSeries => ({ bucket: "day", points: [], firstPartial: false, clipped: false, ...over });
 
-test("the day table names an unpriced day no price, not $0, and labels compute as an estimate", () => {
+test("the day table names an unpriced day unpriced, not $0, and labels compute as an estimate", () => {
   const html = renderToString(
     <SpendChart
       series={series({
@@ -21,7 +21,7 @@ test("the day table names an unpriced day no price, not $0, and labels compute a
   );
   const rows = [...html.matchAll(/<tr><th scope="row">(.*?)<\/th><td>(.*?)<\/td><td>(.*?)<\/td><td>(.*?)<\/td><\/tr>/g)].map((m) => m.slice(1));
   expect(rows).toEqual([
-    ["Dec 1", "no price", "$0.00", "2"],
+    ["Dec 1", "unpriced", "$0.00", "2"],
     ["Dec 2", "$0.42", `~$${SANDBOX_USD_PER_HOUR.toFixed(2)}`, "1"],
   ]);
   expect(html).toContain("Compute estimate");
@@ -42,11 +42,11 @@ const modelOnly = new Set<LineId>(["model"]);
 const computeOnly = new Set<LineId>(["compute"]);
 
 test("a bucket with unpriced turns says so in the headline, never a bare $0 or a total that drops them", () => {
-  expect(spendReadout({ modelUsd: null, unpriced: true, compute: 0 }, spendLines), "nothing priced, no compute").toBe("no price");
-  expect(spendReadout({ modelUsd: null, unpriced: true, compute: 0.05 }, spendLines), "only compute is known").toBe("~$0.05 + no price");
-  expect(spendReadout({ modelUsd: 0.4, unpriced: true, compute: 0.1 }, spendLines), "part of the model spend is priced").toBe("~$0.50 + no price");
-  expect(spendReadout({ modelUsd: 0.4, unpriced: true, compute: 0 }, modelOnly)).toBe("$0.40 + no price");
-  expect(spendReadout({ modelUsd: null, unpriced: true, compute: 0.05 }, modelOnly)).toBe("no price");
+  expect(spendReadout({ modelUsd: null, unpriced: true, compute: 0 }, spendLines), "nothing priced, no compute").toBe("unpriced");
+  expect(spendReadout({ modelUsd: null, unpriced: true, compute: 0.05 }, spendLines), "only compute is known").toBe("~$0.05 + unpriced");
+  expect(spendReadout({ modelUsd: 0.4, unpriced: true, compute: 0.1 }, spendLines), "part of the model spend is priced").toBe("~$0.50 + unpriced");
+  expect(spendReadout({ modelUsd: 0.4, unpriced: true, compute: 0 }, modelOnly)).toBe("$0.40 + unpriced");
+  expect(spendReadout({ modelUsd: null, unpriced: true, compute: 0.05 }, modelOnly)).toBe("unpriced");
   expect(spendReadout({ modelUsd: null, unpriced: true, compute: 0.05 }, computeOnly), "the compute line alone is complete").toBe("~$0.05");
   expect(spendReadout({ modelUsd: 0.4, unpriced: false, compute: 0.1 }, spendLines)).toBe("~$0.50");
   expect(spendReadout({ modelUsd: null, unpriced: false, compute: 0 }, spendLines), "nothing ran").toBe("$0.00");

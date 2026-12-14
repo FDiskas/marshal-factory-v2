@@ -4,6 +4,7 @@ import { LockIcon, MailIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { InviteForm, MemberMenu, NewLink, RevokeButton, SeatList, SeatRow } from "@/components/members/member-forms";
 import { SettingsHeader } from "@/components/kit/settings";
+import { LocalTime } from "@/components/local-time";
 import { settingsSection } from "@/components/settings/sections";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -13,7 +14,7 @@ import { db } from "../../../../services";
 
 export const dynamic = "force-dynamic";
 
-const DateOnly = ({ at }: { at: Date }) => <time dateTime={at.toISOString()}>{at.toISOString().slice(0, 10)}</time>;
+const DateOnly = ({ at }: { at: Date }) => <LocalTime iso={at.toISOString()} format="date" />;
 
 const initials = (login: string) => login.replace(/[^a-z0-9]/gi, "").slice(0, 2).toUpperCase();
 

@@ -35,9 +35,9 @@ try {
   const estimateTitle = await totals.locator('xpath=.//dt[normalize-space()="Compute estimate"]/following-sibling::dd[1]//*[@title]').getAttribute("title");
   assert(estimateTitle?.startsWith("Up to $"), `the compute total says how it is estimated: ${estimateTitle}`);
 
-  const agentRow = (await page.getByRole("table", { name: "By agent" }).getByRole("row", { name: /^Claude Code/ }).innerText()).replace(/\s+/g, " ");
-  note({ step: "By agent", agentRow });
-  assert(new RegExp(`${turns} 0$`).test(agentRow), `By agent gives Claude Code every turn, none not metered: ${agentRow}`);
+  const agentRow = (await page.getByRole("table", { name: "By harness" }).getByRole("row", { name: /^Claude Code/ }).innerText()).replace(/\s+/g, " ");
+  note({ step: "By harness", agentRow });
+  assert(new RegExp(`${turns} 0$`).test(agentRow), `By harness gives Claude Code every turn, none not metered: ${agentRow}`);
   const modelRows = (await page.getByRole("table", { name: "By model" }).getByRole("row", { name: /^Claude Code · / }).allInnerTexts()).map((row) => row.replace(/\s+/g, " "));
   const modelTurns = modelRows.map((row) => Number(/(\d+) (\d+)$/.exec(row)?.[1]));
   note({ step: "By model", modelRows });

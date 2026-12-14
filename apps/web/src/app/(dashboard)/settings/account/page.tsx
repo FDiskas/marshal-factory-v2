@@ -2,6 +2,7 @@ import { ConnectedSource, type Role } from "@factory/core";
 import { headers } from "next/headers";
 import { AddPasskeyForm } from "@/components/account/add-passkey-form";
 import { SettingsHeader, SettingsSection } from "@/components/kit/settings";
+import { LocalTime } from "@/components/local-time";
 import { settingsSection } from "@/components/settings/sections";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { FingerprintIcon } from "lucide-react";
@@ -73,13 +74,11 @@ export default async function AccountPage({ searchParams }: { searchParams: Sear
                         <div className="flex min-w-0 flex-1 flex-col">
                           <span className="truncate font-medium text-sm">{name}</span>
                           <span className="truncate text-muted-foreground text-xs tabular-nums sm:hidden">
-                            Added <time dateTime={added}>{added.slice(0, 10)}</time>
+                            Added <LocalTime iso={added} format="date" />
                           </span>
                         </div>
                       </div>
-                      <time dateTime={added} className="hidden text-muted-foreground text-sm tabular-nums sm:block">
-                        {added.slice(0, 10)}
-                      </time>
+                      <LocalTime iso={added} format="date" className="hidden text-muted-foreground text-sm tabular-nums sm:block" />
                       <form action={removePasskey} className="flex justify-end">
                         <input type="hidden" name="id" value={passkey.id} />
                         <Button type="submit" variant="ghost" size="sm" aria-label={`Remove ${passkey.name || "unnamed passkey"}`}>

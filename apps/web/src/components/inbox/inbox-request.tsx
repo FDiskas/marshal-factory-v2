@@ -17,8 +17,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { type AnswerState, answerQuestion, type ControlFormState, controlJob, type DismissState, dismissItem, type MergeFormState, approveMerge, type RetryJobState, type RevertFormState, retryJob, retryRevert } from "../../jobs/actions";
 import { NO_TEXT } from "../../jobs/refusals";
-import { FAILURE_TEXT, outcomeText } from "../../live/format";
-import { KIND, reasonOf, shortAge, shortcutsOf, TONE_TINT } from "./inbox-meta";
+import { FAILURE_TEXT, formatAge, outcomeText } from "../../live/format";
+import { KIND, reasonOf, shortcutsOf, TONE_TINT } from "./inbox-meta";
 
 const press = "transition-[scale,box-shadow,background-color] duration-150 ease-out active:scale-[0.97]";
 const easeOut = [0.23, 1, 0.32, 1] as const;
@@ -33,7 +33,9 @@ export interface Drafts {
 
 const isFailureCause = (cause: string | null): cause is FailureCause => (FAILURE_CAUSES as readonly string[]).includes(cause ?? "");
 
+/** Says what the chip says: a stopped job reads "Stopped" even though stopping interrupted or cancelled its turn. */
 function failedDetail(card: BoardCard): string {
+  if (card.stageCause === "stop") return `${FAILURE_TEXT.stop}.`;
   if (card.attention?.kind === "failed") {
     const { setup } = card.attention;
     if (setup) return `The repository's setup failed: ${setup.step}${setup.exitCode === null ? "" : ` (exit ${setup.exitCode})`}. The job page has the details.`;
@@ -418,7 +420,7 @@ function IdleRequest(props: KindProps) {
       actions={
         <>
           {dismiss.actions}
-          {can.stop === true ? <StopButton job={item.card.id} /> : null}
+          {can.stop === true ? <StopButton job={item.card.id} pr={item.card.pr !== null} /> : null}
           {message.actions}
         </>
       }
@@ -470,7 +472,7 @@ const footerMotion = {
 function Frame({ item, now, at, onLater, body, actions, reduce, dir = 1 }: KindProps & { body?: ReactNode; actions: ReactNode }) {
   const { card } = item;
   const { icon: Icon, tone } = KIND[item.kind];
-  const age = shortAge((now ?? at.getTime()) - item.since.getTime());
+  const age = formatAge((now ?? at.getTime()) - item.since.getTime());
   const question = card.attention?.kind === "question";
   return (
     <>

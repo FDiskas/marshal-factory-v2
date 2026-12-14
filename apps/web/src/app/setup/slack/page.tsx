@@ -1,6 +1,7 @@
 import { SLACK_SYNC } from "@factory/core";
 import { type SlackDeliveryHealth, type SlackDestination, slackDeliveryHealth, slackDestination, sourceConfig, type SourceConnectionInfo } from "@factory/db";
 import { SLACK_PATHS, slackManifest } from "@factory/sources";
+import { LocalTime } from "@/components/local-time";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardDescription, CardPanel, CardHeader, CardTitle } from "@/components/ui/card";
@@ -162,7 +163,7 @@ function Status({ connection, destination, health }: { connection: Connection; d
       )}
       {lastError && (
         <p data-slack-last-error className="text-muted-foreground">
-          Last delivery error, {lastError.at.toISOString().slice(0, 16).replace("T", " ")} UTC: {lastError.error}
+          Last delivery error, <LocalTime iso={lastError.at.toISOString()} />: {lastError.error}
         </p>
       )}
     </section>

@@ -3,6 +3,7 @@
 import { CheckIcon, CopyIcon, EllipsisIcon, UserMinusIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useActionState, useEffect, useId, useState } from "react";
+import { LocalTime } from "@/components/local-time";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -66,7 +67,7 @@ function InviteLink({ login, path, expiresAt }: { login: string; path: string; e
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <span className="text-muted-foreground text-xs">It admits the GitHub account {login} once, until {new Date(expiresAt).toLocaleString()}.</span>
+      <span className="text-muted-foreground text-xs">It admits the GitHub account {login} once, until <LocalTime iso={new Date(expiresAt).toISOString()} />.</span>
     </motion.div>
   );
 }

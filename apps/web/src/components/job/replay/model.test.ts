@@ -2,7 +2,7 @@ import { RepoFullName, type TurnId } from "@factory/core";
 import type { FeedEvent } from "@factory/db";
 import { describe, expect, test } from "bun:test";
 import { EMPTY_VIEW, foldFeed, type TimelineItem, withOlder } from "../../../live/timeline";
-import { entriesOf, planOf, shortElapsed, traceOf, turnClock } from "./model";
+import { entriesOf, planOf, traceOf } from "./model";
 
 const T0 = 1_700_000_000_000;
 const TURN = "turn_a" as TurnId;
@@ -124,10 +124,6 @@ describe("the trace", () => {
   });
 });
 
-test("short elapsed reads in tenths under a minute, then in whole units", () => {
-  expect([400, 12_000, 72_000, 3_780_000, 90_000_000].map(shortElapsed)).toEqual(["0.4s", "12.0s", "1m 12s", "1h 3m", "1d 1h"]);
-});
-
 describe("the window's starting stage", () => {
   const TURN_ID = TURN;
   let n = 0;
@@ -162,6 +158,3 @@ describe("the window's starting stage", () => {
   });
 });
 
-test("the header clock reads mm:ss under an hour and h:mm:ss after, so it never outgrows its box", () => {
-  expect([0, 247_000, 3_599_000, 3_847_000, 6 * 3_600_000 + 61_000].map(turnClock)).toEqual(["00:00", "04:07", "59:59", "1:04:07", "6:01:01"]);
-});

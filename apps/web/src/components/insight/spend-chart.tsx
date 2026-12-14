@@ -4,7 +4,7 @@ import { computeUsd, SPEND_SERIES_MAX, type SpendBucket } from "@factory/core";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { type KeyboardEvent, type PointerEvent, useEffect, useId, useRef, useState } from "react";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
-import { formatUsd } from "@/live/format";
+import { estimateUsd, formatUsd, UNPRICED } from "@/live/format";
 import { cn } from "@/lib/utils";
 import { Roll } from "./roll";
 import { useScrub } from "./scrub";
@@ -28,20 +28,16 @@ interface ChartLine {
   readout: (p: SpendPoint, usdPerHour: number) => string;
 }
 
-function formatCompute(n: number) {
-  return n === 0 ? "$0.00" : n < 0.01 ? "<$0.01" : `~${formatUsd(n)}`;
-}
-
 const noPrice = (p: SpendPoint) => p.modelUsd === null && p.unpriced;
 
 function modelReadout(p: SpendPoint) {
-  if (p.modelUsd === null) return p.unpriced ? "no price" : "$0.00";
-  return p.unpriced ? `${formatUsd(p.modelUsd)} + no price` : formatUsd(p.modelUsd);
+  if (p.modelUsd === null) return p.unpriced ? UNPRICED : formatUsd(0);
+  return p.unpriced ? `${formatUsd(p.modelUsd)} + ${UNPRICED}` : formatUsd(p.modelUsd);
 }
 
 const LINES: Record<LineId, ChartLine> = {
   model: { id: "model", name: "Model spend", color: "var(--color-chart-1)", valueOf: (p) => p.modelUsd ?? 0, readout: modelReadout },
-  compute: { id: "compute", name: "Compute estimate", color: "var(--color-chart-2)", valueOf: (p, rate) => computeUsd(p.computeSeconds, rate), readout: (p, rate) => formatCompute(computeUsd(p.computeSeconds, rate)) },
+  compute: { id: "compute", name: "Compute estimate", color: "var(--color-chart-2)", valueOf: (p, rate) => computeUsd(p.computeSeconds, rate), readout: (p, rate) => estimateUsd(computeUsd(p.computeSeconds, rate)) },
   turns: { id: "turns", name: "Turns", color: "var(--color-chart-1)", valueOf: (p) => p.turns, readout: (p) => String(p.turns) },
 };
 
@@ -53,15 +49,15 @@ const VIEWS: Record<View, { label: string; lines: LineId[] }> = {
 function axisUsd(v: number) {
   if (v === 0) return "$0";
   if (v >= 1000) return `$${new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(v)}`;
-  return `$${Number(v >= 1 ? v.toFixed(2) : v.toPrecision(2))}`;
+  return v >= 0.01 ? formatUsd(v) : `$${Number(v.toPrecision(1))}`;
 }
 
-/** What the visible spend lines add up to. While the model line shows, turns with no price are named, never folded into a bare total: `no price` when nothing has one, `~$0.05 + no price` when only part does. */
+/** What the visible spend lines add up to. While the model line shows, unpriced turns are named, never folded into a bare total: `unpriced` when nothing has a price, `~$0.05 + unpriced` when only part does. */
 export function spendReadout({ modelUsd, unpriced, compute }: { modelUsd: number | null; unpriced: boolean; compute: number }, show: ReadonlySet<LineId>) {
   const usd = (show.has("model") ? (modelUsd ?? 0) : 0) + (show.has("compute") ? compute : 0);
-  const known = show.has("compute") && compute > 0 ? formatCompute(usd) : usd === 0 ? "$0.00" : formatUsd(usd);
+  const known = show.has("compute") && compute > 0 ? estimateUsd(usd) : formatUsd(usd);
   if (!show.has("model") || !unpriced) return known;
-  return usd === 0 ? "no price" : `${known} + no price`;
+  return usd === 0 ? UNPRICED : `${known} + ${UNPRICED}`;
 }
 
 const HEIGHT = 168;
@@ -93,7 +89,7 @@ function niceStep(raw: number) {
   return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 2.5 ? 2.5 : unit <= 5 ? 5 : 10) * pow;
 }
 
-/** devl's metric card over the spend series core returns: one UTC day, week or month per point. The pointer, a tap or the arrow keys scrub a bucket; an unpriced bucket reads `no price` and gets a hollow mark on the baseline. The hidden table carries the same numbers for screen readers. */
+/** devl's metric card over the spend series core returns: one UTC day, week or month per point. The pointer, a tap or the arrow keys scrub a bucket; an unpriced bucket reads `unpriced` and gets a hollow mark on the baseline. The hidden table carries the same numbers for screen readers. */
 export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; usdPerHour: number }) {
   const { bucket, points, firstPartial, clipped } = series;
   const reduce = useReducedMotion();
@@ -399,7 +395,7 @@ export function SpendChart({ series, usdPerHour }: { series: SpendChartSeries; u
         {unpricedMarks.length > 0 ? (
           <span className="ms-1 inline-flex items-center gap-1.5 text-muted-foreground text-xs">
             <span aria-hidden className="size-2 rounded-full border border-muted-foreground" />
-            no price
+            unpriced
           </span>
         ) : null}
       </div>

@@ -12,7 +12,7 @@ import { type JobsNav, openOnPlainClick } from "@/components/jobs/jobs-nav";
 import { StatusMark, toneDot } from "@/components/jobs/status-pill";
 import { useMe } from "@/components/me";
 import { cn } from "@/lib/utils";
-import { formatElapsed } from "../../live/format";
+import { formatAge } from "../../live/format";
 import { Spend } from "../spend";
 
 /** How long a card that just changed stage stays highlighted. */
@@ -21,6 +21,7 @@ const ARRIVAL_MS = 2_400;
 const CARD_MOVE = { type: "spring", stiffness: 500, damping: 40 } as const;
 
 const STATUS_TEXT: Readonly<Record<StatusTone, string>> = {
+  primary: "text-primary",
   warning: "text-warning-foreground",
   info: "text-info-foreground",
   error: "text-destructive-foreground",
@@ -129,7 +130,7 @@ export function BoardCard({ ref, card, now, movedAt, nav }: { ref?: Ref<HTMLLIEl
           <Spend model={card.spend.model} computeSeconds={awakeSeconds(card.spend.awake, now)} suffix={card.attempt > 1 && card.spend.model.usd !== null ? " total" : undefined} />
         </span>
         <span className="shrink-0 tabular-nums" title="Time in this stage">
-          {formatElapsed(now - card.stageAt.getTime())}
+          {formatAge(now - card.stageAt.getTime())}
         </span>
       </span>
     </motion.li>

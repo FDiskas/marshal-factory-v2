@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { computeText, formatTokens, meteringText, modelSpendText, spendText, unpricedText } from "./format";
+import { describe, expect, test } from "bun:test";
+import { computeText, estimateUsd, formatAge, formatAgo, formatClock, formatDate, formatDateTime, formatDuration, formatFullTime, formatTokens, formatUsd, formatUtc, meteringText, modelSpendText, spendText, turnEndText, unpricedText } from "./format";
 
 const tokens = { input: 12_000, output: 300, cacheRead: 0, cacheWrite: 0 };
 
@@ -11,7 +11,7 @@ test("a turn shows its price, its tokens when it has no price, or not metered", 
 });
 
 test("a job's model spend shows a price, tokens, or not metered, and is 'No cost yet' before any turn ran", () => {
-  expect(modelSpendText({ usd: 0.004, tokens, unpricedTokens: null, unmeteredTurns: 0 })).toEqual({ text: "$0.0040", title: "12,000 in, 300 out, 0 cache read, 0 cache write" });
+  expect(modelSpendText({ usd: 0.004, tokens, unpricedTokens: null, unmeteredTurns: 0 })).toEqual({ text: "<$0.01", title: "$0.0040. 12,000 in, 300 out, 0 cache read, 0 cache write" });
   expect(modelSpendText({ usd: null, tokens, unpricedTokens: tokens, unmeteredTurns: 0 }).text).toBe("12.3k tokens");
   expect(modelSpendText({ usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 2 }).text).toBe("not metered");
   expect(modelSpendText({ usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 0 }).text).toBe("No cost yet");
@@ -42,14 +42,59 @@ test("token counts read k up to 999.9k and roll over to M", () => {
   expect(formatTokens(4_100_000)).toBe("4.1M");
 });
 
-test("a line's known spend adds the compute estimate with ~, says no price when nothing is priced, and names what it leaves out", () => {
+test("a line's known spend adds the compute estimate with ~, says unpriced when nothing is priced, and names what it leaves out", () => {
   const model = (over: Partial<Parameters<typeof unpricedText>[0]>) => ({ usd: null, tokens: null, unpricedTokens: null, unmeteredTurns: 0, ...over });
   expect(spendText({ model: model({ usd: 0.5 }), computeSeconds: 3600, turns: 1 }, 0.5)).toBe("~$1.00");
   expect(spendText({ model: model({ usd: 0.5 }), computeSeconds: 0, turns: 1 }, 0.5), "no estimate in it, no ~").toBe("$0.50");
-  expect(spendText({ model: model({ tokens }), computeSeconds: 0, turns: 1 }, 0.5)).toBe("no price");
+  expect(spendText({ model: model({ tokens }), computeSeconds: 0, turns: 1 }, 0.5)).toBe("unpriced");
   expect(spendText({ model: model({}), computeSeconds: 0, turns: 0 }, 0.5), "nothing ran costs nothing").toBe("$0.00");
   expect(spendText({ model: model({ tokens }), computeSeconds: 3600, turns: 1 }, 0.5), "compute alone when the model has no price").toBe("~$0.50");
   expect(unpricedText(model({ usd: 0.5 }))).toBeNull();
-  expect(unpricedText(model({ tokens, unmeteredTurns: 2 }))).toBe("12.3k tokens with no price, 2 turns not metered");
-  expect(unpricedText(model({ usd: 0.5, tokens, unpricedTokens: { input: 4_000, output: 100, cacheRead: 0, cacheWrite: 0 } }))).toBe("4.1k tokens with no price");
+  expect(unpricedText(model({ tokens, unmeteredTurns: 2 }))).toBe("12.3k tokens unpriced, 2 turns not metered");
+  expect(unpricedText(model({ usd: 0.5, tokens, unpricedTokens: { input: 4_000, output: 100, cacheRead: 0, cacheWrite: 0 } }))).toBe("4.1k tokens unpriced");
+});
+
+test("money has one rule: two decimals, <$0.01 under a cent, $0.00 for nothing, and ~ only on an estimate above a cent", () => {
+  expect([0, 0.0022, 0.009, 0.01, 0.5, 1234.5].map(formatUsd)).toEqual(["$0.00", "<$0.01", "<$0.01", "$0.01", "$0.50", "$1,234.50"]);
+  expect([0, 0.004, 0.16].map(estimateUsd)).toEqual(["$0.00", "<$0.01", "~$0.16"]);
+  expect(meteringText({ kind: "cost", usd: 0.0022, tokens: null }), "the four decimals wait in the title").toEqual({ text: "<$0.01", title: "$0.0022" });
+});
+
+test("a duration keeps two units and never shows tenths; a running clock reads the same way", () => {
+  expect([0, 400, 9_700, 59_999, 72_000, 710_000, 3_780_000, 90_000_000].map(formatDuration)).toEqual(["0s", "<1s", "9s", "59s", "1m 12s", "11m 50s", "1h 3m", "1d 1h"]);
+});
+
+test("an age keeps one unit for a dense row, and reads 'ago' in a sentence", () => {
+  expect([-5, 59_000, 61_000, 3 * 3_600_000 + 59 * 60_000, 50 * 3_600_000].map(formatAge)).toEqual(["0s", "59s", "1m", "3h", "2d"]);
+  expect([30_000, 20 * 60_000, 26 * 3_600_000].map(formatAgo)).toEqual(["just now", "20m ago", "1d ago"]);
+});
+
+describe("absolute times", () => {
+  const at = new Date("2026-12-13T23:25:12Z");
+  test("read in the given zone, 24-hour, without seconds, so a UTC+4 viewer sees the next day", () => {
+    expect(formatClock(at, "UTC")).toBe("23:25");
+    expect(formatClock(at, "Asia/Dubai")).toBe("03:25");
+    expect(formatDate(at, "UTC")).toBe("Dec 13, 2026");
+    expect(formatDate(at, "Asia/Dubai")).toBe("Dec 14, 2026");
+  });
+
+  test("drop the date for today and the year for this year", () => {
+    expect(formatDateTime(at, new Date("2026-12-13T23:59:00Z"), "UTC")).toBe("23:25");
+    expect(formatDateTime(at, new Date("2026-12-20T10:00:00Z"), "UTC")).toBe("Dec 13, 23:25");
+    expect(formatDateTime(at, new Date("2027-01-02T10:00:00Z"), "UTC")).toBe("Dec 13, 2026, 23:25");
+    expect(formatDateTime(at, new Date("2026-12-14T00:10:00Z"), "Asia/Dubai"), "today in the viewer's zone, though not in UTC").toBe("03:25");
+  });
+
+  test("name their zone: the hover title always, and a server-rendered time says UTC", () => {
+    expect(formatFullTime(at, "UTC")).toBe("Sun, Dec 13, 2026, 23:25:12 UTC");
+    expect(formatUtc(at, new Date("2026-12-20T10:00:00Z"))).toBe("Dec 13, 23:25 UTC");
+  });
+});
+
+test("a turn's end reads the same word in the header and the activity, and a failure says why", () => {
+  expect(turnEndText("done", null)).toBe("done");
+  expect(turnEndText("cancelled", null), "a stopped job's turn").toBe("stopped");
+  expect(turnEndText("interrupted", null)).toBe("interrupted");
+  expect(turnEndText("failed_agent", null)).toBe("failed: the agent failed");
+  expect(turnEndText("failed_github_not_installed", "acme/web")).toBe("failed: GitHub App not installed on acme/web");
 });

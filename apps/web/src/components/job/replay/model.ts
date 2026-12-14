@@ -229,20 +229,3 @@ export function traceOf(entries: readonly Entry[], now: number): Trace {
   return { bars, marks, ms, turns: spans.length, live, head: live ? x(now) : null };
 }
 
-/** "0.4s", "12.0s", then "1m 12s": the activity log's offsets and durations. */
-export function shortElapsed(ms: number): string {
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
-  const s = Math.floor(ms / 1000);
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ${s % 60}s`;
-  const h = Math.floor(m / 60);
-  return h < 24 ? `${h}h ${m % 60}m` : `${Math.floor(h / 24)}d ${h % 24}h`;
-}
-
-/** The header's running-turn clock: "04:07" under an hour, then "1:04:07", so a long turn widens the clock instead of overflowing it. */
-export function turnClock(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const h = Math.floor(s / 3600);
-  return h > 0 ? `${h}:${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}` : `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
-}
