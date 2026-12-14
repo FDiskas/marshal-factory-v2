@@ -59,7 +59,7 @@ export async function saveLinear(_previous: LinearFormState, form: FormData): Pr
       return { kind: "saved" };
     }
     const clientSecret = oauthClientId ? (oauthClientSecret ?? (sameClient ? (current?.inbound.oauthClientSecret ?? null) : null)) : null;
-    if (oauthClientId && !clientSecret) return { kind: "error", message: "Paste the OAuth client secret that goes with the client id.", field: "oauthClientSecret" };
+    if (oauthClientId && !clientSecret) return { kind: "error", message: "Paste the OAuth client secret that goes with the client ID.", field: "oauthClientSecret" };
     if (!(await recordSourceSaved(tx, "linear", owner.actor, requestId.data))) return { kind: "saved" };
     const config = current?.config;
     const { updatedAt } = await saveSourceCandidate(

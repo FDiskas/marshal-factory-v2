@@ -16,7 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { type RepoPolicyState, saveRepoPolicy } from "../../app/(dashboard)/repos/policy-action";
 
 const STATUS: Partial<Record<RepoPolicyState["kind"], string>> = { saved: "Saved.", unchanged: "Nothing changed." };
-const STALE = "Not saved: this policy changed in another tab. Reload to see it, then make your change again.";
+const STALE = "Not saved: this policy changed in another tab. Reload to see it; your edits stay.";
 
 /** `basedOn` is the policy revision the save was sent from, null for a request that never reached the factory. */
 type Sent = { result: RepoPolicyState; basedOn: number | null };
@@ -27,16 +27,44 @@ const AUTONOMY_HINT: Record<Autonomy, string> = {
   off: "The factory never merges on its own and hands every PR to you.",
 };
 
-const FIELDS = ["autonomy", "maxRunning", "defaultHarness", "defaultModel"] as const;
+/** What the fields show, as typed: the cap stays a string so a spelling the save would refuse is still an edit. */
+type Values = { autonomy: Autonomy; maxRunning: string; defaultHarness: HarnessId | ""; defaultModel: string; requireBugbot: boolean };
+const KEYS = ["autonomy", "maxRunning", "defaultHarness", "defaultModel", "requireBugbot"] as const;
 
-/** The form's values in one comparable string, so dirty is a plain comparison with the saved policy. */
-const shownValues = (form: HTMLFormElement): string => {
-  const value = (name: string) => (form.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? "";
-  const bugbot = form.elements.namedItem("requireBugbot") as HTMLInputElement | null;
-  return JSON.stringify([...FIELDS.map(value), Boolean(bugbot?.checked)]);
+const sameValues = (a: Values, b: Values) => KEYS.every((key) => a[key] === b[key]);
+
+const policyValues = (policy: RepoPolicy): Values => ({
+  autonomy: policy.autonomy,
+  maxRunning: String(policy.maxRunning ?? ""),
+  defaultHarness: policy.defaultHarness ?? "",
+  defaultModel: policy.defaultModel ?? "",
+  requireBugbot: policy.requireBugbot,
+});
+
+/** A disabled model select is left out of the form data, which is the harness default it shows. */
+const sentValues = (data: FormData): Values => ({
+  autonomy: String(data.get("autonomy") ?? "") as Autonomy,
+  maxRunning: String(data.get("maxRunning") ?? ""),
+  defaultHarness: String(data.get("defaultHarness") ?? "") as HarnessId | "",
+  defaultModel: String(data.get("defaultModel") ?? ""),
+  requireBugbot: data.get("requireBugbot") === "on",
+});
+
+/**
+ * The newer policy with the owner's edits laid over it, field by field, so a field the owner left alone shows what the
+ * other tab saved. The harness and its model move together: a model belongs to its harness.
+ */
+const rebased = (next: RepoPolicy, base: RepoPolicy, shown: Values): Values => {
+  const from = policyValues(base);
+  const start = policyValues(next);
+  const edited = (key: (typeof KEYS)[number]) => shown[key] !== from[key];
+  return {
+    autonomy: edited("autonomy") ? shown.autonomy : start.autonomy,
+    maxRunning: edited("maxRunning") ? shown.maxRunning : start.maxRunning,
+    requireBugbot: edited("requireBugbot") ? shown.requireBugbot : start.requireBugbot,
+    ...(edited("defaultHarness") || edited("defaultModel") ? { defaultHarness: shown.defaultHarness, defaultModel: shown.defaultModel } : { defaultHarness: start.defaultHarness, defaultModel: start.defaultModel }),
+  };
 };
-
-const savedValues = (policy: RepoPolicy): string => JSON.stringify([policy.autonomy, String(policy.maxRunning ?? ""), policy.defaultHarness ?? "", policy.defaultModel ?? "", policy.requireBugbot]);
 
 /**
  * The fields are read-only while a save runs, so the policy the save returns never wipes an edit made meanwhile.
@@ -49,7 +77,11 @@ const savedValues = (policy: RepoPolicy): string => JSON.stringify([policy.auton
  * newer one from a refresh (a secret save, a recipe read) is taken while there are no unsaved edits, or when the fields
  * already show the newer policy; the form's own save adopts the policy and revision the save returns. Either way the
  * fields start over from them. A save sends the kept revision, so a tab that missed a change made in another tab is
- * refused instead of undoing it. Reload shows the policy as it now is, in place of the refused edits.
+ * refused instead of undoing it. Reload takes the policy as it now is and keeps the refused edits over it, as General does.
+ *
+ * A save whose answer never came back may still have committed, so a retry of the same values reuses its request id and
+ * the factory treats it as a repeat. Values that differ from that attempt take a new id, so a retry with new edits is
+ * never mistaken for the repeat and dropped.
  */
 export function RepoPolicyForm({
   repo,
@@ -68,22 +100,32 @@ export function RepoPolicyForm({
   const id = useId();
   const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
-  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  /** What the fields were filled from. `fresh` counts fillings, and keys the fields so each one starts from `policy`. */
-  const [loaded, setLoaded] = useState({ policy, revision, fresh: 0 });
+  /** The request id the next save sends, and the values it was last sent with while no answer has confirmed it. */
+  const attempt = useRef<{ requestId: string; values: Values | null }>({ requestId: crypto.randomUUID(), values: null });
+  /**
+   * What the fields were filled from: `policy` is the saved policy at `revision`, `start` what each field starts on (the
+   * policy, or the owner's edits over it after a Reload). `fresh` counts fillings, and keys the fields so each one restarts.
+   */
+  const [loaded, setLoaded] = useState(() => ({ policy, revision, start: policyValues(policy), fresh: 0 }));
   const [autonomy, setAutonomy] = useState<Autonomy>(policy.autonomy);
   const [harness, setHarness] = useState<HarnessId | "">(policy.defaultHarness ?? "");
-  const [shown, setShown] = useState(() => savedValues(policy));
-  const fill = (next: RepoPolicy, nextRevision: number) => {
-    setLoaded((current) => ({ policy: next, revision: nextRevision, fresh: current.fresh + 1 }));
-    setAutonomy(next.autonomy);
-    setHarness(next.defaultHarness ?? "");
-    setShown(savedValues(next));
+  const [shown, setShown] = useState(() => policyValues(policy));
+  /** Set by Reload after a stale refusal: the next newer revision is taken with the edits kept over it. */
+  const [rebasing, setRebasing] = useState(false);
+  const fill = (next: RepoPolicy, nextRevision: number, start: Values = policyValues(next)) => {
+    setLoaded((current) => ({ policy: next, revision: nextRevision, start, fresh: current.fresh + 1 }));
+    setAutonomy(start.autonomy);
+    setHarness(start.defaultHarness);
+    setShown(start);
   };
   const { state: sent, pending, form } = useFormAction(
     async (previous: Sent, data: FormData): Promise<Sent> => {
+      const values = sentValues(data);
+      if (attempt.current.values !== null && !sameValues(attempt.current.values, values)) attempt.current = { requestId: crypto.randomUUID(), values: null };
+      attempt.current.values = values;
+      data.set("requestId", attempt.current.requestId);
       const result = await save(previous.result, data);
-      setRequestId(crypto.randomUUID());
+      attempt.current = { requestId: crypto.randomUUID(), values: null };
       // The save says what it wrote and at which revision, so the fields start over from exactly that.
       if (result.kind === "saved" || result.kind === "unchanged") fill(result.policy, result.revision);
       return { result, basedOn: Number(data.get("revision")) };
@@ -91,22 +133,25 @@ export function RepoPolicyForm({
     { result: { kind: "idle" }, basedOn: revision },
     (message) => ({ result: kindError<RepoPolicyState>(message), basedOn: null }),
   );
-  const saved = savedValues(loaded.policy);
-  const dirty = shown !== saved;
+  const dirty = !sameValues(shown, policyValues(loaded.policy));
   // A refresh loses nothing when the fields have no unsaved edits, or already show exactly the newer policy, so the form
-  // takes that policy and its revision and is clean again.
-  if (revision > loaded.revision && !pending && (!dirty || shown === savedValues(policy))) fill(policy, revision);
+  // takes that policy and its revision and is clean again. After Reload it takes them with the edits kept over them.
+  if (revision > loaded.revision && !pending) {
+    if (!dirty || sameValues(shown, policyValues(policy))) fill(policy, revision);
+    else if (rebasing) fill(policy, revision, rebased(policy, loaded.policy, shown));
+    if (rebasing) setRebasing(false);
+  }
   // A stale refusal is about the filling it was sent from; once the fields start over it no longer applies.
   const state: RepoPolicyState = sent.result.kind === "stale" && sent.basedOn !== loaded.revision ? { kind: "idle" } : sent.result;
   useFocusRefused(formRef, state);
   const remeasure = () => {
-    if (formRef.current) setShown(shownValues(formRef.current));
+    if (formRef.current) setShown(sentValues(new FormData(formRef.current)));
   };
   // A new harness remounts the model select on its harness default, which the change event that picked it cannot see yet.
   useEffect(remeasure, [harness]);
   useLeaveGuard(dirty && !pending);
   const reload = () => {
-    fill(policy, revision);
+    setRebasing(true);
     router.refresh();
   };
   const refusal = state.kind === "error" ? state : null;
@@ -135,7 +180,6 @@ export function RepoPolicyForm({
     >
       <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
-      <input type="hidden" name="requestId" value={requestId} />
       <input type="hidden" name="revision" value={loaded.revision} />
       <div key={loaded.fresh} className="grid gap-3 sm:grid-cols-2">
         <Field inert={pending}>
@@ -152,7 +196,7 @@ export function RepoPolicyForm({
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-max-running`}>Max running jobs</FieldLabel>
-          <Input id={`${id}-max-running`} {...invalid("maxRunning", `${id}-max-running-help`)} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} readOnly={pending} defaultValue={loaded.policy.maxRunning ?? ""} placeholder="No repo cap" className="w-32 tabular-nums" />
+          <Input id={`${id}-max-running`} {...invalid("maxRunning", `${id}-max-running-help`)} name="maxRunning" type="number" inputMode="numeric" min={1} max={MAX_RUNNING_LIMIT} step={1} readOnly={pending} defaultValue={loaded.start.maxRunning} placeholder="No repo cap" className="w-32 tabular-nums" />
           <FieldDescription id={`${id}-max-running-help`}>Leave empty to share the factory-wide cap with every repo.</FieldDescription>
           {fieldError("maxRunning")}
         </Field>
@@ -163,7 +207,7 @@ export function RepoPolicyForm({
             {HARNESS_IDS.map((harnessId) => {
               const usable = connected.includes(harnessId);
               return (
-                <NativeSelectOption key={harnessId} value={harnessId} disabled={!usable && harnessId !== loaded.policy.defaultHarness}>
+                <NativeSelectOption key={harnessId} value={harnessId} disabled={!usable && harnessId !== loaded.policy.defaultHarness && harnessId !== loaded.start.defaultHarness}>
                   {usable ? HARNESSES[harnessId].label : `${HARNESSES[harnessId].label} (not connected)`}
                 </NativeSelectOption>
               );
@@ -177,7 +221,7 @@ export function RepoPolicyForm({
         </Field>
         <Field inert={pending}>
           <FieldLabel htmlFor={`${id}-model`}>Default model</FieldLabel>
-          <NativeSelect key={`${harness}:${loaded.policy.defaultModel}`} id={`${id}-model`} name="defaultModel" className="w-full" disabled={harness === ""} {...invalid("defaultModel", `${id}-model-help`)} defaultValue={harness === loaded.policy.defaultHarness ? (loaded.policy.defaultModel ?? "") : ""}>
+          <NativeSelect key={`${harness}:${loaded.start.defaultModel}`} id={`${id}-model`} name="defaultModel" className="w-full" disabled={harness === ""} {...invalid("defaultModel", `${id}-model-help`)} defaultValue={harness === loaded.start.defaultHarness ? loaded.start.defaultModel : ""}>
             <NativeSelectOption value="">Harness default</NativeSelectOption>
             {harness === ""
               ? null
@@ -191,7 +235,7 @@ export function RepoPolicyForm({
           {fieldError("defaultModel")}
         </Field>
         <Field inert={pending} className="flex-row gap-3 sm:col-span-2">
-          <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={loaded.policy.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
+          <input id={`${id}-bugbot`} name="requireBugbot" type="checkbox" defaultChecked={loaded.start.requireBugbot} className="mt-0.5 size-4 shrink-0 accent-primary" />
           <div className="flex flex-1 flex-col gap-0.5 leading-snug">
             <FieldLabel htmlFor={`${id}-bugbot`}>Require Bugbot review</FieldLabel>
             {/* A div, not the default paragraph: the Learn more trigger is a button. */}

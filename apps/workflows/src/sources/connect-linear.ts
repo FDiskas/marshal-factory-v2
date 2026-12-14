@@ -1,6 +1,6 @@
 import type { TaskAttempt } from "@factory/core";
 import { type Db, ensureLinearWebhookSecret, patchSourceConnection, type SealingKeys, type SourcePatch, sourceConfig, sourceOutbound } from "@factory/db";
-import { LINEAR_FAILED_LABEL, LINEAR_FACTORY_LABEL, linearLabelId } from "@factory/sources";
+import { LINEAR_FAILED_LABEL, LINEAR_FACTORY_LABEL, linearLabelId, linearUnreachedDetail } from "@factory/sources";
 import { type Fetch, type LinearClient, linearClient, LinearError, pollTargets, REPOSITORY_GROUP } from "@factory/sources/link";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
@@ -55,7 +55,7 @@ const failureDetail = (error: LinearError) => (error.kind === "auth" ? `Linear r
 const duplicateDetail = (duplicates: number, url: string) =>
   `Linear has ${duplicates + 1} webhooks for ${url}, so each event arrives more than once. Delete all but one in Linear's API settings.`;
 
-const unreachedDetail = (error: unknown) => `Linear could not be reached (${error instanceof Error ? error.message : String(error)})`;
+const unreachedDetail = (error: unknown) => linearUnreachedDetail(error instanceof Error ? error.message : String(error));
 
 /**
  * Settles the saved key as connected or failed. An outage throws so Render retries the run, except on its last attempt,

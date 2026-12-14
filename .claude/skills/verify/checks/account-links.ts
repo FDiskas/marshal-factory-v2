@@ -44,7 +44,7 @@ try {
   await seedConnection("linear", { oauth: false });
   await owner.page.goto("/settings/account");
   expect((await linkedRow(owner, "slack").innerText()).includes("Not linked"), "Slack is connected with an OAuth client, so the owner can link it");
-  expect((await linkedRow(owner, "linear").innerText()).includes("Linear is not connected yet. Finish it under Setup."), "Linear has no OAuth client, so the owner is sent to finish it");
+  expect((await linkedRow(owner, "linear").innerText()).includes("Linear is not connected yet. Set up Linear."), "Linear has no OAuth client, so the owner is sent to finish it");
   expect((await linkedRow(owner, "linear").getByRole("button", { name: "Connect Linear" }).count()) === 0, "Linear offers no Connect button");
   await owner.capture("02-owner-connect-offered", "main");
 

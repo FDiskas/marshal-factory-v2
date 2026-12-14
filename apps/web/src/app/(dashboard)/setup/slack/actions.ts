@@ -17,7 +17,7 @@ type Refusal = { kind: "error"; message: string; field?: SlackField; fields?: Pa
 export type SlackFormState = { kind: "idle" } | { kind: "checking" } | { kind: "not_started" } | { kind: "repeated" } | Refusal;
 export type DestinationState = { kind: "idle" } | { kind: "saved" } | Refusal;
 
-const BAD_CHANNEL = "A channel id starts with C or G, as in C0123ABCDEF. Copy it from the channel's details in Slack.";
+const BAD_CHANNEL = "A channel ID starts with C or G, as in C0123ABCDEF. Copy it from the channel's details in Slack.";
 
 const Destination = z
   .object({ notify: z.enum(["owner_dm", "channel"]), channel: z.string().trim() })
@@ -27,7 +27,7 @@ const Destination = z
 const Credentials = z.object({
   botToken: z.string().trim().regex(/^xoxb-[A-Za-z0-9-]{10,}$/, "The bot token is the Bot User OAuth Token, which starts with xoxb-."),
   signingSecret: z.string().trim().regex(/^[0-9a-f]{32}$/, "The signing secret is 32 hex characters, under Basic Information > App Credentials."),
-  clientId: z.string().trim().regex(/^\d+\.\d+$/, "The client id looks like 1234567890.1234567890, under Basic Information > App Credentials."),
+  clientId: z.string().trim().regex(/^\d+\.\d+$/, "The client ID looks like 1234567890.1234567890, under Basic Information > App Credentials."),
   clientSecret: z.string().trim().regex(/^[0-9a-f]{32}$/, "The client secret is 32 hex characters, under Basic Information > App Credentials."),
 });
 

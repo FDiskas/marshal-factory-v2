@@ -172,13 +172,15 @@ export function InviteForm() {
 /**
  * A seat's invite controls and their result: New link and Revoke on an open invite, Invite again on a removed seat. The
  * buttons sit in the row's action group, and the link panel takes the row's full width below. Each sends the seat version
- * the row shows, so a tab that missed a change in another tab is refused instead of undoing it.
+ * the row shows, so a tab that missed a change in another tab is refused instead of undoing it. The row has one result
+ * slot: the latest action's result replaces the other's.
  */
 export function InviteActions({ login, version, removed }: { login: string; version: number; removed: boolean }) {
   const { links } = use(FreshLinks);
   const { requestId, sent, form, pending } = useInvite({ typed: false });
   const [confirming, setConfirming] = useState(false);
   const [revoking, setRevoking] = useState(false);
+  const [latest, setLatest] = useState<"invite" | "revoke">("invite");
   const link = links[login];
   const result = sent.login === null || sent.version === String(version) ? sent.result : { kind: "idle" as const };
   const verb = removed ? "Invite again" : "New link";
@@ -196,7 +198,7 @@ export function InviteActions({ login, version, removed }: { login: string; vers
         )}
       </div>
       {/* Outside the button group, so its result takes the row's full width below and the buttons keep their place. */}
-      {removed ? null : <RemoveDialog login={login} version={version} state="invited" open={revoking} onOpenChange={setRevoking} />}
+      {removed ? null : <RemoveDialog login={login} version={version} state="invited" open={revoking} onOpenChange={setRevoking} showsResult={latest === "revoke"} onSend={() => setLatest("revoke")} />}
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogHeader>
@@ -208,6 +210,7 @@ export function InviteActions({ login, version, removed }: { login: string; vers
           <form
             {...form}
             onSubmit={(event) => {
+              setLatest("invite");
               form.onSubmit(event);
               setConfirming(false);
             }}
@@ -223,8 +226,8 @@ export function InviteActions({ login, version, removed }: { login: string; vers
         </AlertDialogPopup>
       </AlertDialog>
       {link && !removed ? <InviteLink {...link} /> : null}
-      {result.kind === "stale" ? <StaleNotice message={result.message} /> : null}
-      {result.kind === "error" ? <RowError message={result.message} /> : null}
+      {latest === "invite" && result.kind === "stale" ? <StaleNotice message={result.message} /> : null}
+      {latest === "invite" && result.kind === "error" ? <RowError message={result.message} /> : null}
     </>
   );
 }
@@ -234,7 +237,24 @@ const REMOVE_COPY = {
   active: { button: "Remove", title: "Remove the member", body: "They are signed out now and cannot sign in again. Every job they drive is handed back to the agent." },
 } as const;
 
-function RemoveDialog({ login, version, state, open, onOpenChange }: { login: string; version: number; state: keyof typeof REMOVE_COPY; open: boolean; onOpenChange: (open: boolean) => void }) {
+/** `showsResult` is false once another action in the same row ran later, so the row shows only the latest result. */
+function RemoveDialog({
+  login,
+  version,
+  state,
+  open,
+  onOpenChange,
+  showsResult = true,
+  onSend,
+}: {
+  login: string;
+  version: number;
+  state: keyof typeof REMOVE_COPY;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  showsResult?: boolean;
+  onSend?: () => void;
+}) {
   const { forget } = use(FreshLinks);
   const [requestId] = useState(() => crypto.randomUUID());
   const { state: sent, form: removeForm } = useFormAction(
@@ -262,6 +282,7 @@ function RemoveDialog({ login, version, state, open, onOpenChange }: { login: st
           <form
             {...removeForm}
             onSubmit={(event) => {
+              onSend?.();
               onOpenChange(false);
               removeForm.onSubmit(event);
             }}
@@ -278,8 +299,8 @@ function RemoveDialog({ login, version, state, open, onOpenChange }: { login: st
           </form>
         </AlertDialogPopup>
       </AlertDialog>
-      {result.kind === "stale" ? <StaleNotice message={result.message} /> : null}
-      {result.kind === "error" ? <RowError message={result.message} /> : null}
+      {showsResult && result.kind === "stale" ? <StaleNotice message={result.message} /> : null}
+      {showsResult && result.kind === "error" ? <RowError message={result.message} /> : null}
     </>
   );
 }

@@ -133,7 +133,11 @@ try {
   await formB.getByRole("button", { name: "Reload" }).click();
   await staleAlert.waitFor({ state: "detached" });
   const reloaded = [await formB.getByRole("combobox", { name: "Autonomy" }).inputValue(), await formB.getByRole("spinbutton", { name: "Max running jobs" }).inputValue()];
-  expect(Bun.deepEquals(reloaded, ["auto", "1"]), "Reload shows the policy as it now is in place of the refused edits", { reloaded });
+  expect(Bun.deepEquals(reloaded, ["auto", "9"]), "Reload shows tab A's autonomy and keeps tab B's typed cap over it", { reloaded });
+  await formB.getByRole("button", { name: `Save policy of ${repo}` }).click();
+  await formB.getByRole("status").filter({ hasText: /^Saved\.$/ }).waitFor();
+  expect((await policyRow()).startsWith("auto|9|"), "the save after Reload writes the kept cap on top of tab A's autonomy", { row: await policyRow() });
+  await tabB.screenshot({ path: join(owner.evidence, "02d-policy-reloaded-saved.png") });
   await tabB.close();
 
   const presetFor = async () => {

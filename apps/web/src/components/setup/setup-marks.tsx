@@ -1,12 +1,19 @@
 import { CheckIcon } from "lucide-react";
+import { RefreshButton } from "@/components/kit/refresh-button";
+import { Alert, AlertAction, AlertDescription } from "@/components/ui/alert";
 
-/** A GitHub call that failed: what could not be read in a sentence, the raw reason muted below it. */
+/** A GitHub call that failed: what could not be read in a sentence, the raw reason muted below it, and Try again. */
 export function Unreachable({ what, error }: { what: string; error: string }) {
   return (
-    <div className="flex flex-col gap-0.5 text-sm">
-      <p className="text-destructive-foreground">{what} Reload to try again.</p>
-      <p className="text-muted-foreground text-xs">Details: {error}</p>
-    </div>
+    <Alert variant="error">
+      <AlertDescription>
+        <p>{what}</p>
+        <p className="text-muted-foreground text-xs">Details: {error}</p>
+      </AlertDescription>
+      <AlertAction>
+        <RefreshButton />
+      </AlertAction>
+    </Alert>
   );
 }
 
