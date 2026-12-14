@@ -14,7 +14,7 @@ On a job page a person can stop the job, interrupt or steer the running turn, ta
 
 ## How to get to it (user POV)
 
-- Open a job page. `Take over` (the `Driver` region) and `Stop job` sit beside the title. The job's one next action leads the `Output` region on the Timeline tab, and sits under the header on the other tabs: the `Controls` region (`Steer the agent` form and `Interrupt`) on a job that takes a message, the `Question` on a waiting job, `Retry job` on a failed one. A held job shows the `Driver` strip (`Taken over by …`, `Hand back`) above that panel.
+- Open a job page. `Take over` (the `Driver` region) and `Stop job` sit beside the title in the one header every tab shares. The job's one next action leads the `Output` region on the Timeline tab, and leads the Files, Command and Activity tabs under the tab bar: the `Controls` region (`Steer the agent` form and `Interrupt`) on a job that takes a message, the `Question` on a waiting job, `Retry job` on a failed one. A held job shows the `Driver` strip (`Taken over by …`, `Hand back`) above that panel.
 - Choose the `Command`, `Diff` or `Files` tab in the job page's tab list.
 - Use `Retry job` on a failed job's page or its Inbox item.
 
@@ -26,10 +26,10 @@ Preconditions:
 - For a press during a turn, start the run with `FACTORY_LOCAL_AGENT_DELAY_MS=1500`, so a turn lasts about two minutes.
 
 - **Take over.** Click `Take over` in `getByRole("region", { name: "Driver" })`. The region reads `Taken over by you. The factory starts nothing on its own.` and offers `Hand back`. `db.sh rows "select driver from jobs where id = '<id>'"` prints `user:<id>`.
-- **Command.** Choose the `Command` tab. Fill the textbox in `getByRole("tabpanel", { name: "Command" })` and click `Run`. The list `Commands of this attempt` gains an item with the command as `code`, `Exit 0`, and the output under `Sandbox output, untrusted`. The events `command.requested`, `command.started`, `command.output` and `command.ended` (`outcome: ok`) are stored.
+- **Command.** Choose the `Command` tab. Fill the textbox in the `Command` region inside `getByRole("tabpanel", { name: "Command" })` and click `Run`. The tab leads with the next action, so the panel can hold the question's textbox too. The list `Commands of this attempt` gains an item with the command as `code`, `Exit 0`, and the output under `Sandbox output, untrusted`. The events `command.requested`, `command.started`, `command.output` and `command.ended` (`outcome: ok`) are stored.
 - **Hand back.** Click `Hand back`. An `alertdialog` named `Hand the job back to the factory?` explains what happens next. Click its `Hand back`. The Driver region offers `Take over` again.
 - **Steer.** During a turn, fill the textbox of `getByRole("form", { name: "Steer the agent" })` and click `Steer`. The timeline shows `octocat sent a message` with `Recorded`. `control.delivered` and `control.received` are stored for its control id.
-- **Interrupt.** During a turn, click `Interrupt` in the `Controls` region, beside the message box's label. No dialog opens. The timeline shows `octocat interrupted the turn`, then `Turn <n> ended: interrupted`.
+- **Interrupt.** During a turn, click `Interrupt` in the `Controls` region, beside the message box's label. No dialog opens. The timeline shows `octocat interrupted the turn`, then `Turn <n> ended: interrupted`, and a tool call still open reads `interrupted`. The header pill reads `Needs you`, and the `Controls` region leads with `The turn was interrupted. Nothing runs until you write to the agent.`
 - **Stop.** Click `Stop job` beside the title, then `Stop job` inside the `alertdialog` named `Stop this job?`. The stage becomes `failed`, the page offers the `Retry job` region, and the Inbox lists `Failed` with `Stopped`
 - **Proof.** The Activity page lists `octocat stopped`, `interrupted`, `answered`, `handed back`, `ran a command` and `took over` for the job. `db.sh cursors <id>` prints nothing.
 

@@ -54,14 +54,15 @@ try {
   await files.waitFor({ timeout: 60_000 });
   const hello = page.getByRole("region", { name: "hello.txt" });
   await hello.waitFor();
-  check(await page.getByText("0 of", { exact: false }).isVisible(), "the viewed count starts at 0");
+  const diffTab = page.getByRole("tabpanel", { name: "Diff" });
+  check(await diffTab.getByText(/^0 of \d+ viewed$/).isVisible(), "the viewed count starts at 0");
   await capture("01-review-light", "main");
   await page.emulateMedia({ colorScheme: "dark" });
   await capture("02-review-dark", "main");
   await page.emulateMedia({ colorScheme: "light" });
 
   await hello.getByText("Viewed").click();
-  await page.getByText(/^1 of \d+ viewed$/).waitFor();
+  await diffTab.getByText(/^1 of \d+ viewed$/).waitFor();
   check((await hello.getByRole("button", { name: "Expand hello.txt" }).getAttribute("aria-expanded")) === "false", "Viewed folds the file");
   await hello.getByText("Viewed").click();
   note({ step: "viewed folds and unfolds", ok: true });
