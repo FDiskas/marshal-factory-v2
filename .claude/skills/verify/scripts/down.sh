@@ -23,6 +23,11 @@ if [ -n "$stray" ]; then
   kill -KILL $(pgrep -f "$FACTORY_LOCAL_SANDBOX_ROOT/" || true) 2>/dev/null
   echo "verify: stopped $(echo "$stray" | wc -w | tr -d ' ') sandbox processes"
 fi
+# A fixture under .verify/ (demo-seed.ts writes one) names the agents that replay it, which name no sandbox directory.
+case "${FACTORY_LOCAL_FIXTURE:-}" in
+  "$VERIFY_ROOT"/*) agents=$(pgrep -f "fake-acp.ts '?$FACTORY_LOCAL_FIXTURE" || true)
+    [ -z "$agents" ] || { kill -TERM $agents 2>/dev/null; echo "verify: stopped $(echo "$agents" | wc -w | tr -d ' ') agents replaying $FACTORY_LOCAL_FIXTURE"; } ;;
+esac
 rm -rf "$FACTORY_LOCAL_SANDBOX_ROOT"
 
 docker rm -f -v "$VERIFY_PG_CONTAINER" >/dev/null 2>&1 && echo "verify: removed $VERIFY_PG_CONTAINER"
