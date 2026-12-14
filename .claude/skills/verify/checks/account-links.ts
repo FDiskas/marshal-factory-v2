@@ -37,7 +37,7 @@ let member: Dashboard | undefined;
 let visitor: Dashboard | undefined;
 try {
   await owner.page.goto("/settings/account");
-  expect((await owner.page.getByRole("heading", { name: "Linked accounts" }).count()) === 0, "with nothing connected, /account shows no Linked accounts card");
+  expect((await owner.page.getByText("Nothing to link yet. Connect Slack or Linear under Integrations first.").count()) === 1, "with nothing connected, /account says what to connect first");
   await owner.capture("01-owner-nothing-connected", "main");
 
   await seedConnection("slack", { oauth: true });
@@ -83,7 +83,7 @@ try {
 
   await owner.page.goto("/settings/members");
   await owner.page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
-  await owner.page.getByRole("button", { name: "Invite" }).click();
+  await owner.page.getByRole("button", { name: "Invite", exact: true }).click();
   const invite = await owner.page.getByTestId("invite-link").inputValue();
   const joined = await signIn("hubot", join(RUN_DIR, "hubot.json"), new URL(invite).pathname.split("/").at(-1) ?? "");
   expect(joined.ok, "hubot joins as a member", { output: joined.output });

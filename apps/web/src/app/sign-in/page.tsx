@@ -1,3 +1,4 @@
+import { GitHubMark } from "@/components/brand/github-mark";
 import { StandaloneHeading, StandalonePage } from "@/components/standalone-page";
 import { Button } from "@/components/ui/button";
 import { returnPath } from "@/lib/return-path";
@@ -16,6 +17,7 @@ export default async function SignIn({ searchParams }: { searchParams: Promise<{
         <form action={signInWithGitHub}>
           {next && <input type="hidden" name="next" value={next} />}
           <Button type="submit" size="lg" className="press w-full">
+            <GitHubMark />
             Sign in with GitHub
           </Button>
         </form>

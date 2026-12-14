@@ -17,11 +17,24 @@ export function StandalonePage({ mark = WORDMARK, children }: { mark?: string; c
   );
 }
 
+/** Keeps a hyphenated word such as "sign-in" on one line, where a browser would otherwise break after its hyphen. */
+function keepHyphenated(text: string): ReactNode {
+  return text.split(/(\S+-\S+)/).map((part, index) =>
+    index % 2 === 1 ? (
+      <span key={index} className="whitespace-nowrap">
+        {part}
+      </span>
+    ) : (
+      part
+    ),
+  );
+}
+
 export function StandaloneHeading({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
       <h1 className="text-lg font-semibold tracking-tight text-balance">{title}</h1>
-      {children ? <p className="text-sm text-pretty break-words text-muted-foreground">{children}</p> : null}
+      {children ? <p className="text-sm text-pretty break-words text-muted-foreground">{typeof children === "string" ? keepHyphenated(children) : children}</p> : null}
     </div>
   );
 }

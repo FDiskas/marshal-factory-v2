@@ -43,6 +43,8 @@ mock.module("../../../github/app", () => ({ storedApp: async () => app }));
 const { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, saveSecret, setRepositoryEnabled } = await import("./actions");
 const { noticeOf } = await import("./result");
 
+const IDLE = { kind: "idle" } as const;
+
 const REQUEST = "5f0c7f8e-2b1d-4c3a-9e8f-1a2b3c4d5e6f";
 
 const form = (fields: Record<string, string>) => {
@@ -222,7 +224,7 @@ describeDb("the Repositories page's actions", () => {
       const logged: unknown[] = [];
       const spies = (["log", "info", "warn", "error"] as const).map((level) => spyOn(console, level).mockImplementation((...args: unknown[]) => void logged.push(args)));
       try {
-        const to = await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })));
+        const to = await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })));
         expect(to).toBe("/repos?result=secret_saved&repo=acme%2Fweb&name=API_TOKEN");
         expect(noticeOf("secret_saved", "acme/web", "API_TOKEN")).toBe("API_TOKEN saved for acme/web. Jobs that start from now on get it; its value is not shown again.");
       } finally {
@@ -236,27 +238,27 @@ describeDb("the Repositories page's actions", () => {
 
     test("a signed-out caller saves and deletes nothing", async () => {
       await added();
-      await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })));
+      await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })));
       signedIn = null;
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "OTHER", value: VALUE })))).toBe("/sign-in");
+      expect(await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: "OTHER", value: VALUE })))).toBe("/sign-in");
       expect(await redirectOf(deleteSecret(form({ repo: "acme/web", name: "API_TOKEN" })))).toBe("/sign-in");
       expect(await saved()).toEqual([["acme/web", "API_TOKEN"]]);
     });
 
-    test("Save refuses a bad, reserved or overlong name, a bad value, an unregistered repo, and a name the recipe does not list, without echoing the value", async () => {
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })))).toBe("/repos?result=not_registered&repo=acme%2Fweb");
+    test("Save refuses a bad, reserved or overlong name, a bad value, an unregistered repo, and a name the recipe does not list, naming the field and never echoing the value", async () => {
+      expect(await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })))).toBe("/repos?result=not_registered&repo=acme%2Fweb");
       await added();
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "1BAD", value: VALUE })))).toBe("/repos?result=secret_bad_name&repo=acme%2Fweb");
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "PATH", value: VALUE })))).toBe("/repos?result=secret_reserved_name&repo=acme%2Fweb&name=PATH");
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "FACTORY_X", value: VALUE })))).toBe("/repos?result=secret_reserved_name&repo=acme%2Fweb&name=FACTORY_X");
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "A".repeat(80), value: VALUE })))).toBe("/repos?result=secret_long_name&repo=acme%2Fweb");
-      const multiline = await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: `${VALUE}\nsecond` })));
-      expect(multiline).toBe("/repos?result=secret_bad_value&repo=acme%2Fweb&name=API_TOKEN");
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: "" })))).toBe("/repos?result=secret_bad_value&repo=acme%2Fweb&name=API_TOKEN");
+      const refused = (field: "name" | "value", message: string) => ({ kind: "error" as const, field, message: expect.stringContaining(message) as string });
+      expect(await saveSecret(IDLE, form({ repo: "acme/web", name: "1BAD", value: VALUE }))).toEqual(refused("name", "letters, digits and underscores"));
+      expect(await saveSecret(IDLE, form({ repo: "acme/web", name: "PATH", value: VALUE }))).toEqual(refused("name", "PATH is set by setup's shell"));
+      expect(await saveSecret(IDLE, form({ repo: "acme/web", name: "FACTORY_X", value: VALUE }))).toEqual(refused("name", "FACTORY_X is set by setup's shell"));
+      expect(await saveSecret(IDLE, form({ repo: "acme/web", name: "A".repeat(80), value: VALUE }))).toEqual(refused("name", "at most"));
+      expect(await saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: `${VALUE}\nsecond` }))).toEqual(refused("value", "one line"));
+      expect(await saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: "" }))).toEqual(refused("value", "one line"));
       await recordRecipeRead(database!.db, RepoFullName.parse("acme/web"), "f".repeat(40), { kind: "ok", recipe: { setup: ["true"], checks: {}, env: [{ name: "API_TOKEN", purpose: "", required: true }] } }, new Date(), null);
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "OTHER", value: VALUE })))).toBe("/repos?result=secret_not_in_recipe&repo=acme%2Fweb&name=OTHER");
+      expect(await saveSecret(IDLE, form({ repo: "acme/web", name: "OTHER", value: VALUE }))).toEqual(refused("name", "recipe does not list OTHER"));
       expect(await saved()).toEqual([]);
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })))).toBe("/repos?result=secret_saved&repo=acme%2Fweb&name=API_TOKEN");
+      expect(await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })))).toBe("/repos?result=secret_saved&repo=acme%2Fweb&name=API_TOKEN");
     });
 
     test("a secret saved before the name rules can still be updated and deleted", async () => {
@@ -264,8 +266,8 @@ describeDb("the Repositories page's actions", () => {
       const legacy = `A${"B".repeat(99)}`;
       await saveRepoSecret(database!.db, KEYS, { repo: RepoFullName.parse("acme/web"), name: legacy, value: VALUE, by: actorOf("owner1"), requestId: randomUUID() });
       await saveRepoSecret(database!.db, KEYS, { repo: RepoFullName.parse("acme/web"), name: "PATH", value: VALUE, by: actorOf("owner1"), requestId: randomUUID() });
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: legacy, value: `${VALUE}2` })))).toBe(`/repos?result=secret_saved&repo=acme%2Fweb&name=${legacy}`);
-      expect(await redirectOf(saveSecret(form({ repo: "acme/web", name: "PATH", value: `${VALUE}2` })))).toBe("/repos?result=secret_saved&repo=acme%2Fweb&name=PATH");
+      expect(await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: legacy, value: `${VALUE}2` })))).toBe(`/repos?result=secret_saved&repo=acme%2Fweb&name=${legacy}`);
+      expect(await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: "PATH", value: `${VALUE}2` })))).toBe("/repos?result=secret_saved&repo=acme%2Fweb&name=PATH");
       expect(await redirectOf(deleteSecret(form({ repo: "acme/web", name: legacy })))).toBe(`/repos?result=secret_deleted&repo=acme%2Fweb&name=${legacy}`);
       expect(await saved()).toEqual([["acme/web", "PATH"]]);
     });
@@ -274,8 +276,8 @@ describeDb("the Repositories page's actions", () => {
       await added();
       const before = (await activity()).length;
       const save = form({ repo: "acme/web", name: "API_TOKEN", value: VALUE });
-      await redirectOf(saveSecret(save));
-      await redirectOf(saveSecret(save));
+      await redirectOf(saveSecret(IDLE, save));
+      await redirectOf(saveSecret(IDLE, save));
       const remove = form({ repo: "acme/web", name: "API_TOKEN" });
       await redirectOf(deleteSecret(remove));
       expect(await redirectOf(deleteSecret(remove)), "a repeated press").toBe("/repos?result=secret_deleted&repo=acme%2Fweb&name=API_TOKEN");
@@ -292,13 +294,13 @@ describeDb("the Repositories page's actions", () => {
       await added();
       const save = form({ repo: "acme/web", name: "API_TOKEN", value: VALUE });
       save.delete("requestId");
-      expect(await redirectOf(saveSecret(save))).toBe("/repos");
+      expect(await saveSecret(IDLE, save)).toEqual({ kind: "error", message: expect.stringContaining("incomplete") as string });
       expect(await saved()).toEqual([]);
     });
 
     test("Delete removes the named secret and says when there was none", async () => {
       await added();
-      await redirectOf(saveSecret(form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })));
+      await redirectOf(saveSecret(IDLE, form({ repo: "acme/web", name: "API_TOKEN", value: VALUE })));
       expect(await redirectOf(deleteSecret(form({ repo: "acme/web", name: "API_TOKEN" })))).toBe("/repos?result=secret_deleted&repo=acme%2Fweb&name=API_TOKEN");
       expect(await redirectOf(deleteSecret(form({ repo: "acme/web", name: "API_TOKEN" })))).toBe("/repos?result=secret_not_found&repo=acme%2Fweb&name=API_TOKEN");
       expect(await saved()).toEqual([]);

@@ -6,7 +6,7 @@ import { requirePrincipal } from "../../../principal";
 export default async function SettingsLayout({ children }: { children: ReactNode }) {
   const me = await requirePrincipal();
   return (
-    <Page crumb="Settings" bleed>
+    <Page crumb={me.role === "owner" ? "Settings" : "Account"} bleed>
       <SettingsShell role={me.role}>
         {children}
       </SettingsShell>

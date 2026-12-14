@@ -134,6 +134,37 @@ describeDb("members on Postgres", () => {
     expect(await signIn(account, second)).toBe("joined");
   });
 
+  test("a new link from a page that missed a revoke is stale and leaves the seat removed", async () => {
+    const account = fresh();
+    const login = account.login.toLowerCase();
+    await tokenOf(account.login);
+    const shown = (await seatFor(pg.db, account))!.version;
+    await remove(login);
+    const now = new Date();
+    expect(await inviteMember(pg.db, { login, by: OWNER, requestId: randomUUID(), ownerLogin: "octocat", now, basedOn: shown })).toEqual({ kind: "stale" });
+    expect(await typesOf(login)).toEqual(["member.invited", "member.removed"]);
+    expect(await seatFor(pg.db, account)).toMatchObject({ state: "removed", version: 2 });
+
+    const fresher = await inviteMember(pg.db, { login, by: OWNER, requestId: randomUUID(), ownerLogin: "octocat", now, basedOn: 2 });
+    expect(fresher.kind, "a page that shows the revoke can invite again").toBe("invited");
+  });
+
+  test("a revoke from a page that missed a new link or a join is stale, and a repeat of an applied revoke is not", async () => {
+    const account = fresh();
+    const login = account.login.toLowerCase();
+    const token = await tokenOf(account.login);
+    const shown = (await seatFor(pg.db, account))!.version;
+    expect(await signIn(account, token)).toBe("joined");
+    const stale = await removeMember(pg.db, { login, by: OWNER, requestId: randomUUID(), now: new Date(), basedOn: shown });
+    expect(stale).toEqual({ kind: "stale" });
+    expect(await seatFor(pg.db, account)).toMatchObject({ state: "active" });
+
+    const requestId = randomUUID();
+    const current = (await seatFor(pg.db, account))!.version;
+    expect(await removeMember(pg.db, { login, by: OWNER, requestId, now: new Date(), basedOn: current })).toMatchObject({ kind: "removed", was: "member" });
+    expect(await removeMember(pg.db, { login, by: OWNER, requestId, now: new Date(), basedOn: current }), "a retried revoke converges").toMatchObject({ kind: "removed", was: "removed" });
+  });
+
   test("an invite refuses the owner, an active member and a malformed login, and a repeated request writes nothing", async () => {
     const account = fresh();
     expect(await invite("OctoCat")).toEqual({ kind: "refused", reason: "is_owner" });

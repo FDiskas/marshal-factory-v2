@@ -98,7 +98,7 @@ try {
   const invite = await (async () => {
     await owner.page.goto("/settings/members");
     await owner.page.getByRole("textbox", { name: "GitHub login" }).fill("hubot");
-    await owner.page.getByRole("button", { name: "Invite" }).click();
+    await owner.page.getByRole("button", { name: "Invite", exact: true }).click();
     return new URL(await owner.page.getByTestId("invite-link").inputValue()).pathname.split("/").at(-1) ?? "";
   })();
   const joined = await signIn("hubot", join(RUN_DIR, "hubot.json"), invite);

@@ -1,8 +1,8 @@
 import { OWNER_LOGIN_SETTING } from "@factory/core";
-import { listMembers, type MemberRow, resolveActors } from "@factory/db";
+import { listMembers, type MemberRow, ownerBoundAt, resolveActors } from "@factory/db";
 import { LockIcon, MailIcon } from "lucide-react";
 import type { ReactNode } from "react";
-import { InviteActions, InviteForm, MemberMenu, SeatList, SeatRow } from "@/components/members/member-forms";
+import { InviteActions, InviteForm, InviteLinks, MemberMenu, SeatList, SeatRow } from "@/components/members/member-forms";
 import { SettingsHeader } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { settingsSection } from "@/components/settings/sections";
@@ -36,10 +36,10 @@ function Person({ login, note }: { login: string; note: ReactNode }) {
 function SubList({ title, count, children }: { title: string; count: number; children: ReactNode }) {
   return (
     <>
-      <h3 className="mt-3 flex items-center gap-1.5 font-medium text-muted-foreground text-xs">
-        {title}
+      <div className="mt-3 flex items-center gap-1.5 text-muted-foreground text-xs">
+        <h3 className="font-medium">{title}</h3>
         <span className="tabular-nums">{count}</span>
-      </h3>
+      </div>
       <div className="overflow-hidden rounded-xl border bg-card">{children}</div>
     </>
   );
@@ -47,6 +47,7 @@ function SubList({ title, count, children }: { title: string; count: number; chi
 
 function PendingRow({ row, inviter, now }: { row: MemberRow; inviter: string; now: Date }) {
   const expired = row.state === "invited" && row.expiresAt !== null && row.expiresAt <= now;
+  const removed = row.state === "removed";
   return (
     <SeatRow login={row.login} state={row.state}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -61,16 +62,12 @@ function PendingRow({ row, inviter, now }: { row: MemberRow; inviter: string; no
                 <Badge size="sm" variant="warning">
                   Invite expired
                 </Badge>
-              ) : row.state === "removed" ? (
-                <Badge size="sm" variant="outline">
-                  Removed
-                </Badge>
               ) : null}
             </p>
             <p className="truncate text-muted-foreground text-xs tabular-nums">
-              {row.state === "removed" && row.removedAt ? (
+              {removed && row.removedAt ? (
                 <>
-                  Removed <DateOnly at={row.removedAt} />
+                  {row.joinedAt ? "Removed" : "Invite revoked"} <DateOnly at={row.removedAt} />
                 </>
               ) : (
                 <>
@@ -80,7 +77,7 @@ function PendingRow({ row, inviter, now }: { row: MemberRow; inviter: string; no
             </p>
           </div>
         </div>
-        <InviteActions login={row.login} revocable={row.state === "invited"} />
+        <InviteActions login={row.login} version={row.version} removed={removed} />
       </div>
     </SeatRow>
   );
@@ -89,6 +86,7 @@ function PendingRow({ row, inviter, now }: { row: MemberRow; inviter: string; no
 export default async function MembersPage() {
   await requireCan("manage_members");
   const rows = await listMembers(db().db);
+  const ownerSince = await ownerBoundAt(db().db);
   const inviters = await resolveActors(db().db, [...new Set(rows.map((row) => row.invitedBy))]);
   const owner = authConfig(process.env).ownerLogin?.trim();
   const now = new Date();
@@ -98,7 +96,7 @@ export default async function MembersPage() {
   const people = active.length + (owner ? 1 : 0);
   const { label, description } = settingsSection("/settings/members");
   return (
-    <>
+    <InviteLinks>
       <SettingsHeader title={label} description={description} />
       <section className="flex flex-col gap-3">
         <div>
@@ -107,9 +105,11 @@ export default async function MembersPage() {
         </div>
         <InviteForm />
       </section>
-      <section aria-label="Members" className="flex flex-col gap-3">
+      <section aria-labelledby="people-with-access" className="flex flex-col gap-3">
         <div>
-          <h2 className="font-medium text-sm">Members</h2>
+          <h2 id="people-with-access" className="font-medium text-sm">
+            People with access
+          </h2>
           <p className="text-muted-foreground text-sm tabular-nums">
             {people} {people === 1 ? "person has" : "people have"} access.
           </p>
@@ -132,7 +132,7 @@ export default async function MembersPage() {
                       <LockIcon aria-label="Fixed" className="size-3 text-muted-foreground" />
                     </span>
                   </div>
-                  <span className="hidden text-muted-foreground text-sm sm:block" />
+                  <span className="hidden text-muted-foreground text-sm tabular-nums sm:block">{ownerSince ? <DateOnly at={ownerSince} /> : null}</span>
                   <span aria-hidden className="col-start-2 row-start-1 size-8 sm:col-start-auto sm:row-start-auto sm:size-7" />
                 </div>
               </SeatRow>
@@ -146,7 +146,7 @@ export default async function MembersPage() {
                     <span className="text-muted-foreground text-xs tabular-nums sm:hidden">{row.joinedAt ? <>Joined <DateOnly at={row.joinedAt} /></> : null}</span>
                   </div>
                   <span className="hidden text-muted-foreground text-sm tabular-nums sm:block">{row.joinedAt ? <DateOnly at={row.joinedAt} /> : null}</span>
-                  <MemberMenu login={row.login} />
+                  <MemberMenu login={row.login} version={row.version} />
                 </div>
               </SeatRow>
             ))}
@@ -154,13 +154,22 @@ export default async function MembersPage() {
         </div>
         <SubList title="Invites" count={pending.length}>
           <SeatList label="Invites">
-            {[...pending, ...removed].map((row) => (
+            {pending.map((row) => (
               <PendingRow key={row.login} row={row} inviter={inviters[row.invitedBy] ?? row.invitedBy} now={now} />
             ))}
           </SeatList>
-          {pending.length + removed.length === 0 ? <p className="px-4 py-6 text-center text-muted-foreground text-sm">No invites waiting.</p> : null}
+          {pending.length === 0 ? <p className="px-4 py-6 text-center text-muted-foreground text-sm">No invites waiting.</p> : null}
         </SubList>
+        {removed.length > 0 ? (
+          <SubList title="Revoked and removed" count={removed.length}>
+            <SeatList label="Revoked and removed">
+              {removed.map((row) => (
+                <PendingRow key={row.login} row={row} inviter={inviters[row.invitedBy] ?? row.invitedBy} now={now} />
+              ))}
+            </SeatList>
+          </SubList>
+        ) : null}
       </section>
-    </>
+    </InviteLinks>
   );
 }
