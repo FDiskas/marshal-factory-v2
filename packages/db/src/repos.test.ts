@@ -9,8 +9,10 @@ import { promisify } from "node:util";
 import { listActivity } from "./activity";
 import { migrate } from "./migrate";
 import { createDatabase, type Database } from "./pool";
-import { addRepo, disableRepos, isEnabledRepo, listRepos, seedRepo, setRepoEnabled, setRepoPolicy } from "./repos";
-import { events, repos } from "./schema";
+import { saveRepoSecret } from "./repo-secrets";
+import { sealingKeysFrom } from "./sealed";
+import { addRepo, disableRepos, isEnabledRepo, listRepoPolicies, listRepos, seedRepo, setRepoEnabled, setRepoPolicy } from "./repos";
+import { events, repoSecrets, repos } from "./schema";
 import { repoStream } from "./streams";
 
 const CLI = fileURLToPath(new URL("./cli.ts", import.meta.url));
@@ -156,6 +158,27 @@ describeDb("the repo registry on Postgres", () => {
     await expect(set({ ...DEFAULT_REPO_POLICY, defaultHarness: "claude", defaultModel: "gpt-6.2-sol" })).rejects.toThrow();
     expect((await listRepos(pg.db))[0]?.policy.maxRunning).toBe(3);
     expect((await facts(repo)).map((f) => f.version)).toEqual([1, 2]);
+    await pg.db.delete(repos);
+  });
+
+  test("a policy save from a page that missed another policy change is stale and writes nothing; other repo facts leave it current", async () => {
+    const repo = RepoFullName.parse("acme/stale");
+    await seedRepo(pg.db, repo);
+    const revision = async () => (await listRepoPolicies(pg.db)).find((row) => row.fullName === repo)?.revision;
+    const loaded = await revision();
+    expect(loaded).toBe(0);
+    const set = (next: RepoPolicy, basedOn: number | undefined) => setRepoPolicy(pg.db, { repo, next, by: OWNER, requestId: randomUUID(), ...(basedOn === undefined ? {} : { basedOn }) });
+    expect(await set({ ...DEFAULT_REPO_POLICY, autonomy: "off" }, loaded), "tab A turns auto-merge off").toBe("changed");
+    expect(await set({ ...DEFAULT_REPO_POLICY, autonomy: "auto", maxRunning: 9 }, loaded), "tab B still shows Auto").toBe("stale");
+    expect((await listRepos(pg.db)).find((row) => row.fullName === repo)?.policy).toEqual({ ...DEFAULT_REPO_POLICY, autonomy: "off" });
+    const after = await revision();
+    expect(after).toBe(1);
+    await saveRepoSecret(pg.db, sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: "a".repeat(32) }), { repo, name: "API_TOKEN", value: "x", by: OWNER, requestId: randomUUID() });
+    expect(await revision(), "a saved secret is no policy change").toBe(after);
+    expect(await set({ ...DEFAULT_REPO_POLICY, autonomy: "off", maxRunning: 9 }, after), "after a reload the save applies").toBe("changed");
+    expect(await set({ ...DEFAULT_REPO_POLICY, autonomy: "off", maxRunning: 4 }, undefined), "without a revision it applies over whatever is current").toBe("changed");
+    expect((await facts(repo)).length).toBe(4);
+    await pg.db.delete(repoSecrets);
     await pg.db.delete(repos);
   });
 });

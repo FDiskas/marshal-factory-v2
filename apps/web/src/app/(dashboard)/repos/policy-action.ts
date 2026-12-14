@@ -10,10 +10,10 @@ import { harnessConnected, unconnectedDefault } from "../../../jobs/start-job";
 import { REPOS_PATH } from "./result";
 
 export type RepoPolicyField = "autonomy" | "maxRunning" | "defaultHarness" | "defaultModel" | "requireBugbot";
-/** `field` names the input a refusal is about. */
-export type RepoPolicyState = { kind: "idle" } | { kind: "saved" } | { kind: "unchanged" } | { kind: "error"; message: string; field?: RepoPolicyField };
+/** `stale`: the policy changed in another tab since this form loaded, so this save would undo that change. `field` names the input a refusal is about. */
+export type RepoPolicyState = { kind: "idle" } | { kind: "saved" } | { kind: "unchanged" } | { kind: "stale" } | { kind: "error"; message: string; field?: RepoPolicyField };
 
-const PolicyForm = z.object({ repo: RepoFullName, requestId: z.uuid() });
+const PolicyForm = z.object({ repo: RepoFullName, requestId: z.uuid(), revision: z.string().regex(/^\d+$/).transform(Number) });
 
 const policyOf = (form: FormData) =>
   RepoPolicy.safeParse({
@@ -37,18 +37,19 @@ async function kickAffected(repo: RepoFullName, requestId: string): Promise<void
 
 export async function saveRepoPolicy(_previous: RepoPolicyState, form: FormData): Promise<RepoPolicyState> {
   const owner = await requireCan("change_settings");
-  const ids = PolicyForm.safeParse({ repo: form.get("repo"), requestId: form.get("requestId") });
+  const ids = PolicyForm.safeParse({ repo: form.get("repo"), requestId: form.get("requestId"), revision: form.get("revision") });
   if (!ids.success) return { kind: "error", message: "The policy form is incomplete. Reload the page." };
   const next = policyOf(form);
   if (!next.success) {
     const issue = next.error.issues[0];
     return { kind: "error", message: issue?.message ?? "That policy is not valid.", field: issue?.path[0] as RepoPolicyField | undefined };
   }
-  const { repo, requestId } = ids.data;
+  const { repo, requestId, revision } = ids.data;
   const harness = next.data.defaultHarness;
   const current = (await listRepos(db().db)).find((row) => row.fullName === repo)?.policy.defaultHarness ?? null;
   if (harness !== null && harness !== current && !(await harnessConnected(db().db, harness))) return { kind: "error", message: unconnectedDefault(harness), field: "defaultHarness" };
-  const result = await setRepoPolicy(db().db, { repo, next: next.data, by: owner.actor, requestId });
+  const result = await setRepoPolicy(db().db, { repo, next: next.data, by: owner.actor, requestId, basedOn: revision });
+  if (result === "stale") return { kind: "stale" };
   if (result === "not_registered") return { kind: "error", message: `${repo} is not registered, so nothing changed.` };
   if (result === "unchanged") return { kind: "unchanged" };
   revalidatePath(REPOS_PATH);

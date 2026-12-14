@@ -2,15 +2,20 @@
 
 import { actorOf, NEW_SECRET_NAME_MAX, RepoFullName, reservedEnvName, SecretName, SecretValue, syncRepoKey, warmRebuildKey } from "@factory/core";
 import { addRepo, deleteRepoSecret, isRegisteredRepo, listRepoSecrets, loadRepoRecipe, loadWarmTarget, saveRepoSecret, setRepoEnabled } from "@factory/db";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireCan } from "../../../principal";
 import { db, sealingKey, tasks } from "../../../services";
 import { reachableRepos, sameRepo } from "./reach";
-import { REPOS_PATH, resultPath, SECRET_REFUSALS } from "./result";
+import { REPOS_PATH, resultPath, SECRET_REFUSALS, SECRET_RESULTS } from "./result";
 
-/** A refused save names the field it is about, so the form marks it and keeps both typed values. */
-export type SecretState = { kind: "idle" } | { kind: "error"; message: string; field?: "name" | "value" };
+/**
+ * A save answers as form state, never by navigating, so the owner keeps their place on the page. A refused save names
+ * the field it is about, so the form marks it and keeps both typed values.
+ */
+export type SecretState = { kind: "idle" } | { kind: "saved"; message: string } | { kind: "error"; message: string; field?: "name" | "value" };
+export type DeleteSecretState = { kind: "idle" } | { kind: "deleted"; message: string } | { kind: "error"; message: string };
 
 /** The form names a repo; only GitHub's live answer says the App reaches it. Returns GitHub's spelling of the name. */
 async function reached(repo: RepoFullName): Promise<RepoFullName> {
@@ -75,8 +80,8 @@ export async function rebuildWarmSnapshot(form: FormData): Promise<void> {
 }
 
 /**
- * Seals the value before anything else sees it, and answers with a redirect that names the secret but never holds its
- * value. A recipe that lists env names takes only those, since setup passes on no other.
+ * Seals the value before anything else sees it, and answers with a note that names the secret but never holds its value.
+ * A recipe that lists env names takes only those, since setup passes on no other.
  */
 export async function saveSecret(_previous: SecretState, form: FormData): Promise<SecretState> {
   const owner = await requireCan("change_settings");
@@ -92,21 +97,24 @@ export async function saveSecret(_previous: SecretState, form: FormData): Promis
   if (!known && name.data.length > NEW_SECRET_NAME_MAX) return refuse("long_name", "name");
   const value = SecretValue.safeParse(form.get("value"));
   if (!value.success) return refuse("bad_value", "value");
-  if (!(await isRegisteredRepo(db().db, repo.data))) redirect(resultPath("not_registered", repo.data));
+  if (!(await isRegisteredRepo(db().db, repo.data))) return { kind: "error", message: SECRET_RESULTS.not_registered(repo.data) };
   const listed = (await loadRepoRecipe(db().db, repo.data))?.recipe?.recipe.env ?? [];
   if (listed.length > 0 && !listed.some((env) => env.name === name.data)) return refuse("not_in_recipe", "name", name.data);
   await saveRepoSecret(db().db, sealingKey(), { repo: repo.data, name: name.data, value: value.data, by: actorOf(owner.id), requestId: requestId.data });
-  redirect(resultPath("secret_saved", repo.data, name.data));
+  revalidatePath(REPOS_PATH);
+  return { kind: "saved", message: SECRET_RESULTS.saved(repo.data, name.data) };
 }
 
-export async function deleteSecret(form: FormData): Promise<void> {
+export async function deleteSecret(_previous: DeleteSecretState, form: FormData): Promise<DeleteSecretState> {
   const owner = await requireCan("change_settings");
   const repo = RepoFullName.safeParse(form.get("repo"));
   const name = SecretName.safeParse(form.get("name"));
   const requestId = z.uuid().safeParse(form.get("requestId"));
-  if (!repo.success || !name.success || !requestId.success) redirect(REPOS_PATH);
+  if (!repo.success || !name.success || !requestId.success) return { kind: "error", message: "The delete form is incomplete. Reload the page." };
   const result = await deleteRepoSecret(db().db, { repo: repo.data, name: name.data, by: actorOf(owner.id), requestId: requestId.data });
-  redirect(resultPath(result === "not_found" ? "secret_not_found" : "secret_deleted", repo.data, name.data));
+  if (result === "not_found") return { kind: "error", message: SECRET_RESULTS.not_found(repo.data, name.data) };
+  revalidatePath(REPOS_PATH);
+  return { kind: "deleted", message: SECRET_RESULTS.deleted(repo.data, name.data) };
 }
 
 export async function setRepositoryEnabled(form: FormData): Promise<void> {

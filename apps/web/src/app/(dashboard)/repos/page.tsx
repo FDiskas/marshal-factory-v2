@@ -1,5 +1,5 @@
 import { AUTONOMY_LABEL, HARNESS_IDS, type HarnessId, jobPath, turnCredentialSource, type WarmSnapshotState, missingEnv, type OnboardingJobView, onboardingStateOf, type Recipe, RECIPE_PATH, type RepoFullName, SECRET_MIN_LENGTH } from "@factory/core";
-import { listConnections, newestOnboardingJobs, listRepoRecipes, listRepos, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
+import { listConnections, newestOnboardingJobs, listRepoPolicies, listRepoRecipes, listRepoSecrets, newestBaseSnapshotOverview, type RepoRecipe, type RepoRow, type RepoSecretInfo, type WarmSnapshotOverview, warmSnapshotOverviews } from "@factory/db";
 import type { ReachableRepo } from "@factory/github";
 import { PlugIcon } from "lucide-react";
 import Link from "next/link";
@@ -8,7 +8,6 @@ import type { ReactNode } from "react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ConfirmButton } from "@/components/kit/confirm-button";
 import { ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
 import { LiveRefresh } from "@/components/kit/live-refresh";
 import { ScrollIntoView } from "@/components/kit/scroll-into-view";
@@ -16,10 +15,10 @@ import { RepoDisclosure, RepoDisclosureTrigger } from "@/components/repos/repo-d
 import { SettingsSection } from "@/components/kit/settings";
 import { LocalTime } from "@/components/local-time";
 import { RepoPolicyForm } from "@/components/repos/repo-policy-form";
-import { SecretForm } from "@/components/repos/secret-form";
+import { DeleteSecretButton, SecretForm, SecretNote, SecretNotes } from "@/components/repos/secret-form";
 import { requireCan } from "../../../principal";
 import { db } from "../../../services";
-import { addRepository, deleteSecret, rebuildWarmSnapshot, refreshRecipe, setRepositoryEnabled } from "./actions";
+import { addRepository, rebuildWarmSnapshot, refreshRecipe, setRepositoryEnabled } from "./actions";
 import { type Reach, reachableRepos, sameRepo } from "./reach";
 import { noticeOf, noticeToneOf } from "./result";
 import { Page } from "@/components/shell/page";
@@ -31,13 +30,13 @@ export const dynamic = "force-dynamic";
 
 const listOf = (value: string | string[] | undefined): string[] => (value === undefined ? [] : Array.isArray(value) ? value : [value]);
 
-export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; name?: string | string[]; after?: string | string[]; since?: string | string[] }> }) {
+export default async function RepositoriesPage({ searchParams }: { searchParams: Promise<{ result?: string | string[]; repo?: string | string[]; after?: string | string[]; since?: string | string[] }> }) {
   await requireCan("change_settings");
-  const { result, repo, name, after, since } = await searchParams;
-  const notice = noticeOf(result, repo, name);
+  const { result, repo, after, since } = await searchParams;
+  const notice = noticeOf(result, repo);
   const warmOnCurrentBase = async () => warmSnapshotOverviews(db().db, (await newestBaseSnapshotOverview(db().db))?.newest ?? null);
   const [registered, recipes, secrets, warm, reach, onboarding, connections] = await Promise.all([
-    listRepos(db().db),
+    listRepoPolicies(db().db),
     listRepoRecipes(db().db),
     listRepoSecrets(db().db),
     warmOnCurrentBase(),
@@ -82,7 +81,7 @@ function Registered({
   acted: string[];
   connected: HarnessId[];
   notice: CardNotice | null;
-  repos: RepoRow[];
+  repos: (RepoRow & { revision: number })[];
   recipes: RepoRecipe[];
   secrets: RepoSecretInfo[];
   warm: WarmSnapshotOverview[];
@@ -152,7 +151,7 @@ function Registered({
                     <Onboarding repo={repo.fullName} read={recipe} job={onboarding.get(repo.fullName) ?? null} />
                   </Field>
                   <WarmState repo={repo.fullName} hasRecipe={Boolean(recipe?.recipe)} overview={warm.find((w) => w.repo === repo.fullName) ?? null} />
-                  <RepoPolicyForm repo={repo.fullName} policy={repo.policy} connected={connected} />
+                  <RepoPolicyForm repo={repo.fullName} policy={repo.policy} revision={repo.revision} connected={connected} />
                   <Secrets repo={repo.fullName} recipe={recipe?.recipe?.recipe ?? null} saved={secrets.filter((s) => s.repo === repo.fullName)} />
                 </RepoDisclosure>
               </li>
@@ -271,6 +270,7 @@ function Secrets({ repo, recipe, saved }: { repo: RepoFullName; recipe: Recipe |
   const missing = missingEnv(recipe ?? undefined, saved.map((s) => s.name));
   return (
     <section aria-label={`Secrets of ${repo}`} className="flex flex-col gap-1.5">
+      <SecretNotes>
       <h3 className="flex min-h-6 items-center font-medium text-sm">Secrets</h3>
       <p className="text-pretty text-muted-foreground text-xs">
         {listed.length > 0
@@ -293,13 +293,12 @@ function Secrets({ repo, recipe, saved }: { repo: RepoFullName; recipe: Recipe |
           <SecretRow key={s.name} repo={repo} name={s.name} saved={s} required={false} purpose={listed.length > 0 ? "Not in the recipe, so setup does not get it." : ""} />
         ))}
       </ul>
-      {listed.length === 0 ? <SecretForm key={savedKey(saved)} repo={repo} name={null} requestId={randomUUID()} /> : null}
+      <SecretNote />
+      {listed.length === 0 ? <SecretForm repo={repo} name={null} /> : null}
+      </SecretNotes>
     </section>
   );
 }
-
-/** Changes with every save, so the form under it remounts empty after one and keeps its input after a refusal. */
-const savedKey = (saved: readonly RepoSecretInfo[]) => saved.map((s) => `${s.name}@${s.updatedAt.getTime()}`).join(",") || "none";
 
 function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullName; name: string; saved: RepoSecretInfo | null; required: boolean; purpose: string }) {
   return (
@@ -316,21 +315,8 @@ function SecretRow({ repo, name, saved, required, purpose }: { repo: RepoFullNam
       </div>
       {purpose ? <p className="text-xs text-muted-foreground">{purpose}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
-        <SecretForm key={saved ? savedKey([saved]) : "unsaved"} repo={repo} name={name} requestId={randomUUID()} />
-        {saved ? (
-          <ConfirmButton
-            action={deleteSecret}
-            fields={{ repo, name, requestId: randomUUID() }}
-            title={`Delete ${name}?`}
-            body={`Jobs in ${repo} that start from now on run without it. Its value is never shown again, so you would need it at hand to save it back.`}
-            confirm="Delete"
-            variant="outline"
-            size="sm"
-            aria-label={`Delete ${name} of ${repo}`}
-          >
-            Delete
-          </ConfirmButton>
-        ) : null}
+        <SecretForm repo={repo} name={name} />
+        {saved ? <DeleteSecretButton repo={repo} name={name} /> : null}
       </div>
     </li>
   );

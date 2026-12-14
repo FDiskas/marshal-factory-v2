@@ -1,27 +1,77 @@
 "use client";
 
 import { NEW_SECRET_NAME_MAX } from "@factory/core";
-import { useId, useRef } from "react";
+import { CheckIcon } from "lucide-react";
+import { createContext, type ReactNode, use, useEffect, useId, useRef, useState } from "react";
+import { FormError } from "@/components/form-error";
 import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
 import { kindError, useFormAction } from "@/components/kit/use-form-action";
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Spinner } from "@/components/ui/spinner";
-import { saveSecret, type SecretState } from "../../app/(dashboard)/repos/actions";
+import { type DeleteSecretState, deleteSecret, saveSecret, type SecretState } from "../../app/(dashboard)/repos/actions";
+
+const IDLE = { kind: "idle" } as const;
+
+function Done({ id, children }: { id?: string; children: ReactNode }) {
+  return (
+    <p id={id} role="status" className="flex items-start gap-1.5 text-pretty text-success-foreground text-xs">
+      <CheckIcon aria-hidden className="mt-px size-3.5 shrink-0" />
+      <span>{children}</span>
+    </p>
+  );
+}
 
 /**
- * Saves one secret, or a new one when `name` is null. A refusal shows under the inputs, marks the field it names and keeps
- * what was typed. A save navigates to the card's notice, and the page remounts this form by its key, which clears the value.
+ * A deleted secret's row leaves the list, and its Delete button with it, so the section says what happened and takes
+ * focus in its place. `count` tells two notes with the same text apart.
  */
-export function SecretForm({ repo, name, requestId }: { repo: string; name: string | null; requestId: string }) {
+const Notes = createContext<{ note: { text: string; count: number } | null; show: (text: string) => void }>({ note: null, show: () => {} });
+
+export function SecretNotes({ children }: { children: ReactNode }) {
+  const [note, setNote] = useState<{ text: string; count: number } | null>(null);
+  return <Notes value={{ note, show: (text) => setNote((current) => ({ text, count: (current?.count ?? 0) + 1 })) }}>{children}</Notes>;
+}
+
+export function SecretNote() {
+  const { note } = use(Notes);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (note) ref.current?.focus();
+  }, [note]);
+  return note ? (
+    <div ref={ref} tabIndex={-1} className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <Done>{note.text}</Done>
+    </div>
+  ) : null;
+}
+
+/**
+ * Saves one secret, or a new one when `name` is null. The result shows under the inputs, and the page stays where it
+ * is. A refusal marks the field it names and keeps what was typed; a save empties the inputs. Typing again clears either.
+ */
+export function SecretForm({ repo, name }: { repo: string; name: string | null }) {
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
-  const { state, pending, form } = useFormAction<SecretState>(saveSecret, { kind: "idle" }, kindError);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const [cleared, setCleared] = useState<SecretState | null>(null);
+  const { state: sent, pending, form } = useFormAction<SecretState>(
+    async (previous, data) => {
+      const result = await saveSecret(previous, data);
+      setRequestId(crypto.randomUUID());
+      if (result.kind === "saved") formRef.current?.reset();
+      return result;
+    },
+    IDLE,
+    kindError,
+  );
+  const state: SecretState = sent === cleared ? IDLE : sent;
   useFocusRefused(formRef, state);
   const label = name ?? "a new secret";
   const errorId = `${id}-error`;
   return (
-    <form ref={formRef} {...form} className="flex flex-col gap-1.5">
+    <form ref={formRef} {...form} onInput={() => setCleared(sent)} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-center gap-2">
         <input type="hidden" name="repo" value={repo} />
         <input type="hidden" name="requestId" value={requestId} />
@@ -61,7 +111,61 @@ export function SecretForm({ repo, name, requestId }: { repo: string; name: stri
         <p id={errorId} role="alert" className="text-pretty text-destructive-foreground text-xs">
           {state.message}
         </p>
+      ) : state.kind === "saved" ? (
+        <Done>{state.message}</Done>
       ) : null}
     </form>
+  );
+}
+
+/** Asks before it deletes. The section's note says what happened, since the row may leave the list. */
+export function DeleteSecretButton({ repo, name }: { repo: string; name: string }) {
+  const { show } = use(Notes);
+  const [open, setOpen] = useState(false);
+  const [requestId, setRequestId] = useState(() => crypto.randomUUID());
+  const { state, pending, form } = useFormAction<DeleteSecretState>(
+    async (previous, data) => {
+      const result = await deleteSecret(previous, data);
+      setRequestId(crypto.randomUUID());
+      if (result.kind === "deleted") show(result.message);
+      return result;
+    },
+    IDLE,
+    kindError,
+    { typed: false },
+  );
+  return (
+    <>
+      <Button type="button" variant="outline" size="sm" className="press" disabled={pending} onClick={() => setOpen(true)} aria-label={`Delete ${name} of ${repo}`}>
+        {pending ? <Spinner /> : null}
+        Delete
+      </Button>
+      <AlertDialog open={open} onOpenChange={setOpen}>
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {name}?</AlertDialogTitle>
+            <AlertDialogDescription>Jobs in {repo} that start from now on run without it. Its value is never shown again, so you would need it at hand to save it back.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <form
+            {...form}
+            onSubmit={(event) => {
+              form.onSubmit(event);
+              setOpen(false);
+            }}
+          >
+            <input type="hidden" name="repo" value={repo} />
+            <input type="hidden" name="name" value={name} />
+            <input type="hidden" name="requestId" value={requestId} />
+            <AlertDialogFooter>
+              <AlertDialogClose render={<Button variant="ghost" />}>Keep</AlertDialogClose>
+              <Button type="submit" variant="destructive">
+                Delete
+              </Button>
+            </AlertDialogFooter>
+          </form>
+        </AlertDialogPopup>
+      </AlertDialog>
+      {state.kind === "error" ? <FormError className="basis-full text-xs">{state.message}</FormError> : null}
+    </>
   );
 }

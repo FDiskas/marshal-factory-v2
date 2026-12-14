@@ -1,6 +1,7 @@
 "use client";
 
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -15,6 +16,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { type RepoPolicyState, saveRepoPolicy } from "../../app/(dashboard)/repos/policy-action";
 
 const STATUS: Partial<Record<RepoPolicyState["kind"], string>> = { saved: "Saved.", unchanged: "Nothing changed." };
+const STALE = "Not saved: this policy changed in another tab. Reload to see it, then make your change again.";
+
+/** `basedOn` is the policy revision the save was sent from, null for a request that never reached the factory. */
+type Sent = { result: RepoPolicyState; basedOn: number | null };
 
 const AUTONOMY_HINT: Record<Autonomy, string> = {
   auto: "The factory merges a PR once nothing blocks it.",
@@ -37,25 +42,47 @@ const savedValues = (policy: RepoPolicy): string => JSON.stringify([policy.auton
  * `connected` names the harnesses with a credential: a default on any other would fail every job from an issue. The form
  * follows General's save pattern: it says when it has unsaved changes, asks before they are left, and its Save turns
  * primary only then. A refusal shows once, under the field it is about.
+ *
+ * `revision` is the policy revision the page loaded. A save sends it back, so a tab that missed a change made in another
+ * tab is refused instead of undoing it. Its Reload shows the policy as it now is, in place of the refused edits.
  */
-export function RepoPolicyForm({ repo, policy, connected }: { repo: string; policy: RepoPolicy; connected: readonly HarnessId[] }) {
+export function RepoPolicyForm({ repo, policy, revision, connected }: { repo: string; policy: RepoPolicy; revision: number; connected: readonly HarnessId[] }) {
   const id = useId();
+  const router = useRouter();
   const formRef = useRef<HTMLFormElement>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [autonomy, setAutonomy] = useState<Autonomy>(policy.autonomy);
   const [harness, setHarness] = useState<HarnessId | "">(policy.defaultHarness ?? "");
-  const { state, pending, form } = useFormAction(
-    async (previous: RepoPolicyState, data: FormData) => {
-      const next = await saveRepoPolicy(previous, data);
+  const { state: sent, pending, form } = useFormAction(
+    async (previous: Sent, data: FormData): Promise<Sent> => {
+      const result = await saveRepoPolicy(previous.result, data);
       setRequestId(crypto.randomUUID());
-      return next;
+      return { result, basedOn: Number(data.get("revision")) };
     },
-    { kind: "idle" },
-    kindError,
+    { result: { kind: "idle" }, basedOn: revision },
+    (message) => ({ result: kindError<RepoPolicyState>(message), basedOn: null }),
   );
+  // Once the page has reloaded past a stale save, the fields start over from the policy as it now is.
+  const reloaded = sent.result.kind === "stale" && sent.basedOn !== revision;
+  const [fresh, setFresh] = useState(0);
+  const [seen, setSeen] = useState(revision);
+  if (seen !== revision) {
+    setSeen(revision);
+    if (reloaded) {
+      setFresh((count) => count + 1);
+      setAutonomy(policy.autonomy);
+      setHarness(policy.defaultHarness ?? "");
+    }
+  }
+  const state: RepoPolicyState = reloaded ? { kind: "idle" } : sent.result;
   useFocusRefused(formRef, state);
   const saved = savedValues(policy);
   const [shown, setShown] = useState(saved);
+  const [shownFor, setShownFor] = useState(fresh);
+  if (shownFor !== fresh) {
+    setShownFor(fresh);
+    setShown(saved);
+  }
   const remeasure = () => {
     if (formRef.current) setShown(shownValues(formRef.current));
   };
@@ -72,13 +99,15 @@ export function RepoPolicyForm({ repo, policy, connected }: { repo: string; poli
         {refusal.message}
       </FieldDescription>
     ) : null;
-  const status = pending ? "Saving…" : refusal ? (refusal.field ? "Not saved." : null) : dirty ? "Unsaved changes" : STATUS[state.kind];
+  const stale = state.kind === "stale" && !pending;
+  const status = pending ? "Saving…" : refusal ? (refusal.field ? "Not saved." : null) : stale ? null : dirty ? "Unsaved changes" : STATUS[state.kind];
   return (
     <form ref={formRef} {...form} onInput={remeasure} onChange={remeasure} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
       <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
       <input type="hidden" name="requestId" value={requestId} />
-      <div className="grid gap-3 sm:grid-cols-2">
+      <input type="hidden" name="revision" value={revision} />
+      <div key={fresh} className="grid gap-3 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor={`${id}-autonomy`}>Autonomy</FieldLabel>
           <NativeSelect id={`${id}-autonomy`} name="autonomy" className="w-full" value={autonomy} {...invalid("autonomy")} onChange={(event) => setAutonomy(event.target.value as Autonomy)}>
@@ -148,6 +177,14 @@ export function RepoPolicyForm({ repo, policy, connected }: { repo: string; poli
           </div>
         </Field>
       </div>
+      {stale ? (
+        <div role="alert" className="flex items-center gap-3 rounded-lg bg-destructive/8 py-1.5 ps-3 pe-1.5 text-destructive-foreground text-xs">
+          <span className="min-w-0 flex-1 text-pretty">{STALE}</span>
+          <Button type="button" size="xs" variant="outline" className="press" onClick={() => router.refresh()}>
+            Reload
+          </Button>
+        </div>
+      ) : null}
       <div className="flex items-center justify-end gap-3">
         {refusal && !refusal.field ? (
           <FormError id={errorId("form")} className="mr-auto">

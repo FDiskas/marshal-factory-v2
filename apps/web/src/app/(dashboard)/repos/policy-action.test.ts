@@ -1,5 +1,5 @@
 import { type Action, actorOf, can, DEFAULT_REPO_POLICY, RepoFullName, type Role } from "@factory/core";
-import { claimJob, createDatabase, type Database, listRepos, repoStream, saveConnection, schema, sealingKeysFrom, seedRepo } from "@factory/db";
+import { claimJob, createDatabase, type Database, listRepoPolicies, listRepos, repoStream, saveConnection, schema, sealingKeysFrom, seedRepo } from "@factory/db";
 import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterAll, beforeAll, beforeEach, expect, mock, test } from "bun:test";
@@ -39,9 +39,12 @@ const { saveRepoPolicy } = await import("./policy-action");
 
 const REPO = RepoFullName.parse("acme/policy");
 
-const formOf = (fields: Record<string, string>) => {
+/** The policy revision the page shows now, as a fresh page load would send it. */
+const loaded = async () => String((await listRepoPolicies(database!.db)).find((row) => row.fullName === REPO)?.revision ?? 0);
+
+const formOf = async (fields: Record<string, string>) => {
   const form = new FormData();
-  for (const [name, value] of Object.entries({ repo: REPO, requestId: randomUUID(), autonomy: "auto", maxRunning: "", defaultHarness: "", defaultModel: "", ...fields })) form.set(name, value);
+  for (const [name, value] of Object.entries({ repo: REPO, requestId: randomUUID(), revision: await loaded(), autonomy: "auto", maxRunning: "", defaultHarness: "", defaultModel: "", ...fields })) form.set(name, value);
   return form;
 };
 
@@ -69,14 +72,14 @@ describeDb("the Repositories page's policy action", () => {
   });
 
   test("the owner's save asks for change_settings, writes the row and one fact, and kicks the job a raised cap frees", async () => {
-    expect(await saveRepoPolicy({ kind: "idle" }, formOf({ maxRunning: "1" }))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ maxRunning: "1" }))).toEqual({ kind: "saved" });
     const first = await claimJob(database!.db, { source: "dashboard", externalId: randomUUID(), task: "Take the slot", repo: REPO, claimedBy: "owner" }, 50);
     const held = await claimJob(database!.db, { source: "dashboard", externalId: randomUUID(), task: "Wait for repo A", repo: REPO, claimedBy: "owner" }, 50);
     expect([first.turn === null, held.turn === null]).toEqual([false, true]);
 
     await saveConnection(database!.db, sealingKeysFrom({ FACTORY_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString("base64") }), "codex", { method: "api_key", apiKey: "sk-test-p3-000000000000" }, actorOf("owner1"));
     const next = { autonomy: "trial", maxRunning: "2", defaultHarness: "codex", defaultModel: "gpt-6.2-sol", requireBugbot: "on" };
-    expect(await saveRepoPolicy({ kind: "idle" }, formOf(next))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf(next))).toEqual({ kind: "saved" });
     expect(asked).toEqual(["change_settings", "change_settings"]);
     expect(await policy()).toEqual({ autonomy: "trial", maxRunning: 2, defaultHarness: "codex", defaultModel: "gpt-6.2-sol", requireBugbot: true });
     expect(await facts()).toHaveLength(2);
@@ -84,18 +87,18 @@ describeDb("the Repositories page's policy action", () => {
   });
 
   test("a checked Bugbot toggle requires the review, and an unchecked one, which the form leaves out, lifts it", async () => {
-    expect(await saveRepoPolicy({ kind: "idle" }, formOf({ requireBugbot: "on" }))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ requireBugbot: "on" }))).toEqual({ kind: "saved" });
     expect((await policy())?.requireBugbot).toBe(true);
-    expect(await saveRepoPolicy({ kind: "idle" }, formOf({}))).toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({}))).toEqual({ kind: "saved" });
     expect(await policy()).toEqual(DEFAULT_REPO_POLICY);
     expect((await facts()).map((row) => (row.payload as { changes: unknown }).changes)).toEqual([{ require_bugbot: { from: false, to: true } }, { require_bugbot: { from: true, to: false } }]);
   });
 
   test("a resubmit of the same request writes nothing more, and a save that changes nothing says so", async () => {
-    const form = formOf({ autonomy: "off" });
+    const form = await formOf({ autonomy: "off" });
     expect(await saveRepoPolicy({ kind: "idle" }, form)).toEqual({ kind: "saved" });
     expect(await saveRepoPolicy({ kind: "idle" }, form)).toEqual({ kind: "saved" });
-    expect(await saveRepoPolicy({ kind: "idle" }, formOf({ autonomy: "off" }))).toEqual({ kind: "unchanged" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off" }))).toEqual({ kind: "unchanged" });
     expect(await facts()).toHaveLength(1);
   });
 
@@ -107,14 +110,31 @@ describeDb("the Repositories page's policy action", () => {
     [{ defaultHarness: "codex" }, { message: "Codex is not connected, so jobs from issues would fail on it. Connect it under Harnesses, or pick another harness.", field: "defaultHarness" }],
     [{ repo: "acme/unknown" }, { message: "acme/unknown is not registered, so nothing changed." }],
   ] as const)("refuses %p with a reason and writes nothing", async (fields, refusal) => {
-    expect(await saveRepoPolicy({ kind: "idle" }, formOf({ autonomy: "trial", ...fields }))).toEqual({ kind: "error", ...refusal });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "trial", ...fields }))).toEqual({ kind: "error", ...refusal });
     expect(await policy()).toEqual(DEFAULT_REPO_POLICY);
+    expect(await facts()).toEqual([]);
+  });
+
+  test("a save from a tab that missed another tab's policy change is refused as stale and writes nothing", async () => {
+    const tabB = await loaded();
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off" })), "tab A turns auto-merge off").toEqual({ kind: "saved" });
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "auto", maxRunning: "9", revision: tabB })), "tab B still shows Auto").toEqual({ kind: "stale" });
+    expect(await policy()).toEqual({ ...DEFAULT_REPO_POLICY, autonomy: "off" });
+    expect(await facts()).toHaveLength(1);
+    expect(await saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off", maxRunning: "9" })), "after a reload tab B's save applies").toEqual({ kind: "saved" });
+    expect(await policy()).toEqual({ ...DEFAULT_REPO_POLICY, autonomy: "off", maxRunning: 9 });
+  });
+
+  test("a form without the revision it loaded is refused as incomplete", async () => {
+    const form = await formOf({ autonomy: "off" });
+    form.delete("revision");
+    expect(await saveRepoPolicy({ kind: "idle" }, form)).toEqual({ kind: "error", message: "The policy form is incomplete. Reload the page." });
     expect(await facts()).toEqual([]);
   });
 
   test("a member is refused with a 404 before anything is read or written", async () => {
     role = "member";
-    await expect(saveRepoPolicy({ kind: "idle" }, formOf({ autonomy: "off" }))).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+    await expect(saveRepoPolicy({ kind: "idle" }, await formOf({ autonomy: "off" }))).rejects.toMatchObject({ digest: expect.stringContaining("404") });
     expect(asked).toEqual(["change_settings"]);
     expect(await policy()).toEqual(DEFAULT_REPO_POLICY);
     expect(await facts()).toEqual([]);
