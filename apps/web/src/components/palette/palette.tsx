@@ -212,7 +212,8 @@ export function PaletteLayers({ sources, navigate, act, children }: PaletteLayer
     shown.current = value;
     setOpenLayer(value);
   }, []);
-  const openerOf = useCallback(() => (opener.current?.isConnected ? opener.current : null), []);
+  // An opener inside a popup that has since closed, such as the mobile navigation's Search, would pull focus back into it.
+  const openerOf = useCallback(() => (opener.current?.isConnected && !opener.current.closest("[data-closed]") ? opener.current : null), []);
   const platformRef = useRef(platform);
   useEffect(() => {
     platformRef.current = platform;

@@ -126,6 +126,15 @@ test("keys inside a dialog belong to the dialog", async () => {
   expect(onEscape).not.toHaveBeenCalled();
 });
 
+test("a dialog playing its exit animation no longer owns keys", () => {
+  render(
+    <div role="dialog" data-closed="">
+      <button type="button">Closing</button>
+    </div>,
+  );
+  expect(insideLayer(screen().getByRole("button", { name: "Closing" }))).toBe(false);
+});
+
 test("a listbox on the page is not a layer, but an open popup listbox is", () => {
   render(
     <>
