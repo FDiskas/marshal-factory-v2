@@ -39,10 +39,10 @@ try {
   note({ step: "list", titles, firstRow });
   assert(firstRow.includes("Claude Code · Default"), `the row names the agent and model: ${firstRow}`);
   assert(firstRow.includes("Question"), `the row's pill says what the job waits on: ${firstRow}`);
-  const waitingCount = Number((await $`${db} rows ${"select count(*) from jobs where stage = 'waiting' and archived_at is null"}`.text()).trim());
+  const waitingCount = Number((await $`${db} rows ${"select count(*) from jobs j where j.archived_at is null and (j.stage = 'waiting' or (j.stage in ('queued','triage','investigating','implementing','verifying','pr') and j.stop_requested_at is null and j.driver is null and (select t.outcome from turns t where t.job = j.id and t.attempt = j.attempt order by t.n desc limit 1) = 'interrupted'))"}`.text()).trim());
   const waitingHeader = (await list.locator("section[data-group=waiting] button[aria-expanded]").innerText()).replace(/\s+/g, " ");
   note({ step: "group total", waitingHeader, waitingCount });
-  assert(waitingHeader.endsWith(` ${waitingCount}`), `the Needs you header counts every waiting job: ${waitingHeader} vs ${waitingCount}`);
+  assert(waitingHeader.endsWith(` ${waitingCount}`), `the Needs you header counts every waiting or interrupted job: ${waitingHeader} vs ${waitingCount}`);
 
   const live = `verify jobs-list live ${stamp}`;
   const other = await page.context().newPage();

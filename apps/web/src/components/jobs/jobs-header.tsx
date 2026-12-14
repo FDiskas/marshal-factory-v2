@@ -25,7 +25,7 @@ export function LayoutSwitch({ layout, hrefs }: { layout: JobsLayout; hrefs: Rec
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup id={group}>
-        <nav aria-label="Layout" className="flex h-8 items-center rounded-md border p-0.5 sm:h-7">
+        <nav aria-label="Layout" className="flex h-8 items-center rounded-md border p-px sm:h-7">
           {(["list", "board"] as const).map((v) => (
             <JobsLink
               aria-current={layout === v ? "page" : undefined}
