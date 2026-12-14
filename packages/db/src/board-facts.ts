@@ -90,12 +90,15 @@ async function refoldStream(tx: Tx, key: Extract<StreamKey, { kind: "job" | "att
       .set({ prDispatched: false, hasCommands: false, setupStep: null, setupExitCode: null, factsVersion: 0 })
       .where(and(eq(attempts.job, key.job), eq(attempts.n, key.attempt)));
   }
-  for (let after = 0; ; ) {
-    const batch = await tx.select(EVENT_COLUMNS).from(events).where(and(eq(events.stream, stream), sql`${events.streamVersion} > ${after}`)).orderBy(asc(events.streamVersion)).limit(500);
-    if (batch.length === 0) return;
+  let head = 0;
+  for (;;) {
+    const batch = await tx.select(EVENT_COLUMNS).from(events).where(and(eq(events.stream, stream), sql`${events.streamVersion} > ${head}`)).orderBy(asc(events.streamVersion)).limit(500);
+    if (batch.length === 0) break;
     for (const event of batch) await foldBoardFact(tx, event);
-    after = batch.at(-1)!.streamVersion;
+    head = batch.at(-1)!.streamVersion;
   }
+  if (key.kind === "job") await tx.update(jobs).set({ factsVersion: head }).where(eq(jobs.id, key.job));
+  else await tx.update(attempts).set({ factsVersion: head }).where(and(eq(attempts.job, key.job), eq(attempts.n, key.attempt)));
 }
 
 /**
@@ -111,10 +114,18 @@ export async function repairBoardFacts(db: Db, limit = 100): Promise<{ repaired:
     (select 'attempt:' || a.job || '#' || a.n as stream from ${attempts} a
       where a.facts_version < coalesce((select max(e.stream_version) from ${events} e where e.stream = 'attempt:' || a.job || '#' || a.n), 0))
     limit ${limit}`);
+  let repaired = 0;
+  const failed: string[] = [];
   for (const { stream } of rows) {
     const key = parseStream(stream);
     if (key.kind !== "job" && key.kind !== "attempt") continue;
-    await db.transaction((tx) => refoldStream(tx, key, stream));
+    try {
+      await db.transaction((tx) => refoldStream(tx, key, stream));
+      repaired++;
+    } catch (error) {
+      failed.push(`${stream}: ${String(error).slice(0, 200)}`);
+    }
   }
-  return { repaired: rows.length };
+  if (failed.length > 0) throw new Error(`repairBoardFacts refolded ${repaired} streams and failed ${failed.length}: ${failed.slice(0, 3).join("; ")}`);
+  return { repaired };
 }
