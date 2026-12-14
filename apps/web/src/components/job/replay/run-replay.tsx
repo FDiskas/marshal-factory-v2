@@ -243,13 +243,20 @@ function TraceStrip({ trace }: { trace: Trace }) {
 
 const STATUS_TEXT: Record<FeedStatus, string> = { connecting: "Connecting", live: "Live", reconnecting: "Reconnecting", signed_out: "Signed out" };
 
-/** Silent while live: the footer already says Live, and on a settled job a second Live reads as running. */
+/**
+ * Empty and visually hidden while live: the footer already says Live, and on a settled job a second Live reads as
+ * running. The live region stays mounted, so a later drop to Reconnecting is announced as a change.
+ */
 function Connection({ status }: { status: FeedStatus }) {
-  if (status === "live") return null;
+  const live = status === "live";
   return (
-    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-      <span className="size-1.5 rounded-full bg-muted-foreground/40" />
-      {STATUS_TEXT[status]}
+    <span className={cn("flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground", live && "sr-only")} aria-live="polite" data-feed-status={status}>
+      {live ? null : (
+        <>
+          <span aria-hidden className="size-1.5 rounded-full bg-muted-foreground/40" />
+          {STATUS_TEXT[status]}
+        </>
+      )}
     </span>
   );
 }

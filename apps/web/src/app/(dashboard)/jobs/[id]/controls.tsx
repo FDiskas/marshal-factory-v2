@@ -3,7 +3,7 @@
 import { ANSWER_TEXT_MAX, answerText, type CardQuestion, jobActions, MESSAGE_TEXT_MAX, type No, watchUntil } from "@factory/core";
 import { PR_FAILURE_HINTS } from "@factory/events";
 import { CircleDotIcon, GitMergeIcon, MessageCircleQuestionIcon, RotateCcwIcon, SendIcon, SquareIcon, Undo2Icon } from "lucide-react";
-import { type ReactNode, useActionState, useState } from "react";
+import { type ReactNode, useState } from "react";
 import {
   AlertDialog,
   AlertDialogClose,
@@ -16,7 +16,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Who } from "@/components/activity/actor-names";
 import { Reason } from "@/components/job/reason";
-import { fieldError, kindError, reachable, useFormAction } from "@/components/kit/use-form-action";
+import { fieldError, kindError, useFormAction } from "@/components/kit/use-form-action";
 import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -26,9 +26,9 @@ import { type AnswerState, answerQuestion, approveMerge, type ControlFormState, 
 import { actsOf, canInterrupt, type GivenAnswer, isStopping, type JobView, latestTurn, type MessageRoute, messageRoute, retriablePrTurn } from "../../../../live/timeline";
 
 function RetryPr({ turn }: { turn: string }) {
-  const [state, action, pending] = useActionState(reachable(retryPr, fieldError), { error: null });
+  const { state, pending, form } = useFormAction(retryPr, { error: null }, fieldError);
   return (
-    <form action={action} className="flex flex-wrap items-center gap-2">
+    <form {...form} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="turn" value={turn} />
       <Button type="submit" variant="outline" size="sm" disabled={pending} className="press">
         {pending ? <Spinner /> : <RotateCcwIcon />}
@@ -186,7 +186,7 @@ function MessageBox({ job, route, blocked, beside }: { job: string; route: Messa
 
 function useControl(job: string, action: "interrupt" | "stop") {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, formAction, pending] = useActionState(reachable(controlJob, kindError), { kind: "idle" });
+  const { state, pending, form } = useFormAction(controlJob, { kind: "idle" }, kindError);
   const fields = (
     <>
       <input type="hidden" name="job" value={job} />
@@ -194,13 +194,13 @@ function useControl(job: string, action: "interrupt" | "stop") {
       <input type="hidden" name="requestId" value={requestId} />
     </>
   );
-  return { state, formAction, pending, fields };
+  return { state, form, pending, fields };
 }
 
 function InterruptButton({ job, blocked }: { job: string; blocked: No | null }) {
-  const { state, formAction, pending, fields } = useControl(job, "interrupt");
+  const { state, form, pending, fields } = useControl(job, "interrupt");
   return (
-    <form action={formAction} className="flex flex-col items-end gap-1">
+    <form {...form} className="flex flex-col items-end gap-1">
       {fields}
       <Button type="submit" variant="outline" size="sm" disabled={pending || blocked !== null} className="press">
         {pending ? <Spinner /> : <CircleDotIcon />}
@@ -212,7 +212,7 @@ function InterruptButton({ job, blocked }: { job: string; blocked: No | null }) 
 }
 
 export function StopButton({ job, pr = false }: { job: string; pr?: boolean }) {
-  const { state, formAction, pending, fields } = useControl(job, "stop");
+  const { state, form, pending, fields } = useControl(job, "stop");
   return (
     <div className="flex flex-col items-end gap-1">
       <AlertDialog>
@@ -225,7 +225,7 @@ export function StopButton({ job, pr = false }: { job: string; pr?: boolean }) {
             <AlertDialogTitle>Stop this job?</AlertDialogTitle>
             <AlertDialogDescription>{pr ? "Ends the job and frees its slot. Its PR stays open." : "Ends the job and frees its slot."}</AlertDialogDescription>
           </AlertDialogHeader>
-          <form action={formAction}>
+          <form {...form}>
             {fields}
             <AlertDialogFooter>
               <AlertDialogClose render={<Button variant="outline" />}>Keep running</AlertDialogClose>
@@ -278,9 +278,9 @@ export function JobControls({ job, view }: { job: string; view: JobView }) {
 
 export function MergeButton({ job, headSha }: { job: string; headSha: string }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(reachable<MergeFormState, FormData>(approveMerge, kindError), { kind: "idle" });
+  const { state, pending, form } = useFormAction<MergeFormState>(approveMerge, { kind: "idle" }, kindError);
   return (
-    <form action={action} className="flex flex-col items-end gap-1">
+    <form {...form} className="flex flex-col items-end gap-1">
       <input type="hidden" name="job" value={job} />
       <input type="hidden" name="headSha" value={headSha} />
       <input type="hidden" name="requestId" value={requestId} />
@@ -301,9 +301,9 @@ const OUTCOME_TITLE = { merge: "Merging", would_merge: "Would merge", pending: "
 
 export function RetryRevertButton({ job }: { job: string }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(reachable<RevertFormState, FormData>(retryRevert, kindError), { kind: "idle" });
+  const { state, pending, form } = useFormAction<RevertFormState>(retryRevert, { kind: "idle" }, kindError);
   return (
-    <form action={action} className="flex flex-col items-end gap-1">
+    <form {...form} className="flex flex-col items-end gap-1">
       <input type="hidden" name="job" value={job} />
       <input type="hidden" name="requestId" value={requestId} />
       <Button type="submit" variant="destructive" disabled={pending || state.kind === "recorded"} className="press">

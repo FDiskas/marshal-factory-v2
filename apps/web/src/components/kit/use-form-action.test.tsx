@@ -4,6 +4,8 @@ import { afterAll, afterEach, expect, test } from "bun:test";
 GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { act, cleanup, fireEvent, render, within } = await import("@testing-library/react");
+const { renderToString } = await import("react-dom/server");
+const { hydrateRoot } = await import("react-dom/client");
 const { redirect } = await import("next/navigation");
 const { kindError, reachable, SERVER_FAILED, UNREACHABLE, useFormAction } = await import("./use-form-action");
 
@@ -57,4 +59,20 @@ test("a successful submit dispatches the typed fields", async () => {
     fireEvent.click(screen.getByRole("button", { name: "Steer" }));
   });
   expect((await screen.findByRole("status")).textContent).toBe("Sent Retry");
+});
+
+test("the server-rendered form is inert until React hydrates it, so an early submit cannot post a client function", async () => {
+  const send = async (): Promise<State> => ({ kind: "sent", text: "early" });
+  const host = document.createElement("div");
+  host.innerHTML = renderToString(<Steer send={send} />);
+  document.body.append(host);
+  const form = host.querySelector("form") as HTMLFormElement;
+  expect(form.hasAttribute("inert")).toBe(true);
+  let root: ReturnType<typeof hydrateRoot> | undefined;
+  await act(async () => {
+    root = hydrateRoot(host, <Steer send={send} />);
+  });
+  expect(form.hasAttribute("inert")).toBe(false);
+  await act(async () => root?.unmount());
+  host.remove();
 });

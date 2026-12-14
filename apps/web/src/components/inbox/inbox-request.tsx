@@ -5,11 +5,11 @@ import { PR_FAILURE_HINTS, StoredPrFailure } from "@factory/events";
 import { ChevronRightIcon, GitMergeIcon, GitPullRequestIcon, RotateCcwIcon, SendIcon, Undo2Icon } from "lucide-react";
 import { motion, useIsPresent } from "motion/react";
 import Link from "next/link";
-import { type ReactNode, type Ref, useActionState, useId, useState } from "react";
+import { type ReactNode, type Ref, useId, useState } from "react";
 import { AnswerStatus, StopButton } from "@/app/(dashboard)/jobs/[id]/controls";
 import { Who } from "@/components/activity/actor-names";
 import { HandBackButton } from "@/components/job/driver-bar";
-import { kindError, reachable, useFormAction } from "@/components/kit/use-form-action";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { LocalTime } from "@/components/local-time";
 import { useMe } from "@/components/me";
 import { Button } from "@/components/ui/button";
@@ -98,18 +98,18 @@ interface Parts {
 function useDismiss(item: InboxItem, offer: JobActions["dismiss"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(reachable<DismissState, FormData>(dismissItem, kindError), { kind: "idle" });
+  const { state, pending, ready, form } = useFormAction<DismissState>(dismissItem, { kind: "idle" }, kindError);
   if (typeof offer !== "string") return { body: null, actions: null };
   return {
     body: (
-      <form id={id} action={action} hidden={state.kind !== "error"}>
+      <form id={id} {...form} hidden={state.kind !== "error"}>
         <input type="hidden" name="job" value={item.card.id} />
         <input type="hidden" name="item" value={offer} />
         <input type="hidden" name="requestId" value={requestId} />
         <FormError state={state} />
       </form>
     ),
-    actions: <ActionButton form={id} k={k} label="Dismiss" pending={pending || state.kind === "recorded"} variant={k ? "outline" : "ghost"} />,
+    actions: <ActionButton form={id} k={k} label="Dismiss" pending={pending || state.kind === "recorded"} disabled={!ready} variant={k ? "outline" : "ghost"} />,
   };
 }
 
@@ -117,7 +117,7 @@ function useAnswer(card: BoardCard, question: CardQuestion, drafts: Drafts): Par
   const id = useId();
   const draftKey = `${question.id}:answer`;
   const [requestId] = useState(() => crypto.randomUUID());
-  const { state, pending, form: answerForm } = useFormAction<AnswerState>(answerQuestion, { kind: "idle" }, kindError);
+  const { state, pending, ready, form: answerForm } = useFormAction<AnswerState>(answerQuestion, { kind: "idle" }, kindError);
   const locked = pending || state.kind === "recorded" || state.kind === "already_answered" || state.kind === "closed";
   const withOptions = question.options.length > 0;
   return {
@@ -154,7 +154,7 @@ function useAnswer(card: BoardCard, question: CardQuestion, drafts: Drafts): Par
         </form>
       </section>
     ),
-    actions: <ActionButton form={id} icon={<SendIcon />} label="Send answer" pending={pending || state.kind === "recorded"} disabled={locked} variant="default" />,
+    actions: <ActionButton form={id} icon={<SendIcon />} label="Send answer" pending={pending || state.kind === "recorded"} disabled={locked || !ready} variant="default" />,
   };
 }
 
@@ -162,7 +162,7 @@ function useMessage(card: BoardCard, offer: JobActions["steer"], drafts: Drafts,
   const id = useId();
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
-  const { state, pending, form: messageForm } = useFormAction(
+  const { state, pending, ready, form: messageForm } = useFormAction(
     async (previous: ControlFormState, form: FormData) => {
       const next = await controlJob(previous, form);
       if (next.kind === "recorded") {
@@ -207,14 +207,14 @@ function useMessage(card: BoardCard, offer: JobActions["steer"], drafts: Drafts,
         )}
       </form>
     ),
-    actions: <ActionButton form={id} icon={<SendIcon />} label={copy.button} pending={pending} disabled={!allowed || text.trim() === ""} variant={copy.primary ? "default" : "outline"} />,
+    actions: <ActionButton form={id} icon={<SendIcon />} label={copy.button} pending={pending} disabled={!allowed || text.trim() === "" || !ready} variant={copy.primary ? "default" : "outline"} />,
   };
 }
 
 function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts, draftKey: string, k?: string): Parts {
   const id = useId();
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
-  const { state, pending, form: retryForm } = useFormAction(
+  const { state, pending, ready, form: retryForm } = useFormAction(
     async (previous: RetryJobState, form: FormData) => {
       const next = await retryJob(previous, form);
       if (next.kind === "recorded") setRequestId(crypto.randomUUID());
@@ -259,42 +259,42 @@ function useRetry(card: BoardCard, offer: JobActions["retryJob"], drafts: Drafts
         <FormError state={state} />
       </form>
     ),
-    actions: <ActionButton form={id} icon={<RotateCcwIcon />} k={k} label="Retry job" pending={waiting} disabled={offer !== true} variant="default" />,
+    actions: <ActionButton form={id} icon={<RotateCcwIcon />} k={k} label="Retry job" pending={waiting} disabled={offer !== true || !ready} variant="default" />,
   };
 }
 
 function useMerge(card: BoardCard, offer: JobActions["merge"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(reachable<MergeFormState, FormData>(approveMerge, kindError), { kind: "idle" });
+  const { state, pending, ready, form } = useFormAction<MergeFormState>(approveMerge, { kind: "idle" }, kindError);
   if ("no" in offer) return { body: offer.no === "not_offered" ? null : <p className="text-xs text-muted-foreground">Merge: {NO_TEXT[offer.no]}</p>, actions: null };
   return {
     body: (
-      <form id={id} action={action} key={offer.headSha}>
+      <form id={id} {...form} key={offer.headSha}>
         <input type="hidden" name="job" value={card.id} />
         <input type="hidden" name="headSha" value={offer.headSha} />
         <input type="hidden" name="requestId" value={requestId} />
         <FormError state={state} />
       </form>
     ),
-    actions: <ActionButton form={id} icon={<GitMergeIcon />} k={k} label="Merge" pending={pending || state.kind === "recorded"} variant="default" />,
+    actions: <ActionButton form={id} icon={<GitMergeIcon />} k={k} label="Merge" pending={pending || state.kind === "recorded"} disabled={!ready} variant="default" />,
   };
 }
 
 function useRetryRevert(card: BoardCard, offer: JobActions["retryRevert"], k?: string): Parts {
   const id = useId();
   const [requestId] = useState(() => crypto.randomUUID());
-  const [state, action, pending] = useActionState(reachable<RevertFormState, FormData>(retryRevert, kindError), { kind: "idle" });
+  const { state, pending, ready, form } = useFormAction<RevertFormState>(retryRevert, { kind: "idle" }, kindError);
   if (offer !== true) return { body: null, actions: null };
   return {
     body: (
-      <form id={id} action={action}>
+      <form id={id} {...form}>
         <input type="hidden" name="job" value={card.id} />
         <input type="hidden" name="requestId" value={requestId} />
         <FormError state={state} />
       </form>
     ),
-    actions: <ActionButton form={id} icon={<Undo2Icon />} k={k} label="Retry revert" pending={pending || state.kind === "recorded"} variant="destructive" />,
+    actions: <ActionButton form={id} icon={<Undo2Icon />} k={k} label="Retry revert" pending={pending || state.kind === "recorded"} disabled={!ready} variant="destructive" />,
   };
 }
 

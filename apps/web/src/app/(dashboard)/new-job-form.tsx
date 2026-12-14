@@ -8,12 +8,12 @@ import { ArrowUpIcon, ChevronRightIcon, BugIcon, CheckIcon, FlaskConicalIcon, Gi
 import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/react";
 import Link from "next/link";
 import { flushSync } from "react-dom";
-import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type FormEvent, type KeyboardEvent, startTransition, useActionState, useEffect, useRef, useState } from "react";
 import { FormError } from "@/components/form-error";
 import { FadeScroller } from "@/components/home/fade-scroller";
 import { Greeting } from "@/components/home/greeting";
 import { placeholderRange, STARTERS, type StarterIcon } from "@/components/home/home-model";
-import { fieldError, reachable } from "@/components/kit/use-form-action";
+import { fieldError, reachable, useHydrated } from "@/components/kit/use-form-action";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Button } from "@/components/ui/button";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -44,10 +44,6 @@ const PLACEHOLDERS = [
 
 export type RepoOption = { fullName: string; preset: JobHarness };
 
-// A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
-const noSubscribe = () => () => {};
-const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
-
 const pill = "cursor-pointer outline-none transition-[background-color,border-color,color,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]";
 
 /** `preset` is the workspace default, and each repo's own preset already falls back to it. */
@@ -67,6 +63,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const [task, setTask] = useState("");
   const [model, setModel] = useState(preset.model ?? "");
   const [placeholder, setPlaceholder] = useState(0);
+  // A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
   const hydrated = useHydrated();
   const [state, action, pending] = useActionState(
     reachable((previous: ActionState, form: FormData) => {

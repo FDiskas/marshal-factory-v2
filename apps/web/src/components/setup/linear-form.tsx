@@ -1,11 +1,11 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardPanel, CardFooter } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
-import { kindError, reachable, useFormAction } from "@/components/kit/use-form-action";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -80,9 +80,9 @@ export function LinearForm({ saved, repos, defaultRepo, oauthClientId }: { saved
 }
 
 export function LinearCheckAgain() {
-  const [state, action, pending] = useActionState(reachable(checkLinearAgain, kindError), { kind: "idle" });
+  const { state, pending, form: checkForm } = useFormAction(checkLinearAgain, { kind: "idle" }, kindError);
   return (
-    <form action={action} aria-label="Check the Linear connection again" className="flex items-center gap-3">
+    <form {...checkForm} aria-label="Check the Linear connection again" className="flex items-center gap-3">
       <Button type="submit" variant="outline" size="sm" disabled={pending}>
         {pending ? <Spinner /> : null}
         Check again

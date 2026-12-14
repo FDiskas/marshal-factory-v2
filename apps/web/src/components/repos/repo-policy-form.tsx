@@ -1,12 +1,12 @@
 "use client";
 
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
-import { type FormEvent, startTransition, useActionState, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { FormError } from "@/components/form-error";
-import { kindError, reachable } from "@/components/kit/use-form-action";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
@@ -25,22 +25,17 @@ export function RepoPolicyForm({ repo, policy }: { repo: string; policy: RepoPol
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [autonomy, setAutonomy] = useState<Autonomy>(policy.autonomy);
   const [harness, setHarness] = useState<HarnessId | "">(policy.defaultHarness ?? "");
-  const [state, action, pending] = useActionState(
-    reachable(async (previous: RepoPolicyState, form: FormData) => {
-      const next = await saveRepoPolicy(previous, form);
+  const { state, pending, form } = useFormAction(
+    async (previous: RepoPolicyState, data: FormData) => {
+      const next = await saveRepoPolicy(previous, data);
       setRequestId(crypto.randomUUID());
       return next;
-    }, kindError),
+    },
     { kind: "idle" },
+    kindError,
   );
-  // A form `action` resets the form after it settles, which would show the old policy in the controlled selects.
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    startTransition(() => action(form));
-  };
   return (
-    <form onSubmit={submit} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
+    <form {...form} aria-label={`Policy of ${repo}`} className="flex flex-col gap-3">
       <h3 className="flex min-h-6 items-center font-medium text-sm">Policy</h3>
       <input type="hidden" name="repo" value={repo} />
       <input type="hidden" name="requestId" value={requestId} />

@@ -2,7 +2,7 @@
 
 import { CheckIcon, CopyIcon, EllipsisIcon, UserMinusIcon } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useActionState, useEffect, useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { LocalTime } from "@/components/local-time";
 import {
   AlertDialog,
@@ -13,7 +13,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { kindError, reachable, useFormAction } from "@/components/kit/use-form-action";
+import { kindError, useFormAction } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
@@ -138,7 +138,7 @@ const REMOVE_COPY = {
 
 function RemoveDialog({ login, state, open, onOpenChange }: { login: string; state: keyof typeof REMOVE_COPY; open: boolean; onOpenChange: (open: boolean) => void }) {
   const [requestId] = useState(() => crypto.randomUUID());
-  const [result, action] = useActionState(reachable(remove, kindError), { kind: "idle" } as RemoveState);
+  const { state: result, form: removeForm } = useFormAction<RemoveState>(remove, { kind: "idle" }, kindError);
   const copy = REMOVE_COPY[state];
   return (
     <>
@@ -150,7 +150,13 @@ function RemoveDialog({ login, state, open, onOpenChange }: { login: string; sta
             </AlertDialogTitle>
             <AlertDialogDescription>{copy.body}</AlertDialogDescription>
           </AlertDialogHeader>
-          <form action={action} onSubmit={() => onOpenChange(false)}>
+          <form
+            {...removeForm}
+            onSubmit={(event) => {
+              onOpenChange(false);
+              removeForm.onSubmit(event);
+            }}
+          >
             <input type="hidden" name="login" value={login} />
             <input type="hidden" name="requestId" value={requestId} />
             <AlertDialogFooter>

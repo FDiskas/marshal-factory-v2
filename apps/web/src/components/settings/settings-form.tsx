@@ -1,9 +1,9 @@
 "use client";
 
 import { COMPUTE_RATE_LIMIT, type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
-import { startTransition, useActionState, useRef, useState, useSyncExternalStore } from "react";
+import { startTransition, useActionState, useRef, useState } from "react";
 import { SettingsRow, SettingsRows, SettingsSection, settingsHelpId } from "@/components/kit/settings";
-import { kindError, reachable } from "@/components/kit/use-form-action";
+import { kindError, reachable, useHydrated } from "@/components/kit/use-form-action";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -26,14 +26,11 @@ const savedValues = (settings: WorkspaceSettings): Values => ({
   computeUsdPerHour: String(settings.computeUsdPerHour),
 });
 
-// A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
-const noSubscribe = () => () => {};
-const useHydrated = () => useSyncExternalStore(noSubscribe, () => true, () => false);
-
 export function SettingsForm({ settings, connected }: { settings: WorkspaceSettings; connected: Partial<Record<ProviderId, ConnectionMethod>> }) {
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [draft, setDraft] = useState<Draft>({ values: null, revision: 0 });
   const revision = useRef(0);
+  // A submit before hydration would fall back to a plain GET with the fields in the URL, so submitting waits for it.
   const hydrated = useHydrated();
   const [outcome, action, pending] = useActionState(
     async (previous: Outcome, form: FormData): Promise<Outcome> => {
