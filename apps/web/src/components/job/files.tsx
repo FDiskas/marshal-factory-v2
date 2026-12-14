@@ -23,24 +23,30 @@ function formatBytes(bytes: number | null): string {
   return `${(bytes / 1_024 / 1_024).toFixed(1)} MiB`;
 }
 
-function RevSwitch({ rev, onChange, label }: { rev: Rev; onChange: (rev: Rev) => void; label: string }) {
+/** `caption` names what the switch changes on screen, so the tree's switch and the open file's never read as one. */
+function RevSwitch({ rev, onChange, label, caption }: { rev: Rev; onChange: (rev: Rev) => void; label: string; caption: string }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex h-7 items-center rounded-lg bg-muted p-[3px] text-xs">
-      {(["work", "base"] as const).map((value) => (
-        <button
-          key={value}
-          type="button"
-          role="radio"
-          aria-checked={rev === value}
-          onClick={() => onChange(value)}
-          className={cn(
-            "h-full rounded-md px-2 font-medium text-foreground/60 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
-            rev === value && "bg-background text-foreground shadow-sm dark:bg-input/30",
-          )}
-        >
-          {REV_TEXT[value]}
-        </button>
-      ))}
+    <div className="flex items-center gap-2">
+      <span aria-hidden className="text-xs text-muted-foreground">
+        {caption}
+      </span>
+      <div role="radiogroup" aria-label={label} className="inline-flex h-7 items-center rounded-lg bg-muted p-[3px] text-xs">
+        {(["work", "base"] as const).map((value) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={rev === value}
+            onClick={() => onChange(value)}
+            className={cn(
+              "h-full rounded-md px-2 font-medium text-foreground/60 transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+              rev === value && "bg-background text-foreground shadow-sm dark:bg-input/30",
+            )}
+          >
+            {REV_TEXT[value]}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
@@ -100,7 +106,7 @@ function FilePane({ job, open, presses, onRev }: { job: string; open: Open; pres
       <div className="flex flex-wrap items-center gap-2">
         <span className="min-w-0 flex-1 truncate font-mono text-xs font-medium">{open.path}</span>
         {answer?.ok ? <span className="text-xs text-muted-foreground tabular-nums">{formatBytes(answer.value.size)}</span> : null}
-        <RevSwitch rev={open.rev} onChange={onRev} label="File revision" />
+        <RevSwitch rev={open.rev} onChange={onRev} label="File revision" caption="File" />
       </div>
       {answer === null ? (
         <LensSkeleton rows={8} />
@@ -170,7 +176,7 @@ export function FilesTab({ job }: { job: string }) {
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-3">
-        <RevSwitch rev={rev} onChange={setRev} label="Tree revision" />
+        <RevSwitch rev={rev} onChange={setRev} label="Tree revision" caption="Tree" />
         {answer?.ok ? (
           <span className="text-xs text-muted-foreground tabular-nums">
             {answer.value.entries.length} {answer.value.entries.length === 1 ? "file" : "files"}
