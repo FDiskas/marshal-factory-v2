@@ -49,16 +49,18 @@ export function SecretNote() {
 
 /**
  * Saves one secret, or a new one when `name` is null. The result shows under the inputs, and the page stays where it
- * is. A refusal marks the field it names and keeps what was typed; a save empties the inputs. Typing again clears either.
+ * is. A refusal marks the field it names and keeps what was typed; a save empties the inputs, which are read-only while it
+ * runs so nothing typed then is lost. Typing again clears either result.
  */
-export function SecretForm({ repo, name }: { repo: string; name: string | null }) {
+/** `save` is the server action; a test passes a fake. */
+export function SecretForm({ repo, name, save = saveSecret }: { repo: string; name: string | null; save?: typeof saveSecret }) {
   const id = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
   const [cleared, setCleared] = useState<SecretState | null>(null);
   const { state: sent, pending, form } = useFormAction<SecretState>(
     async (previous, data) => {
-      const result = await saveSecret(previous, data);
+      const result = await save(previous, data);
       setRequestId(crypto.randomUUID());
       if (result.kind === "saved") formRef.current?.reset();
       return result;
@@ -97,6 +99,7 @@ export function SecretForm({ repo, name }: { repo: string; name: string | null }
             placeholder="NAME"
             aria-label={`Name of a new secret of ${repo}`}
             className="h-8 w-48 font-mono text-xs"
+            readOnly={pending}
             {...refusalProps(state, "name", errorId)}
           />
         )}
@@ -109,6 +112,7 @@ export function SecretForm({ repo, name }: { repo: string; name: string | null }
           placeholder="Value"
           aria-label={`Value of ${label} of ${repo}`}
           className="h-8 w-56 font-mono text-xs"
+          readOnly={pending}
           {...refusalProps(state, "value", errorId)}
         />
         {/* aria-busy, not disabled: a disabled button drops focus to the page, and focus stays on Save through a save. */}
