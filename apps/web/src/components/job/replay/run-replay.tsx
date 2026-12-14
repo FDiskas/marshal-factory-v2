@@ -14,7 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
 import { WaitingForSlot } from "@/components/waiting-for-slot";
 import { cn } from "@/lib/utils";
-import { CREDENTIAL_TEXT, modelSpendText, outcomeText, STATE_TEXT } from "../../../live/format";
+import { CREDENTIAL_TEXT, formatDuration, modelSpendText, STATE_TEXT, turnEndText } from "../../../live/format";
 import { actsOf, driverOfView, jobComputeSeconds, jobModel, type JobView, latestTurn, MAIN_PATH, stopOf, type TimelineItem } from "../../../live/timeline";
 import type { FeedStatus } from "../../../live/use-event-source";
 import { useNow } from "../../../live/use-now";
@@ -22,7 +22,7 @@ import { DriverBar } from "../driver-bar";
 import type { JobTab } from "../job-tab";
 import { NextAction } from "../next-action";
 import { ActivityRow } from "./activity";
-import { type Entry, entriesOf, type MarkTone, type PlanStep, planOf, shortElapsed, type StepStatus, type Trace, traceOf, turnClock } from "./model";
+import { type Entry, entriesOf, type MarkTone, type PlanStep, planOf, type StepStatus, type Trace, traceOf } from "./model";
 import { WorkingOutLoud } from "./working-out-loud";
 
 const easeOut = [0.23, 1, 0.32, 1] as const;
@@ -102,15 +102,15 @@ function StepNode({ status }: { status: StepStatus }) {
   );
 }
 
-const STEP_TEXT: Record<StepStatus, string> = { done: "done", running: "current", waiting: "waiting on you", failed: "failed", pending: "upcoming" };
+const STEP_TEXT: Record<StepStatus, string> = { done: "done", running: "current", waiting: "needs you", failed: "failed", pending: "upcoming" };
 
 function stepDetail(step: PlanStep, live: boolean): string {
-  const calls = step.tools > 0 ? `${step.tools} tool call${step.tools > 1 ? "s" : ""} · ${shortElapsed(step.ms)}` : step.ms > 0 ? shortElapsed(step.ms) : null;
+  const calls = step.tools > 0 ? `${step.tools} tool call${step.tools > 1 ? "s" : ""} · ${formatDuration(step.ms)}` : step.ms > 0 ? formatDuration(step.ms) : null;
   switch (step.status) {
     case "running":
       return step.calling ? `Calling ${step.calling}` : live ? "Thinking…" : (calls ?? "In progress");
     case "waiting":
-      return "Waiting on you";
+      return "Needs you";
     case "failed":
       return calls ? `Failed · ${calls}` : "Failed";
     case "done":
@@ -209,7 +209,7 @@ const MARK: Record<MarkTone, string> = { primary: "bg-primary", success: "bg-suc
 
 /** devl's trace strip as the attempt's turns: each turn's stretch at a stage in that stage's color, idle stretches shrunk to a gap, and what people and the factory did as dots. */
 function TraceStrip({ trace }: { trace: Trace }) {
-  const summary = trace.turns === 0 ? "No turns yet" : `${trace.turns} ${trace.turns === 1 ? "turn" : "turns"} · ${shortElapsed(trace.ms)}`;
+  const summary = trace.turns === 0 ? "No turns yet" : `${trace.turns} ${trace.turns === 1 ? "turn" : "turns"} · ${formatDuration(trace.ms)}`;
   return (
     <div className="flex items-center gap-3 border-b px-4 py-2.5">
       <span className="hidden w-14 shrink-0 text-xs font-medium text-muted-foreground @md:block">Timeline</span>
@@ -223,7 +223,7 @@ function TraceStrip({ trace }: { trace: Trace }) {
             initial={{ opacity: 0, scaleY: 0.4 }}
             key={bar.key}
             style={{ left: `calc(${bar.from * 100}% + 1px)`, width: `max(3px, calc(${(bar.to - bar.from) * 100}% - 2px))` }}
-            title={`Turn ${bar.turn} · ${STAGE_META[bar.stage].label} · ${shortElapsed(bar.ms)}`}
+            title={`Turn ${bar.turn} · ${STAGE_META[bar.stage].label} · ${formatDuration(bar.ms)}`}
             transition={enter}
           />
         ))}
@@ -305,8 +305,7 @@ function Header({ job, view, status, now, liveSince }: { job: string; view: JobV
             <WaitingForSlot />
           ) : turn && isTerminalTurn(turn.state) ? (
             <span className={cn(turn.state === "failed" && "text-destructive-foreground")}>
-              Turn {turn.n} {STATE_TEXT[turn.state].toLowerCase()}
-              {turn.outcome && turn.outcome !== "done" ? ` (${outcomeText(turn.outcome, view.repo)})` : null}
+              {turn.outcome ? turnEndText(turn.n, turn.outcome, view.repo) : `Turn ${turn.n} ${STATE_TEXT[turn.state].toLowerCase()}`}
             </span>
           ) : null}
           <Spend model={total} computeSeconds={jobComputeSeconds(view, now)} suffix={view.attempt > 1 && total.usd !== null ? " in total" : undefined} />
@@ -329,9 +328,9 @@ function Header({ job, view, status, now, liveSince }: { job: string; view: JobV
             </motion.span>
           </AnimatePresence>
         </span>
-        {liveSince !== null ? <time className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{turnClock(now - liveSince)}</time> : null}
+        {liveSince !== null ? <time className="min-w-10 text-center text-xs text-muted-foreground tabular-nums">{formatDuration(now - liveSince)}</time> : null}
         {driverOfView(view) === null ? <DriverBar job={job} view={view} /> : null}
-        {can.stop === true ? <StopButton job={job} /> : null}
+        {can.stop === true ? <StopButton job={job} pr={view.pr !== null} /> : null}
       </div>
     </header>
   );
@@ -370,10 +369,10 @@ function JobOutput({ view, live, onTab }: { view: JobView; live: boolean; onTab:
           <div className="truncate font-medium">
             {view.pr ? (
               <a href={view.pr.url} target="_blank" rel="noreferrer" className="underline-offset-4 hover:underline">
-                Pull request #{view.pr.number}
+                PR #{view.pr.number}
               </a>
             ) : (
-              "Pull request"
+              "PR"
             )}
           </div>
           <div className="truncate text-xs text-muted-foreground">{request?.kind === "pr" && request.request ? request.request.title : "The agent has not asked for one yet"}</div>

@@ -14,9 +14,9 @@ import { FAILURE_TEXT, outcomeText } from "../../live/format";
 import { actsOf, type JobView, latestTurn, retryAnswered } from "../../live/timeline";
 
 function failureLine(view: JobView): string {
-  if (!view.failedBy) return "The job failed.";
+  if (!view.failedBy) return "The job failed";
   const outcome = latestTurn(view)?.outcome;
-  return view.failedBy === "turn_failed" && outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(outcome, view.repo)}.` : `${FAILURE_TEXT[view.failedBy]}.`;
+  return view.failedBy === "turn_failed" && outcome ? `${FAILURE_TEXT.turn_failed}: ${outcomeText(outcome, view.repo)}` : FAILURE_TEXT[view.failedBy];
 }
 
 function RetryUnderWay({ view }: { view: JobView }) {

@@ -66,7 +66,7 @@ export async function answerQuestion(_previous: AnswerState, form: FormData): Pr
   if (!input.success) return { kind: "error", message: input.error.issues[0]?.message ?? "The answer is incomplete." };
   const { job, question, option, requestId } = input.data;
   const text = input.data.text.trim();
-  if (option === null && !text) return { kind: "error", message: "Pick an option or write an answer." };
+  if (option === null && !text) return { kind: "error", message: "Write an answer first." };
   try {
     const result = await submitIntent(db().db, tasks, me, job, { kind: "answer", questionId: question, option, text, requestId });
     if (result.ok) return { kind: "recorded" };

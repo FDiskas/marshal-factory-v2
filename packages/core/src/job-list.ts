@@ -4,7 +4,7 @@ import type { Stage } from "./stages";
 
 export const STAGE_GROUPS = {
   active: { label: "Active", stages: ["queued", "triage", "investigating", "implementing", "verifying", "pr"], archived: false },
-  waiting: { label: "Waiting", stages: ["waiting"], archived: false },
+  waiting: { label: "Needs you", stages: ["waiting"], archived: false },
   merged: { label: "Merged", stages: ["merged"], archived: false },
   failed: { label: "Failed", stages: ["failed"], archived: false },
   archived: { label: "Archived", stages: ["merged", "failed"], archived: true },

@@ -1,6 +1,7 @@
 import type { Stage } from "@factory/core";
 import { CheckIcon } from "lucide-react";
 import { Fragment } from "react";
+import { STAGE_META } from "@/components/board/stage-meta";
 import { cn } from "@/lib/utils";
 import { MAIN_PATH, onPath, type PathStage, type TimelineItem } from "../../live/timeline";
 
@@ -54,11 +55,11 @@ const CURRENT: Record<PathStage, string> = {
 };
 
 const HALT = {
-  waiting: { dot: "bg-primary ring-primary/20", text: "text-primary", label: "Needs you" },
-  failed: { dot: "bg-destructive ring-destructive/20", text: "text-destructive-foreground", label: "Failed" },
+  waiting: { dot: "bg-primary ring-primary/20", text: "text-primary", label: STAGE_META.waiting.label },
+  failed: { dot: "bg-destructive ring-destructive/20", text: "text-destructive-foreground", label: STAGE_META.failed.label },
 } as const;
 
-const LABEL: Record<PathStage, string> = { queued: "Queued", triage: "Triage", investigating: "Investigating", implementing: "Implementing", verifying: "Verifying", pr: "PR", merged: "Merged" };
+const LABEL = (stage: PathStage) => STAGE_META[stage].label;
 
 /** The job's place on the main path: done steps carry a check, the current one its stage color, upcoming ones stay faint. */
 export function StageStepper({ stage, items }: { stage: Stage; items: readonly TimelineItem[] }) {
@@ -71,7 +72,7 @@ export function StageStepper({ stage, items }: { stage: Stage; items: readonly T
         return (
           <Fragment key={s}>
             {i > 0 ? <li aria-hidden className={cn("h-px max-w-16 min-w-2 flex-1", state === "upcoming" ? "bg-border" : "bg-success/50")} /> : null}
-            <li data-state={state} aria-current={state === "current" ? "step" : undefined} title={LABEL[s]} className="flex shrink-0 items-center gap-1.5">
+            <li data-state={state} aria-current={state === "current" ? "step" : undefined} title={LABEL(s)} className="flex shrink-0 items-center gap-1.5">
               {state === "done" ? (
                 <span aria-hidden className="flex size-3.5 items-center justify-center rounded-full bg-success/15 text-success-foreground">
                   <CheckIcon className="size-2.5" strokeWidth={3} />
@@ -80,7 +81,7 @@ export function StageStepper({ stage, items }: { stage: Stage; items: readonly T
                 <span aria-hidden className={cn("mx-[3px] size-2 rounded-full", state === "current" ? cn("ring-4", haltHere ? HALT[haltHere].dot : CURRENT[s]) : "bg-muted-foreground/24")} />
               )}
               <span className={cn(state === "current" ? "font-medium text-foreground" : "sr-only @2xl:not-sr-only", state === "done" && "text-muted-foreground", state === "upcoming" && "text-muted-foreground/60")}>
-                {LABEL[s]}
+                {LABEL(s)}
                 {state !== "current" ? <span className="sr-only">{state === "done" ? ", done" : ", upcoming"}</span> : null}
               </span>
               {haltHere ? <span className={cn("font-medium", HALT[haltHere].text)}>· {HALT[haltHere].label}</span> : null}

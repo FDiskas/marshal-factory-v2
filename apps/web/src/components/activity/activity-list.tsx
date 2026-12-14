@@ -99,7 +99,7 @@ function Row({ entry }: { entry: ActivityEntry }) {
         </p>
         {detail ? <p className="line-clamp-2 text-xs break-words whitespace-pre-wrap text-muted-foreground">{detail}</p> : null}
       </div>
-      <LocalTime iso={entry.at} className="shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums" />
+      <LocalTime iso={entry.at} className="shrink-0 whitespace-nowrap pt-0.5 text-xs text-muted-foreground tabular-nums" />
     </li>
   );
 }

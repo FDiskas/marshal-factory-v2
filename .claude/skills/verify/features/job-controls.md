@@ -4,7 +4,7 @@ On a job page a person can stop the job, interrupt or steer the running turn, ta
 
 ## Sub-features
 
-- `ctl-stop` asks for confirmation, records the stop, fails the job with `Stopped.`, and offers `Retry job`. Local.
+- `ctl-stop` asks for confirmation, records the stop, fails the job with `Stopped`, and offers `Retry job`. Local.
 - `ctl-interrupt` ends the running turn as `interrupted`. Local.
 - `ctl-steer` sends text to the running turn. Local up to delivery: the driver receives it, and the recorded agent does not apply it.
 - `ctl-takeover` makes the person the job's driver, and `ctl-handback` returns the job to the factory. Local.
@@ -30,7 +30,7 @@ Preconditions:
 - **Hand back.** Click `Hand back`. An `alertdialog` named `Hand the job back to the factory?` explains what happens next. Click its `Hand back`. The Driver region offers `Take over` again.
 - **Steer.** During a turn, fill the textbox of `getByRole("form", { name: "Steer the agent" })` and click `Steer`. The timeline shows `octocat sent a message` with `Recorded`. `control.delivered` and `control.received` are stored for its control id.
 - **Interrupt.** During a turn, click `Interrupt` in the `Controls` region, beside the message box's label. No dialog opens. The timeline shows `octocat interrupted the turn`, then `Turn <n> ended: interrupted`.
-- **Stop.** Click `Stop job` beside the title, then `Stop job` inside the `alertdialog` named `Stop this job?`. The stage becomes `failed`, the page offers the `Retry job` region, and the Inbox lists `Failed` with `Stopped.`
+- **Stop.** Click `Stop job` beside the title, then `Stop job` inside the `alertdialog` named `Stop this job?`. The stage becomes `failed`, the page offers the `Retry job` region, and the Inbox lists `Failed` with `Stopped`
 - **Proof.** The Activity page lists `octocat stopped`, `interrupted`, `answered`, `handed back`, `ran a command` and `took over` for the job. `db.sh cursors <id>` prints nothing.
 
 ## Gotchas

@@ -77,7 +77,7 @@ export function ProviderCard({ spec, provider, connection, login, now }: { spec:
       footer={
         connection ? (
           <>
-            Saved <LocalTime iso={connection.updatedAt.toISOString()} format="day" />
+            Saved <LocalTime iso={connection.updatedAt.toISOString()} />
           </>
         ) : (
           "No credential saved"

@@ -5,7 +5,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { LocalTime } from "@/components/local-time";
 import { cn } from "@/lib/utils";
 import type { TimelineItem } from "../../../live/timeline";
-import { shortElapsed } from "./model";
+import { formatDuration } from "../../../live/format";
 
 type Tool = Extract<TimelineItem, { kind: "tool" }>;
 
@@ -102,7 +102,7 @@ export function ToolReceipt({ tool, className }: { tool: Tool; className?: strin
         {!tool.input && !tool.output && tool.diffs.length === 0 ? <span className="text-muted-foreground">No input or output was recorded.</span> : null}
         <Rule />
         <div className="flex flex-col gap-1">
-          <Leader label="Time" value={ms === null ? (tool.status === "running" ? "printing…" : "—") : shortElapsed(ms)} />
+          <Leader label="Time" value={ms === null ? (tool.status === "running" ? "printing…" : "—") : formatDuration(ms)} />
           <Leader label="Status" value={<span className={cn(failed && "text-destructive-foreground")}>{tool.status}</span>} />
         </div>
         <div className="flex items-end justify-between gap-3 pt-1">

@@ -9,11 +9,11 @@ import { SpendTable, type SpendTableRow } from "@/components/insight/spend-table
 import { Page } from "@/components/shell/page";
 import { type SearchParams, spendViewOf } from "../../../list-query";
 import { requirePrincipal } from "../../../principal";
+import { formatRange } from "../../../live/format";
 import { db } from "../../../services";
 
 export const dynamic = "force-dynamic";
 
-const utcText = (at: Date) => at.toISOString().slice(0, 16).replace("T", " ");
 const utcDay = (at: Date) => at.toISOString().slice(0, 10);
 
 export default async function SpendPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -25,11 +25,11 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
   const series = { ...summary.series, points: summary.series.points.map(({ start, line }) => spendPointOf(start, line)) };
   const pointLabels = summary.series.points.map(({ start }) => BUCKET_TEXT[summary.series.bucket].label(start));
 
-  const byAgent: SpendTableRow[] = summary.byHarness.map((g) => ({ key: g.harness, name: harnessLabel(g.harness), line: g.line, trend: g.trend }));
+  const byHarness: SpendTableRow[] = summary.byHarness.map((g) => ({ key: g.harness, name: harnessLabel(g.harness), line: g.line, trend: g.trend }));
   const byModel: SpendTableRow[] = summary.byModel.map((g) => ({ key: `${g.harness}:${g.model ?? ""}`, name: `${harnessLabel(g.harness)} · ${g.model === null ? "Default" : modelLabel(g.model)}`, line: g.line, trend: g.trend }));
   const byRepo: SpendTableRow[] = summary.byRepo.map((g) => ({ key: g.repo, name: g.repo, line: g.line, trend: g.trend }));
   const groupings: SpendGrouping[] = [
-    { id: "agent", label: "Agent", groups: byAgent.map((r) => ({ id: r.key, label: r.name, line: r.line })) },
+    { id: "harness", label: "Harness", groups: byHarness.map((r) => ({ id: r.key, label: r.name, line: r.line })) },
     { id: "model", label: "Model", groups: byModel.map((r) => ({ id: r.key, label: r.name, line: r.line })) },
     { id: "repo", label: "Repository", groups: byRepo.map((r) => ({ id: r.key, label: r.name, line: r.line })) },
   ];
@@ -41,7 +41,7 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
         <div className="flex min-w-0 flex-col gap-1">
           <h1 className="font-semibold text-xl tracking-tight">Spend</h1>
           <p className="text-muted-foreground text-[13px] tabular-nums">
-            Model spend and the compute estimate, from {utcText(view.period.from)} to {utcText(until)} UTC.
+            Model spend and the compute estimate, from {formatRange(view.period.from, until, now, "UTC")} UTC.
           </p>
         </div>
         <PeriodControl path="/spend" choice={view.choice} from={view.from ?? utcDay(view.period.from)} to={view.to ?? utcDay(lastDay < view.period.from ? view.period.from : lastDay)} />
@@ -49,12 +49,12 @@ export default async function SpendPage({ searchParams }: { searchParams: Promis
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SpendSplitCard total={summary.total} groupings={groupings} usdPerHour={computeUsdPerHour} />
         <SpendChart series={series} usdPerHour={computeUsdPerHour} />
-        <SpendTable className="lg:col-span-2" title="By agent" noun={{ one: "agent", many: "agents" }} rows={byAgent} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
+        <SpendTable className="lg:col-span-2" title="By harness" noun={{ one: "harness", many: "harnesses" }} rows={byHarness} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
         <SpendTable className="lg:col-span-2" title="By model" noun={{ one: "model", many: "models" }} rows={byModel} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
         <SpendTable className="lg:col-span-2" title="By repository" mono noun={{ one: "repository", many: "repositories" }} rows={byRepo} pointLabels={pointLabels} usdPerHour={computeUsdPerHour} />
       </div>
       <p className="text-muted-foreground text-xs">
-        A turn counts in the period it ended in, under its job&apos;s agent and repository and the model it ran on. Compute counts each sandbox&apos;s awake time inside the period, under its job&apos;s agent, model and repository. Each job&apos;s own numbers are on the{" "}
+        A turn counts in the period it ended in, under its job&apos;s harness and repository and the model it ran on. Compute counts each sandbox&apos;s awake time inside the period, under its job&apos;s harness, model and repository. Each job&apos;s own numbers are on the{" "}
         <Link href="/jobs" className="text-foreground underline underline-offset-4">
           jobs list
         </Link>

@@ -5,7 +5,7 @@ import { ActivityList } from "@/components/activity/activity-list";
 import { ActivityLive } from "@/components/activity/activity-live";
 import { ActorNamesProvider } from "@/components/activity/actor-names";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
+import { EmptyPane } from "@/components/empty-pane";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 import { Page } from "@/components/shell/page";
@@ -31,15 +31,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       </header>
       {before === undefined ? <ActivityLive newest={Number(page.entries[0]?.key ?? 0)} /> : null}
       {page.entries.length === 0 ? (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <HistoryIcon />
-            </EmptyMedia>
-            <EmptyTitle>No activity yet</EmptyTitle>
-            <EmptyDescription>Filing a job, answering, steering, stopping and merging show up here.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+        <EmptyPane icon={HistoryIcon} title="No activity yet" body="Filing a job, answering, steering, stopping and merging show up here." />
       ) : (
         <ActorNamesProvider names={names}>
           <ActivityList entries={page.entries} label="Activity" />

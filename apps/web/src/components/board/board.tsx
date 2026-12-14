@@ -5,7 +5,8 @@ import { FunnelXIcon, KanbanIcon } from "lucide-react";
 import { LayoutGroup, MotionConfig } from "motion/react";
 import { useSearchParams } from "next/navigation";
 import { useState } from "react";
-import { EmptyPane } from "@/components/jobs/empty-pane";
+import { EmptyPane } from "@/components/empty-pane";
+import { NewJobButton } from "@/components/jobs/jobs-header";
 import { type BoardFilter, boardColumnsOf } from "@/components/jobs/jobs-model";
 import type { JobsNav } from "@/components/jobs/jobs-nav";
 import { jobsHref } from "@/components/jobs/jobs-url";
@@ -54,10 +55,10 @@ export function Board({ filter = EVERY_JOB, nav, expansion }: { filter?: BoardFi
       </Button>
     );
   if (shown.length === 0 && cards.length > 0 && isFiltered(filter)) {
-    return <EmptyPane icon={FunnelXIcon} title="No jobs match these filters" body="The board has jobs, but none for this repository, agent or model." action={<ClearBoardFilters />} />;
+    return <EmptyPane icon={FunnelXIcon} title="No jobs match these filters" body="The board has jobs, but none for this repository, harness or model." action={<ClearBoardFilters />} />;
   }
   if (shown.length === 0) {
-    return <EmptyPane icon={KanbanIcon} title="No jobs on the board" body="Jobs show up here once they are filed, and move across the stages as the agent works." action={toggle} />;
+    return <EmptyPane icon={KanbanIcon} title="No jobs on the board" body="Jobs show up here once they are filed, and move across the stages as the agent works." action={<><NewJobButton />{toggle}</>} />;
   }
   return (
     <section aria-label="Board" className="flex min-h-0 min-w-0 flex-1 text-sm snap-x snap-mandatory divide-x overflow-x-auto [scrollbar-width:thin] sm:snap-none">

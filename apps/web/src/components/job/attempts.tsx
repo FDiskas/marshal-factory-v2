@@ -15,7 +15,7 @@ function Sandbox({ until, now }: { until: string | null; now: number }) {
   if (until === null) return null;
   return new Date(until).getTime() > now ? (
     <span>
-      Sandbox kept until <LocalTime iso={until} format="day" />
+      Sandbox kept until <LocalTime iso={until} />
     </span>
   ) : (
     <span className="text-muted-foreground/70">Sandbox expired</span>

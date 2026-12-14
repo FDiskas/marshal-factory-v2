@@ -28,21 +28,28 @@ export interface BarImage {
 
 type Mark = "ready" | "building" | "failed" | "none";
 
+/** One tone per build state: the bar, the legend and the image's state text all read it. */
+export const BUILD_TONE = {
+  ready: { bar: "bg-success", text: "text-success-foreground" },
+  building: { bar: "bg-warning", text: "text-warning-foreground" },
+  failed: { bar: "bg-destructive", text: "text-destructive-foreground" },
+} as const;
+
 const MARK: Record<Mark, { bar: string; label: string }> = {
-  ready: { bar: "bg-success", label: "Ready" },
-  building: { bar: "bg-info", label: "Building" },
-  failed: { bar: "bg-destructive", label: "Failed" },
+  ready: { bar: BUILD_TONE.ready.bar, label: "Ready" },
+  building: { bar: BUILD_TONE.building.bar, label: "Building" },
+  failed: { bar: BUILD_TONE.failed.bar, label: "Failed" },
   none: { bar: "bg-muted-foreground/20", label: "No build" },
 };
 const markOf = (status: SnapshotBuildStatus): Mark => (status === "gone" ? "ready" : status);
 
 const STATE: Record<ImageState, { label: string; text: string }> = {
-  ready: { label: "Ready", text: "text-success-foreground" },
-  building: { label: "Building", text: "text-info-foreground" },
+  ready: { label: "Ready", text: BUILD_TONE.ready.text },
+  building: { label: "Building", text: BUILD_TONE.building.text },
   waiting: { label: "Not built", text: "text-warning-foreground" },
   stale: { label: "Stale", text: "text-warning-foreground" },
   retired: { label: "Retired", text: "text-warning-foreground" },
-  failed: { label: "Failed", text: "text-destructive-foreground" },
+  failed: { label: "Failed", text: BUILD_TONE.failed.text },
 };
 
 const DIGITS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
