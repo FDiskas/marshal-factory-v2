@@ -183,17 +183,20 @@ test("the Enter that confirms a composition inserts no newline", async () => {
   expect(confirm.defaultPrevented).toBe(true);
 });
 
+const openPicker = () => act(async () => document.querySelector<HTMLElement>('[aria-label="Harness and model"]')!.click());
+const harnessGroup = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="group"]')].find((g) => g.textContent?.startsWith(label))!;
+
 test("a refused submit shows the reason and keeps the chosen harness and task", async () => {
   held = { calls: 0, release: () => {}, result: { error: "Pick a repository." } };
   render(<Composer />);
-  const radio = (name: string) => [...document.querySelectorAll<HTMLElement>('[role="radio"]')].find((r) => r.textContent === name)!;
-  const postedHarness = () => document.querySelector<HTMLInputElement>('input[name="harness"]:checked')!.value;
+  const postedHarness = () => document.querySelector<HTMLInputElement>('input[name="harness"]')!.value;
   await act(async () => {
     const setValue = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     setValue.call(task(), "Add a health route");
     task().dispatchEvent(new Event("input", { bubbles: true }));
   });
-  await act(async () => radio("Codex").click());
+  await openPicker();
+  await act(async () => harnessGroup("Codex").querySelector<HTMLElement>('[role="option"]')!.click());
   expect(postedHarness()).toBe("codex");
   await press("Enter", task());
   expect(held.calls, "Enter submits").toBe(1);
@@ -234,17 +237,17 @@ test("typing hides the starting points without removing them, so the centered co
   expect(starters()!.inert).toBe(false);
 });
 
-test("an owner gets a Connect link naming the harnesses that are not connected; everyone hears why they are disabled", async () => {
+test("an owner gets a Connect link naming the harnesses that are not connected; everyone sees them marked and without models", async () => {
   const props = { submissionId: crypto.randomUUID(), login: "octocat", repos: [{ fullName: "acme/web", preset: { harness: "claude" as const, model: null } }], connected: { claude: "api_key" as const }, preset: { harness: "claude" as const, model: null } };
   const { rerender } = render(
     <BoardProvider initial={[]} readAt={0}>
       <NewJobForm {...props} configure />
     </BoardProvider>,
   );
-  const connect = document.querySelector<HTMLAnchorElement>('a[href="/settings/harnesses"]');
-  expect(connect?.getAttribute("aria-label")).toMatch(/^Connect Codex, .+ and .+$/);
-  const group = document.querySelector('[role="radiogroup"][aria-label="Harness"]')!;
-  expect(document.getElementById(group.getAttribute("aria-describedby")!)?.textContent).toMatch(/^Codex, .+ are not connected\.$/);
+  await openPicker();
+  expect(document.querySelector('a[href="/settings/harnesses"]')?.textContent).toMatch(/^Connect Codex, .+ and .+$/);
+  expect(harnessGroup("Codex").textContent).toContain("not connected");
+  expect(harnessGroup("Codex").querySelector('[role="option"]'), "an unconnected harness offers no model").toBeNull();
   rerender(
     <BoardProvider initial={[]} readAt={0}>
       <NewJobForm {...props} />

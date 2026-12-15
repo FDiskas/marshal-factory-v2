@@ -176,7 +176,7 @@ function SearchButton({ collapsed, onNavigate }: { collapsed: boolean; onNavigat
           onNavigate?.();
           openPalette();
         }}
-        className="flex h-7 cursor-pointer items-center gap-2 overflow-hidden rounded-md px-2.5 text-[13px] text-muted-foreground outline-none hover:bg-accent/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        className="flex h-7 cursor-pointer items-center gap-2 overflow-hidden rounded-md border border-input bg-input/30 px-2.5 text-[13px] text-muted-foreground outline-none hover:bg-input/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <SearchIcon aria-hidden className="size-4 shrink-0" />
         <span className={cn("min-w-0 flex-1 truncate text-left", fade)}>Search</span>

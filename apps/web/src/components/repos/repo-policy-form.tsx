@@ -3,6 +3,7 @@
 import { AUTONOMY_LABEL, AUTONOMY_LEVELS, type Autonomy, BUGBOT_WAIT_MS, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type RepoPolicy } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
+import { HarnessLogo } from "@/components/brand/harness-logo";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
@@ -13,6 +14,7 @@ import { useLeaveGuard } from "@/components/kit/use-leave-guard";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 import { type RepoPolicyState, saveRepoPolicy } from "../../app/(dashboard)/repos/policy-action";
 
 const STATUS: Partial<Record<RepoPolicyState["kind"], string>> = { saved: "Saved.", unchanged: "Nothing changed." };
@@ -202,7 +204,9 @@ export function RepoPolicyForm({
         </Field>
         <Field inert={pending}>
           <FieldLabel htmlFor={`${id}-harness`}>Default harness</FieldLabel>
-          <NativeSelect id={`${id}-harness`} name="defaultHarness" className="w-full" value={harness} {...invalid("defaultHarness")} onChange={(event) => setHarness(event.target.value as HarnessId | "")}>
+          <div className="relative w-full">
+          {harness === "" ? null : <HarnessLogo harness={harness} className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2" />}
+          <NativeSelect id={`${id}-harness`} name="defaultHarness" className={cn("w-full", harness !== "" && "[&_select]:pl-8")} value={harness} {...invalid("defaultHarness")} onChange={(event) => setHarness(event.target.value as HarnessId | "")}>
             <NativeSelectOption value="">Workspace default</NativeSelectOption>
             {HARNESS_IDS.map((harnessId) => {
               const usable = connected.includes(harnessId);
@@ -213,6 +217,7 @@ export function RepoPolicyForm({
               );
             })}
           </NativeSelect>
+          </div>
           {refusal?.field === "defaultHarness" ? (
             fieldError("defaultHarness")
           ) : harness !== "" && !connected.includes(harness) ? (

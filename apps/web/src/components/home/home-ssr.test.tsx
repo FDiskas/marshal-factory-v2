@@ -49,19 +49,18 @@ const render = (cards: BoardCard[]) =>
 test("the composer keeps the names the verify checks drive", () => {
   const html = render([]);
   expect(html).toMatch(/<label for="task"[^>]*>Task<\/label>/);
-  expect(html).toMatch(/role="radiogroup"[^>]*aria-label="Harness"/);
   expect(html, "the repository group is named by its visible label").toMatch(/<span id="repo-label"[^>]*>Repository<\/span>/);
   expect(html).toMatch(/aria-labelledby="repo-label"/);
-  expect(html).toContain('aria-label="Model"');
+  expect(html).toContain('aria-label="Harness and model"');
   expect(html).toContain('aria-label="Start job"');
 });
 
-test("only a connected harness can be picked, and two repositories leave the choice to the owner", () => {
+test("the composer posts the preset harness and model, and two repositories leave the choice to the owner", () => {
   const html = render([]);
-  const radio = (name: string) => html.match(new RegExp(`<span[^>]*role="radio"[^>]*>${name}</span>`))?.[0] ?? "";
-  expect(radio("Claude Code")).toContain('aria-checked="true"');
-  expect(radio("Codex")).toContain('aria-disabled="true"');
-  expect(html.match(/role="radio"[^>]*aria-checked="true"/g)?.length, "no repository is preselected").toBe(1);
+  expect(html).toContain('<input type="hidden" name="harness" value="claude"/>');
+  expect(html).toContain('<input type="hidden" name="model" value=""/>');
+  expect(html, "the picker names the harness and its model").toMatch(/Claude Code<\/span><span[^>]*> · <!-- -->Default model/);
+  expect(html.match(/role="radio"[^>]*aria-checked="true"/g)?.length ?? 0, "no repository is preselected").toBe(0);
 });
 
 test("the greeting names the owner and says Hello until the browser knows its clock", () => {

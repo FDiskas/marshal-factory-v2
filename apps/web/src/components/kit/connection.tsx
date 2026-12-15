@@ -10,7 +10,7 @@ const DOT: Record<ConnectionTone, string> = { on: "bg-success", partial: "bg-war
  * only while connected, so the fill always means one thing, unless `dim` says otherwise. A dimmed mark keeps legible
  * letters on a muted fill rather than fading.
  */
-export function ConnectionMark({ label, tone, dim = tone !== "on", className }: { label: string; tone: ConnectionTone; dim?: boolean; className?: string }) {
+export function ConnectionMark({ label, icon, tone, dim = tone !== "on", className }: { label: string; icon?: ReactNode; tone: ConnectionTone; dim?: boolean; className?: string }) {
   return (
     <span
       aria-hidden
@@ -20,7 +20,7 @@ export function ConnectionMark({ label, tone, dim = tone !== "on", className }: 
         className,
       )}
     >
-      {label.length === 2 ? label : label.slice(0, 1).toUpperCase()}
+      {icon ?? (label.length === 2 ? label : label.slice(0, 1).toUpperCase())}
     </span>
   );
 }
@@ -32,6 +32,7 @@ export function ConnectionHeader({
   id,
   label,
   mark,
+  icon,
   tone,
   dim,
   status,
@@ -42,6 +43,8 @@ export function ConnectionHeader({
   id?: string;
   label: ReactNode;
   mark?: string;
+  /** Drawn in place of the letters, such as a provider's logo. */
+  icon?: ReactNode;
   tone: ConnectionTone;
   dim?: boolean;
   status: ReactNode;
@@ -51,7 +54,7 @@ export function ConnectionHeader({
 }) {
   return (
     <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 p-4", className)}>
-      <ConnectionMark label={mark ?? (typeof label === "string" ? label : "?")} tone={tone} {...(dim === undefined ? {} : { dim })} />
+      <ConnectionMark label={mark ?? (typeof label === "string" ? label : "?")} icon={icon} tone={tone} {...(dim === undefined ? {} : { dim })} />
       <div className="min-w-0 flex-1 basis-40">
         <Heading className="truncate font-medium text-sm" id={id}>
           {label}
