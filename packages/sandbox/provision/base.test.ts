@@ -28,6 +28,7 @@ test("the embedded lockfile pins exactly base.sh's versions, so a bump without a
     "@agentclientprotocol/sdk": pin("ACP_SDK_VERSION")!,
     "@xai-official/grok": pin("GROK_VERSION")!,
     "@xai-official/grok-linux-x64": pin("GROK_VERSION")!,
+    "agent-browser": pin("AGENT_BROWSER_VERSION")!,
     bun: pin("BUN_VERSION")!,
   });
   expect(lock.packages["node_modules/@agentclientprotocol/claude-agent-acp"]?.version).toBe(pin("CLAUDE_AGENT_ACP_VERSION")!);
@@ -35,10 +36,12 @@ test("the embedded lockfile pins exactly base.sh's versions, so a bump without a
   expect(lock.packages["node_modules/bun"]?.version).toBe(pin("BUN_VERSION")!);
 });
 
-test("the lock pins codex-acp and grok at the script's versions", () => {
+test("the lock pins codex-acp, grok and agent-browser at the script's versions", () => {
   expect(lock.packages["node_modules/@agentclientprotocol/codex-acp"]?.version).toBe(pin("CODEX_ACP_VERSION")!);
   expect(lock.packages["node_modules/@xai-official/grok"]?.version).toBe(pin("GROK_VERSION")!);
   expect(lock.packages["node_modules/@xai-official/grok-linux-x64"]?.version).toBe(pin("GROK_VERSION")!);
+  expect(lock.packages["node_modules/agent-browser"]?.version).toBe(pin("AGENT_BROWSER_VERSION")!);
+  expect(lock.packages["node_modules/@agent-browser/cli-linux-x64-gnu"]?.version).toBe(pin("AGENT_BROWSER_VERSION")!);
 });
 
 test("every locked package comes from the npm registry with an integrity hash", () => {
@@ -46,10 +49,15 @@ test("every locked package comes from the npm registry with an integrity hash", 
   expect(unpinned.map(([path]) => path)).toEqual([]);
 });
 
-test("the one download outside the lockfile is the Cursor tarball, pinned by version and sha256", () => {
-  expect([...script.matchAll(/^\s*curl .*$/gm)].map(([line]) => line.trim())).toEqual(['curl -fsSL --proto =https -o "$tarball" "$CURSOR_AGENT_URL"']);
+test("the downloads outside the lockfile are the Cursor tarball and the Chrome for Testing zip, pinned by version and sha256", () => {
+  expect([...script.matchAll(/^\s*curl .*$/gm)].map(([line]) => line.trim())).toEqual([
+    'curl -fsSL --proto =https -o "$tarball" "$CURSOR_AGENT_URL"',
+    'curl -fsSL --proto =https -o "$zip" "$CHROME_HEADLESS_SHELL_URL"',
+  ]);
   expect(pin("CURSOR_AGENT_URL")).toBe("https://downloads.cursor.com/lab/$CURSOR_AGENT_VERSION/linux/x64/agent-cli-package.tar.gz");
   expect(pin("CURSOR_AGENT_SHA256")).toMatch(/^[0-9a-f]{64}$/);
+  expect(pin("CHROME_HEADLESS_SHELL_URL")).toBe("https://storage.googleapis.com/chrome-for-testing-public/$CHROME_HEADLESS_SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip");
+  expect(pin("CHROME_HEADLESS_SHELL_SHA256")).toMatch(/^[0-9a-f]{64}$/);
   expect(pin("GROK_SHA256")).toMatch(/^[0-9a-f]{64}$/);
 });
 
@@ -80,4 +88,21 @@ test("the Cursor tarball and the Grok binary are checked by sha256", () => {
 
   expect(runFunction("unpack_cursor", tarball, sha256(readFileSync(tarball)), join(dir, "good-cursor")).status).toBe(0);
   expect(existsSync(join(dir, "good-cursor", "cursor-agent"))).toBe(true);
+});
+
+test("the Chrome for Testing zip is checked by sha256 before it is unpacked", () => {
+  const dir = mkdtempSync(join(tmpdir(), "base-sh-"));
+  const zip = join(dir, "chrome-headless-shell-linux64.zip");
+  mkdirSync(join(dir, "chrome-headless-shell-linux64"));
+  writeFileSync(join(dir, "chrome-headless-shell-linux64", "chrome-headless-shell"), "#!/bin/sh\n");
+  expect(spawnSync("zip", ["-qr", zip, "chrome-headless-shell-linux64"], { cwd: dir }).status).toBe(0);
+  const wrong = "0".repeat(64);
+
+  const bad = runFunction("unpack_chrome", zip, wrong, join(dir, "bad", "159"));
+  expect(bad.status).not.toBe(0);
+  expect(bad.stderr).toContain(`want ${wrong}`);
+  expect(existsSync(join(dir, "bad"))).toBe(false);
+
+  expect(runFunction("unpack_chrome", zip, sha256(readFileSync(zip)), join(dir, "good", "159")).status).toBe(0);
+  expect(readFileSync(join(dir, "good", "159", "chrome-headless-shell"), "utf8")).toBe("#!/bin/sh\n");
 });
