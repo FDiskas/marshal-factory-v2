@@ -106,14 +106,40 @@ if [ "${VERIFY_SKIP_WEB_BUILD:-0}" != 1 ]; then
   (cd apps/web && clean bunx next build) >"$RUN_DIR/logs/build-web.log" 2>&1 || die "next build failed. See $RUN_DIR/logs/build-web.log"
 fi
 
-# set -m gives each background job its own process group, so down.sh can stop the whole tree it started.
-set -m
-clean render workflows dev --port "$WORKFLOWS_PORT" --env-file "$RUN_DIR/env" -o text --confirm -- bun --no-env-file apps/workflows/src/dev/local.ts \
-  </dev/null >"$RUN_DIR/logs/workflows.log" 2>&1 &
-echo $! >"$RUN_DIR/workflows.pid"
-(cd apps/web && clean bunx next start -p "$WEB_PORT") </dev/null >"$RUN_DIR/logs/web.log" 2>&1 &
-echo $! >"$RUN_DIR/web.pid"
-set +m
+# Each server runs in its own process group, so down.sh can stop the whole tree it started. On macOS launchd starts it:
+# an agent host such as T3 Code kills every process its session spawned, a setsid one included, minutes after a turn,
+# which took the dashboard down while a person was still using it.
+start_server() {
+  name=$1
+  dir=$2
+  shift 2
+  if [ "$(uname -s)" = Darwin ]; then
+    label="$(launchd_label "$name")"
+    plist="$RUN_DIR/$name.plist"
+    {
+      echo '<?xml version="1.0" encoding="UTF-8"?>'
+      echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
+      echo '<plist version="1.0"><dict>'
+      echo "<key>Label</key><string>$label</string>"
+      echo '<key>ProgramArguments</key><array>'
+      for arg in "$REPO_ROOT/.claude/skills/verify/scripts/serve.sh" "$name" "$dir" "$@"; do echo "<string>$arg</string>"; done
+      echo '</array>'
+      echo "<key>EnvironmentVariables</key><dict><key>PATH</key><string>$PATH</string><key>HOME</key><string>$HOME</string><key>TMPDIR</key><string>${TMPDIR:-/tmp}</string><key>VERIFY_RUN_DIR</key><string>$RUN_DIR</string></dict>"
+      echo "<key>StandardOutPath</key><string>$RUN_DIR/logs/$name.log</string><key>StandardErrorPath</key><string>$RUN_DIR/logs/$name.log</string>"
+      echo '<key>RunAtLoad</key><true/><key>KeepAlive</key><false/>'
+      echo '</dict></plist>'
+    } >"$plist"
+    launchctl bootstrap "gui/$(id -u)" "$plist" || die "launchd refused $label. See $plist"
+    for _ in $(seq 1 50); do [ -s "$RUN_DIR/$name.pid" ] && return; sleep 0.1; done
+    die "$name never started under launchd. See $RUN_DIR/logs/$name.log"
+  fi
+  set -m
+  (cd "$dir" && clean "$@") </dev/null >"$RUN_DIR/logs/$name.log" 2>&1 &
+  echo $! >"$RUN_DIR/$name.pid"
+  set +m
+}
+start_server workflows "$REPO_ROOT" render workflows dev --port "$WORKFLOWS_PORT" --env-file "$RUN_DIR/env" -o text --confirm -- bun --no-env-file apps/workflows/src/dev/local.ts
+start_server web "$REPO_ROOT/apps/web" bunx next start -p "$WEB_PORT"
 
 for _ in $(seq 1 60); do
   grep -q "Workflow server listening" "$RUN_DIR/logs/workflows.log" 2>/dev/null && curl -sf "$VERIFY_BASE_URL/api/health" >/dev/null 2>&1 && break

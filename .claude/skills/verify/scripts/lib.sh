@@ -22,6 +22,11 @@ clean() {
   env -i HOME="$HOME" PATH="$PATH" TMPDIR="${TMPDIR:-/tmp}" USER="${USER:-}" sh -c 'set -a; . "$0"; set +a; exec "$@"' "$RUN_DIR/env" "$@"
 }
 
+# The launchd job that runs one of a run's servers on macOS. The run id keeps a new run from colliding with a stale one.
+launchd_label() {
+  echo "dev.factory-verify.${VERIFY_RUN_ID:-$(basename "$RUN_DIR")}.$1"
+}
+
 alive() {
   [ -f "$1" ] && kill -0 "$(cat "$1")" 2>/dev/null
 }

@@ -1,5 +1,6 @@
 import { type HarnessSpec, isLiveLogin, isLoginProviderId, isOpenLoginState, loginDeadline, loginStateAt, type LoginProviderId, type ProviderId } from "@factory/core";
 import type { ConnectionInfo, LoginRow } from "@factory/db";
+import { HarnessLogo } from "@/components/brand/harness-logo";
 import { ConnectionCard, ConnectionHeader, type ConnectionTone } from "@/components/kit/connection";
 import { LocalTime } from "@/components/local-time";
 import { Button } from "@/components/ui/button";
@@ -79,7 +80,7 @@ export function ProviderCard({ spec, provider, connection, login, now }: { spec:
       aria-labelledby={titleId}
       data-harness={provider}
       data-connected={connection ? connection.method : "none"}
-      header={<ConnectionHeader heading="h2" id={titleId} label={spec.label} mark={MARK[provider]} tone={toneOf(spec, connection)} status={statusOf(spec, connection)} />}
+      header={<ConnectionHeader heading="h2" id={titleId} label={spec.label} mark={MARK[provider]} icon={<HarnessLogo harness={provider} className="size-5" />} tone={toneOf(spec, connection)} status={statusOf(spec, connection)} />}
       footer={
         connection ? (
           <>

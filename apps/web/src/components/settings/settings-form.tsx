@@ -3,6 +3,7 @@
 import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useRef, useState } from "react";
+import { HarnessLogo } from "@/components/brand/harness-logo";
 import { STAGE_META } from "@/components/board/stage-meta";
 import { SettingsRow, SettingsRows, SettingsSection, settingsHelpId } from "@/components/kit/settings";
 import { refusalProps, useFocusRefused } from "@/components/kit/field-refusal";
@@ -106,10 +107,12 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
               )
             }
           >
+            <div className="relative w-full">
+            <HarnessLogo harness={shown.defaultHarness} className="pointer-events-none absolute top-1/2 left-2.5 z-10 size-4 -translate-y-1/2" />
             <NativeSelect
               id="defaultHarness"
               name="defaultHarness"
-              className="w-full"
+              className="w-full [&_select]:pl-8"
               value={shown.defaultHarness}
               {...invalid("defaultHarness", usable(saved.defaultHarness) ? undefined : settingsHelpId("defaultHarness"))}
               onChange={(event) => {
@@ -123,6 +126,7 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
                 </NativeSelectOption>
               ))}
             </NativeSelect>
+            </div>
           </SettingsRow>
           <SettingsRow label="Default model" htmlFor="defaultModel" wide>
             <NativeSelect id="defaultModel" name="defaultModel" className="w-full" value={shown.defaultModel} {...invalid("defaultModel")} onChange={(event) => edit({ defaultModel: event.target.value })}>

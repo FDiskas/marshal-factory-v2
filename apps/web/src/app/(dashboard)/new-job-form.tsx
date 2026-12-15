@@ -9,15 +9,16 @@ import { AnimatePresence, MotionConfig, motion, useReducedMotion } from "motion/
 import Link from "next/link";
 import { flushSync } from "react-dom";
 import { type FormEvent, type KeyboardEvent, type ReactNode, startTransition, useActionState, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { HarnessLogo } from "@/components/brand/harness-logo";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { FormError } from "@/components/form-error";
 import { Greeting } from "@/components/home/greeting";
 import { placeholderRange, STARTERS, type StarterIcon } from "@/components/home/home-model";
 import { fieldError, reachable, useHydrated } from "@/components/kit/use-form-action";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Button } from "@/components/ui/button";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { type ActionState, createJob } from "../../jobs/actions";
 
@@ -86,7 +87,6 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
   const textarea = useRef<HTMLTextAreaElement>(null);
   const starter = useRef<{ timer: ReturnType<typeof setInterval>; text: string } | null>(null);
   const unconnected = HARNESS_IDS.filter((id) => !usable(id, connected)).map((id) => HARNESSES[id].label);
-  const models = [{ value: "", label: "Default model" }, ...HARNESSES[harness].models.map((option) => ({ value: option.id, label: option.label }))];
 
   useEffect(() => {
     const restored = (event: PageTransitionEvent) => {
@@ -250,62 +250,50 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
               </div>
             )}
           </div>
-          <div className="flex flex-wrap items-center gap-1 p-2 ps-2.5">
-            <div className="flex min-w-0 max-w-full flex-auto flex-wrap items-center gap-1">
-              <RadioGroup
-                name="harness"
-                value={harness}
-                onValueChange={(value) => {
-                  const next = value as HarnessId;
-                  setHarness(next);
-                  setModel(next === preset.harness ? (preset.model ?? "") : "");
-                }}
-                aria-label="Harness"
-                aria-describedby={unconnected.length > 0 ? "harness-unconnected" : undefined}
-                readOnly={pending}
-                className="flex min-w-0 max-w-full flex-wrap items-center gap-1"
-              >
+          <div className="flex items-center gap-1 p-2 ps-2.5">
+            <input type="hidden" name="harness" value={harness} />
+            <input type="hidden" name="model" value={model} />
+            <Select
+              value={choiceOf(harness, model)}
+              readOnly={pending}
+              onValueChange={(value) => {
+                if (typeof value !== "string") return;
+                const [next, nextModel] = parseChoice(value);
+                setHarness(next);
+                setModel(nextModel);
+              }}
+            >
+              <SelectTrigger aria-label="Harness and model" size="sm" className="w-auto min-w-0 max-w-full shrink gap-1.5 border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
+                <HarnessLogo harness={harness} className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  <span className="font-medium">{HARNESSES[harness].label}</span>
+                  <span className="text-muted-foreground"> · {modelLabel(harness, model)}</span>
+                </span>
+              </SelectTrigger>
+              <SelectPopup align="start" alignItemWithTrigger={false}>
                 {HARNESS_IDS.map((id) => {
                   const ready = usable(id, connected);
                   return (
-                    <Radio.Root
-                      key={id}
-                      value={id}
-                      disabled={!ready}
-                      title={ready ? undefined : `${HARNESSES[id].label} is not connected`}
-                      className={cn(
-                        pill,
-                        "inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border px-2.5 font-medium text-xs",
-                        "data-checked:border-primary/24 data-checked:bg-primary/8 data-checked:text-primary dark:data-checked:text-foreground dark:data-checked:bg-primary/20 dark:data-checked:border-primary/40",
-                        "data-unchecked:border-transparent data-unchecked:text-muted-foreground data-unchecked:hover:bg-accent data-unchecked:hover:text-foreground",
-                        "data-disabled:hidden data-disabled:cursor-not-allowed data-disabled:border-dashed data-disabled:border-input data-disabled:hover:bg-transparent data-disabled:hover:text-muted-foreground @lg:data-disabled:inline-flex",
-                      )}
-                    >
-                      {HARNESSES[id].label}
-                    </Radio.Root>
+                    <SelectGroup key={id}>
+                      <SelectGroupLabel className="flex items-center gap-1.5 px-2 py-1.5 font-medium text-muted-foreground text-xs">
+                        <HarnessLogo harness={id} className="size-3.5 shrink-0" />
+                        {HARNESSES[id].label}
+                        {ready ? null : <span className="font-normal">· not connected</span>}
+                      </SelectGroupLabel>
+                      {ready
+                        ? modelOptions(id).map((option) => (
+                            <SelectItem key={option.value} value={choiceOf(id, option.value)}>
+                              {option.label}
+                            </SelectItem>
+                          ))
+                        : null}
+                    </SelectGroup>
                   );
                 })}
-              </RadioGroup>
-              {unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
-            </div>
-            {unconnected.length > 0 ? (
-              <span id="harness-unconnected" className="sr-only">
-                {listed(unconnected)} {unconnected.length === 1 ? "is" : "are"} not connected.
-              </span>
-            ) : null}
-            <div className="ms-auto flex min-w-0 max-w-full shrink-0 items-center gap-1">
-              <Select name="model" items={models} value={model} readOnly={pending} onValueChange={(value) => setModel(typeof value === "string" ? value : "")}>
-                <SelectTrigger aria-label="Model" size="sm" className="w-auto min-w-0 max-w-48 shrink border-transparent bg-transparent text-xs shadow-none sm:text-xs before:hidden hover:bg-accent dark:bg-transparent">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectPopup align="end">
-                  {models.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectPopup>
-              </Select>
+              </SelectPopup>
+            </Select>
+            {unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
+            <div className="ms-auto flex shrink-0 items-center gap-1">
               <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
                 <AnimatePresence initial={false} mode="popLayout">
                   <motion.span key={pending ? "pending" : "send"} className="flex" initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }} transition={fade}>
@@ -389,6 +377,7 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
 
 const STARTER_ICONS: Record<StarterIcon, LucideIcon> = { bug: BugIcon, test: FlaskConicalIcon, feature: SquarePlusIcon, upgrade: PackageIcon };
 
+/** Sits beside the picker, not in its listbox, where arrow keys only reach options. */
 function ConnectHarnesses({ labels }: { labels: readonly string[] }) {
   const reason = `Connect ${listed(labels)}`;
   return (
@@ -403,6 +392,18 @@ function ConnectHarnesses({ labels }: { labels: readonly string[] }) {
       <TooltipPopup>{reason}</TooltipPopup>
     </Tooltip>
   );
+}
+
+const modelOptions = (harness: HarnessId) => [{ value: "", label: "Default model" }, ...HARNESSES[harness].models.map((option) => ({ value: option.id, label: option.label }))];
+
+const modelLabel = (harness: HarnessId, model: string) => modelOptions(harness).find((option) => option.value === model)?.label ?? model;
+
+/** One picker value holds both choices, since a model belongs to one harness. */
+const choiceOf = (harness: HarnessId, model: string) => `${harness}:${model}`;
+
+function parseChoice(value: string): [HarnessId, string] {
+  const at = value.indexOf(":");
+  return [value.slice(0, at) as HarnessId, value.slice(at + 1)];
 }
 
 function StarterGlyph({ icon }: { icon: StarterIcon }) {

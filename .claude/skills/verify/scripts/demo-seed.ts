@@ -16,7 +16,7 @@ import type { Page } from "playwright";
 import { demoFixture } from "./demo-agent";
 import { DEMO_REPOS, type DemoJob, ENDING, HERO, HERO_BASE, HERO_FILES, PR_JOBS, QUEUED, RUNNING, TRIAL_REPOS } from "./demo-jobs";
 import { demoPrs } from "./demo-pr";
-import { composerPreset, openDashboard, repoPill, reposPath } from "./drive";
+import { composerPreset, openDashboard, pickHarness, repoPill, reposPath } from "./drive";
 import { serveFakeGitHub } from "./fake-github";
 
 const REPO_ROOT = join(import.meta.dir, "../../../..");
@@ -70,11 +70,7 @@ async function fileJob(page: Page, job: DemoJob, { waitForAgent = true, base }: 
   await page.getByRole("textbox", { name: "Task" }).fill(job.title);
   // The repository applies its preset harness and model, so it goes first.
   await repoPill(page, job.repo).click();
-  await page.getByRole("radiogroup", { name: "Harness" }).getByRole("radio", { name: HARNESS_NAMES[job.harness], exact: true }).click();
-  if (job.model) {
-    await page.getByRole("combobox", { name: "Model" }).click();
-    await page.getByRole("option", { name: job.model, exact: true }).click();
-  }
+  await pickHarness(page, HARNESS_NAMES[job.harness], job.model ?? "Default model");
   const [harness, model] = await composerPreset(page);
   if (harness !== job.harness || (job.model && model === "")) throw new Error(`the composer would post ${harness} ${model} for ${job.title}`);
   const submission = await page.locator('input[name="submissionId"]').inputValue();
