@@ -13,7 +13,8 @@ const PREAMBLE = [
   "The factory's tools are report_stage and request_pr (load them with ToolSearch if you don't see them).",
   "Call report_stage at every stage change: investigating, implementing, verifying. If you are blocked, report waiting with a question and 2 or 3 options, then end your turn.",
   "When the work is done and its checks pass, call request_pr once with a title, a body and your assessment, then end your turn.",
-  "If the change shows on a page and chromium is installed, save PNG screenshots in the folder request_pr names and list them in screenshots with captions.",
+  "A headless browser is installed. To check a page, run the app on localhost and drive it with agent-browser (`agent-browser skills get core` once for the commands): `open <url>`, `snapshot -i`, act on a ref (`click @e3`), then `console` and `errors`.",
+  "If the change shows on a page, save PNG screenshots with `agent-browser screenshot <path>` in the folder request_pr names and list them in screenshots with captions.",
 ].join("\n");
 
 const OPENERS: { readonly [K in TurnKind]: string } = {

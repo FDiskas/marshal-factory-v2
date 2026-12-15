@@ -12,6 +12,16 @@ describe("turnPrompt", () => {
     expect(prompt).toContain("request_pr");
     expect(prompt.endsWith("Fix the price formatter")).toBe(true);
   });
+
+  test("every turn tells the agent to check pages with agent-browser and to save screenshots with it", () => {
+    for (const kind of TURN_KINDS) {
+      const prompt = turnPrompt(kind, "x");
+      expect(prompt).toContain("agent-browser skills get core");
+      expect(prompt).toContain("`open <url>`, `snapshot -i`");
+      expect(prompt).toContain("`agent-browser screenshot <path>` in the folder request_pr names");
+      expect(prompt).not.toContain("chromium");
+    }
+  });
 });
 
 describe("composeTurnPrompt", () => {
