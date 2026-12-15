@@ -250,8 +250,9 @@ test("an owner gets a Connect link naming the harnesses that are not connected; 
       <NewJobForm {...props} configure />
     </BoardProvider>,
   );
+  expect(document.querySelector('a[href="/settings/harnesses"]')?.getAttribute("aria-label"), "the link sits outside the picker, so Tab reaches it").toMatch(/^Connect Codex, .+ and .+$/);
   await openPicker();
-  expect(document.querySelector('a[href="/settings/harnesses"]')?.textContent).toMatch(/^Connect Codex, .+ and .+$/);
+  expect(document.querySelector('[role="listbox"] a'), "the listbox holds only options").toBeNull();
   expect(harnessGroup("Codex").textContent).toContain("not connected");
   expect(harnessGroup("Codex").querySelector('[role="option"]'), "an unconnected harness offers no model").toBeNull();
   rerender(

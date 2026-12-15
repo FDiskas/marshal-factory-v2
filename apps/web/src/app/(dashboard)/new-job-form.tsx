@@ -10,13 +10,14 @@ import Link from "next/link";
 import { flushSync } from "react-dom";
 import { type FormEvent, type KeyboardEvent, type ReactNode, startTransition, useActionState, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { HarnessLogo } from "@/components/brand/harness-logo";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import { FormError } from "@/components/form-error";
 import { Greeting } from "@/components/home/greeting";
 import { placeholderRange, STARTERS, type StarterIcon } from "@/components/home/home-model";
 import { fieldError, reachable, useHydrated } from "@/components/kit/use-form-action";
 import { insideLayer, isTyping } from "@/components/kit/use-list-keys";
 import { Button } from "@/components/ui/button";
-import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectSeparator, SelectTrigger } from "@/components/ui/select";
+import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/utils";
 import { type ActionState, createJob } from "../../jobs/actions";
@@ -289,17 +290,9 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
                     </SelectGroup>
                   );
                 })}
-                {unconnected.length > 0 && configure ? (
-                  <>
-                    <SelectSeparator />
-                    <Link href="/settings/harnesses" className="flex min-h-7 items-center gap-2 rounded-sm px-2 text-muted-foreground text-sm hover:bg-accent hover:text-foreground">
-                      <PlusIcon aria-hidden className="size-4" />
-                      Connect {listed(unconnected)}
-                    </Link>
-                  </>
-                ) : null}
               </SelectPopup>
             </Select>
+            {unconnected.length > 0 && configure ? <ConnectHarnesses labels={unconnected} /> : null}
             <div className="ms-auto flex shrink-0 items-center gap-1">
               <Button type="submit" size="icon-sm" disabled={pending || !hydrated} aria-label="Start job" aria-busy={pending || undefined} className="shrink-0 rounded-full transition-[box-shadow,scale,opacity] duration-150 ease-out active:scale-[0.97] sm:size-8">
                 <AnimatePresence initial={false} mode="popLayout">
@@ -383,6 +376,23 @@ export function NewJobForm({ submissionId: rendered, login, repos, connected, pr
 }
 
 const STARTER_ICONS: Record<StarterIcon, LucideIcon> = { bug: BugIcon, test: FlaskConicalIcon, feature: SquarePlusIcon, upgrade: PackageIcon };
+
+/** Sits beside the picker, not in its listbox, where arrow keys only reach options. */
+function ConnectHarnesses({ labels }: { labels: readonly string[] }) {
+  const reason = `Connect ${listed(labels)}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={<Link href="/settings/harnesses" aria-label={reason} />}
+        className={cn(pill, "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-muted-foreground text-xs hover:bg-accent hover:text-foreground")}
+      >
+        <PlusIcon aria-hidden className="size-3.5" />
+        <span>Connect</span>
+      </TooltipTrigger>
+      <TooltipPopup>{reason}</TooltipPopup>
+    </Tooltip>
+  );
+}
 
 const modelOptions = (harness: HarnessId) => [{ value: "", label: "Default model" }, ...HARNESSES[harness].models.map((option) => ({ value: option.id, label: option.label }))];
 
