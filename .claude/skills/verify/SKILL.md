@@ -44,7 +44,7 @@ Verify GitHub, the Lens on a real sandbox, and real agents on Render (see Produc
 .claude/skills/verify/scripts/up.sh
 ```
 
-It refuses to start while another run in this checkout is alive, because runs share `apps/web/.next`. Use a separate git worktree for a parallel run. It picks free ports, builds the driver bundle and the dashboard (about 20 s), applies migrations, and signs in. It is ready when it prints `verify: up`. On failure it names the log to read under `.verify/current/logs/`.
+On macOS it starts the dashboard and the workflow server as `launchd` jobs (`dev.factory-verify.<run-id>.<name>`), not as children of the calling shell, because an agent host such as T3 Code kills every process its session started, `setsid` ones included. `down.sh` removes the jobs. It refuses to start while another run in this checkout is alive, because runs share `apps/web/.next`. Use a separate git worktree for a parallel run. It picks free ports, builds the driver bundle and the dashboard (about 20 s), applies migrations, and signs in. It is ready when it prints `verify: up`. On failure it names the log to read under `.verify/current/logs/`.
 
 Options, as environment variables:
 

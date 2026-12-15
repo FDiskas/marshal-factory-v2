@@ -86,8 +86,14 @@ export const reposPath = (...repos: string[]) => `/repos?${repos.map((repo) => `
 /** The Home composer's `Repository` choice, the pill the owner clicks. */
 export const repoPill = (page: Page, repo: string) => page.getByRole("radiogroup", { name: "Repository" }).getByRole("radio", { name: repo, exact: true });
 
+/** Picks a harness and one of its models in the Home composer's `Harness and model` picker. */
+export async function pickHarness(page: Page, harness: string, model = "Default model") {
+  await page.getByRole("combobox", { name: "Harness and model" }).click();
+  await page.getByRole("group", { name: new RegExp(`^${harness}`) }).getByRole("option", { name: model, exact: true }).click();
+}
+
 /** The harness id and model id the Home composer would post, read from the fields it submits. */
 export async function composerPreset(page: Page): Promise<[harness: string, model: string]> {
   const form = page.locator("form").filter({ has: page.getByRole("textbox", { name: "Task" }) });
-  return [await form.locator('input[name="harness"]:checked').inputValue(), await form.locator('input[name="model"]').inputValue()];
+  return [await form.locator('input[name="harness"]').inputValue(), await form.locator('input[name="model"]').inputValue()];
 }

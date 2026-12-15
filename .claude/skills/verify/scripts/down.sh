@@ -13,6 +13,7 @@ for name in web workflows; do
     echo "verify: stopped $name"
   fi
   rm -f "$pidfile"
+  [ "$(uname -s)" != Darwin ] || launchctl bootout "gui/$(id -u)/$(launchd_label "$name")" 2>/dev/null || true
 done
 
 # The driver detaches from the task run that started it, so it outlives both process groups. Its path names this run.
