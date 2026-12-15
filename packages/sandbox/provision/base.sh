@@ -92,9 +92,9 @@ install() {
 	have curl || packages+=(ca-certificates curl)
 	log "apt-get install ${packages[*]}"
 	export DEBIAN_FRONTEND=noninteractive
-	# The egress allow-list admits HTTPS only.
+	# The egress allow-list admits only HTTPS to deb.debian.org, which also serves debian-security.
 	for src in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
-		if [ -f "$src" ]; then sed -i 's|http://deb\.debian\.org/|https://deb.debian.org/|g' "$src"; fi
+		if [ -f "$src" ]; then sed -i -E 's#https?://(deb|security)\.debian\.org/#https://deb.debian.org/#g' "$src"; fi
 	done
 	apt-get update -qq >&2
 	apt-get install -y -qq --no-install-recommends "${packages[@]}" >&2
