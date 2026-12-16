@@ -27,6 +27,13 @@ describe("agentEnv", () => {
     expect(agentEnv(HARNESS_PROFILES.grok, { ...base, harness: "grok", auth: { kind: "api_key", value: KEY } }, null, "/c")).toMatchObject({ XAI_API_KEY: KEY, GROK_AUTH_PATH: "/c/auth.json" });
   });
 
+  test("every harness gets the base image's headless browser and no version check that egress would block", () => {
+    for (const harness of HARNESS_IDS) {
+      const env = agentEnv(HARNESS_PROFILES[harness], { ...base, harness, auth: { kind: "api_key", value: KEY } }, null, "/c");
+      expect(env, harness).toMatchObject({ AGENT_BROWSER_EXECUTABLE_PATH: "/usr/local/bin/chrome-headless-shell", AGENT_BROWSER_NO_VERSION_CHECK: "1" });
+    }
+  });
+
   test("a claude turn gets the proxy and its model from env, as before", () => {
     const input: TurnInput = { ...base, model: "haiku", harness: "claude", auth: { kind: "proxy", base_url: "https://factory.test/api/llm", token: `sft1.dHVybg.${"A".repeat(43)}` } };
     const env = agentEnv(HARNESS_PROFILES.claude, input, null, "/c");

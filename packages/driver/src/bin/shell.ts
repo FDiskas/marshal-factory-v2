@@ -187,11 +187,15 @@ const logOverLimit = (log: LogWriter) =>
 
 const withProcessLimits = (command: readonly string[], limits: AgentLimits) => ["prlimit", ...prlimitArgs(limits), "--", ...command];
 
+/** base.sh installs the browser there. Its version check calls Google, which the job's egress blocks. */
+const BROWSER_ENV = { AGENT_BROWSER_EXECUTABLE_PATH: "/usr/local/bin/chrome-headless-shell", AGENT_BROWSER_NO_VERSION_CHECK: "1" } as const;
+
 export function agentEnv(profile: HarnessProfile, input: TurnInput, user: AgentUser | null, creds: string): Record<string, string> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
     HOME: user?.home ?? process.env.HOME ?? "/root",
     LANG: process.env.LANG ?? "C.UTF-8",
+    ...BROWSER_ENV,
     ...profile.env(creds),
   };
   if (user) Object.assign(env, { USER: user.name, LOGNAME: user.name, SHELL: "/bin/bash" });

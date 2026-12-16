@@ -13,6 +13,16 @@ CURSOR_AGENT_VERSION=2026.11.22-e9042b2
 CURSOR_AGENT_URL=https://downloads.cursor.com/lab/$CURSOR_AGENT_VERSION/linux/x64/agent-cli-package.tar.gz
 CURSOR_AGENT_SHA256=7663b1c5d1b56e095ef8e23bef38d66df6cfd665c4873470214e0e411f0f97b3
 CURSOR_AGENT_DIR=/opt/cursor-agent/$CURSOR_AGENT_VERSION
+CHROME_HEADLESS_SHELL_VERSION=159.0.8154.59
+CHROME_HEADLESS_SHELL_URL=https://storage.googleapis.com/chrome-for-testing-public/$CHROME_HEADLESS_SHELL_VERSION/linux64/chrome-headless-shell-linux64.zip
+CHROME_HEADLESS_SHELL_SHA256=175781202ddace36fc99c5f7ea3d610bb43a6e0bebe318ac61fd4480b0d3f693
+CHROME_HEADLESS_SHELL_DIR=/opt/chrome-headless-shell/$CHROME_HEADLESS_SHELL_VERSION
+CHROME_HEADLESS_SHELL=/usr/local/bin/chrome-headless-shell
+AGENT_BROWSER_VERSION=0.45.1
+# What chrome-headless-shell links against (no missing library in ldd), and fonts for Latin, CJK and emoji.
+BROWSER_PACKAGES=(libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libdbus-1-3 libxkbcommon0 libxcomposite1 libxdamage1
+	libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0 libx11-6 libxcb1 libxext6
+	unzip fonts-liberation fonts-noto-color-emoji fonts-wqy-zenhei)
 NODE_MAJOR_MIN=22
 RUNNER=runner
 FACTORY_DIR=/opt/factory
@@ -21,7 +31,7 @@ AGENT_TASKS=4096
 AGENT_FILE_BYTES=1073741824
 AGENT_OPEN_FILES=8192
 # .codex holds an installation_id that every job would share.
-AGENT_HOME_STATE=(.codex .grok .cursor .config/cursor .cache/cursor-compile-cache)
+AGENT_HOME_STATE=(.codex .grok .cursor .config/cursor .cache/cursor-compile-cache .agent-browser)
 
 log() { printf 'base: %s\n' "$*" >&2; }
 fail() {
@@ -61,22 +71,35 @@ unpack_cursor() {
 	tar -xzf "$tarball" -C "$dest" --strip-components=1 --no-same-owner
 }
 
+unpack_chrome() {
+	local zip=$1 want=$2 dest=$3 staging
+	check_sha256 "$zip" "$want" || fail "refusing $zip"
+	staging=$(mktemp -d)
+	unzip -q "$zip" -d "$staging"
+	rm -rf "$dest"
+	mkdir -p "$(dirname "$dest")"
+	mv "$staging/chrome-headless-shell-linux64" "$dest"
+	rm -rf "$staging"
+}
+
 home_dirs() { printf '%s\n' /root "$(getent passwd "$RUNNER" | cut -d: -f6)"; }
 
 install() {
 	[ "$(id -u)" = 0 ] || fail "install must run as root"
 	have node || fail "node is missing from the base image"
-	if ! have git; then
-		log "apt-get install git"
-		export DEBIAN_FRONTEND=noninteractive
-		# The egress allow-list admits HTTPS only.
-		for src in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
-			if [ -f "$src" ]; then sed -i 's|http://deb\.debian\.org/|https://deb.debian.org/|g' "$src"; fi
-		done
-		apt-get update -qq >&2
-		apt-get install -y -qq --no-install-recommends ca-certificates git >&2
-		rm -rf /var/lib/apt/lists/*
-	fi
+	local -a packages=("${BROWSER_PACKAGES[@]}")
+	have git || packages+=(ca-certificates git)
+	have curl || packages+=(ca-certificates curl)
+	log "apt-get install ${packages[*]}"
+	export DEBIAN_FRONTEND=noninteractive
+	# The egress allow-list admits only HTTPS to deb.debian.org, which also serves debian-security.
+	for src in /etc/apt/sources.list /etc/apt/sources.list.d/*; do
+		if [ -f "$src" ]; then sed -i -E 's#https?://(deb|security)\.debian\.org/#https://deb.debian.org/#g' "$src"; fi
+	done
+	apt-get update -qq >&2
+	apt-get install -y -qq --no-install-recommends "${packages[@]}" >&2
+	apt-get clean
+	rm -rf /var/lib/apt/lists/*
 
 	mkdir -p "$FACTORY_DIR"
 	write_manifest
@@ -86,6 +109,10 @@ install() {
 	# Bun's postinstall links its platform binary; it is the one install script that runs, pinned by the lockfile.
 	(cd "$FACTORY_DIR/node_modules/bun" && node install.js) >&2
 	for bin in bun bunx claude-agent-acp codex-acp codex; do ln -sfn "$FACTORY_DIR/node_modules/.bin/$bin" "/usr/local/bin/$bin"; done
+	# What agent-browser's skipped postinstall does: the native binary sits in the package's bin/, beside its skills.
+	ln -f "$FACTORY_DIR/node_modules/@agent-browser/cli-linux-x64-gnu/bin/agent-browser" "$FACTORY_DIR/node_modules/agent-browser/bin/agent-browser-linux-x64"
+	chmod 0755 "$FACTORY_DIR/node_modules/agent-browser/bin/agent-browser-linux-x64"
+	ln -sfn "$FACTORY_DIR/node_modules/agent-browser/bin/agent-browser-linux-x64" /usr/local/bin/agent-browser
 	unpack_grok "$FACTORY_DIR/node_modules/@xai-official/grok-linux-x64/bin/grok.br" "$GROK_SHA256" "$FACTORY_DIR/grok/grok-$GROK_VERSION"
 	ln -sfn "$FACTORY_DIR/grok/grok-$GROK_VERSION" /usr/local/bin/grok
 
@@ -98,6 +125,16 @@ install() {
 	chown -R root:root "$CURSOR_AGENT_DIR"
 	chmod -R a+rX,go-w "$(dirname "$CURSOR_AGENT_DIR")"
 	ln -sfn "$CURSOR_AGENT_DIR/cursor-agent" /usr/local/bin/agent
+
+	local zip
+	zip=$(mktemp)
+	log "download $CHROME_HEADLESS_SHELL_URL"
+	curl -fsSL --proto =https -o "$zip" "$CHROME_HEADLESS_SHELL_URL"
+	unpack_chrome "$zip" "$CHROME_HEADLESS_SHELL_SHA256" "$CHROME_HEADLESS_SHELL_DIR"
+	rm -f "$zip"
+	chown -R root:root "$CHROME_HEADLESS_SHELL_DIR"
+	chmod -R a+rX,go-w "$(dirname "$CHROME_HEADLESS_SHELL_DIR")"
+	ln -sfn "$CHROME_HEADLESS_SHELL_DIR/chrome-headless-shell" "$CHROME_HEADLESS_SHELL"
 
 	id -u "$RUNNER" >/dev/null 2>&1 || useradd --create-home --user-group --shell /bin/bash "$RUNNER"
 	mkdir -p "$WORKSPACE_DIR"
@@ -123,7 +160,7 @@ verify_containment() {
 	for dir in "${dirs[@]}" "$(npm prefix --global)" "$(npm root --global)"; do
 		if [ -e "$dir" ] && runner_writable "$dir"; then fail "$dir, on root's PATH or npm's global prefix, is writable by $RUNNER"; fi
 	done
-	found=$(as_runner find "$FACTORY_DIR" "$(dirname "$CURSOR_AGENT_DIR")" /usr/local -writable -print -quit 2>/dev/null) || true
+	found=$(as_runner find "$FACTORY_DIR" "$(dirname "$CURSOR_AGENT_DIR")" "$(dirname "$CHROME_HEADLESS_SHELL_DIR")" /usr/local -writable -print -quit 2>/dev/null) || true
 	[ -z "$found" ] || fail "$found is writable by $RUNNER"
 	if as_runner sudo -n true >/dev/null 2>&1; then fail "$RUNNER can sudo"; fi
 	for group in $(id -nG "$RUNNER"); do
@@ -162,10 +199,10 @@ verify_no_agent_state() {
 
 verify() {
 	local missing="" tool
-	for tool in node npm git bun claude-agent-acp codex-acp codex agent grok runuser prlimit; do have "$tool" || missing="$missing $tool"; done
+	for tool in node npm git bun claude-agent-acp codex-acp codex agent grok chrome-headless-shell agent-browser runuser prlimit; do have "$tool" || missing="$missing $tool"; done
 	[ -z "$missing" ] || fail "missing tools:$missing"
 
-	local node_version bun_version git_version acp_version sdk_version codex_acp_version cursor_version grok_version runner_uid probe_home
+	local node_version bun_version git_version acp_version sdk_version codex_acp_version cursor_version grok_version chrome_version agent_browser_version runner_uid probe_home
 	node_version=$(node -p 'process.versions.node')
 	[ "${node_version%%.*}" -ge "$NODE_MAJOR_MIN" ] || fail "node $node_version is older than $NODE_MAJOR_MIN"
 	bun_version=$(bun --version)
@@ -177,6 +214,8 @@ verify() {
 	[ "$sdk_version" = "$ACP_SDK_VERSION" ] || fail "@agentclientprotocol/sdk is $sdk_version, want $ACP_SDK_VERSION"
 	codex_acp_version=$(package_version "$FACTORY_DIR/node_modules/@agentclientprotocol/codex-acp") || fail "codex-acp is not installed in $FACTORY_DIR"
 	[ "$codex_acp_version" = "$CODEX_ACP_VERSION" ] || fail "codex-acp is $codex_acp_version, want $CODEX_ACP_VERSION"
+	chrome_version=$(chrome-headless-shell --version | awk '{ print $NF }') || fail "chrome-headless-shell does not run"
+	[ "$chrome_version" = "$CHROME_HEADLESS_SHELL_VERSION" ] || fail "chrome-headless-shell is $chrome_version, want $CHROME_HEADLESS_SHELL_VERSION"
 
 	runner_uid=$(id -u "$RUNNER" 2>/dev/null) || fail "user $RUNNER is missing"
 	[ "$runner_uid" != 0 ] || fail "$RUNNER is root"
@@ -191,6 +230,11 @@ verify() {
 	[ "$cursor_version" = "$CURSOR_AGENT_VERSION" ] || fail "agent is $cursor_version, want $CURSOR_AGENT_VERSION"
 	grok_version=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" GROK_DISABLE_AUTOUPDATER=1 grok --version | cut -d' ' -f2) || fail "$RUNNER cannot run grok"
 	[ "$grok_version" = "$GROK_VERSION" ] || fail "grok is $grok_version, want $GROK_VERSION"
+	agent_browser_version=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" agent-browser --version | awk '{ print $NF }') || fail "$RUNNER cannot run agent-browser"
+	[ "$agent_browser_version" = "$AGENT_BROWSER_VERSION" ] || fail "agent-browser is $agent_browser_version, want $AGENT_BROWSER_VERSION"
+	as_runner env HOME="$probe_home" TMPDIR="$probe_home" AGENT_BROWSER_EXECUTABLE_PATH="$CHROME_HEADLESS_SHELL" AGENT_BROWSER_NO_VERSION_CHECK=1 \
+		agent-browser open 'data:text/html,<h1>ok</h1>' >&2 || fail "$RUNNER cannot open a page with agent-browser"
+	as_runner env HOME="$probe_home" TMPDIR="$probe_home" agent-browser close >&2 || fail "agent-browser did not close the browser"
 	rm -rf "$probe_home"
 	as_runner node -e "require('$FACTORY_DIR/node_modules/@agentclientprotocol/sdk/package.json')" ||
 		fail "$RUNNER cannot read @agentclientprotocol/sdk"
@@ -198,14 +242,14 @@ verify() {
 	verify_limits
 	verify_no_agent_state
 
-	node -e 'const [node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, runnerUid] = process.argv.slice(1);
-console.log(JSON.stringify({ node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, runnerUid: Number(runnerUid) }));' \
-		"$node_version" "$bun_version" "$git_version" "$acp_version" "$sdk_version" "$codex_acp_version" "$cursor_version" "$grok_version" "$runner_uid"
+	node -e 'const [node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, runnerUid] = process.argv.slice(1);
+console.log(JSON.stringify({ node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, runnerUid: Number(runnerUid) }));' \
+		"$node_version" "$bun_version" "$git_version" "$acp_version" "$sdk_version" "$codex_acp_version" "$cursor_version" "$grok_version" "$chrome_version" "$agent_browser_version" "$runner_uid"
 }
 
 write_manifest() {
 	cat >"$FACTORY_DIR/package.json" <<JSON
-{ "private": true, "type": "module", "dependencies": { "@agentclientprotocol/claude-agent-acp": "$CLAUDE_AGENT_ACP_VERSION", "@agentclientprotocol/codex-acp": "$CODEX_ACP_VERSION", "@agentclientprotocol/sdk": "$ACP_SDK_VERSION", "@xai-official/grok": "$GROK_VERSION", "@xai-official/grok-linux-x64": "$GROK_VERSION", "bun": "$BUN_VERSION" } }
+{ "private": true, "type": "module", "dependencies": { "@agentclientprotocol/claude-agent-acp": "$CLAUDE_AGENT_ACP_VERSION", "@agentclientprotocol/codex-acp": "$CODEX_ACP_VERSION", "@agentclientprotocol/sdk": "$ACP_SDK_VERSION", "@xai-official/grok": "$GROK_VERSION", "@xai-official/grok-linux-x64": "$GROK_VERSION", "agent-browser": "$AGENT_BROWSER_VERSION", "bun": "$BUN_VERSION" } }
 JSON
 	cat >"$FACTORY_DIR/package-lock.json" <<'LOCK'
 {
@@ -220,8 +264,113 @@ JSON
         "@agentclientprotocol/sdk": "2.9.1",
         "@xai-official/grok": "1.0.92",
         "@xai-official/grok-linux-x64": "1.0.92",
+        "agent-browser": "0.45.1",
         "bun": "1.4.5"
       }
+    },
+    "node_modules/@agent-browser/cli-darwin-arm64": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/@agent-browser/cli-darwin-arm64/-/cli-darwin-arm64-0.45.1.tgz",
+      "integrity": "sha512-aXZ6WQx0vTf+vnxytm1B7ycprkcJ82NA8PzCXj9XisvhTeD0OqlJGMeKxgXXtEdZWY1/CI0oEUbMotcX4p2mfg==",
+      "cpu": [
+        "arm64"
+      ],
+      "license": "Apache-2.0",
+      "optional": true,
+      "os": [
+        "darwin"
+      ]
+    },
+    "node_modules/@agent-browser/cli-darwin-x64": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/@agent-browser/cli-darwin-x64/-/cli-darwin-x64-0.45.1.tgz",
+      "integrity": "sha512-p8oXKsVm0upt1GrE0tWNouL4PtrBpW3GI0vfhzACjF8hDodB8kvEdDLj22OrolLUy+Gl0SskbbtAaKQ/hAWYJg==",
+      "cpu": [
+        "x64"
+      ],
+      "license": "Apache-2.0",
+      "optional": true,
+      "os": [
+        "darwin"
+      ]
+    },
+    "node_modules/@agent-browser/cli-linux-arm64-gnu": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/@agent-browser/cli-linux-arm64-gnu/-/cli-linux-arm64-gnu-0.45.1.tgz",
+      "integrity": "sha512-9vX0bkQ/HbkJ5fkt/i2Yie2wM8uKZLE2jMn8PhhQwh/J8hTdSJu6yCmmmha2KJFHbefGtAfTu/AYk+8eN4T56A==",
+      "cpu": [
+        "arm64"
+      ],
+      "libc": [
+        "glibc"
+      ],
+      "license": "Apache-2.0",
+      "optional": true,
+      "os": [
+        "linux"
+      ]
+    },
+    "node_modules/@agent-browser/cli-linux-arm64-musl": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/@agent-browser/cli-linux-arm64-musl/-/cli-linux-arm64-musl-0.45.1.tgz",
+      "integrity": "sha512-5nwemF2F+afFQLzGoK4q+M0KeyU/tbgA9eTWkOizjWPVDj8V8WWLygJHGeBY8t6ewsn9xqnVIy3UoDdZnzaiaQ==",
+      "cpu": [
+        "arm64"
+      ],
+      "libc": [
+        "musl"
+      ],
+      "license": "Apache-2.0",
+      "optional": true,
+      "os": [
+        "linux"
+      ]
+    },
+    "node_modules/@agent-browser/cli-linux-x64-gnu": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/@agent-browser/cli-linux-x64-gnu/-/cli-linux-x64-gnu-0.45.1.tgz",
+      "integrity": "sha512-Qx8QtvN/t893L5IlOCPhM5N36k0687ER++Ha+z/80i7k9WiFbEwYM/uPbBuJIRntuoc6mHI5TSxeBNFm4RaQvA==",
+      "cpu": [
+        "x64"
+      ],
+      "libc": [
+        "glibc"
+      ],
+      "license": "Apache-2.0",
+      "optional": true,
+      "os": [
+        "linux"
+      ]
+    },
+    "node_modules/@agent-browser/cli-linux-x64-musl": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/@agent-browser/cli-linux-x64-musl/-/cli-linux-x64-musl-0.45.1.tgz",
+      "integrity": "sha512-pNTzP0ISDf6u1jhoyqTM9ISfeFp/nE29fx3paYp52kugjG4TiB6dbPAkwX/Dk33rotxGBuUw4+4cp7p+hBDB3A==",
+      "cpu": [
+        "x64"
+      ],
+      "libc": [
+        "musl"
+      ],
+      "license": "Apache-2.0",
+      "optional": true,
+      "os": [
+        "linux"
+      ]
+    },
+    "node_modules/@agent-browser/cli-win32-x64-msvc": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/@agent-browser/cli-win32-x64-msvc/-/cli-win32-x64-msvc-0.45.1.tgz",
+      "integrity": "sha512-9sarQzsBXqY5RqMi1ub+8IdPe6vHQMH9WaLEr3LQt2hnddsIV81EKLtXkhriAH9NbA36OWk4kb7VgTu9zs2Ydw==",
+      "cpu": [
+        "x64",
+        "arm64"
+      ],
+      "license": "Apache-2.0",
+      "optional": true,
+      "os": [
+        "win32"
+      ]
     },
     "node_modules/@agentclientprotocol/claude-agent-acp": {
       "version": "0.110.1",
@@ -936,6 +1085,28 @@ JSON
       },
       "engines": {
         "node": ">= 0.6"
+      }
+    },
+    "node_modules/agent-browser": {
+      "version": "0.45.1",
+      "resolved": "https://registry.npmjs.org/agent-browser/-/agent-browser-0.45.1.tgz",
+      "integrity": "sha512-Uqhols+f/lDzeUCIfbqlAFuDg2i0BoPRLruFN+hoXJVsGENUVfB77Cgs0MI5WgtqIw3Jp+dWFqsgsI+MyaM/6Q==",
+      "hasInstallScript": true,
+      "license": "Apache-2.0",
+      "bin": {
+        "agent-browser": "bin/agent-browser.js"
+      },
+      "engines": {
+        "node": ">=22.0.0"
+      },
+      "optionalDependencies": {
+        "@agent-browser/cli-darwin-arm64": "0.45.1",
+        "@agent-browser/cli-darwin-x64": "0.45.1",
+        "@agent-browser/cli-linux-arm64-gnu": "0.45.1",
+        "@agent-browser/cli-linux-arm64-musl": "0.45.1",
+        "@agent-browser/cli-linux-x64-gnu": "0.45.1",
+        "@agent-browser/cli-linux-x64-musl": "0.45.1",
+        "@agent-browser/cli-win32-x64-msvc": "0.45.1"
       }
     },
     "node_modules/ajv": {

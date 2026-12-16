@@ -12,7 +12,7 @@ export const BASE_SCRIPT_PATH = `${FACTORY_DIR}/base.sh`;
 
 export const BUILDER_EGRESS: NetworkPolicy = {
   type: "allow-list",
-  hosts: ["registry.npmjs.org", "github.com", "codeload.github.com", "objects.githubusercontent.com", "deb.debian.org", "downloads.cursor.com"],
+  hosts: ["registry.npmjs.org", "github.com", "codeload.github.com", "objects.githubusercontent.com", "deb.debian.org", "downloads.cursor.com", "storage.googleapis.com"],
 };
 
 const INSTALL_TIMEOUT_MS = 20 * 60_000;
@@ -39,6 +39,8 @@ export const ToolVersions = z.strictObject({
   codexAcp: z.string().min(1),
   cursorAgent: z.string().min(1),
   grok: z.string().min(1),
+  chromeHeadlessShell: z.string().min(1),
+  agentBrowser: z.string().min(1),
   runnerUid: z.number().int().positive(),
 });
 export type ToolVersions = z.infer<typeof ToolVersions>;

@@ -81,6 +81,7 @@ Planned, not installed: Linear and Slack sources. Neither has a package or a dep
 | **Codex** via `@agentclientprotocol/codex-acp` | Harness |
 | **Cursor CLI** (`agent --force --approve-mcps acp`) | Harness, from a checksummed tarball |
 | **Grok Build** (`grok agent --always-approve stdio`) | Harness, from `@xai-official/grok` |
+| **chrome-headless-shell** (Chrome for Testing) and **agent-browser** | The agents' headless browser, driven from the shell. The shell comes from a checksummed zip, `agent-browser` from npm ([spike 06](archive/spikes/06-agent-browser.md)) |
 | Driver bundles | `driver.mjs` and `report-mcp.mjs`, built by `bun run build:driver` and uploaded per turn. `report-mcp` is the `factory-report` MCP server, written against the protocol directly with no MCP SDK |
 | git, no `gh` | The agent has no `gh` and no GitHub write token. PR actions go through `factory-report` tools |
 
