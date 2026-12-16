@@ -152,7 +152,9 @@ const PREAMBLE = [
 ].join("\n");
 ```
 
-The ToolSearch line stays because Claude needs it before it can call the tools at all. Computed with the repo's `turnPrompt` and `TASK_MAX` (`packages/events/src/factory.ts`):
+The ToolSearch line stays because Claude needs it before it can call the tools at all.
+
+**Correction from the follow-up PR.** A local plugin keeps its skills under `skills/`, so the factory skill's path is `/opt/factory/skills/skills/factory/SKILL.md`, as Appendix A says, not the path in the block above. With the right path `PREAMBLE` is 350 characters, the longest wrapper 401, and `TASK_MAX` 15 599. The figures in the table below are for the path as drafted. Computed with the repo's `turnPrompt` and `TASK_MAX` (`packages/events/src/factory.ts`):
 
 | | Today | With the short preamble |
 |---|---|---|
