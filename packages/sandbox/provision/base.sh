@@ -115,71 +115,6 @@ install_pstack() {
 	rm -rf "$staging"
 }
 
-# A Claude Code plugin holding the factory skill. The prompt's preamble names its SKILL.md by this path.
-write_factory_plugin() {
-	local dir=$1
-	mkdir -p "$dir/.claude-plugin" "$dir/skills/factory"
-	cat >"$dir/.claude-plugin/plugin.json" <<'JSON'
-{ "name": "factory", "version": "0.0.0", "description": "The software factory's standing rules for its coding agents." }
-JSON
-	cat >"$dir/skills/factory/SKILL.md" <<'SKILL'
----
-name: factory
-description: The software factory's standing rules for this turn. Stage reports, what to do when blocked, proof before request_pr, page checks with agent-browser and screenshots, when to use poteto-mode, and the files you must never edit. Read it before you start work in a factory checkout.
----
-
-# Working for the software factory
-
-You run unattended in a sandbox. Nobody reads this thread. The owner sees only what you send through the factory's two tools, `report_stage` and `request_pr`, and the pull request you leave behind. If you do not see those tools, load them with ToolSearch.
-
-## Report every stage
-
-Call `report_stage` each time your stage changes, before you start the new stage's work:
-
-1. `investigating`: reading the code and the task, reproducing the bug.
-2. `implementing`: changing code.
-3. `verifying`: running the checks and proving the change works.
-
-A turn that continues earlier work (an answer, a steer, a CI fix, a review, a conflict) starts at `investigating` again.
-
-## When you are blocked
-
-Blocked means you cannot choose between outcomes without the owner: the task is ambiguous, two readings conflict, or a needed secret or permission is missing. A fact you could find by running something is not a block. Find it.
-
-1. Call `report_stage` with `waiting`, one concrete question, and 2 or 3 options. Each option is a whole answer the owner can pick as written.
-2. End your turn. Do not keep working on a guess.
-
-## Prove it works before request_pr
-
-`request_pr` is the last call of a finished turn. Before it:
-
-1. Run the repo's own checks: its typecheck, lint and tests, as its README, AGENTS.md, CLAUDE.md or CI workflow names them. Fix what fails.
-2. Run the changed behavior on the real artifact, not a proxy. A test that passed before your change proves nothing about it.
-3. Put what you ran and what you saw in the assessment. Say which checks you could not run and why.
-
-Then call `request_pr` once, with a title, a body and your assessment, and end your turn.
-
-## Check pages in the browser
-
-A headless browser is installed. If the change shows on a page:
-
-1. Start the app on localhost.
-2. Drive it with `agent-browser`. Run `agent-browser skills get core` once for the commands. The loop is `open <url>`, `snapshot -i`, act on a ref (`click @e3`), then `console` and `errors`.
-3. Save PNG screenshots with `agent-browser screenshot <path>` in the folder `request_pr` names, and list them in its `screenshots` with a caption each.
-
-## Larger work goes through poteto-mode
-
-If the task touches more than one file, changes a signature other files call, involves a design choice, or is a bug whose cause is unknown, load the `poteto-mode` skill and follow its playbook. A one-file change with an obvious test does not need it. The factory's rules here win over any playbook step that asks a human: there is no human in this thread, so decide, act and say what you decided in the assessment.
-
-## Files you never edit
-
-- Anything under `.github/`.
-- `.factory/setup.json`, the repo's sandbox recipe.
-
-The factory refuses to merge a pull request that touches them. If the task needs such a change, report `waiting` and say so.
-SKILL
-}
-
 runner_home() { getent passwd "$RUNNER" | cut -d: -f6; }
 
 # Codex, Grok and Cursor all discover skills in ~/.agents/skills.
@@ -189,6 +124,7 @@ link_agent_skills() {
 	rm -rf "$(dirname "$skills")"
 	mkdir -p "$skills"
 	for name in "${PSTACK_SKILLS[@]}"; do ln -s "$PSTACK_PLUGIN/skills/$name" "$skills/$name"; done
+	# The driver writes the factory skill at turn start, so the skill travels with the driver bundle, not the snapshot.
 	ln -s "$FACTORY_PLUGIN/skills/factory" "$skills/factory"
 	chown -hR root:root "$(dirname "$skills")"
 	chmod 0755 "$(dirname "$skills")" "$skills"
@@ -249,8 +185,6 @@ install() {
 	ln -sfn "$CHROME_HEADLESS_SHELL_DIR/chrome-headless-shell" "$CHROME_HEADLESS_SHELL"
 
 	install_pstack
-	rm -rf "$FACTORY_PLUGIN"
-	write_factory_plugin "$FACTORY_PLUGIN"
 
 	id -u "$RUNNER" >/dev/null 2>&1 || useradd --create-home --user-group --shell /bin/bash "$RUNNER"
 	link_agent_skills
@@ -305,12 +239,13 @@ verify_limits() {
 
 verify_skills() {
 	local version commit name
-	local -a files=("$PSTACK_DIR/LICENSE" "$PSTACK_DIR/LICENSE-cursor-team-kit" "$PSTACK_DIR/NOTICE-skills.md" "$PSTACK_PLUGIN/.claude-plugin/plugin.json" "$FACTORY_PLUGIN/.claude-plugin/plugin.json")
+	local -a files=("$PSTACK_DIR/LICENSE" "$PSTACK_DIR/LICENSE-cursor-team-kit" "$PSTACK_DIR/NOTICE-skills.md" "$PSTACK_PLUGIN/.claude-plugin/plugin.json")
 	version=$(cat "$PSTACK_DIR/VERSION") || fail "pstack is not installed in $PSTACK_DIR"
 	[ "$version" = "$PSTACK_VERSION" ] || fail "pstack is $version, want $PSTACK_VERSION"
 	commit=$(cat "$PSTACK_DIR/COMMIT")
 	[ "$commit" = "$PSTACK_SHA" ] || fail "pstack is commit $commit, want $PSTACK_SHA"
-	for name in "${PSTACK_SKILLS[@]}" factory; do files+=("$(runner_home)/.agents/skills/$name/SKILL.md"); done
+	for name in "${PSTACK_SKILLS[@]}"; do files+=("$(runner_home)/.agents/skills/$name/SKILL.md"); done
+	[ "$(readlink "$(runner_home)/.agents/skills/factory")" = "$FACTORY_PLUGIN/skills/factory" ] || fail "$(runner_home)/.agents/skills/factory does not link to $FACTORY_PLUGIN/skills/factory"
 	as_runner cat "${files[@]}" >/dev/null || fail "$RUNNER cannot read every skill"
 	printf '%s' "$version"
 }
@@ -322,9 +257,9 @@ verify_discovery() {
 	as_runner mkdir -p "$probe_home/codex"
 	listed=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" GROK_DISABLE_AUTOUPDATER=1 grok inspect --json |
 		node -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).skills.map((s) => s.name).join(" "))') || fail "$RUNNER cannot run grok inspect"
-	[[ " $listed " == *" factory "* && " $listed " == *" poteto-mode "* ]] || fail "grok lists skills [$listed], without factory or poteto-mode"
+	[[ " $listed " == *" poteto-mode "* ]] || fail "grok lists skills [$listed], without poteto-mode"
 	listed=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" CODEX_HOME="$probe_home/codex" codex debug prompt-input ok 2>/dev/null) || fail "$RUNNER cannot run codex debug prompt-input"
-	[[ $listed == *"factory:factory: The software factory's standing rules"* && $listed == *"pstack:poteto-mode: "* ]] || fail "codex does not list factory:factory and pstack:poteto-mode"
+	[[ $listed == *"pstack:poteto-mode: "* ]] || fail "codex does not list pstack:poteto-mode"
 }
 
 package_version() { node -p "require(process.argv[1]).version" "$1/package.json" 2>/dev/null; }

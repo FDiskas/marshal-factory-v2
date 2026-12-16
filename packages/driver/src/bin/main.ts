@@ -25,7 +25,8 @@ import { readScreenshots, ScreenshotNames } from "./screenshots";
 import { execCommand, parseExecCommand, stopCommand } from "./exec-command";
 import { agentOf } from "./lens";
 import { claimTurn, ownerState, selfOwner } from "./claim";
-import { HARNESS_PROFILES, type HarnessProfile } from "./harness";
+import { installFactorySkill } from "./factory-skill";
+import { HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
 import { follow } from "./follow";
 import { LogWriter } from "./log";
 import { Secrets } from "./secrets";
@@ -139,9 +140,10 @@ async function start(paths: TurnPaths): Promise<StartResult> {
 const errOf = (path: string) => (existsSync(path) ? readFileSync(path, "utf8") : "");
 
 async function run(paths: TurnPaths): Promise<void> {
+  installFactorySkill(root);
   if (claimTurn(paths, selfOwner(new Date())) === "taken") return;
   const input = takeInput(paths);
-  const profile = harnessProfile(input);
+  const profile = { ...harnessProfile(input), sessionMeta: SESSION_META[input.harness](root, existsSync) };
   await runDriver({
     paths,
     input: { ...input, cwd: workspaceOf(input) },

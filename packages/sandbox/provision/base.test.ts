@@ -1,4 +1,3 @@
-import { FACTORY_SKILL_PATH, RECIPE_PATH } from "@factory/core";
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -114,15 +113,3 @@ test("pstack comes from GitHub by its pinned commit, the one host the builder al
   expect(script).toContain('git -C "$staging" fetch -q --depth 1 "$PSTACK_REPO" "$PSTACK_SHA"');
 });
 
-test("the factory skill lands where every turn's preamble tells the agent to read it, and carries the owner's standing rules", () => {
-  const dir = mkdtempSync(join(tmpdir(), "base-sh-"));
-  expect(runFunction("write_factory_plugin", dir).status).toBe(0);
-  const where = spawnSync("bash", ["-c", 'source "$1"; printf %s "$FACTORY_PLUGIN/skills/factory/SKILL.md"', "base-test", SCRIPT], { encoding: "utf8" }).stdout;
-  expect(where).toBe(FACTORY_SKILL_PATH);
-  expect(JSON.parse(readFileSync(join(dir, ".claude-plugin", "plugin.json"), "utf8"))).toMatchObject({ name: "factory" });
-  const skill = readFileSync(join(dir, "skills", "factory", "SKILL.md"), "utf8");
-  expect(skill.startsWith("---\nname: factory\ndescription: ")).toBe(true);
-  for (const rule of ["Call `report_stage` each time your stage changes", "`waiting`, one concrete question, and 2 or 3 options", "## Prove it works before request_pr", "`agent-browser screenshot <path>`", "load the `poteto-mode` skill", "Anything under `.github/`.", `\`${RECIPE_PATH}\``]) {
-    expect(skill).toContain(rule);
-  }
-});
