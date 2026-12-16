@@ -1,3 +1,4 @@
+import { FACTORY_SKILL_PATH, RECIPE_PATH } from "@factory/core";
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -105,4 +106,23 @@ test("the Chrome for Testing zip is checked by sha256 before it is unpacked", ()
 
   expect(runFunction("unpack_chrome", zip, sha256(readFileSync(zip)), join(dir, "good", "159")).status).toBe(0);
   expect(readFileSync(join(dir, "good", "159", "chrome-headless-shell"), "utf8")).toBe("#!/bin/sh\n");
+});
+
+test("pstack comes from GitHub by its pinned commit, the one host the builder already reaches", () => {
+  expect(pin("PSTACK_SHA")).toMatch(/^[0-9a-f]{40}$/);
+  expect(pin("PSTACK_REPO")).toBe("https://github.com/michael-denyer/pstack-claude.git");
+  expect(script).toContain('git -C "$staging" fetch -q --depth 1 "$PSTACK_REPO" "$PSTACK_SHA"');
+});
+
+test("the factory skill lands where every turn's preamble tells the agent to read it, and carries the owner's standing rules", () => {
+  const dir = mkdtempSync(join(tmpdir(), "base-sh-"));
+  expect(runFunction("write_factory_plugin", dir).status).toBe(0);
+  const where = spawnSync("bash", ["-c", 'source "$1"; printf %s "$FACTORY_PLUGIN/skills/factory/SKILL.md"', "base-test", SCRIPT], { encoding: "utf8" }).stdout;
+  expect(where).toBe(FACTORY_SKILL_PATH);
+  expect(JSON.parse(readFileSync(join(dir, ".claude-plugin", "plugin.json"), "utf8"))).toMatchObject({ name: "factory" });
+  const skill = readFileSync(join(dir, "skills", "factory", "SKILL.md"), "utf8");
+  expect(skill.startsWith("---\nname: factory\ndescription: ")).toBe(true);
+  for (const rule of ["Call `report_stage` each time your stage changes", "`waiting`, one concrete question, and 2 or 3 options", "## Prove it works before request_pr", "`agent-browser screenshot <path>`", "load the `poteto-mode` skill", "Anything under `.github/`.", `\`${RECIPE_PATH}\``]) {
+    expect(skill).toContain(rule);
+  }
 });

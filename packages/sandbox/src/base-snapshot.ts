@@ -41,6 +41,7 @@ export const ToolVersions = z.strictObject({
   grok: z.string().min(1),
   chromeHeadlessShell: z.string().min(1),
   agentBrowser: z.string().min(1),
+  pstack: z.string().min(1),
   runnerUid: z.number().int().positive(),
 });
 export type ToolVersions = z.infer<typeof ToolVersions>;
