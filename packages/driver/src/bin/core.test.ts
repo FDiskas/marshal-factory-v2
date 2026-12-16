@@ -295,6 +295,46 @@ const retryState = (attempt: number): DriverInput => ({
   params: { update: { sessionUpdate: "retry_state", type: "retrying", attempt, max_retries: 50, reason: "request error: operation timed out" } },
 });
 
+describe("the session's skills", () => {
+  const CLAUDE_META = {
+    claudeCode: {
+      options: {
+        plugins: [
+          { type: "local", path: "/opt/factory/pstack/plugins/pstack" },
+          { type: "local", path: "/opt/factory/skills" },
+        ],
+        skills: expect.arrayContaining(["factory:factory", "pstack:poteto-mode", "pstack:how", "pstack:principle-prove-it-works"]),
+        disallowedTools: ["Workflow"],
+      },
+    },
+  };
+
+  test("Claude's session/new loads the pstack and factory plugins, filters the listing to the factory's 39 skills, and disallows Workflow", () => {
+    const h = new Harness();
+    h.feed({ kind: "boot", input: INPUT, profile: CLAUDE, mcp: MCP, now: 0 });
+    h.feed({ kind: "acp.response", request: 0, result: { agentCapabilities: { loadSession: true } } });
+    const [created] = h.requests("session/new");
+    expect(created?.params).toEqual({ cwd: INPUT.cwd, mcpServers: [MCP], _meta: CLAUDE_META });
+    const skills = (created?.params as { _meta: { claudeCode: { options: { skills: string[] } } } })._meta.claudeCode.options.skills;
+    expect(skills).toHaveLength(39);
+    expect(skills.every((name) => /^(pstack|factory):[a-z-]+$/.test(name)), "Claude names a plugin's skill as plugin:skill").toBe(true);
+  });
+
+  test("Claude's session/load carries the same _meta, since a loaded session builds its options afresh", () => {
+    const h = new Harness();
+    h.feed({ kind: "boot", input: { ...INPUT, resume: { session_id: "old" } }, profile: CLAUDE, mcp: MCP, now: 0 });
+    h.feed({ kind: "acp.response", request: 0, result: { agentCapabilities: { loadSession: true } } });
+    expect(h.requests("session/load")[0]?.params).toEqual({ sessionId: "old", cwd: INPUT.cwd, mcpServers: [MCP], _meta: CLAUDE_META });
+  });
+
+  test.each(["codex", "cursor", "grok"] as const)("%s's session/new sends no _meta: it finds the skills in ~/.agents/skills", (harness) => {
+    const h = new Harness();
+    h.feed({ kind: "boot", input: { ...INPUT, harness }, profile: HARNESS_PROFILES[harness], mcp: MCP, now: 0 });
+    h.feed({ kind: "acp.response", request: 0, result: {} });
+    expect(h.requests("session/new")[0]?.params).toEqual({ cwd: INPUT.cwd, mcpServers: [MCP] });
+  });
+});
+
 describe("driverStep across harnesses", () => {
   test("every harness id has a driver profile, and nothing else does", () => {
     expect(Object.keys(HARNESS_PROFILES).sort()).toEqual([...HARNESS_IDS].sort());

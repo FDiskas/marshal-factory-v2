@@ -21,9 +21,70 @@ export type HarnessProfile = {
   modeAfterNew: string | null;
   user: string | null;
   cancelGraceMs: number;
+  sessionMeta: Readonly<Record<string, unknown>> | null;
 };
 
 const CANCEL_GRACE_MS = 30_000;
+
+export const PSTACK_PLUGIN = "/opt/factory/pstack/plugins/pstack";
+export const FACTORY_PLUGIN = "/opt/factory/skills";
+export const PSTACK_SKILLS = [
+  "poteto-mode",
+  "how",
+  "why",
+  "tdd",
+  "architect",
+  "figure-it-out",
+  "fix-ci",
+  "fix-merge-conflicts",
+  "unslop",
+  "deslop",
+  "no-comments",
+  "technical-writing",
+  "typescript-best-practices",
+  "show-me-your-work",
+  "principle-attack-the-premise",
+  "principle-boundary-discipline",
+  "principle-build-the-lever",
+  "principle-encode-lessons-in-structure",
+  "principle-exhaust-the-design-space",
+  "principle-experience-first",
+  "principle-explain-the-number",
+  "principle-fix-root-causes",
+  "principle-foundational-thinking",
+  "principle-guard-the-context-window",
+  "principle-laziness-protocol",
+  "principle-make-operations-idempotent",
+  "principle-migrate-callers-then-delete-legacy-apis",
+  "principle-minimize-reader-load",
+  "principle-model-the-domain",
+  "principle-never-block-on-the-human",
+  "principle-outcome-oriented-execution",
+  "principle-prove-it-works",
+  "principle-redesign-from-first-principles",
+  "principle-separate-before-serializing-shared-state",
+  "principle-sequence-verifiable-units",
+  "principle-subtract-before-you-add",
+  "principle-test-behavior-not-implementation",
+  "principle-type-system-discipline",
+] as const;
+
+/**
+ * Claude Code lists skills in about 8 100 characters and drops descriptions past that, so the filter keeps only the factory's own.
+ * Filtering out the built-in workflow-authoring skill inlines it into the Workflow tool's description, and a turn has no use for Workflow.
+ */
+const CLAUDE_SESSION_META = {
+  claudeCode: {
+    options: {
+      plugins: [
+        { type: "local", path: PSTACK_PLUGIN },
+        { type: "local", path: FACTORY_PLUGIN },
+      ],
+      skills: ["factory:factory", ...PSTACK_SKILLS.map((name) => `pstack:${name}`)],
+      disallowedTools: ["Workflow"],
+    },
+  },
+};
 
 export const HARNESS_PROFILES: { readonly [H in HarnessId]: HarnessProfile & { harness: H } } = {
   claude: {
@@ -42,6 +103,7 @@ export const HARNESS_PROFILES: { readonly [H in HarnessId]: HarnessProfile & { h
     modeAfterNew: "bypassPermissions",
     user: "runner",
     cancelGraceMs: CANCEL_GRACE_MS,
+    sessionMeta: CLAUDE_SESSION_META,
   },
   codex: {
     harness: "codex",
@@ -52,6 +114,7 @@ export const HARNESS_PROFILES: { readonly [H in HarnessId]: HarnessProfile & { h
     modeAfterNew: null,
     user: "runner",
     cancelGraceMs: CANCEL_GRACE_MS,
+    sessionMeta: null,
   },
   cursor: {
     harness: "cursor",
@@ -62,6 +125,7 @@ export const HARNESS_PROFILES: { readonly [H in HarnessId]: HarnessProfile & { h
     modeAfterNew: null,
     user: "runner",
     cancelGraceMs: CANCEL_GRACE_MS,
+    sessionMeta: null,
   },
   grok: {
     harness: "grok",
@@ -72,5 +136,6 @@ export const HARNESS_PROFILES: { readonly [H in HarnessId]: HarnessProfile & { h
     modeAfterNew: null,
     user: "runner",
     cancelGraceMs: CANCEL_GRACE_MS,
+    sessionMeta: null,
   },
 };
