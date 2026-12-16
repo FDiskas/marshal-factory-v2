@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 import { DRIVER_PROTOCOL, type TurnInput } from "../protocol";
 import { classify, readLines } from "./acp";
-import { HARNESS_PROFILES, type HarnessProfile } from "./harness";
+import { HARNESS_PROFILES, type HarnessProfile, SESSION_META } from "./harness";
 import { ASK_QUESTION_SKIP, type DriverFinished, type DriverInput, type DriverOutput, type DriverState, driverStep, initialDriverState, lineDelta, MODEL_RETRIES_MAX, type McpServer } from "./core";
 import { TURN_LIMITS } from "./limits";
 import { fileURLToPath } from "node:url";
@@ -293,6 +293,32 @@ const retryState = (attempt: number): DriverInput => ({
   kind: "acp.notification",
   method: "_x.ai/session_notification",
   params: { update: { sessionUpdate: "retry_state", type: "retrying", attempt, max_retries: 50, reason: "request error: operation timed out" } },
+});
+
+describe("the session's _meta", () => {
+  const CLAUDE_WITH_SKILLS = { ...CLAUDE, sessionMeta: SESSION_META.claude("/opt/factory", () => true) };
+
+  test("Claude's session/new carries the profile's session meta as _meta", () => {
+    const h = new Harness();
+    h.feed({ kind: "boot", input: INPUT, profile: CLAUDE_WITH_SKILLS, mcp: MCP, now: 0 });
+    h.feed({ kind: "acp.response", request: 0, result: { agentCapabilities: { loadSession: true } } });
+    expect(h.requests("session/new")[0]?.params).toEqual({ cwd: INPUT.cwd, mcpServers: [MCP], _meta: CLAUDE_WITH_SKILLS.sessionMeta });
+  });
+
+  test("Claude's session/load carries the same _meta, since a loaded session builds its options afresh", () => {
+    const h = new Harness();
+    h.feed({ kind: "boot", input: { ...INPUT, resume: { session_id: "old" } }, profile: CLAUDE_WITH_SKILLS, mcp: MCP, now: 0 });
+    h.feed({ kind: "acp.response", request: 0, result: { agentCapabilities: { loadSession: true } } });
+    expect(h.requests("session/load")[0]?.params).toEqual({ sessionId: "old", cwd: INPUT.cwd, mcpServers: [MCP], _meta: CLAUDE_WITH_SKILLS.sessionMeta });
+  });
+
+  test.each(["codex", "cursor", "grok"] as const)("%s's session/new sends no _meta: it finds the skills in ~/.agents/skills", (harness) => {
+    const h = new Harness();
+    const profile = { ...HARNESS_PROFILES[harness], sessionMeta: SESSION_META[harness]("/opt/factory", () => true) };
+    h.feed({ kind: "boot", input: { ...INPUT, harness }, profile, mcp: MCP, now: 0 });
+    h.feed({ kind: "acp.response", request: 0, result: {} });
+    expect(h.requests("session/new")[0]?.params).toEqual({ cwd: INPUT.cwd, mcpServers: [MCP] });
+  });
 });
 
 describe("driverStep across harnesses", () => {

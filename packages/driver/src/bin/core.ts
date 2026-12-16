@@ -193,8 +193,13 @@ class Step {
     return [{ name: mcp.name, command: mcp.command, args: [...mcp.args], env: [...mcp.env] }];
   }
 
+  private sessionParams() {
+    const { input, profile } = this.turn;
+    return { cwd: input.cwd, mcpServers: this.mcpServers(), ...(profile.sessionMeta && { _meta: profile.sessionMeta }) };
+  }
+
   private newSession() {
-    const request = this.request("session/new", { cwd: this.turn.input.cwd, mcpServers: this.mcpServers() });
+    const request = this.request("session/new", this.sessionParams());
     this.setPhase({ kind: "creating", request });
   }
 
@@ -208,7 +213,7 @@ class Step {
         this.state = { ...this.state, harnessVersion: clip(version, ID_MAX) };
         const resume = this.turn.input.resume;
         if (resume && init.success && init.data.agentCapabilities?.loadSession) {
-          const load = this.request("session/load", { sessionId: resume.session_id, cwd: this.turn.input.cwd, mcpServers: this.mcpServers() });
+          const load = this.request("session/load", { sessionId: resume.session_id, ...this.sessionParams() });
           return this.setPhase({ kind: "loading", sessionId: resume.session_id, request: load });
         }
         if (resume) this.notice("warn", "load_unsupported", "the agent cannot load sessions; starting a new one");

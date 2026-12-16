@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { MESSAGE_TEXT_MAX } from "./controls";
 import { AttemptNumber } from "./ids";
-import { type AttemptBrief, composeStartPrompt, composeTurnPrompt, ORIGIN_TASK_MAX, PROMPT_MAX, steerPrompt, turnPrompt } from "./prompts";
+import { type AttemptBrief, composeStartPrompt, composeTurnPrompt, FACTORY_SKILL_PATH, ORIGIN_TASK_MAX, PROMPT_MAX, steerPrompt, turnPrompt } from "./prompts";
 import { briefOf, type RetryRecord } from "./retry";
 import { TURN_KINDS } from "./turns";
 
@@ -13,13 +13,11 @@ describe("turnPrompt", () => {
     expect(prompt.endsWith("Fix the price formatter")).toBe(true);
   });
 
-  test("every turn tells the agent to check pages with agent-browser and to save screenshots with it", () => {
+  test("every turn sends the agent to the factory skill first, which carries the standing rules the preamble no longer repeats", () => {
     for (const kind of TURN_KINDS) {
       const prompt = turnPrompt(kind, "x");
-      expect(prompt).toContain("agent-browser skills get core");
-      expect(prompt).toContain("`open <url>`, `snapshot -i`");
-      expect(prompt).toContain("`agent-browser screenshot <path>` in the folder request_pr names");
-      expect(prompt).not.toContain("chromium");
+      expect(prompt).toContain(`Before anything else, read ${FACTORY_SKILL_PATH} and follow it.`);
+      expect(prompt).not.toContain("agent-browser");
     }
   });
 });

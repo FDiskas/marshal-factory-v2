@@ -106,3 +106,10 @@ test("the Chrome for Testing zip is checked by sha256 before it is unpacked", ()
   expect(runFunction("unpack_chrome", zip, sha256(readFileSync(zip)), join(dir, "good", "159")).status).toBe(0);
   expect(readFileSync(join(dir, "good", "159", "chrome-headless-shell"), "utf8")).toBe("#!/bin/sh\n");
 });
+
+test("pstack comes from GitHub by its pinned commit, the one host the builder already reaches", () => {
+  expect(pin("PSTACK_SHA")).toMatch(/^[0-9a-f]{40}$/);
+  expect(pin("PSTACK_REPO")).toBe("https://github.com/michael-denyer/pstack-claude.git");
+  expect(script).toContain('git -C "$staging" fetch -q --depth 1 "$PSTACK_REPO" "$PSTACK_SHA"');
+});
+

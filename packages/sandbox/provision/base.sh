@@ -23,9 +23,26 @@ AGENT_BROWSER_VERSION=0.45.1
 BROWSER_PACKAGES=(libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libdbus-1-3 libxkbcommon0 libxcomposite1 libxdamage1
 	libxfixes3 libxrandr2 libgbm1 libpango-1.0-0 libcairo2 libasound2 libatspi2.0-0 libx11-6 libxcb1 libxext6
 	unzip fonts-liberation fonts-noto-color-emoji fonts-wqy-zenhei)
+PSTACK_VERSION=0.9.188
+PSTACK_SHA=843f044e93e711ab78a4dbbf617570ca0873f676
+PSTACK_REPO=https://github.com/michael-denyer/pstack-claude.git
+# The agents' skills: poteto-mode, the workflows it routes a single unattended turn to, and the principles it links to by name.
+# The driver's Claude skill filter names the same set (packages/driver/src/bin/harness.ts).
+PSTACK_SKILLS=(poteto-mode how why tdd architect figure-it-out fix-ci fix-merge-conflicts unslop deslop no-comments technical-writing
+	typescript-best-practices show-me-your-work
+	principle-attack-the-premise principle-boundary-discipline principle-build-the-lever principle-encode-lessons-in-structure
+	principle-exhaust-the-design-space principle-experience-first principle-explain-the-number principle-fix-root-causes
+	principle-foundational-thinking principle-guard-the-context-window principle-laziness-protocol principle-make-operations-idempotent
+	principle-migrate-callers-then-delete-legacy-apis principle-minimize-reader-load principle-model-the-domain
+	principle-never-block-on-the-human principle-outcome-oriented-execution principle-prove-it-works
+	principle-redesign-from-first-principles principle-separate-before-serializing-shared-state principle-sequence-verifiable-units
+	principle-subtract-before-you-add principle-test-behavior-not-implementation principle-type-system-discipline)
 NODE_MAJOR_MIN=22
 RUNNER=runner
 FACTORY_DIR=/opt/factory
+PSTACK_DIR=$FACTORY_DIR/pstack
+PSTACK_PLUGIN=$PSTACK_DIR/plugins/pstack
+FACTORY_PLUGIN=$FACTORY_DIR/skills
 WORKSPACE_DIR=/workspace
 AGENT_TASKS=4096
 AGENT_FILE_BYTES=1073741824
@@ -82,7 +99,38 @@ unpack_chrome() {
 	rm -rf "$staging"
 }
 
-home_dirs() { printf '%s\n' /root "$(getent passwd "$RUNNER" | cut -d: -f6)"; }
+# A fetch by commit is content-addressed, so the sha is the pin.
+install_pstack() {
+	local staging
+	staging=$(mktemp -d)
+	log "fetch $PSTACK_REPO at $PSTACK_SHA"
+	git init -q "$staging"
+	git -C "$staging" fetch -q --depth 1 "$PSTACK_REPO" "$PSTACK_SHA"
+	git -C "$staging" checkout -q FETCH_HEAD
+	rm -rf "$PSTACK_DIR"
+	mkdir -p "$PSTACK_DIR/plugins"
+	git -C "$staging" rev-parse HEAD >"$PSTACK_DIR/COMMIT"
+	mv "$staging/plugins/pstack" "$PSTACK_PLUGIN"
+	mv "$staging/VERSION" "$staging/LICENSE" "$staging/LICENSE-cursor-team-kit" "$staging/NOTICE-skills.md" "$PSTACK_DIR/"
+	rm -rf "$staging"
+}
+
+runner_home() { getent passwd "$RUNNER" | cut -d: -f6; }
+
+# Codex, Grok and Cursor all discover skills in ~/.agents/skills.
+link_agent_skills() {
+	local skills name
+	skills=$(runner_home)/.agents/skills
+	rm -rf "$(dirname "$skills")"
+	mkdir -p "$skills"
+	for name in "${PSTACK_SKILLS[@]}"; do ln -s "$PSTACK_PLUGIN/skills/$name" "$skills/$name"; done
+	# The driver writes the factory skill at turn start, so the skill travels with the driver bundle, not the snapshot.
+	ln -s "$FACTORY_PLUGIN/skills/factory" "$skills/factory"
+	chown -hR root:root "$(dirname "$skills")"
+	chmod 0755 "$(dirname "$skills")" "$skills"
+}
+
+home_dirs() { printf '%s\n' /root "$(runner_home)"; }
 
 install() {
 	[ "$(id -u)" = 0 ] || fail "install must run as root"
@@ -136,7 +184,10 @@ install() {
 	chmod -R a+rX,go-w "$(dirname "$CHROME_HEADLESS_SHELL_DIR")"
 	ln -sfn "$CHROME_HEADLESS_SHELL_DIR/chrome-headless-shell" "$CHROME_HEADLESS_SHELL"
 
+	install_pstack
+
 	id -u "$RUNNER" >/dev/null 2>&1 || useradd --create-home --user-group --shell /bin/bash "$RUNNER"
+	link_agent_skills
 	mkdir -p "$WORKSPACE_DIR"
 	chown "$RUNNER:$RUNNER" "$WORKSPACE_DIR"
 	chown -R root:root "$FACTORY_DIR"
@@ -160,7 +211,7 @@ verify_containment() {
 	for dir in "${dirs[@]}" "$(npm prefix --global)" "$(npm root --global)"; do
 		if [ -e "$dir" ] && runner_writable "$dir"; then fail "$dir, on root's PATH or npm's global prefix, is writable by $RUNNER"; fi
 	done
-	found=$(as_runner find "$FACTORY_DIR" "$(dirname "$CURSOR_AGENT_DIR")" "$(dirname "$CHROME_HEADLESS_SHELL_DIR")" /usr/local -writable -print -quit 2>/dev/null) || true
+	found=$(as_runner find "$FACTORY_DIR" "$(dirname "$CURSOR_AGENT_DIR")" "$(dirname "$CHROME_HEADLESS_SHELL_DIR")" /usr/local "$(runner_home)/.agents" -writable -print -quit 2>/dev/null) || true
 	[ -z "$found" ] || fail "$found is writable by $RUNNER"
 	if as_runner sudo -n true >/dev/null 2>&1; then fail "$RUNNER can sudo"; fi
 	for group in $(id -nG "$RUNNER"); do
@@ -186,6 +237,31 @@ verify_limits() {
 	as_runner prlimit "${args[@]}" -- true || fail "$RUNNER cannot run under the turn's limits: prlimit ${args[*]}"
 }
 
+verify_skills() {
+	local version commit name
+	local -a files=("$PSTACK_DIR/LICENSE" "$PSTACK_DIR/LICENSE-cursor-team-kit" "$PSTACK_DIR/NOTICE-skills.md" "$PSTACK_PLUGIN/.claude-plugin/plugin.json")
+	version=$(cat "$PSTACK_DIR/VERSION") || fail "pstack is not installed in $PSTACK_DIR"
+	[ "$version" = "$PSTACK_VERSION" ] || fail "pstack is $version, want $PSTACK_VERSION"
+	commit=$(cat "$PSTACK_DIR/COMMIT")
+	[ "$commit" = "$PSTACK_SHA" ] || fail "pstack is commit $commit, want $PSTACK_SHA"
+	for name in "${PSTACK_SKILLS[@]}"; do files+=("$(runner_home)/.agents/skills/$name/SKILL.md"); done
+	[ "$(readlink "$(runner_home)/.agents/skills/factory")" = "$FACTORY_PLUGIN/skills/factory" ] || fail "$(runner_home)/.agents/skills/factory does not link to $FACTORY_PLUGIN/skills/factory"
+	as_runner cat "${files[@]}" >/dev/null || fail "$RUNNER cannot read every skill"
+	printf '%s' "$version"
+}
+
+# Grok and Codex list ~/.agents/skills offline, so a harness bump that stops looking there fails the build, not a turn.
+verify_discovery() {
+	local probe_home=$1 listed
+	as_runner ln -s "$(runner_home)/.agents" "$probe_home/.agents"
+	as_runner mkdir -p "$probe_home/codex"
+	listed=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" GROK_DISABLE_AUTOUPDATER=1 grok inspect --json |
+		node -e 'console.log(JSON.parse(require("node:fs").readFileSync(0, "utf8")).skills.map((s) => s.name).join(" "))') || fail "$RUNNER cannot run grok inspect"
+	[[ " $listed " == *" poteto-mode "* ]] || fail "grok lists skills [$listed], without poteto-mode"
+	listed=$(as_runner env HOME="$probe_home" TMPDIR="$probe_home" CODEX_HOME="$probe_home/codex" codex debug prompt-input ok 2>/dev/null) || fail "$RUNNER cannot run codex debug prompt-input"
+	[[ $listed == *"pstack:poteto-mode: "* ]] || fail "codex does not list pstack:poteto-mode"
+}
+
 package_version() { node -p "require(process.argv[1]).version" "$1/package.json" 2>/dev/null; }
 
 verify_no_agent_state() {
@@ -202,7 +278,7 @@ verify() {
 	for tool in node npm git bun claude-agent-acp codex-acp codex agent grok chrome-headless-shell agent-browser runuser prlimit; do have "$tool" || missing="$missing $tool"; done
 	[ -z "$missing" ] || fail "missing tools:$missing"
 
-	local node_version bun_version git_version acp_version sdk_version codex_acp_version cursor_version grok_version chrome_version agent_browser_version runner_uid probe_home
+	local node_version bun_version git_version acp_version sdk_version codex_acp_version cursor_version grok_version chrome_version agent_browser_version pstack_version runner_uid probe_home
 	node_version=$(node -p 'process.versions.node')
 	[ "${node_version%%.*}" -ge "$NODE_MAJOR_MIN" ] || fail "node $node_version is older than $NODE_MAJOR_MIN"
 	bun_version=$(bun --version)
@@ -235,6 +311,8 @@ verify() {
 	as_runner env HOME="$probe_home" TMPDIR="$probe_home" AGENT_BROWSER_EXECUTABLE_PATH="$CHROME_HEADLESS_SHELL" AGENT_BROWSER_NO_VERSION_CHECK=1 \
 		agent-browser open 'data:text/html,<h1>ok</h1>' >&2 || fail "$RUNNER cannot open a page with agent-browser"
 	as_runner env HOME="$probe_home" TMPDIR="$probe_home" agent-browser close >&2 || fail "agent-browser did not close the browser"
+	pstack_version=$(verify_skills)
+	verify_discovery "$probe_home"
 	rm -rf "$probe_home"
 	as_runner node -e "require('$FACTORY_DIR/node_modules/@agentclientprotocol/sdk/package.json')" ||
 		fail "$RUNNER cannot read @agentclientprotocol/sdk"
@@ -242,9 +320,9 @@ verify() {
 	verify_limits
 	verify_no_agent_state
 
-	node -e 'const [node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, runnerUid] = process.argv.slice(1);
-console.log(JSON.stringify({ node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, runnerUid: Number(runnerUid) }));' \
-		"$node_version" "$bun_version" "$git_version" "$acp_version" "$sdk_version" "$codex_acp_version" "$cursor_version" "$grok_version" "$chrome_version" "$agent_browser_version" "$runner_uid"
+	node -e 'const [node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, pstack, runnerUid] = process.argv.slice(1);
+console.log(JSON.stringify({ node, bun, git, claudeAgentAcp, acpSdk, codexAcp, cursorAgent, grok, chromeHeadlessShell, agentBrowser, pstack, runnerUid: Number(runnerUid) }));' \
+		"$node_version" "$bun_version" "$git_version" "$acp_version" "$sdk_version" "$codex_acp_version" "$cursor_version" "$grok_version" "$chrome_version" "$agent_browser_version" "$pstack_version" "$runner_uid"
 }
 
 write_manifest() {
