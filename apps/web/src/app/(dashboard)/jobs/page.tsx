@@ -1,9 +1,12 @@
+import { cookies } from "next/headers";
 import { cursorText } from "@factory/core";
 import { jobKeyOf, listJobGroups, listRepos } from "@factory/db";
 import { ChevronDownIcon, ChevronUpIcon, FunnelXIcon, ListIcon } from "lucide-react";
 import { AppliedFilters, appliedFilters, FilterMenu, filterScope } from "@/components/jobs/filter-menu";
 import { JobsHints, LayoutSwitch, NewJobButton } from "@/components/jobs/jobs-header";
 import { EmptyPane } from "@/components/empty-pane";
+import { BOARD_EMPTY_COOKIE, JOBS_LAYOUT_COOKIE, layoutOf, showEmptyOf } from "@/components/jobs/jobs-prefs";
+import { RememberJobsLayout } from "@/components/jobs/remember-jobs-layout";
 import { jobsHref, jobsLocationOf } from "@/components/jobs/jobs-url";
 import { JobsLink, OpenJobHints } from "@/components/jobs/keep-job";
 import { JobsSummaryProvider, JobsTotal } from "@/components/jobs/jobs-summary";
@@ -29,7 +32,8 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const now = new Date();
   const search = await searchParams;
   const view = jobsViewOf(search, now);
-  const location = jobsLocationOf(search);
+  const jar = await cookies();
+  const location = jobsLocationOf(search, layoutOf(jar.get(JOBS_LAYOUT_COOKIE)?.value));
   const list = location.layout === "list";
   const [read, repos, panel] = await Promise.all([
     list ? listJobGroups(db().db, { filter: view.filter, after: view.after, limit: PAGE }) : null,
@@ -37,7 +41,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
     location.job ? jobPanelContent(location.job, now) : null,
   ]);
   const query = new URLSearchParams(view.readParams);
-  if (!list) query.set("view", location.layout);
+  query.set("view", location.layout);
   const listHref = (after: string | null) => {
     const params = new URLSearchParams(view.readParams);
     if (after !== null) params.set("after", after);
@@ -50,6 +54,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const period = view.filter.activity;
   return (
     <JobsSummaryProvider>
+      <RememberJobsLayout layout={location.layout} />
       <Page
         title="Jobs"
         trail={view.after !== null ? `${filterScope(view.readParams, location.layout)} · older` : filterScope(view.readParams, location.layout)}
@@ -73,6 +78,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
       >
         <JobsWorkspace
           layout={location.layout}
+          showEmptyStages={showEmptyOf(jar.get(BOARD_EMPTY_COOKIE)?.value)}
           jobs={rows.map((row) => ({ ...row, key: jobKeyOf(row.id) }))}
           counts={counts}
           boardFilter={{ repo: view.filter.repo, harness: view.filter.harness, model: view.filter.model }}
