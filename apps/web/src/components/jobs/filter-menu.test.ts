@@ -31,9 +31,9 @@ describe("the applied filter pills", () => {
   test("one pill per filter, each linking to the URL without it, a custom period as one pill", () => {
     const read = jobsViewOf({ stage: "failed", source: "dashboard", period: "custom", from: "2026-12-10", to: "2026-12-01" }, NOW).readParams;
     expect(appliedFilterPills(read, "list").map((p) => [p.label, p.value, p.href])).toEqual([
-      ["Stage", "Failed", "/jobs?source=dashboard&period=custom&from=2026-12-01&to=2026-12-10"],
-      ["Source", "Dashboard", "/jobs?stage=failed&period=custom&from=2026-12-01&to=2026-12-10"],
-      ["Period", "2026-12-01 to 2026-12-10", "/jobs?stage=failed&source=dashboard"],
+      ["Stage", "Failed", "/jobs?source=dashboard&period=custom&from=2026-12-01&to=2026-12-10&view=list"],
+      ["Source", "Dashboard", "/jobs?stage=failed&period=custom&from=2026-12-01&to=2026-12-10&view=list"],
+      ["Period", "2026-12-01 to 2026-12-10", "/jobs?stage=failed&source=dashboard&view=list"],
     ]);
   });
 

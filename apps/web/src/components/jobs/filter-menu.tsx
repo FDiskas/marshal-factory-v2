@@ -113,7 +113,7 @@ export function FilterMenu({ location, read, choice, repos }: { location: JobsLo
   return (
     <FilterPopover active={applied.length}>
       <FilterForm action="/jobs">
-        {list ? null : <input type="hidden" name="view" value={location.layout} />}
+        <input type="hidden" name="view" value={location.layout} />
         {kept.map(([key, held]) => (
           <input key={key} type="hidden" name={key} value={held} />
         ))}

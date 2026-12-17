@@ -21,6 +21,8 @@ import { jobsHref, type JobsLayout } from "./jobs-url";
 
 interface WorkspaceProps {
   layout: JobsLayout;
+  /** Whether the board opens with its empty stages shown, as the person last left it. */
+  showEmptyStages: boolean;
   jobs: readonly ListedJob[];
   /** Each group's total over every page, as the page's read counted it. */
   counts: JobGroupCounts;
@@ -203,7 +205,7 @@ function useLiveBoard(jobs: readonly ListedJob[], cards: readonly BoardCard[]) {
   return next;
 }
 
-export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snapshot, firstPage, boundary, appliedFilters, selected, panel, panelOk, loadPanel, pager, pageNote = null, empty }: WorkspaceProps) {
+export function JobsWorkspace({ layout, showEmptyStages, jobs, counts, boardFilter, filters, snapshot, firstPage, boundary, appliedFilters, selected, panel, panelOk, loadPanel, pager, pageNote = null, empty }: WorkspaceProps) {
   const router = useRouter();
   const { cards, readAt } = useBoard();
   const now = useNow() ?? readAt;
@@ -303,7 +305,7 @@ export function JobsWorkspace({ layout, jobs, counts, boardFilter, filters, snap
           </div>
         ) : (
           <div className="flex min-h-0 flex-1">
-            <Board filter={boardFilter} nav={nav} expansion={{ expanded, onExpand: (stage) => setExpanded((s) => new Set(s).add(stage)) }} />
+            <Board filter={boardFilter} initialShowEmpty={showEmptyStages} nav={nav} expansion={{ expanded, onExpand: (stage) => setExpanded((s) => new Set(s).add(stage)) }} />
           </div>
         )}
       </div>

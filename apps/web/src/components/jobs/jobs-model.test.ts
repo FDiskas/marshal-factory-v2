@@ -303,9 +303,17 @@ describe("the jobs URL", () => {
     expect(jobsLocationOf({ view: "grid", job: "" })).toEqual({ layout: "list", job: null });
   });
 
-  test("keeps the filters, drops the default layout and the cursor when the layout changes", () => {
+  test("the URL's layout beats the remembered one, which answers only when the URL names none", () => {
+    expect(jobsLocationOf({ view: "list" }, "board").layout).toBe("list");
+    expect(jobsLocationOf({ view: "board" }, "list").layout).toBe("board");
+    expect(jobsLocationOf({}, "board").layout).toBe("board");
+    expect(jobsLocationOf({}, null).layout).toBe("list");
+    expect(jobsLocationOf({ view: "grid" }, "board").layout).toBe("board");
+  });
+
+  test("keeps the filters, names the layout and drops the cursor when the layout changes", () => {
     const current = new URLSearchParams("repo=acme%2Fweb&after=abc&view=board");
-    expect(jobsHref(current, { layout: "list" })).toBe("/jobs?repo=acme%2Fweb");
+    expect(jobsHref(current, { layout: "list" })).toBe("/jobs?repo=acme%2Fweb&view=list");
     expect(jobsHref(new URLSearchParams("repo=acme%2Fweb"), { job: "dashboard:x" })).toBe("/jobs?repo=acme%2Fweb&job=dashboard%3Ax");
     expect(jobsHref(new URLSearchParams("job=dashboard%3Ax"), { job: null })).toBe("/jobs");
   });

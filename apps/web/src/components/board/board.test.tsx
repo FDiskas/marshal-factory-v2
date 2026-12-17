@@ -13,14 +13,14 @@ import { Board } from "./board";
 const READ_AT = new Date("2026-12-14T12:00:00Z").getTime();
 const ANY: BoardFilter = { repo: null, harness: null, model: null };
 
-const render = (cards: BoardCard[], filter: BoardFilter, url = "view=board") =>
+const render = (cards: BoardCard[], filter: BoardFilter, url = "view=board", initialShowEmpty = false) =>
   renderToStaticMarkup(
     <SearchParamsContext.Provider value={new URLSearchParams(url)}>
     <ComputeRateProvider usdPerHour={0.158}>
       <BoardProvider initial={cards} readAt={READ_AT}>
         <MeProvider me={{ actor: ActorId.parse("user:me"), role: "owner" }}>
           <ActorNamesProvider names={{}}>
-            <Board filter={filter} />
+            <Board filter={filter} initialShowEmpty={initialShowEmpty} />
           </ActorNamesProvider>
         </MeProvider>
       </BoardProvider>
@@ -48,5 +48,21 @@ describe("the board's empty state", () => {
     const html = render([card], { ...ANY, repo: RepoFullName.parse("acme/web") });
     expect(html).toContain("Fix the login race");
     expect(html).not.toContain("No jobs match");
+  });
+});
+
+describe("the board's empty stages", () => {
+  const card = boardCard({ n: 1, title: "Fix the login race", stage: "implementing", minutesAgo: 3 });
+
+  test("they fold away until a person has asked to see them", () => {
+    const html = render([card], ANY);
+    expect(html).toMatch(/\d+ empty stages/);
+    expect(html).not.toContain("Hide empty stages");
+  });
+
+  test("a remembered choice to show them opens the board with every column and the way to hide them again", () => {
+    const html = render([card], ANY, "view=board", true);
+    expect(html).toContain("Hide empty stages");
+    expect(html).not.toMatch(/\d+ empty stages/);
   });
 });

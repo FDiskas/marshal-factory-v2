@@ -10,6 +10,7 @@ import { NewJobButton } from "@/components/jobs/jobs-header";
 import { type BoardFilter, boardColumnsOf } from "@/components/jobs/jobs-model";
 import type { JobsNav } from "@/components/jobs/jobs-nav";
 import { jobsHref } from "@/components/jobs/jobs-url";
+import { BOARD_EMPTY_COOKIE, writePref } from "@/components/jobs/jobs-prefs";
 import { JobsLink } from "@/components/jobs/keep-job";
 import { Button } from "@/components/ui/button";
 import { useBoard } from "../../live/board-provider";
@@ -39,18 +40,22 @@ export interface BoardExpansion {
 }
 
 /** Only stages that hold a job get a column; the empty ones fold into one control at the end that shows them. */
-export function Board({ filter = EVERY_JOB, nav, expansion }: { filter?: BoardFilter; nav?: JobsNav; expansion?: BoardExpansion }) {
+export function Board({ filter = EVERY_JOB, nav, expansion, initialShowEmpty = false }: { filter?: BoardFilter; nav?: JobsNav; expansion?: BoardExpansion; initialShowEmpty?: boolean }) {
   const { cards, movedAt, readAt } = useBoard();
   const now = useNow() ?? readAt;
   const [ownExpanded, setOwnExpanded] = useState<ReadonlySet<Stage>>(new Set());
-  const [showEmpty, setShowEmpty] = useState(false);
+  const [showEmpty, setShowEmpty] = useState(initialShowEmpty);
   const { expanded, onExpand } = expansion ?? { expanded: ownExpanded, onExpand: (stage: Stage) => setOwnExpanded((s) => new Set(s).add(stage)) };
+  const toggleEmpty = () => {
+    writePref(BOARD_EMPTY_COOKIE, showEmpty ? "hidden" : "shown");
+    setShowEmpty(!showEmpty);
+  };
   const columns = boardColumnsOf(cards, filter);
   const empty = columns.filter((column) => column.cards.length === 0);
   const shown = showEmpty ? columns : columns.filter((column) => column.cards.length > 0);
   const toggle =
     empty.length === 0 ? null : (
-      <Button variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={showEmpty} title={empty.map((column) => STAGE_META[column.stage].label).join(", ")} onClick={() => setShowEmpty((s) => !s)}>
+      <Button variant="ghost" size="sm" className="text-muted-foreground" aria-expanded={showEmpty} title={empty.map((column) => STAGE_META[column.stage].label).join(", ")} onClick={toggleEmpty}>
         {showEmpty ? "Hide empty stages" : `${empty.length} empty ${empty.length === 1 ? "stage" : "stages"}`}
       </Button>
     );
