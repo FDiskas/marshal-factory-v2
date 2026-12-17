@@ -11,7 +11,7 @@ import type { TurnKind } from "./turns";
 export const FACTORY_SKILL_PATH = "/opt/factory/skills/skills/factory/SKILL.md";
 
 const PREAMBLE = [
-  "You are working for the software factory in this checkout. Work autonomously: nobody reads this thread, so never ask here.",
+  "You are working for the software factory in this checkout. Work autonomously: nobody reads this thread, so never ask here. A question for the owner goes through report_stage.",
   `Before anything else, read ${FACTORY_SKILL_PATH} and follow it. It holds the factory's standing rules.`,
   "The factory's tools are report_stage and request_pr (load them with ToolSearch if you don't see them).",
 ].join("\n");

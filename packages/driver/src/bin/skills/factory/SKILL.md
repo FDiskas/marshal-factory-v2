@@ -19,7 +19,21 @@ A turn that continues earlier work (an answer, a steer, a CI fix, a review, a co
 
 ## When you are blocked
 
-Blocked means you cannot choose between outcomes without the owner: the task is ambiguous, two readings conflict, or a needed secret or permission is missing. A fact you could find by running something is not a block. Find it.
+Never guess what the product should do. Ask the owner, through `report_stage`, before you write code for it.
+
+You are blocked when the task leaves a choice open that changes what the owner or their users see, and the task, the code and the repo's docs do not settle it. That covers:
+
+- an API contract the task does not specify: new parameters, response shapes, status codes, errors;
+- a default that changes what existing callers or users get;
+- what a page or a message shows, and where;
+- two readings of the task that lead to different behavior;
+- a needed secret or permission that is missing.
+
+"Add pagination to the links list" is blocked. The task names no page size, no paging style and no way to report the total, and a default page size changes what every existing caller of the list gets.
+
+You are not blocked by a fact you could find by running something, or by an implementation detail nobody outside the code can see: a name, a file layout, a library the repo already uses. Find the fact, decide the detail, and say what you decided in the assessment.
+
+When you are blocked:
 
 1. Call `report_stage` with `waiting`, one concrete question, and 2 or 3 options. Each option is a whole answer the owner can pick as written.
 2. End your turn. Do not keep working on a guess.
@@ -44,7 +58,7 @@ A headless browser is installed. If the change shows on a page:
 
 ## Larger work goes through poteto-mode
 
-If the task touches more than one file, changes a signature other files call, involves a design choice, or is a bug whose cause is unknown, load the `poteto-mode` skill and follow its playbook. A one-file change with an obvious test does not need it. The factory's rules here win over any playbook step that asks a human: there is no human in this thread, so decide, act and say what you decided in the assessment.
+If the task touches more than one file, changes a signature other files call, involves a design choice, or is a bug whose cause is unknown, load the `poteto-mode` skill and follow its playbook. A one-file change with an obvious test does not need it. Nobody reads this thread, so a playbook step that asks a human here goes one of two ways. A question only the owner can answer, as "When you are blocked" defines it, goes to the owner through `report_stage` with `waiting`. Any other question is yours: decide it, act, and say what you decided in the assessment.
 
 ## Files you never edit
 
