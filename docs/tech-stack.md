@@ -14,7 +14,7 @@ This page names version families, not pins. The `package.json` files at the root
 |---|---|---|
 | **TypeScript 5** (strict) | Everything | Same as V1 |
 | **Bun 1.x** | Package manager, workspaces, scripts, test runner, local dev | Same as V1. Fast installs and tests |
-| Production runtime | **Bun** for the worker, the reconcile ticker and every script; **Node 22** runs `next build` and `next start`. One image (`Dockerfile`, `node:22-bookworm-slim` with Bun copied in, pinned with `ARG BUN_VERSION`) | Shared packages avoid Bun-only APIs (`bun:sqlite`, `Bun.serve`) except where Bun is the runtime: the worker's `Bun.spawn` and the Docker client's `fetch` over a unix socket |
+| Production runtime | **Bun** for the worker, the reconcile ticker and every script; **Node 22** runs `next build` and `next start`. One image (`Dockerfile`, `node:22-bookworm-slim` with Bun copied in, pinned with `ARG BUN_VERSION`) | Shared packages avoid Bun-only APIs (`bun:sqlite`, `Bun.serve`) except where Bun is the runtime: the worker's `Bun.spawn`. The Docker client uses Bun's `fetch` over a unix socket under Bun, and `node:http` under Node, where the dashboard's Lens reads sandboxes |
 | **zod 4** | Every boundary: webhooks, events, ACP payloads, recipe, settings, env | Same as V1 |
 | **ESLint 9** + `typescript-eslint` boundary rules in `eslint.config.js` | Keeps `packages/core` and `packages/events` pure, keeps the sandbox-side driver away from credentials, and stops `apps/web` from importing write paths | V1 had a lint-boundary regression; keep it |
 
@@ -57,7 +57,7 @@ No Key Value instance or Redis client is part of the stack.
 
 | Choice | Use |
 |---|---|
-| **Docker Engine API** (plain `fetch`, no SDK) | Sandboxes: create, exec, files, snapshots (commit), network mode. `packages/sandbox/src/docker/`, reached through `DOCKER_HOST` (unix socket, or TCP with TLS) |
+| **Docker Engine API** (no SDK: Bun's `fetch`, or `node:http` under Node) | Sandboxes: create, exec, files, snapshots (commit), network mode. `packages/sandbox/src/docker/`, reached through `DOCKER_HOST` (unix socket, or TCP with TLS) |
 | **Postgres task queue** (own code, no library) | Task definitions (`task()` in `apps/workflows/src/runtime/registry.ts`), starting runs (`postgresTasks` in `packages/db/src/task-runs.ts`), the worker that runs each attempt in its own process |
 | **Dockerfile** + **docker-compose.yml** | One image; Postgres, web, workflows and reconcile as Compose services. Dokploy deploys the Compose app |
 

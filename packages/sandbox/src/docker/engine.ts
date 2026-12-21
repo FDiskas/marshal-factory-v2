@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { nodeFetch } from "./node-fetch";
 
 type Env = Record<string, string | undefined>;
 
@@ -42,12 +43,17 @@ export interface DockerRequest {
 }
 
 /** Bun's fetch reaches a unix socket and takes client certificates; the DOM RequestInit type lacks both. */
-type BunRequestInit = RequestInit & { unix?: string; tls?: { ca: string; cert: string; key: string } };
+export type EngineRequestInit = RequestInit & { unix?: string; tls?: { ca: string; cert: string; key: string } };
+
+export type EngineFetch = (url: string, init?: EngineRequestInit) => Promise<Response>;
+
+/** Bun's fetch honours `unix` and `tls`; under Node (the dashboard) the Engine API goes through node:http instead. */
+export const engineFetch: EngineFetch = "Bun" in globalThis ? fetch : nodeFetch;
 
 export class DockerEngine {
   constructor(
     private readonly endpoint: DockerEndpoint,
-    private readonly fetchFn: typeof fetch = fetch,
+    private readonly fetchFn: EngineFetch = engineFetch,
   ) {}
 
   /** Answers the response of a 2xx call; any other status throws a DockerError with Docker's message. */
@@ -65,7 +71,7 @@ export class DockerEngine {
       headers["content-type"] = req.contentType ?? "application/octet-stream";
       body = req.body;
     }
-    const init: BunRequestInit = { method, headers, ...(body === undefined ? {} : { body }), ...(req.signal ? { signal: req.signal } : {}) };
+    const init: EngineRequestInit = { method, headers, ...(body === undefined ? {} : { body }), ...(req.signal ? { signal: req.signal } : {}) };
     if (this.endpoint.kind === "unix") init.unix = this.endpoint.socket;
     else if (this.endpoint.tls) init.tls = this.endpoint.tls;
     const response = await this.fetchFn(`${base}${path}${search}`, init);

@@ -30,6 +30,14 @@
     ]
   },
   "enabledPlugins": {
-    "coders@coders": true,
+    "coders@coders": true
+  },
+  "extraKnownMarketplaces": {
+    "coders": {
+      "source": {
+        "source": "github",
+        "repo": "FDiskas/claude-plugin"
+      }
+    }
   }
 }

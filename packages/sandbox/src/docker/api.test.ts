@@ -5,6 +5,7 @@ import { randomBytes } from "node:crypto";
 import { hasEnded, statusOf } from "../api";
 import { SandboxClient } from "../client";
 import { DOCKER_GROUP, DockerSandboxApi, dockerSandboxConfig } from "./api";
+import { nodeFetch } from "./node-fetch";
 import { firstTarEntry, tarFile } from "./tar";
 
 const IMAGE = "debian:bookworm-slim";
@@ -53,6 +54,16 @@ describe("Docker sandboxes", () => {
     expect(seen.filter((line) => line.startsWith("stderr"))).toEqual(["stderr:err\n"]);
     expect(seen.filter((line) => line.startsWith("stdout")).join("").replaceAll("stdout:", "")).toBe("out\nhéllo");
     expect(await sandboxes.execOrThrow(sandbox.id, "id -u && echo $HOME")).toBe("0\n/root\n");
+  }, 60_000);
+
+  test("under Node's transport, as the dashboard runs, exec streams, files read back, and a 404 or a 204 is answered", async () => {
+    const viaNode = new SandboxClient(new DockerSandboxApi(dockerSandboxConfig(env), nodeFetch), { pollMs: 50 });
+    const sandbox = await viaNode.create({ name: "job-node", groupId: GROUP, source: { kind: "base-image" }, networkPolicy: { type: "allow-all" } });
+    expect(await viaNode.execOrThrow(sandbox.id, "echo node")).toBe("node\n");
+    await viaNode.writeFile(sandbox.id, "/tmp/node.txt", "hi");
+    expect(new TextDecoder().decode(await viaNode.readFile(sandbox.id, "/tmp/node.txt"))).toBe("hi");
+    expect(statusOf(await viaNode.readFile(sandbox.id, "/nope").catch((error: unknown) => error))).toBe(404);
+    await viaNode.terminate(sandbox.id);
   }, 60_000);
 
   test("files go in and come out byte for byte, and a missing path or a directory is refused", async () => {

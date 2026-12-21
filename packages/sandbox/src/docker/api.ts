@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { ApiNetworkPolicy, SandboxApi, SandboxCreateInput, SandboxStatus, SnapshotCreateInput, SnapshotRef } from "../api";
 import { tarFile, firstTarEntry } from "./tar";
-import { bodyChunks, demux, DockerEngine, type DockerEndpoint, DockerError, dockerEndpoint } from "./engine";
+import { bodyChunks, demux, DockerEngine, type DockerEndpoint, DockerError, dockerEndpoint, type EngineFetch, engineFetch } from "./engine";
 
 type Env = Record<string, string | undefined>;
 
@@ -134,7 +134,7 @@ export class DockerSandboxApi implements SandboxApi {
 
   constructor(
     private readonly config: DockerSandboxConfig,
-    fetchFn: typeof fetch = fetch,
+    fetchFn: EngineFetch = engineFetch,
     private readonly now: () => number = Date.now,
   ) {
     this.engine = new DockerEngine(config.endpoint, fetchFn);
@@ -342,4 +342,4 @@ export class DockerSandboxApi implements SandboxApi {
   }
 }
 
-export const dockerSandboxApi = (env: Env, fetchFn: typeof fetch = fetch): DockerSandboxApi => new DockerSandboxApi(dockerSandboxConfig(env), fetchFn);
+export const dockerSandboxApi = (env: Env, fetchFn: EngineFetch = engineFetch): DockerSandboxApi => new DockerSandboxApi(dockerSandboxConfig(env), fetchFn);
