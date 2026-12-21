@@ -2,7 +2,7 @@ import { ConnectionCard, ConnectionHeader } from "@/components/kit/connection";
 import { LocalTime } from "@/components/local-time";
 import { CheckMark, Unreachable } from "@/components/setup/setup-marks";
 import type { RecentDelivery } from "@factory/db";
-import { missingEvents, REQUIRED_APP_CONFIG, webhookUrl } from "@factory/github";
+import { missingEvents, reachableFromGitHub, REQUIRED_APP_CONFIG, webhookUrl } from "@factory/github";
 import type { HookState } from "../../../../github/hook-state";
 import { WebhookButton, WebhookResult, WebhookRun } from "./webhook-button";
 import { WEBHOOK_BUTTON } from "./webhook-copy";
@@ -27,6 +27,7 @@ const STATUS: Record<WebhookHealth, string> = { working: "Working: deliveries ar
 
 export function WebhookSection({ origin, slug, secretStored, events, hook, firstDeliveryAt, deliveries }: WebhookView) {
   const url = webhookUrl(origin);
+  const unreachable = !reachableFromGitHub(origin);
   const missing = events ? missingEvents(events) : null;
   const settings = `https://github.com/settings/apps/${encodeURIComponent(slug)}`;
   const health: WebhookHealth = !secretStored ? "no_secret" : firstDeliveryAt !== null ? "working" : "waiting";
@@ -55,7 +56,13 @@ export function WebhookSection({ origin, slug, secretStored, events, hook, first
         </p>
         <WebhookResult />
       </div>
-      {hook.kind === "missing" && (
+      {hook.kind === "missing" && unreachable && (
+        <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm" data-hook="unreachable" role="status">
+          The App has no webhook because GitHub cannot reach {origin}. The factory polls GitHub instead. To get deliveries, serve the factory on a public URL, set it as BETTER_AUTH_URL, and reload this
+          page for the next step.
+        </p>
+      )}
+      {hook.kind === "missing" && !unreachable && (
         <p className="rounded-lg bg-warning/8 px-3 py-2 text-sm text-warning-foreground" data-hook="missing" role="status">
           The App has no webhook yet. In the{" "}
           <a className={link} href={settings}>

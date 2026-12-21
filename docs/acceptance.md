@@ -2,7 +2,7 @@
 
 This doc says how to prove [PRD §9](../prd.md#9-acceptance-what-rock-solid-means) on the deployed factory. Each section names one §9 item, how to run it, what it spends, and what counts as a pass.
 
-The acceptance kit in `apps/workflows/scripts/acceptance/` runs most items. It starts jobs and reads their state through the operator tasks on the `factory-workflows` service (`smokeTurn`, `jobState`, `smokeControl`, `smokeTakeover`, `smokeCommand`, `smokeAnswer`, `smokeRetry`, `auditTurn`). It reads the demo repo through the GitHub REST API and never writes to it. The crash cells also call the Render API directly to cancel a run, restart `factory-web`, and read or terminate a sandbox. Every scenario is a table of steps in `scenarios.ts`, and one runner executes the table.
+The acceptance kit in `apps/workflows/scripts/acceptance/` runs most items. It starts jobs and reads their state through the operator tasks the `workflows` worker runs (`smokeTurn`, `jobState`, `smokeControl`, `smokeTakeover`, `smokeCommand`, `smokeAnswer`, `smokeRetry`, `auditTurn`). It reads the demo repo through the GitHub REST API and never writes to it. The kit reaches the factory through its database, where it queues those tasks and reads how they ended (`queueRunTask` in `ops.ts`). The crash cells also cancel a run on that queue, restart the dashboard's container, and read or terminate a sandbox on the Docker host (`faults.ts`). Every scenario is a table of steps in `scenarios.ts`, and one runner executes the table.
 
 ## Run the kit
 
@@ -17,7 +17,7 @@ bun apps/workflows/scripts/acceptance/cli.ts resume --state acceptance-state.jso
 - `--dry-run` prints each scenario's steps and calls nothing. It reads no secret and builds no client.
 - A live run refuses to start without `--i-understand-this-costs-money`. A crash cell also needs `ACCEPTANCE_CRASH=1`.
 - A name that ends in `*` selects every scenario that starts with the rest of the name, such as `crash-*` or `crash-web-*`.
-- `--local` runs against the disposable local factory from the [verify skill](../.claude/skills/verify/SKILL.md). Load `.verify/current/env` first. Locally a turn ends at `waiting`, because the scratch workspace has no GitHub remote, so combine `--local` with `--stop-after N` to stop before the first GitHub step.
+- `--local` runs against the disposable local factory from the [verify skill](../.claude/skills/verify/SKILL.md). Load `.verify/current/env` first, which sets the local `DATABASE_URL`. Locally a turn ends at `waiting`, because the scratch workspace has no GitHub remote, so combine `--local` with `--stop-after N` to stop before the first GitHub step.
 - `--deadline 330m` caps the whole run, and `--poll 30s` sets how often the kit reads `jobState`.
 - `--wait 1m` replaces the length of every park step. Use it to run a long wait in minutes.
 - `--state <file>` saves where the run is after each job starts and at each park. A scenario that parks runs alone when you pass `--state`.
@@ -37,13 +37,13 @@ Add these in the factory repo under **Settings**, **Secrets and variables**, **A
 
 | Name | Kind | What it is | Scope |
 |---|---|---|---|
-| `ACCEPTANCE_RENDER_API_KEY` | Secret | A Render API key for the account that runs the factory. The kit uses it to start operator tasks and to look up the workflow slug. The crash cells also use it to cancel a run, restart `factory-web`, and read or terminate a sandbox. | Render API keys have no scopes and reach every service in the account. Create a key used only for acceptance, so you can revoke it alone. |
+| `ACCEPTANCE_DATABASE_URL` | Secret | The deployed factory's Postgres connection string, passed to the kit as `DATABASE_URL`. The kit queues operator tasks there and reads their results. The crash cells also cancel a run there. | A database role that can read and write `task_runs` and read the projections. The runner must reach the database, so expose it only to that runner. |
+| `ACCEPTANCE_DOCKER_HOST` | Variable | The Docker host the factory's sandboxes run on, as `tcp://<host>:2376`, passed to the kit as `DOCKER_HOST` with TLS on. Only the crash cells need it, to read or terminate a sandbox and restart the dashboard. | |
+| `ACCEPTANCE_DOCKER_CA`, `ACCEPTANCE_DOCKER_CERT`, `ACCEPTANCE_DOCKER_KEY` | Secret | The PEM text of the CA, client certificate and client key for that host. The workflow writes them to `DOCKER_CERT_PATH`. | Access to a Docker Engine is root on that host. Use a TLS client certificate made for acceptance, so you can revoke it alone. |
+| `ACCEPTANCE_WEB_CONTAINER` | Variable | The name or id of the dashboard's container on `DOCKER_HOST`, which the web crash cells restart. On Dokploy it is the Compose app's `web` container. | |
 | `ACCEPTANCE_GITHUB_TOKEN` | Secret | A fine-grained personal access token that reads the demo repo. The demo repo is private, so the kit cannot read it without one. | Repository access: only the demo repo. Permissions: Contents read, Pull requests read, Metadata read. Nothing writes. |
 | `ACCEPTANCE_ENABLED` | Variable | Set it to `true` to allow live runs. While it is unset, every live job is skipped. | |
 | `ACCEPTANCE_REPO` | Variable | The demo repo as `owner/name`. Optional. The default is `ski043/marshal-factory-demo`. | |
-| `FACTORY_WORKFLOW_SLUG` | Variable | The slug of `factory-workflows`. Optional. Without it, the kit finds the slug by the service name. | |
-| `FACTORY_WEB_NAME` | Variable | The name of the web service the crash cells restart. Optional. The default is `factory-web`. | |
-| `RENDER_WORKSPACE_ID` | Variable | The `tea-…` id of the workspace that holds the sandboxes. Optional. The crash cells need it only when the Render key reaches more than one workspace. | |
 | `ACCEPTANCE_NIGHTLY` | Variable | Set it to `true` to run the nightly schedule. Optional, and it also needs `ACCEPTANCE_ENABLED`. | |
 | `ACCEPTANCE_NIGHTLY_SCENARIOS` | Variable | The scenarios the nightly run starts, separated by spaces. Optional. The default is `harnesses`. | |
 
@@ -88,7 +88,7 @@ It runs only on a push to `main`, so a pull request that adds the sentinel passe
 
 ## §9.1 Crash suite
 
-The crash matrix kills one part of the deployed factory while a job runs, then checks that the job still merges exactly once. Each cell of the matrix is a scenario named `crash-<component>-<point>`. The matrix is data in `apps/workflows/scripts/acceptance/crash.ts`, and one runner executes every cell. `apps/workflows/src/crash-suite.test.ts` still runs every crash point in-process under `bun test`, with no Render account.
+The crash matrix kills one part of the deployed factory while a job runs, then checks that the job still merges exactly once. Each cell of the matrix is a scenario named `crash-<component>-<point>`. The matrix is data in `apps/workflows/scripts/acceptance/crash.ts`, and one runner executes every cell. `apps/workflows/src/crash-suite.test.ts` still runs every crash point in-process under `bun test`, with no deployed factory.
 
 ### The matrix
 
@@ -101,25 +101,25 @@ The crash matrix kills one part of the deployed factory while a job runs, then c
 | `runTurn` task | `crash-task-after-driver-start` | The same, at `after-driver-start`. |
 | `runTurn` task | `crash-task-after-turn-ended` | The same, at `after-turn-ended`. |
 | `runTurn` task | `crash-task-ingest-after-commit-seq5` | The same, at `ingest-after-commit@seq5`, in the one ingest batch that commits line 5. |
-| `runTurn` task | `crash-task-cancel-run` | When the turn is running, the kit cancels its `runTurn` run with the Render API. Render does not retry a cancelled run, so reconcile must revive the turn. |
+| `runTurn` task | `crash-task-cancel-run` | When the turn is running, the kit cancels its `runTurn` run on the task queue. The worker does not retry a cancelled run, so reconcile must revive the turn. |
 | `runCommand` task | `crash-command-before-exec` | The kit takes the job over and waits until no turn is live. It runs `echo acceptance-crash-check` with `crashAt: before-exec` and checks that the command ended `lost`, which only the reactor writes for a run that died without its end. It then runs `git status --short` and hands the job back. |
 | `runCommand` task | `crash-command-after-exit` | The same, with `crashAt: after-exit`. |
 | `runCommand` task | `crash-command-after-output-commit-seq1` | The same, with `crashAt: after-output-commit@seq1`, after the commit that stores the first output chunk. |
-| Web service | `crash-web-implementing` | When the job is at `implementing` or `verifying`, the kit restarts `factory-web` with the Render API. The agent reports these stages and can leave them within seconds, so the kit reads `jobState` every 5 seconds for this step. |
+| Web service | `crash-web-implementing` | When the job is at `implementing` or `verifying`, the kit restarts the dashboard's container (`ACCEPTANCE_WEB_CONTAINER`) through the Docker API. The agent reports these stages and can leave them within seconds, so the kit reads `jobState` every 5 seconds for this step. |
 | Web service | `crash-web-mid-turn` | The same, while the turn is running. |
 | Web service | `crash-web-pr` | The same, once the job's PR is open. |
-| Sandbox | `crash-sandbox-suspend` | The kit takes the job over, waits until no turn is live, and waits until Render reports the idle sandbox as `suspended`. Then it hands the job back, and the next turn resumes the sandbox. |
-| Sandbox | `crash-sandbox-terminate` | While the turn is running, the kit terminates its sandbox with the Render API. The turn ends `failed_sandbox` and the job fails. The kit then retries the job with `smokeRetry`, and the new attempt must merge. |
+| Sandbox | `crash-sandbox-suspend` | The kit takes the job over, waits until no turn is live, and waits until the backend reports the idle sandbox as `suspended`. Then it hands the job back, and the next turn resumes the sandbox. |
+| Sandbox | `crash-sandbox-terminate` | While the turn is running, the kit terminates its sandbox on the Docker host. The turn ends `failed_sandbox` and the job fails. The kit then retries the job with `smokeRetry`, and the new attempt must merge. |
 
-The task cells cover every point in `apps/workflows/src/turn/crash.ts` that a self-kill can hit. A Render retry reaches the other points again with the same arguments, so a self-kill there would kill every retry too. A test in `crash.test.ts` fails when a new point that a self-kill can hit has no cell.
+The task cells cover every point in `apps/workflows/src/turn/crash.ts` that a self-kill can hit. A worker retry reaches the other points again with the same arguments, so a self-kill there would kill every retry too. A test in `crash.test.ts` fails when a new point that a self-kill can hit has no cell.
 
-The Render API has no call that suspends a sandbox. A sandbox suspends only after 15 idle minutes, so the suspend cell holds the job with a takeover until that happens.
+Docker sandboxes are not suspended when idle, so on its own the suspend cell never sees `suspended` and times out. A stopped container reads as `suspended`: stop the job's sandbox container by hand (`docker stop factory-<sandbox id>`) while the cell holds the takeover, and the next turn starts it again.
 
 Every cell except `crash-sandbox-terminate` runs `auditTurn` on each ended turn of the current attempt once the PR is open. The audit compares the turn's log file with its event stream, and it needs the sandbox. The factory releases the sandbox when the job merges. If the job merges before the audit reads the sandbox, the kit logs `AUDIT SKIPPED` for that turn and goes on. Any other audit failure fails the cell and lists every failed check. The terminate cell has no audit, because its sandbox is gone.
 
 A task cell also checks that the kill fired. The check passes when the first `runTurn` run took more than one attempt, or when the turn was revived. Without it, a crash point that never fires would pass. The kit saves that run's id in the `--state` file, so a resumed run can still check it.
 
-The cells that fault a running turn, `crash-task-cancel-run`, `crash-web-mid-turn` and `crash-sandbox-terminate`, give the agent `sleep 120` as its first command, so the turn runs long enough for a 30-second poll to see it. The cancel and terminate faults aim at the run or sandbox of the turn the triggering read saw. Just before the fault, the kit reads `jobState` again. If that turn is no longer running, the cell fails as `inconclusive` and nothing is hit. After a cancel, the kit reads the run from Render, and the cell fails as `inconclusive` unless the run is `canceled`.
+The cells that fault a running turn, `crash-task-cancel-run`, `crash-web-mid-turn` and `crash-sandbox-terminate`, give the agent `sleep 120` as its first command, so the turn runs long enough for a 30-second poll to see it. The cancel and terminate faults aim at the run or sandbox of the turn the triggering read saw. Just before the fault, the kit reads `jobState` again. If that turn is no longer running, the cell fails as `inconclusive` and nothing is hit. After a cancel, the kit reads the run from the queue, and the cell fails as `inconclusive` unless the run is `canceled`.
 
 ### Before a crash run
 
@@ -149,13 +149,13 @@ ACCEPTANCE_CRASH=1 bun apps/workflows/scripts/acceptance/cli.ts run 'crash-*' --
 
 In GitHub, start **Acceptance** with **Run workflow**. Set **scenarios** to crash names or prefixes, check **crash**, and clear **dry_run**. The `crash` job sets `ACCEPTANCE_CRASH=1` and fails at once when a name does not start with `crash-`. The `live` job never runs crash cells, because it does not set `ACCEPTANCE_CRASH`, and it does not start when **crash** is checked. The nightly schedule never runs crash cells. A GitHub job stops after 350 minutes and the kit runs cells one at a time, so start about four cells per run and cover the matrix across several runs.
 
-**Try a self-kill locally.** The local factory from the verify skill registers `runTurn` with the same retry policy as Render, and its `runTurn` honors `crashAt`. Locally a turn ends at `waiting`, so stop after step 2, the check that the kill fired:
+**Try a self-kill locally.** The local factory from the verify skill registers `runTurn` with the same retry policy as a deployed worker, and its `runTurn` honors `crashAt`. Locally a turn ends at `waiting`, so stop after step 2, the check that the kill fired:
 
 ```sh
 ACCEPTANCE_CRASH=1 bun apps/workflows/scripts/acceptance/cli.ts run crash-task-after-turn-started --local --stop-after 2
 ```
 
-The local factory has no reconcile task, no Render services, and no Render sandboxes. It cannot revive a cancelled run, restart a web service, or suspend or terminate a sandbox, so only the self-kill task cells run there.
+The local factory has no reconcile task, its dashboard is a process, and its sandboxes are directories. It cannot revive a cancelled run, restart a web container, or suspend or terminate a sandbox, so only the self-kill task cells run there.
 
 ### Cost and pass criteria
 
@@ -169,7 +169,7 @@ The points in `apps/workflows/src/job/crash.ts` (`after-dispatch`, `after-revive
 
 ## §9.2 Webhook chaos
 
-A test in the normal CI suite covers this item. It runs under `bun test` with no Render account and no spend, and covers duplicate, out-of-order and missing GitHub deliveries.
+A test in the normal CI suite covers this item. It runs under `bun test` with no deployed factory and no spend, and covers duplicate, out-of-order and missing GitHub deliveries.
 
 ## §9.3 All four harnesses
 
@@ -242,43 +242,41 @@ If an earlier run left `ACCEPTANCE_BREAK_MAIN` on the default branch, for exampl
 
 ## §9.7 Fresh deploy
 
-This item is a timed, manual run by the owner, because it starts from a Render account with nothing on it. It uses only the browser.
+This item is a timed, manual run by the owner, from a Dokploy server with nothing of the factory on it. [deploy.md](deploy.md) is the procedure; this item times it.
 
 **Before you start the clock**
 
-1. Use a Render account that has never held this factory, and a GitHub account you control.
-2. Create a Render API key in Render account settings.
-3. Create a GitHub OAuth app with Homepage URL `https://example.com` and callback URL `https://example.com/api/auth/callback/github`. Copy its client ID and generate a client secret.
+1. Have a Dokploy server (an x86-64 host, or a separate x86-64 Docker host for sandboxes) with a domain pointed at it, and a GitHub account you control.
+2. Create a GitHub OAuth app with Homepage URL `https://<your domain>` and callback URL `https://<your domain>/api/auth/callback/github`. Copy its client ID and generate a client secret.
+3. Generate `FACTORY_ENCRYPTION_KEY`, `BETTER_AUTH_SECRET` and `POSTGRES_PASSWORD` (for example `openssl rand -hex 32` each), and save the encryption key in a password manager.
 4. Have an Anthropic API key ready, or a credential for another harness.
 5. Have a test repo on that GitHub account with a pull request CI check.
 
 **Timed run.** Start a stopwatch at step 6. Each step records a time when it says so.
 
-6. Open the README on GitHub and click **Deploy to Render**. Record T0.
-7. Check that Render asks for exactly five values, once each: `RENDER_API_KEY`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `FACTORY_OWNER_GITHUB_LOGIN` and `ANTHROPIC_API_KEY`. No field asks for a URL or a repo.
-8. Click **Deploy Blueprint**. Check that Render creates `factory-db`, `factory-web`, `factory-workflows` and `factory-reconcile`, and no Key Value instance.
-9. When `factory-web` is **Live**, record T1 and copy its URL.
-10. Open `factory-workflows`, then **Environment**. Check that `RENDER_API_KEY` comes from `factory-web` and that you typed nothing there.
-11. On GitHub, set the OAuth app's Homepage URL to the dashboard URL and its callback URL to `<URL>/api/auth/callback/github`.
-12. Open the dashboard URL and sign in with GitHub as the owner. Record T2.
-13. Open **Setup** in the header and follow it. On **GitHub App**, create the App and install it on the test repo. The **Webhook** card turns from **Waiting for the first delivery** to **Working** once GitHub's first delivery arrives. If it never does, check **Active** in the App's settings and click **Reset webhook**, then read the `factory-workflows` logs.
-14. On **Health**, check that the **Base sandbox snapshot** row leaves **Not started** within about 2 minutes of the first deploy and reaches **Ready**. Record T3.
-15. Open **Repositories** and click **Add** next to the test repo. The factory reads the repo. If it has no recipe, the factory files an onboarding job that writes one.
-16. File a job for the test repo with the form on the dashboard home. When its timeline shows the first live agent event, record T4.
+6. In Dokploy, create a Compose service from the factory repo with `docker-compose.yml`. Record T0.
+7. In its **Environment** tab, set the values [deploy.md](deploy.md) lists. Check that Compose names any required value you left out instead of starting.
+8. Give the `web` service your domain on port 3000 with HTTPS, and deploy. Check that Dokploy starts `db`, `web`, `workflows` and `reconcile`.
+9. When `web` reports healthy, record T1.
+10. Open the dashboard URL and sign in with GitHub as the owner. Record T2.
+11. Open **Setup** in the header and follow it. On **GitHub App**, create the App and install it on the test repo. The **Webhook** card turns from **Waiting for the first delivery** to **Working** once GitHub's first delivery arrives. If it never does, check **Active** in the App's settings and click **Reset webhook**, then read the `workflows` logs.
+12. On **Health**, check that the **Base sandbox snapshot** row leaves **Not started** within about 2 minutes of the first deploy and reaches **Ready**. Record T3.
+13. Open **Repositories** and click **Add** next to the test repo. The factory reads the repo. If it has no recipe, the factory files an onboarding job that writes one.
+14. File a job for the test repo with the form on the dashboard home. When its timeline shows the first live agent event, record T4.
 
 **Pass criteria**
 
-- T4 minus T0 is 15 minutes or less.
-- No step used a CLI or a terminal.
-- You typed each value into Render once, and nothing into `factory-workflows` or `factory-reconcile`.
+- T4 minus T0 is 30 minutes or less (the first deploy builds the image on the server).
+- No step after T0 used a terminal on the server.
+- Each value was typed once, into the Compose app's environment.
 - The job reached a running turn with no `no_snapshot` failure.
 
-**Record.** Note T0 to T4, the build time of each service, the snapshot build time (T3 minus T1), and any step that needed a retry. If the run takes longer than 15 minutes, look at T3 minus T1 first, because the snapshot build installs four agent CLIs.
+**Record.** Note T0 to T4, the image build time, the snapshot build time (T3 minus T1), and any step that needed a retry. If the run takes long, look at T3 minus T1 first, because the snapshot build installs four agent CLIs.
 
 **Owner checklist**
 
-- [ ] The factory repo is public, so the Deploy button works.
-- [ ] A fresh Render account, a GitHub account, and a test repo with CI are ready.
-- [ ] The OAuth app exists with placeholder URLs.
+- [ ] The factory repo is reachable from Dokploy (public, or with a deploy key).
+- [ ] A Dokploy server with a domain, a GitHub account, and a test repo with CI are ready.
+- [ ] The OAuth app exists with the domain's URLs.
 - [ ] A stopwatch runs from step 6.
 - [ ] T0 to T4 and the pass criteria are written down with the date and the factory commit.

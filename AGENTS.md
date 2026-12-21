@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Software Factory V2 runs coding agents on a team's tickets in cloud sandboxes on Render, and turns each ticket into a pull request. One team deploys one factory. The repo is a Bun and TypeScript monorepo with a Next.js dashboard, Render Workflow tasks, and an event-sourced Postgres store.
+Software Factory V2 runs coding agents on a team's tickets in Docker sandboxes, and turns each ticket into a pull request. One team deploys one factory, as one Docker Compose app (on Dokploy). The repo is a Bun and TypeScript monorepo with a Next.js dashboard, workflow tasks drained from a Postgres queue, and an event-sourced Postgres store.
 
 This file is a map. It holds the commands, the rules you cannot see from one file, and where to read more. The code is the source of truth. When a doc disagrees with the code, trust the code and fix the doc in the same change.
 
@@ -21,7 +21,7 @@ bun test            # needs Docker for Postgres, Redis and node containers
 - In Claude Code, the stop hook in `.claude/settings.json` runs typecheck and lint when a TypeScript or JavaScript file changed. It blocks the session from stopping until both pass. It does not run tests.
 - `bun run build:web` builds the in-sandbox driver bundle and then the dashboard.
 - Database: `bun run db:generate` after a schema change, then commit the SQL and `meta` under `packages/db/drizzle/`. `db:migrate`, `db:rebuild` and `db:reseal` need `DATABASE_URL`.
-- `.env.example` lists every runtime environment variable by service and says which are required. `render.yaml` sets them on Render.
+- `.env.example` lists every runtime environment variable by service and says which are required. `docker-compose.yml` passes them to the services, and `tests/compose.test.ts` checks that each one it reads is documented.
 
 ## Repo map
 
@@ -29,15 +29,15 @@ bun test            # needs Docker for Postgres, Redis and node containers
 |---|---|
 | `packages/core` | Pure domain logic: stages, the job and turn state machines, merge decisions, ids, retry policy. No I/O. |
 | `packages/events` | Event specs, the event registry, and the driver's line codec. Pure. |
-| `packages/db` | Drizzle schema, migrations, the append-only event store, projections, and every write path. |
+| `packages/db` | Drizzle schema, migrations, the append-only event store, projections, the task queue (`task_runs`), and every write path. |
 | `packages/driver` | The process that runs inside a sandbox and drives the agent over ACP. Also `host` for workflows and the read-only `lens` for the dashboard. |
-| `packages/sandbox` | Render Sandbox client and the workflow task starter. |
+| `packages/sandbox` | Sandbox client and its Docker backend: containers, exec, files and snapshots. |
 | `packages/github` | GitHub App client: tokens, pushes, PRs, merges, webhook parsing. |
 | `packages/sources` | Job intake shared by every source: the repo check, the claim and the first dispatch. Also the source seam types. |
 | `packages/testing` | Fakes and Docker-backed Postgres and Redis for tests. |
 | `apps/web` | Next.js dashboard, GitHub webhook receiver, live feeds, auth, and the model proxy. |
-| `apps/workflows` | Render Workflow service. One task per pipeline step: `runTurn`, `openPr`, `advanceJob` and others. |
-| `apps/reconcile` | One-minute cron that starts the `reconcile` workflow task. It does no work itself. |
+| `apps/workflows` | Workflow worker. It drains the task queue and runs each attempt in its own process. One task per pipeline step: `runTurn`, `openPr`, `advanceJob` and others. |
+| `apps/reconcile` | Minute ticker that starts the `reconcile` workflow task when something is due. It does no work itself. |
 
 Dependency direction: `core` depends on nothing in the repo. `events` and `github` depend on `core`. `db` depends on `core`, `events` and `github`. `sources` depends on `core` and `db`. The apps sit on top. `packages/testing` is a dev dependency only.
 
@@ -68,6 +68,7 @@ Read the doc that matches your task before you change code. Do not read them all
 | [docs/architecture.md](docs/architecture.md) | You touch a package boundary, the data model, the job lifecycle, the driver, or security. |
 | [docs/turn-contract.md](docs/turn-contract.md) | You change how a turn starts, streams, ends, or recovers after a crash. |
 | [docs/tech-stack.md](docs/tech-stack.md) | You add or replace a library or service. Versions live in the `package.json` files. |
+| [docs/deploy.md](docs/deploy.md) | You change the `Dockerfile`, `docker-compose.yml`, a service's environment, or how sandboxes reach their Docker host. |
 | [docs/conventions.md](docs/conventions.md) | You write code or tests and want the detailed rules: boundaries, error shapes, test setup, migrations, git. |
 | [docs/acceptance.md](docs/acceptance.md) | You run or change the PRD §9 acceptance checks against the deployed factory, or the kit in `apps/workflows/scripts/acceptance/`. |
 | [docs/glossary.md](docs/glossary.md) | You meet a domain term such as turn, driver, Lens, takeover, intent, fact or sweep. |

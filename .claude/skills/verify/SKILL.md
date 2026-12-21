@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Start a disposable local Software Factory (Postgres in Docker, the local Render Workflows server with a fake sandbox and a recorded agent, and the Next.js dashboard), sign in as the owner, drive the dashboard in Playwright, and prove behavior from the page and the event log. Use after changing the dashboard, a server action, live feeds, auth, the turn pipeline, or projections, and before calling such a change done.
+description: Start a disposable local Software Factory (Postgres in Docker, the local workflow worker with a fake sandbox and a recorded agent, and the Next.js dashboard), sign in as the owner, drive the dashboard in Playwright, and prove behavior from the page and the event log. Use after changing the dashboard, a server action, live feeds, auth, the turn pipeline, or projections, and before calling such a change done.
 ---
 
 # Verify Software Factory
@@ -20,23 +20,23 @@ Then drive the app. Every path below is relative to the repo root.
 `up.sh` starts three things.
 
 - Postgres 17 in a throwaway Docker container named `factory-verify-<run-id>`, labeled with this checkout's path. Before it starts one, `up.sh` removes the containers that earlier runs of this checkout left behind, and those of checkouts that no longer exist.
-- `render workflows dev` running `apps/workflows/src/dev/local.ts`. It registers the real `runTurn`, `reviveTurn`, `revivePr`, `openPr`, `advanceJob`, `runCommand`, `syncRepo`, `runChecks`, `connectLinear` and `buildWarmSnapshot`, which refuses locally because `LocalSandboxApi` takes no snapshots and the workspace is scratch. It also registers the ops tasks `smokeTurn`, `jobState`, `smokeAnswer`, `smokeControl`, `smokeTakeover` and `smokeCommand`, so the acceptance kit in `apps/workflows/scripts/acceptance/` can run with `--local`. Its `runTurn` takes the same retry policy as on Render and honors a `crashAt` from `smokeTurn`, so a self-kill crash cell recovers locally. Sandboxes are `LocalSandboxApi` directories under `.verify/current/sandbox/`, shared by every task run. The agent is `FAKE_ACP_AGENT`, which replays `packages/testing/fixtures/acp/claude-0.110.1-turn.acp.jsonl`. No model is called and nothing costs money.
+- The local workflow worker, `apps/workflows/src/dev/local.ts`, draining the same `task_runs` queue a deployed worker does. It registers the real `runTurn`, `reviveTurn`, `revivePr`, `openPr`, `advanceJob`, `runCommand`, `syncRepo`, `runChecks`, `connectLinear` and `buildWarmSnapshot`, which refuses locally because `LocalSandboxApi` takes no snapshots and the workspace is scratch. It also registers the ops tasks `smokeTurn`, `jobState`, `smokeAnswer`, `smokeControl`, `smokeTakeover` and `smokeCommand`, so the acceptance kit in `apps/workflows/scripts/acceptance/` can run with `--local`. Its `runTurn` takes the same retry policy as a deployed worker and honors a `crashAt` from `smokeTurn`, so a self-kill crash cell recovers locally. Sandboxes are `LocalSandboxApi` directories under `.verify/current/sandbox/`, shared by every task run. The agent is `FAKE_ACP_AGENT`, which replays `packages/testing/fixtures/acp/claude-0.110.1-turn.acp.jsonl`. No model is called and nothing costs money.
 - `next start` for `apps/web`, built from the current tree.
 
-The local factory differs from Render in these ways:
+The local factory differs from a deployed one in these ways:
 
-- `render workflows dev` ignores a task start's idempotency key, so every duplicate kick that Render would drop runs as its own process with its own database pool. With about 50 jobs this reaches the default 100 Postgres connections, so `up.sh` starts Postgres with `max_connections=400`. A job also shows more task runs in `workflows.log` than it would on Render.
+- Every task attempt runs in its own process with its own database pool, as in a deployed factory. A busy run reaches the default 100 Postgres connections, so `up.sh` starts Postgres with `max_connections=400`.
 - Every turn replays the same recording, whatever the task, answer or steer says. Prove the pipeline, not the agent's work.
 - The workspace is a scratch repo with no GitHub remote. `openPr` settles each PR request as `failed: scratch_workspace`, and the reactor turns that into a question. A job therefore ends turn 1 at `waiting`, with a `Question` item in the Inbox.
-- `Retry job` on a job whose PR request already settled leaves it `failed`, waiting on `pr`, because the local `advanceJob` has no GitHub reader (`prReader` returns null in `apps/workflows/src/dev/local.ts`). On Render that wait is one GitHub read. Retry is testable locally only on a job stopped before its PR request.
+- `Retry job` on a job whose PR request already settled leaves it `failed`, waiting on `pr`, because the local `advanceJob` has no GitHub reader (`prReader` returns null in `apps/workflows/src/dev/local.ts`). In a deployed factory that wait is one GitHub read. Retry is testable locally only on a job stopped before its PR request.
 - Answering that question starts a follow-up turn that resumes the same session (`Resumed session …`).
 - A steer reaches the driver (`control.delivered` and `control.received`), but the recording does not apply it. An interrupt ends the turn `interrupted` after the driver's 30 s cancel grace.
-- PRs, CI, merges and reverts never happen, because there is no GitHub. The dashboard's own GitHub calls, and `syncRepo`'s, go to `FACTORY_LOCAL_GITHUB_API_URL`, a loopback port where `scripts/fake-github.ts` serves `FakeGitHub` while a check runs. No other workflow task uses it. `reconcile`, `connectLogin` and `configureWebhook` are not registered, and the workflow log shows `Task Not found: local/<task>` if the dashboard starts one.
+- PRs, CI, merges and reverts never happen, because there is no GitHub. The dashboard's own GitHub calls, and `syncRepo`'s, go to `FACTORY_LOCAL_GITHUB_API_URL`, a loopback port where `scripts/fake-github.ts` serves `FakeGitHub` while a check runs. No other workflow task uses it. `reconcile`, `connectLogin` and `configureWebhook` are not registered, and a run the dashboard starts for one fails with `no task named <task> is registered on this worker`.
 - Slack and Linear are never called. Account linking on `/settings/account` goes to `FACTORY_LOCAL_IDENTITY_URL`, a loopback port where `scripts/fake-identity.ts` serves `FakeIdentityProvider` while a check runs. `connectLinear` on the local workflow server calls `FACTORY_LOCAL_LINEAR_API_URL`, where `scripts/fake-linear.ts` serves `FakeLinear` while a check runs. The account-links check seeds the `source_connections` row. `slack.ts` saves it through `/setup/slack` and runs `connectSlack` in-process against `FakeSlack`, because `connectSlack` is not registered locally.
 - A repository recipe's setup runs on this machine, as you, in the job's scratch checkout. The local workspace has no agent user, so there is no `runuser`, and the sandbox allows all egress. Give a check's recipe only commands that are harmless here, and no `system` packages or `runtimes`.
 - The Diff and Files tabs read the local sandbox directories through the same Lens script, run with `bash` on this machine. The recorded agent edits nothing, so a check writes the edits it wants to see into `$FACTORY_LOCAL_SANDBOX_ROOT/workspace/<job key>/`.
 
-Verify GitHub, the Lens on a real sandbox, and real agents on Render (see Production checks).
+Verify GitHub, the Lens on a real Docker sandbox, and real agents on a deployed factory (see Production checks).
 
 ## Launch
 
@@ -142,7 +142,7 @@ Read the database through `db.sh`, which uses read-only transactions:
 .claude/skills/verify/scripts/db.sh rows "select …"       # bare rows, for scripts
 ```
 
-Start a local task directly with `render workflows start <task> --local --port "$VERIFY_WORKFLOWS_PORT" --input='[…]' --confirm`. Read task runs in `.verify/current/logs/workflows.log`.
+Start a local task directly with `(set -a; . .verify/current/env; bun apps/workflows/scripts/start-task.ts <task> '[…]' --wait)`, which queues the run on the local database and prints how it ended. Read task runs in `.verify/current/logs/workflows.log`, or in the `task_runs` table.
 
 ## Evidence
 
@@ -166,13 +166,13 @@ It stops the two process groups that `up.sh` started (by their stored ids, never
 
 ## Production checks
 
-Run these only when the user asks. They use the deployed Render services, real sandboxes, the real demo repo `ski043/marshal-factory-demo` and model spend. Never point `up.sh` or `db.sh` at a production `DATABASE_URL`.
+Run these only when the user asks. They use the deployed factory, real Docker sandboxes, the real demo repo `ski043/marshal-factory-demo` and model spend. Never point `up.sh` or `db.sh` at a production `DATABASE_URL`.
 
-- Workflow ops tasks in `apps/workflows/src/index.ts`. Each has a zod input schema next to its function in `apps/workflows/src/ops/`. Start one with `render workflows start <workflow-slug>/<task> --input='[{…}]' --confirm -o json`. Find the slug with `render workflows list -o json`.
+- Workflow ops tasks in `apps/workflows/src/index.ts`. Each has a zod input schema next to its function in `apps/workflows/src/ops/`. Start one with `DATABASE_URL=<the deployed factory's> bun apps/workflows/scripts/start-task.ts <task> '[{…}]' --wait`, which queues the run and prints how it ended.
   - `smokeTurn` claims a dashboard job and dispatches its first turn. Its `crashAt` option kills the run at a named crash point (`apps/workflows/src/turn/crash.ts`). `auditTurn` compares that turn's sandbox log with its stored stream.
   - `jobState` reads a job's projection and offers. `smokeAnswer`, `smokeControl`, `smokeFollowUp`, `smokeRetry`, `smokeInbox`, `smokeTakeover` and `smokeCommand` act on a job as an operator.
 - `apps/web/scripts/*-check.ts` (`activity`, `command`, `inbox`, `lens`, `retry`, `takeover`) run with `bun` against the production database. They need the variables that `apps/web/src/services.ts` reads, and print JSON lines.
-- The signed-in dashboard on Render is the owner's own check. Do not automate a GitHub sign-in.
+- The signed-in deployed dashboard is the owner's own check. Do not automate a GitHub sign-in.
 
 The step-by-step live checks recorded so far are in `docs/turn-contract.md` and `docs/archive/`.
 

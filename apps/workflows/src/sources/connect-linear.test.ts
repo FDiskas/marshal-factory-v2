@@ -9,9 +9,9 @@ import { randomBytes } from "node:crypto";
 import { connectLinear, type ConnectLinearDeps, linearWebhookUrl } from "./connect-linear";
 import { linearConnection } from "./links";
 
-const PUBLIC_URL = "https://factory-web.onrender.com";
+const PUBLIC_URL = "https://factory.example.com";
 const OWNER = actorOf("owner1");
-/** An attempt Render would retry after, so an outage throws instead of failing the connection. */
+/** An attempt the worker would retry after, so an outage throws instead of failing the connection. */
 const RETRIED = { runId: "run-1", last: false };
 const repo = RepoFullName.parse("acme/web");
 
@@ -106,7 +106,7 @@ describeDb("connectLinear", () => {
     const input = await saved(linear.apiKey);
     await expect(connectLinear(deps(answerLost("WebhookCreate")), input, RETRIED)).rejects.toMatchObject({ kind: "outage" });
     expect(linear.calls.filter((c) => c.operation === "WebhookCreate")).toHaveLength(1);
-    expect(await sourceConfig(pg.db, "linear"), "an outage Render retries does not fail the connection").toMatchObject({ state: "connecting", detail: null });
+    expect(await sourceConfig(pg.db, "linear"), "an outage the worker retries does not fail the connection").toMatchObject({ state: "connecting", detail: null });
     expect(await connectLinear(deps(), input, RETRIED)).toMatchObject({ kind: "connected" });
     expect([...linear.webhooks.values()].map((h) => h.secret)).toEqual([(await storedSecret())!]);
   });
@@ -178,7 +178,7 @@ describeDb("connectLinear", () => {
     expect(await sourceConfig(pg.db, "linear")).toMatchObject({ state: "failed", detail: expect.stringContaining("Linear could not be reached") as string });
   });
 
-  test("an outage leaves the state as it is and throws, so Render retries the run", async () => {
+  test("an outage leaves the state as it is and throws, so the worker retries the run", async () => {
     const input = await saved(linear.apiKey);
     const down = { status: 503, body: {} };
     linear.scripted.set("Viewer", [down, down, down]);

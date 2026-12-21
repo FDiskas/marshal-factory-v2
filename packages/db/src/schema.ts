@@ -586,7 +586,7 @@ export const warmSnapshots = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     retiredAt: timestamp("retired_at", { withTimezone: true }),
-    /** When Render confirmed the retired snapshot deleted; null on a `gone` row means reconcile still owes the delete. */
+    /** When the sandbox backend confirmed the retired snapshot deleted; null on a `gone` row means reconcile still owes the delete. */
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     leaseOwner: text("lease_owner"),
     heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }),
@@ -637,7 +637,37 @@ export const llmClosedTurns = pgTable("llm_closed_turns", {
 
 export const authTables = { user: users, session: sessions, account: accounts, verification: verifications, passkey: passkeys };
 
-/** One row per Workflow task run: how many attempts of it have started, since a plain Render task is not told its attempt number. */
+/**
+ * The task queue the workflow service's worker drains. A row is one run; its attempts reuse the row. A run's key returns
+ * the first run for a repeated start within a day, and only the worker that holds a run's lease finishes it.
+ */
+export const taskRuns = pgTable(
+  "task_runs",
+  {
+    id: text("id").primaryKey(),
+    task: text("task").notNull(),
+    args: jsonb("args").$type<unknown[]>().notNull(),
+    idempotencyKey: text("idempotency_key"),
+    status: text("status").$type<"pending" | "running" | "succeeded" | "failed" | "canceled">().notNull().default("pending"),
+    attempt: integer("attempt").notNull().default(0),
+    availableAt: timestamp("available_at", { withTimezone: true }).notNull().defaultNow(),
+    worker: text("worker"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true }),
+    result: jsonb("result"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("task_runs_idempotency_key").on(t.idempotencyKey),
+    index("task_runs_due").on(t.status, t.availableAt),
+    index("task_runs_finished_at").on(t.finishedAt),
+    check("task_runs_status", sql`${t.status} in ('pending', 'running', 'succeeded', 'failed', 'canceled')`),
+  ],
+);
+
+/** One row per task run: how many attempts of it have started, counted by the attempt itself so a handler knows its last one. */
 export const taskAttempts = pgTable(
   "task_attempts",
   {

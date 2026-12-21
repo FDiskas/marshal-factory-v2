@@ -78,7 +78,7 @@ function cellsOf<W>(world: () => W, row: ChaosRow<W>) {
   for (const chaos of CHAOS) test(`${chaos}: ${row[chaos].expect}`, () => row[chaos].run(world()));
 }
 
-function fakeRender() {
+function fakeQueue() {
   const runners: Partial<Record<TaskName, (args: unknown[]) => Promise<unknown>>> = {};
   const runs = new Map<string, Promise<unknown>>();
   const starts: { task: TaskName; key: string }[] = [];
@@ -95,14 +95,14 @@ function fakeRender() {
   const ran = (task: TaskName, key: (k: string) => boolean = () => true) => new Set(starts.filter((s) => s.task === task && key(s.key)).map((s) => s.key)).size;
   return { runners, tasks, starts, ran };
 }
-type FakeRender = ReturnType<typeof fakeRender>;
+type FakeQueue = ReturnType<typeof fakeQueue>;
 
 function afterResponse() {
   const deferred: Promise<void>[] = [];
   return { afterResponse: (work: () => Promise<void>) => void deferred.push(work()), settled: () => Promise.all(deferred) };
 }
 
-function reconcileTicks(db: Db, render: FakeRender): (at: Date) => Promise<unknown> {
+function reconcileTicks(db: Db, render: FakeQueue): (at: Date) => Promise<unknown> {
   const sandboxes = new SandboxClient(new FakeSandboxApi(), { pollMs: 0 });
   const target = { provisionHash: ProvisionHash.parse(randomBytes(32).toString("hex")), groupId: SandboxGroupId.parse(FAKE_DEFAULT_GROUP) };
   return (at) => reconcile({ db, tasks: render.tasks, sandboxes, baseTarget: async () => target, unparsedGroupId: undefined, clock: () => at, log: () => {} }, { at: at.toISOString() });
@@ -114,7 +114,7 @@ function nextMinuteAfterAPollMinute(): number {
   return minute;
 }
 
-async function reconcileEveryMinuteOfOnePollInterval(db: Db, render: FakeRender): Promise<void> {
+async function reconcileEveryMinuteOfOnePollInterval(db: Db, render: FakeQueue): Promise<void> {
   const tick = reconcileTicks(db, render);
   const first = nextMinuteAfterAPollMinute();
   for (let m = 0; m < POLL_EVERY_MINUTES; m++) await tick(new Date((first + m) * 60_000));
@@ -137,7 +137,7 @@ async function openWorld() {
   const database = await freshDatabase({ setup: migrate });
   const pg = createDatabase(database.url, 4);
   await seedRepo(pg.db, repo);
-  return { database, pg, render: fakeRender() };
+  return { database, pg, render: fakeQueue() };
 }
 
 async function closeWorld(world: { database: TestDatabase; pg: Database } | undefined) {
@@ -145,7 +145,7 @@ async function closeWorld(world: { database: TestDatabase; pg: Database } | unde
   await world?.database.drop();
 }
 
-function runSourceTasks(db: Db, render: FakeRender, links: IngestSourceDeps["links"]): void {
+function runSourceTasks(db: Db, render: FakeQueue, links: IngestSourceDeps["links"]): void {
   const deps: IngestSourceDeps = { db, tasks: async () => render.tasks, settings: { ...DEFAULT_SETTINGS, maxRunning: 1_000 }, links, log: () => {} };
   render.runners.ingestSource = ([input]) => ingestSource(deps, IngestSourceInput.parse(input));
   render.runners.pollSources = ([input]) => pollSources(deps, PollSourcesInput.parse(input));

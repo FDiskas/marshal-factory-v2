@@ -104,7 +104,7 @@ async function readUnreadRecipes(deps: ReconcileDeps) {
 }
 
 /**
- * Abandons stuck warm builds, deletes retired warm snapshots Render has not confirmed deleted, and starts a build for a
+ * Abandons stuck warm builds, deletes retired warm snapshots the sandbox backend has not confirmed deleted, and starts a build for a
  * repo whose current warm key has none, at most two a minute. A repo whose builds failed three times in a row waits for
  * a new key or the Rebuild button.
  */

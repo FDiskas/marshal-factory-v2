@@ -45,7 +45,7 @@ async function sigkillThrowsCrashed<T>(body: () => Promise<T>): Promise<T> {
   }
 }
 
-function fakeRender() {
+function fakeQueue() {
   const runs = new Map<string, string>();
   const starts: { task: TaskName; key: string; runId: string }[] = [];
   const dead = new Set<string>();
@@ -64,12 +64,12 @@ function fakeRender() {
   return { tasks, starts, dead, stops, stop, runOf: (key: string) => runs.get(key) };
 }
 
-type Render = ReturnType<typeof fakeRender>;
+type Queue = ReturnType<typeof fakeQueue>;
 
 interface World {
   c: Started<Claimed>;
   github: FakeGitHub;
-  render: Render;
+  render: Queue;
   deps: JobDeps;
 }
 
@@ -96,7 +96,7 @@ describeDb("the Phase 3 crash suite", () => {
     { kind: "pr_dispatched", requestSeq: null, runId: "trn-pr-1", generation: 1 },
   ];
 
-  const jobDeps = (github: FakeGitHub, render: Render): JobDeps => ({
+  const jobDeps = (github: FakeGitHub, render: Queue): JobDeps => ({
     db: pg.db,
     runId: "trn-advance-1",
     tasks: render.tasks,
@@ -126,7 +126,7 @@ describeDb("the Phase 3 crash suite", () => {
     github.pulls.push({ repo, number: 1, head: "factory/pr-1", base: "main", title: "Create hello.txt", body: "", state: "open", merged: null, draft: false, mergeable: true, author: github.bot.name });
     github.checkRuns.set(HEAD, [{ id: 3, name: "test", status: "completed", conclusion: "success", app: "github-actions" }]);
     github.rules = { required: ["test"] };
-    const render = fakeRender();
+    const render = fakeQueue();
     const deps = jobDeps(github, render);
     await advanceJob(deps, { job: c.job });
     return { c, github, render, deps };
@@ -219,7 +219,7 @@ describeDb("the Phase 3 crash suite", () => {
       github.seedRepo(repo, { "README.md": "hi\n" });
       github.seedIssue(repo, 4242);
       const c: Started<Claimed> = await claimJob(pg.db, { source: "github", externalId: `${repo}#4242`, task: "Fix the login bug", repo, claimedBy: "owner" }, NO_LIMIT).then(started);
-      const render = fakeRender();
+      const render = fakeQueue();
       const deps = jobDeps(github, render);
       await expect(sigkillThrowsCrashed(() => advanceJob({ ...deps, crash: jobCrashAt("after-source-note") }, { job: c.job }))).rejects.toBeInstanceOf(Crashed);
       const onIssue = () => github.comments.filter((cm) => cm.number === 4242);
@@ -236,7 +236,7 @@ describeDb("the Phase 3 crash suite", () => {
       const issue = github.seedIssue(repo, 4343);
       const c: Started<Claimed> = await claimJob(pg.db, { source: "github", externalId: `${repo}#4343`, task: "Fix the login bug", repo, claimedBy: "owner" }, NO_LIMIT).then(started);
       for (const fact of [...attached.slice(0, 4), { kind: "turn_ended", outcome: "failed_agent", lastSeq: 0, costUsd: null } satisfies TurnFact]) expect(await recordTurnFact(pg.db, await loadTurnProgress(pg.db, c.turn), fact)).toBe("recorded");
-      const render = fakeRender();
+      const render = fakeQueue();
       const deps = jobDeps(github, render);
       const kill = jobCrashAt("after-source-mark");
       let marks = 0;
@@ -439,7 +439,7 @@ describeDb("the Phase 3 crash suite", () => {
       expect(await submitIntent(pg.db, tasksOf(world), web.me, world.c.job, again), "the second press answers ok").toMatchObject({ ok: true, kicked: true });
       const keys = await kicked(world, from);
       const requestIds = new Set([intent, again].map((i) => (i as { requestId: string }).requestId));
-      expect([...keys], "one kick per press id, so Render starts one run for a repeated press").toEqual([...requestIds].map((id) => kickKey(world.c.job, { cause: "intent", id })));
+      expect([...keys], "one kick per press id, so the queue starts one run for a repeated press").toEqual([...requestIds].map((id) => kickKey(world.c.job, { cause: "intent", id })));
       await advanceJob(world.deps, { job: world.c.job });
       await web.settled(world, intent);
       await expectNoDuplicates(world);

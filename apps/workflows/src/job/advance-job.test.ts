@@ -18,7 +18,7 @@ const OWNER = { actor: actorOf("owner"), role: "owner" } as const;
 
 const sandboxId = SandboxId.parse("sbx-reactor1");
 
-function fakeRender(status: (runId: string) => RunStatus = () => "failed"): TaskStarter & { starts: { task: TaskName; key: string }[]; cancels: string[] } {
+function fakeQueue(status: (runId: string) => RunStatus = () => "failed"): TaskStarter & { starts: { task: TaskName; key: string }[]; cancels: string[] } {
   const runs = new Map<string, string>();
   const starts: { task: TaskName; key: string }[] = [];
   const cancels: string[] = [];
@@ -51,7 +51,7 @@ describeDb("advanceJob against Postgres", () => {
     await database?.drop();
   });
 
-  function deps(tasks = fakeRender(), prReader: JobDeps["prReader"] = async () => null) {
+  function deps(tasks = fakeQueue(), prReader: JobDeps["prReader"] = async () => null) {
     const terminated: SandboxId[] = [];
     const delivered: { turn: TurnId; message: ControlMessage }[] = [];
     const d: JobDeps = {
@@ -159,7 +159,7 @@ describeDb("advanceJob against Postgres", () => {
   test("a cancelled run is revived as the next generation once its turn is 2 min silent, and generation 5's loss fails the job turn_failed", async () => {
     const c = await claim();
     const cancelled = new Set(["trn-1"]);
-    const { deps: d, tasks } = deps(fakeRender((runId) => (cancelled.has(runId) ? "canceled" : "running")));
+    const { deps: d, tasks } = deps(fakeQueue((runId) => (cancelled.has(runId) ? "canceled" : "running")));
     await dispatchTurn(pg.db, tasks, c.turn);
     await record(c.turn, attached);
     const later = { ...d, keptSandboxMs: JOB_LIMITS.keptSandboxMs, clock: () => new Date(Date.now() + JOB_LIMITS.silentTurnMs + 60_000) };
@@ -180,7 +180,7 @@ describeDb("advanceJob against Postgres", () => {
   test("a run that reads over and then alive to the revival waits another silent window instead of reviving again", async () => {
     const c = await claim();
     let reads = 0;
-    const { deps: d, tasks } = deps(fakeRender(() => (reads++ === 0 ? "canceled" : "running")));
+    const { deps: d, tasks } = deps(fakeQueue(() => (reads++ === 0 ? "canceled" : "running")));
     await dispatchTurn(pg.db, tasks, c.turn);
     await record(c.turn, attached);
     const now = new Date(Date.now() + JOB_LIMITS.silentTurnMs + 60_000);
@@ -194,7 +194,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test("generation 5's loss after its driver finished ends the turn with the driver's outcome", async () => {
     const c = await claim();
-    const { deps: d, tasks } = deps(fakeRender(() => "canceled"));
+    const { deps: d, tasks } = deps(fakeQueue(() => "canceled"));
     for (const generation of [1, 2, 3, 4, 5]) await dispatchTurn(pg.db, tasks, c.turn, { generation });
     await record(c.turn, attached);
     const finished = { type: "driver.finished", payload: { stop: "end_turn", stopped_by: null, tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, error: null } } as const;
@@ -223,7 +223,7 @@ describeDb("advanceJob against Postgres", () => {
     expect(await recordIntent(pg.db, OWNER, c.job, { kind: "run_command", text: "git status", requestId })).toMatchObject({ ok: true });
     const id = commandIdOf(c.job, c.attempt, requestId);
     const over = new Set<string>();
-    const { deps: base, tasks } = deps(fakeRender((runId) => (over.has(runId) ? "failed" : "running")));
+    const { deps: base, tasks } = deps(fakeQueue((runId) => (over.has(runId) ? "failed" : "running")));
     const d = { ...base, keptSandboxMs: JOB_LIMITS.keptSandboxMs };
 
     expect(await advanceJob(d, { job: c.job })).toMatchObject({ waiting: "command" });
@@ -242,7 +242,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test("a job the agent reported failed while its turn ran frees its slot once the run is over", async () => {
     const c = await claim();
-    const { deps: d, tasks } = deps(fakeRender(() => "canceled"));
+    const { deps: d, tasks } = deps(fakeQueue(() => "canceled"));
     await dispatchTurn(pg.db, tasks, c.turn);
     await record(c.turn, attached);
     await pg.db.transaction((tx) => moveStageNow(tx, c.job, { stage: "failed", eventId: reportMoveId(c.turn, 1) }));
@@ -339,7 +339,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test("a lost turn the reactor ends hands its slot to the oldest waiting job", async () => {
     const c = await claim();
-    const { deps: d, tasks } = deps(fakeRender(() => "canceled"));
+    const { deps: d, tasks } = deps(fakeQueue(() => "canceled"));
     for (const generation of [1, 2, 3, 4, 5]) await dispatchTurn(pg.db, tasks, c.turn, { generation });
     await record(c.turn, attached);
     const live = await otherLiveJobs(pg.db, null);
@@ -356,7 +356,7 @@ describeDb("advanceJob against Postgres", () => {
     await record(c.turn, [...attached, { kind: "turn_ended", outcome: "done", lastSeq: 0, costUsd: null }, { kind: "pr_dispatched", requestSeq: null, runId: "trn-pr-1", generation: 1 }]);
     await recordPrResult(pg.db, await loadPrHandoff(pg.db, { job: c.job, attempt: c.attempt, turn: c.turn, requestSeq: null }), { kind: "failed", reason: "not_installed", detail: "install" }, "trn-pr-1");
     expect(await recordIntent(pg.db, OWNER, c.job, { kind: "retry_pr", turn: c.turn, requestId: "r0" })).toMatchObject({ ok: true });
-    const tasks = fakeRender((runId) => (runId === "trn-1" ? "running" : "failed"));
+    const tasks = fakeQueue((runId) => (runId === "trn-1" ? "running" : "failed"));
     expect(await advanceJob(deps(tasks).deps, { job: c.job })).toMatchObject({ waiting: "settled" });
     for (let i = 1; i <= 20; i++) expect(await recordIntent(pg.db, OWNER, c.job, { kind: "retry_pr", turn: c.turn, requestId: `r${i}` })).toMatchObject({ ok: true });
     return tasks;
@@ -373,7 +373,7 @@ describeDb("advanceJob against Postgres", () => {
     const c = await claim();
     const tasks = await retryingPr(c);
     await recordPrResult(pg.db, await loadPrHandoff(pg.db, { job: c.job, attempt: c.attempt, turn: c.turn, requestSeq: null }), { kind: "failed", reason: "secret_in_changes", detail: "leak" }, "trn-1");
-    for (let kick = 0; kick < 2; kick++) expect(await advanceJob(deps(fakeRender()).deps, { job: c.job }), "the refusal is the factory's open question").toEqual({ job: c.job, waiting: "answer", steps: 1 });
+    for (let kick = 0; kick < 2; kick++) expect(await advanceJob(deps(fakeQueue()).deps, { job: c.job }), "the refusal is the factory's open question").toEqual({ job: c.job, waiting: "answer", steps: 1 });
     expect(tasks.starts.map((s) => s.key)).toEqual([`openPr:${c.turn}:2`]);
     expect(await attemptFacts(c, "pr.dispatched")).toHaveLength(2);
   });
@@ -386,7 +386,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test("a stop mid-turn cancels the run before the stop goes up, follows the turn to cancelled, fails the job once and releases the sandbox", async () => {
     const c = await claim();
-    const { deps: d, tasks, terminated, delivered } = deps(fakeRender(() => "running"));
+    const { deps: d, tasks, terminated, delivered } = deps(fakeQueue(() => "running"));
     const { runId } = await dispatchTurn(pg.db, tasks, c.turn);
     await record(c.turn, attached);
     expect(await recordIntent(pg.db, OWNER, c.job, ownerStop())).toMatchObject({ ok: true });
@@ -417,7 +417,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test("a stop right after the claim ends the pending turn cancelled, cancels its run, and frees the slot for a queued job", async () => {
     const c = await claim();
-    const { deps: d, tasks, delivered } = deps(fakeRender(() => "pending"));
+    const { deps: d, tasks, delivered } = deps(fakeQueue(() => "pending"));
     const { runId } = await dispatchTurn(pg.db, tasks, c.turn);
     const live = await otherLiveJobs(pg.db, null);
     const queued = await claimJob(pg.db, { source: "dashboard", externalId: randomUUID(), task: "Wait for a slot", repo: RepoFullName.parse("acme/web"), claimedBy: "owner" }, live);
@@ -450,7 +450,7 @@ describeDb("advanceJob against Postgres", () => {
 
   test("a steer reaches a running turn once, and a steer its turn ended without becomes a steer turn in the same attempt", async () => {
     const c = await claim();
-    const { deps: d, tasks, delivered } = deps(fakeRender(() => "running"));
+    const { deps: d, tasks, delivered } = deps(fakeQueue(() => "running"));
     await dispatchTurn(pg.db, tasks, c.turn);
     await record(c.turn, attached);
     expect(await recordIntent(pg.db, OWNER, c.job, steerOf("Use two spaces."))).toMatchObject({ ok: true });
@@ -477,7 +477,7 @@ describeDb("advanceJob against Postgres", () => {
     ["the SDK's SandboxEndedError for a swept sandbox", { statusCode: 409, code: "sandbox_not_running", sandboxStatus: "terminated" }],
   ])("a stop whose sandbox is gone (%s) ends the turn cancelled instead of retrying the upload forever", async (_, answer) => {
     const c = await claim();
-    const { deps: d, tasks } = deps(fakeRender(() => "running"));
+    const { deps: d, tasks } = deps(fakeQueue(() => "running"));
     await dispatchTurn(pg.db, tasks, c.turn);
     await record(c.turn, attached);
     expect(await recordIntent(pg.db, OWNER, c.job, ownerStop())).toMatchObject({ ok: true });
@@ -487,9 +487,9 @@ describeDb("advanceJob against Postgres", () => {
     expect((await pg.db.select({ stage: schema.jobs.stage }).from(schema.jobs).where(eq(schema.jobs.id, c.job)))[0]?.stage).toBe("failed");
   });
 
-  test("a cancel Render refuses does not hold back the stop file", async () => {
+  test("a cancel the queue refuses does not hold back the stop file", async () => {
     const c = await claim();
-    const { deps: d, tasks, delivered } = deps(fakeRender(() => "running"));
+    const { deps: d, tasks, delivered } = deps(fakeQueue(() => "running"));
     await dispatchTurn(pg.db, tasks, c.turn);
     await record(c.turn, attached);
     expect(await recordIntent(pg.db, OWNER, c.job, ownerStop())).toMatchObject({ ok: true });

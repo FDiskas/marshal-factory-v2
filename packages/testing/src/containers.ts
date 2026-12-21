@@ -83,3 +83,8 @@ export function removeTestContainer(id: string): void {
 export function publishedPort(id: string, containerPort: string): number {
   return Number(docker(["port", id, containerPort]).split("\n")[0]?.split(":").at(-1));
 }
+
+/** The Engine API the docker CLI talks to: DOCKER_HOST, or the current context's endpoint, as with Colima's socket. */
+export function dockerHost(): string {
+  return process.env.DOCKER_HOST || docker(["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]).trim();
+}

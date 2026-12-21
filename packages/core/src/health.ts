@@ -155,16 +155,16 @@ function connections(r: HealthReadings): SectionHealth {
 }
 
 const GROUP: Record<Exclude<SweepGroup["state"], "counted">, Finding> = {
-  not_listed: warn("The factory's sandbox group is not in the Render workspace, so its limit is unknown. Check RENDER_SANDBOX_GROUP_ID."),
-  list_failed: warn("Render's sandbox group list could not be read, so the group's count and limit are unknown."),
-  invalid_id: error("RENDER_SANDBOX_GROUP_ID is not a sandbox group id (sbg-…), so no sandbox can start. Fix it on the workflow service."),
+  not_listed: warn("The factory's sandbox group is not on the Docker host, so its limit is unknown. Check DOCKER_HOST on the workflow service."),
+  list_failed: warn("The sandbox group list could not be read, so the group's count and limit are unknown."),
+  invalid_id: error("The configured sandbox group id is not a sandbox group id (sbg-…), so no sandbox can start. Fix it on the workflow service."),
 };
 
 function groupFinding(group: SweepGroup): Finding | null {
   if (group.state !== "counted") return GROUP[group.state];
   const { inGroup, limit } = group;
   if (limit === "none") return null;
-  if (limit === "unreadable") return warn("Render reported a limit for the group that the factory cannot read, so the count is not judged against it.");
+  if (limit === "unreadable") return warn("The group's limit could not be read, so the count is not judged against it.");
   if (inGroup >= limit) return error(`${inGroup} live sandboxes fill the group's limit of ${limit}, so new turns wait.`);
   return inGroup >= Math.ceil(limit * HEALTH.sandboxWarnShare) ? warn(`${inGroup} of the group's ${limit} sandboxes are live.`) : null;
 }
@@ -177,13 +177,13 @@ function sandboxes(r: HealthReadings, now: Date): SectionHealth {
 
 /** `restMs` is how long reconcile may rest between ticks while the cron finds nothing due. */
 function tickFinding(tickAge: number, restMs: number): Finding | null {
-  if (tickAge - restMs > HEALTH.tickDeadMs) return error(`Reconcile has not ticked for ${minutes(tickAge)}. Check the factory-reconcile Cron Job on Render.`);
+  if (tickAge - restMs > HEALTH.tickDeadMs) return error(`Reconcile has not ticked for ${minutes(tickAge)}. Check the factory-reconcile service.`);
   return tickAge - restMs > HEALTH.tickStaleMs ? warn(`The last tick was ${minutes(tickAge)} ago.`) : null;
 }
 
 function cronFinding(cronAge: number): Finding | null {
-  if (cronAge > HEALTH.tickDeadMs) return error(`The factory-reconcile Cron Job has not run for ${minutes(cronAge)}. Check it on Render.`);
-  return cronAge > HEALTH.tickStaleMs ? warn(`The factory-reconcile Cron Job last ran ${minutes(cronAge)} ago.`) : null;
+  if (cronAge > HEALTH.tickDeadMs) return error(`The factory-reconcile service has not ticked for ${minutes(cronAge)}. Check that it is running.`);
+  return cronAge > HEALTH.tickStaleMs ? warn(`The factory-reconcile service last ticked ${minutes(cronAge)} ago.`) : null;
 }
 
 function stepFinding(step: TickStep): Finding | null {
@@ -194,7 +194,7 @@ function stepFinding(step: TickStep): Finding | null {
 }
 
 function reconcile(r: HealthReadings, now: Date): SectionHealth {
-  if (!r.tick) return sectionOf([error("Reconcile has never recorded a tick. Check the factory-reconcile Cron Job on Render.")]);
+  if (!r.tick) return sectionOf([error("Reconcile has never recorded a tick. Check the factory-reconcile service.")]);
   const { at, steps } = r.tick;
   const tickAge = now.getTime() - at.getTime();
   const sweepAge = r.sweep ? now.getTime() - r.sweep.at.getTime() : null;

@@ -1,10 +1,10 @@
 # Software Factory V2: Tech Stack
 
-Status: living reference. Last verified against package.json files on 2026-12-07.
+Status: living reference. Last verified against package.json files on 2026-12-20.
 
-Companion to [prd.md](../prd.md) and [architecture.md](architecture.md). The baseline is V1's stack, with Neon, Vercel, Modal and T3 replaced by Render.
+Companion to [prd.md](../prd.md) and [architecture.md](architecture.md). The baseline is V1's stack, with Neon, Vercel, Modal and T3 replaced by Docker and Postgres.
 
-Render runs the whole factory: Sandboxes and their snapshots for the agents, Workflows for the pipeline, a Web Service for the dashboard, a Cron Job for `reconcile`, and Postgres for state. [Render platform](#render-platform) lists how the code reaches each one.
+Docker runs the whole factory, deployed as one Compose app (on Dokploy, [deploy.md](deploy.md)): Docker containers and committed images for the agents' sandboxes and their snapshots, a worker draining a Postgres task queue for the pipeline, a Next.js service for the dashboard, a minute ticker for `reconcile`, and Postgres for state. [Platform](#platform) lists how the code reaches each one.
 
 This page names version families, not pins. The `package.json` files at the root, in `apps/` and in `packages/` are the source of truth for versions. Every dependency there is pinned exactly, with no `^` or `~` range. The root `package.json` pins Bun in its `packageManager` field. `packages/sandbox/provision/base.sh` pins the tools in the sandbox base snapshot.
 
@@ -14,7 +14,7 @@ This page names version families, not pins. The `package.json` files at the root
 |---|---|---|
 | **TypeScript 5** (strict) | Everything | Same as V1 |
 | **Bun 1.x** | Package manager, workspaces, scripts, test runner, local dev | Same as V1. Fast installs and tests |
-| Production runtime | **Web and Cron: Bun** (included in Render's native `node` runtime; pinned with `BUN_VERSION` in `render.yaml`). **Workflows: Bun** on the `node` runtime (the service accepts only `node`/`python`, but `bun` is on the path and starts the service; confirmed in [spike 02](archive/spikes/02-live-results.md)) | [Spike 01](archive/spikes/01-desk-research.md#r5-bun-on-render). Shared packages avoid Bun-only APIs (`bun:sqlite`, `Bun.serve`) |
+| Production runtime | **Bun** for the worker, the reconcile ticker and every script; **Node 22** runs `next build` and `next start`. One image (`Dockerfile`, `node:22-bookworm-slim` with Bun copied in, pinned with `ARG BUN_VERSION`) | Shared packages avoid Bun-only APIs (`bun:sqlite`, `Bun.serve`) except where Bun is the runtime: the worker's `Bun.spawn` and the Docker client's `fetch` over a unix socket |
 | **zod 4** | Every boundary: webhooks, events, ACP payloads, recipe, settings, env | Same as V1 |
 | **ESLint 9** + `typescript-eslint` boundary rules in `eslint.config.js` | Keeps `packages/core` and `packages/events` pure, keeps the sandbox-side driver away from credentials, and stops `apps/web` from importing write paths | V1 had a lint-boundary regression; keep it |
 
@@ -46,20 +46,20 @@ This page names version families, not pins. The `package.json` files at the root
 
 | Choice | Use |
 |---|---|
-| **Render Postgres** | All durable state |
+| **Postgres 17** | All durable state and the task queue (`task_runs`). The Compose app bundles one; any Postgres `DATABASE_URL` names works |
 | **Drizzle ORM** + **drizzle-kit** | Schema, migrations, queries (same as V1) |
 | **pg** (node-postgres) | Driver. Pooled for web, direct for migrations |
 | Postgres `LISTEN`/`NOTIFY` | Live updates. `packages/db/src/store.ts` calls `pg_notify('events', ...)`, and `apps/web/src/services.ts` holds one `LISTEN` connection per process |
 
 No Key Value instance or Redis client is part of the stack.
 
-## Render platform
+## Platform
 
 | Choice | Use |
 |---|---|
-| **@renderinc/sdk** | Workflow task definitions, triggering runs, Sandboxes (create, exec, files, snapshots, network policy) |
-| **Render API** (REST, plain `fetch`) | Workspace, workflow and web service lookup in `packages/sandbox/src/render.ts` and `packages/sandbox/src/workflows.ts` |
-| **render.yaml** Blueprint | Postgres, web, workflow, cron, env group |
+| **Docker Engine API** (plain `fetch`, no SDK) | Sandboxes: create, exec, files, snapshots (commit), network mode. `packages/sandbox/src/docker/`, reached through `DOCKER_HOST` (unix socket, or TCP with TLS) |
+| **Postgres task queue** (own code, no library) | Task definitions (`task()` in `apps/workflows/src/runtime/registry.ts`), starting runs (`postgresTasks` in `packages/db/src/task-runs.ts`), the worker that runs each attempt in its own process |
+| **Dockerfile** + **docker-compose.yml** | One image; Postgres, web, workflows and reconcile as Compose services. Dokploy deploys the Compose app |
 
 ## Integrations
 
@@ -71,11 +71,11 @@ Planned, not installed: Linear and Slack sources. Neither has a package or a dep
 
 ## Sandbox side (the base snapshot)
 
-`packages/sandbox/provision/base.sh` provisions the base sandbox snapshot on Render's default image. Its pins live in that script, not in a `package.json`.
+`packages/sandbox/provision/base.sh` provisions the base sandbox snapshot on the base image (`FACTORY_SANDBOX_IMAGE`, default `node:22-bookworm`). Its pins live in that script, not in a `package.json`.
 
 | Choice | Use |
 |---|---|
-| Base snapshot | Built by `base.sh` and captured as a Render snapshot inside the sandbox group (`packages/sandbox/src/base-snapshot.ts`). Render doesn't build Dockerfiles |
+| Base snapshot | Built by `base.sh` in a running sandbox and captured as a committed image (`packages/sandbox/src/base-snapshot.ts`), not a Dockerfile build, so the same script and its hash drive every backend. The agents it installs are x86-64 builds |
 | **@agentclientprotocol/sdk** (ACP TypeScript SDK) | Installed in the snapshot for the harness adapters |
 | **Claude Code** via `@agentclientprotocol/claude-agent-acp` | Harness (the adapter bundles the Claude Agent SDK) |
 | **Codex** via `@agentclientprotocol/codex-acp` | Harness |
@@ -94,15 +94,17 @@ Planned, not installed: Linear and Slack sources. Neither has a package or a dep
 |---|---|
 | `bun test` | Unit and integration tests across `apps/`, `packages/` and `tests/` |
 | Throwaway Postgres | `packages/testing/src/postgres.ts` starts a `postgres:17` container in Docker. Only `SKIP_DB_TESTS=1` skips those tests |
+| Real Docker sandboxes | `packages/sandbox/src/docker/api.test.ts` runs the Docker backend against the local engine with `debian:bookworm-slim`, under a scope of its own |
 | Fakes in `packages/testing` | GitHub (`github.ts`, `git-http.ts`), Sandbox (`sandbox.ts`, `local-sandbox.ts`) and an ACP agent (`fake-acp.ts`), so the pipeline runs with no network. There are no Linear or Slack fakes |
-| Repo checks in `tests/` | Doc links, lint boundaries and version pins |
+| Repo checks in `tests/` | Doc links, lint boundaries, version pins, and the Compose file's variables (`compose.test.ts`) |
 
 `packages/testing/src/redis.ts` can start a throwaway Redis, but no test calls it.
 
 ## Explicitly not used
 
-- **Neon** (Postgres, Auth, Realtime, Functions), replaced by Render Postgres, Better Auth, Postgres `LISTEN`/`NOTIFY` and the Web Service.
-- **Vercel**, replaced by the Render Web Service.
-- **Modal**, replaced by Render Sandboxes.
+- **Neon** (Postgres, Auth, Realtime, Functions), replaced by Postgres, Better Auth, Postgres `LISTEN`/`NOTIFY` and the web service.
+- **Vercel**, replaced by the web service.
+- **Modal**, replaced by Docker sandboxes.
+- **Render** (Sandboxes, Workflows, Web Service, Cron Job, Postgres), which V2 first ran on, replaced by Docker sandboxes, the Postgres task queue and worker, and the Compose app. `@renderinc/sdk` is no longer installed.
 - **T3 Code**: the harness abstraction is ACP, threads are ACP sessions plus sandbox disk, and the UI is the dashboard.
-- **The Mac runner and launchd**, replaced by Render Workflows and the Cron Job.
+- **The Mac runner and launchd**, replaced by the worker and the reconcile ticker.

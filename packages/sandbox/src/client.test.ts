@@ -31,7 +31,7 @@ test("create sends the allow-list as rules and the source snapshot, and parses t
   expect(api.sandboxes.get(source.id)?.snapshotId).toBeNull();
 });
 
-test("create leaves out an empty env, which Render has not been shown to accept", async () => {
+test("create leaves out an empty env, which the sandbox backend need not accept", async () => {
   const { api, client } = setup();
   const sent: object[] = [];
   const create = api.create.bind(api);
@@ -121,7 +121,7 @@ test("exec buffers both streams with the exit code, and execOrThrow throws ExecF
   expect((secret as Error).message, "the command text stays out of the error").not.toContain("ghs_secret");
 });
 
-test("a Render call that never answers fails as a timeout instead of hanging its caller", async () => {
+test("a backend call that never answers fails as a timeout instead of hanging its caller", async () => {
   const api = new FakeSandboxApi();
   const client = new SandboxClient(api, { pollMs: 0, callTimeoutMs: 50, transferTimeoutMs: 50 });
   const { id } = await client.create({ groupId, name: "x", source: { kind: "base-image" }, networkPolicy: { type: "allow-all" } });

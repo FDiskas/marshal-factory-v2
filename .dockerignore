@@ -1,0 +1,12 @@
+**/node_modules
+**/.next
+**/dist
+**/*.tsbuildinfo
+.git
+.github
+.worktrees
+.verify
+.env
+.env.*
+!.env.example
+**/.DS_Store
