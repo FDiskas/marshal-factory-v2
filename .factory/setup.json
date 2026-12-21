@@ -1,0 +1,14 @@
+{
+  "runtimes": {
+    "bun": "1.4.5",
+    "node": "22"
+  },
+  "setup": [
+    "bun install --frozen-lockfile"
+  ],
+  "checks": {
+    "lint": "bun run lint",
+    "typecheck": "bun run typecheck",
+    "build": "bun run build:web"
+  }
+}
