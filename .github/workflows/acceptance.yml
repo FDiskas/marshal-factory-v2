@@ -70,14 +70,26 @@ jobs:
           name: acceptance-state
           run-id: ${{ inputs.resume_from }}
           github-token: ${{ github.token }}
+      - name: Write the Docker host's client certificate
+        env:
+          DOCKER_CA: ${{ secrets.ACCEPTANCE_DOCKER_CA }}
+          DOCKER_CERT: ${{ secrets.ACCEPTANCE_DOCKER_CERT }}
+          DOCKER_KEY: ${{ secrets.ACCEPTANCE_DOCKER_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-certs"
+          printf '%s' "$DOCKER_CA" > "$RUNNER_TEMP/docker-certs/ca.pem"
+          printf '%s' "$DOCKER_CERT" > "$RUNNER_TEMP/docker-certs/cert.pem"
+          printf '%s' "$DOCKER_KEY" > "$RUNNER_TEMP/docker-certs/key.pem"
       - name: Run the scenarios against the deployed factory
         env:
           RESUME_FROM: ${{ github.event_name == 'workflow_dispatch' && inputs.resume_from || '' }}
           SCENARIOS: ${{ github.event_name == 'schedule' && (vars.ACCEPTANCE_NIGHTLY_SCENARIOS || 'harnesses') || inputs.scenarios }}
-          RENDER_API_KEY: ${{ secrets.ACCEPTANCE_RENDER_API_KEY }}
+          DATABASE_URL: ${{ secrets.ACCEPTANCE_DATABASE_URL }}
+          DOCKER_HOST: ${{ vars.ACCEPTANCE_DOCKER_HOST }}
+          DOCKER_TLS_VERIFY: "1"
+          DOCKER_CERT_PATH: ${{ runner.temp }}/docker-certs
           ACCEPTANCE_GITHUB_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
           ACCEPTANCE_REPO: ${{ vars.ACCEPTANCE_REPO }}
-          FACTORY_WORKFLOW_SLUG: ${{ vars.FACTORY_WORKFLOW_SLUG }}
         run: |
           set +e
           if [ -n "$RESUME_FROM" ]; then
@@ -120,16 +132,27 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun install --frozen-lockfile
+      - name: Write the Docker host's client certificate
+        env:
+          DOCKER_CA: ${{ secrets.ACCEPTANCE_DOCKER_CA }}
+          DOCKER_CERT: ${{ secrets.ACCEPTANCE_DOCKER_CERT }}
+          DOCKER_KEY: ${{ secrets.ACCEPTANCE_DOCKER_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/docker-certs"
+          printf '%s' "$DOCKER_CA" > "$RUNNER_TEMP/docker-certs/ca.pem"
+          printf '%s' "$DOCKER_CERT" > "$RUNNER_TEMP/docker-certs/cert.pem"
+          printf '%s' "$DOCKER_KEY" > "$RUNNER_TEMP/docker-certs/key.pem"
       - name: Run the crash cells against the deployed factory
         env:
           SCENARIOS: ${{ inputs.scenarios }}
           ACCEPTANCE_CRASH: "1"
-          RENDER_API_KEY: ${{ secrets.ACCEPTANCE_RENDER_API_KEY }}
+          DATABASE_URL: ${{ secrets.ACCEPTANCE_DATABASE_URL }}
+          DOCKER_HOST: ${{ vars.ACCEPTANCE_DOCKER_HOST }}
+          DOCKER_TLS_VERIFY: "1"
+          DOCKER_CERT_PATH: ${{ runner.temp }}/docker-certs
+          ACCEPTANCE_WEB_CONTAINER: ${{ vars.ACCEPTANCE_WEB_CONTAINER }}
           ACCEPTANCE_GITHUB_TOKEN: ${{ secrets.ACCEPTANCE_GITHUB_TOKEN }}
           ACCEPTANCE_REPO: ${{ vars.ACCEPTANCE_REPO }}
-          FACTORY_WORKFLOW_SLUG: ${{ vars.FACTORY_WORKFLOW_SLUG }}
-          FACTORY_WEB_NAME: ${{ vars.FACTORY_WEB_NAME }}
-          RENDER_WORKSPACE_ID: ${{ vars.RENDER_WORKSPACE_ID }}
         run: |
           read -ra names <<< "$SCENARIOS"
           if [ "${#names[@]}" -eq 0 ]; then

@@ -4,7 +4,7 @@ import { migrate } from "@factory/db/migrate";
 import { describeDb, freshDatabase, type TestDatabase } from "@factory/testing";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { noCrash } from "./turn/crash";
-import { jobEgress, llmBaseUrl, prSecrets, withPrDeps, withTurnDeps } from "./services";
+import { jobEgress, llmBaseUrl, prSecrets, publicUrlOf, withPrDeps, withTurnDeps } from "./services";
 
 describeDb("a task on a database its code has not migrated yet", () => {
   let database: TestDatabase;
@@ -14,10 +14,6 @@ describeDb("a task on a database its code has not migrated yet", () => {
     database = await freshDatabase({});
     env = {
       DATABASE_URL: database.url,
-      RENDER_API_KEY: "rnd_test",
-      RENDER_WORKSPACE_ID: "tea-test",
-      RENDER_SANDBOX_GROUP_ID: "sbg-test",
-      FACTORY_WORKFLOW_SLUG: "factory-workflows-test",
       FACTORY_PUBLIC_URL: "https://factory.test",
       FACTORY_ENCRYPTION_KEY: "k".repeat(32),
     };
@@ -52,9 +48,15 @@ describeDb("a task on a database its code has not migrated yet", () => {
 });
 
 test("job sandboxes reach the model through the factory's proxy, not api.anthropic.com", () => {
-  const base = llmBaseUrl("https://factory-web.onrender.com");
-  expect(base).toBe("https://factory-web.onrender.com/api/llm");
-  expect(jobEgress(base)).toEqual({ type: "allow-list", hosts: ["factory-web.onrender.com", "registry.npmjs.org", "github.com", "codeload.github.com"] });
+  const base = llmBaseUrl("https://factory.example.com");
+  expect(base).toBe("https://factory.example.com/api/llm");
+  expect(jobEgress(base)).toEqual({ type: "allow-list", hosts: ["factory.example.com", "registry.npmjs.org", "github.com", "codeload.github.com"] });
+});
+
+test("the dashboard's public URL comes from FACTORY_PUBLIC_URL, and a task without it names the variable", async () => {
+  expect(publicUrlOf({ FACTORY_PUBLIC_URL: "https://factory.example.com" })).toBe("https://factory.example.com");
+  expect(() => publicUrlOf({})).toThrow("FACTORY_PUBLIC_URL");
+  await expect(withTurnDeps({ crash: noCrash }, async () => null, { DATABASE_URL: "postgres://x", FACTORY_ENCRYPTION_KEY: "k".repeat(32) })).rejects.toThrow("needs FACTORY_PUBLIC_URL");
 });
 
 test("prSecrets names each value of the job's provider credential once", () => {

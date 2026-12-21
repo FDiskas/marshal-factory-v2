@@ -18,14 +18,14 @@ const EXPECT_TEXT: { [K in Expect["kind"]]: (e: Extract<Expect, { kind: K }>) =>
   prOpened: () => "its PR is open",
   lastTurnEnded: (e) => `the latest turn ended ${e.outcome}`,
   selfKilled: () => "the crash point fired: the first run took a retry or the turn a revive",
-  sandboxSuspended: () => "Render suspended the sandbox",
+  sandboxSuspended: () => "the sandbox was stopped",
   file: (e) => `${e.path} is ${e.present ? "present" : "absent"} on the default branch`,
 };
 
 const FAULT_TEXT: { [K in Fault["kind"]]: string } = {
-  cancelRun: "cancel the live turn's runTurn run through the Render API",
-  restartWeb: "restart factory-web through the Render API",
-  terminateSandbox: "terminate the live turn's sandbox through the Render API",
+  cancelRun: "cancel the live turn's runTurn run on the task queue",
+  restartWeb: "restart the dashboard's container (ACCEPTANCE_WEB_CONTAINER)",
+  terminateSandbox: "terminate the live turn's sandbox on the Docker host",
 };
 
 const expectText = <K extends Expect["kind"]>(e: Extract<Expect, { kind: K }>) => EXPECT_TEXT[e.kind](e);

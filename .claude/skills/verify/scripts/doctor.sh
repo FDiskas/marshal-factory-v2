@@ -18,7 +18,7 @@ echo "run   $VERIFY_RUN_ID ($RUN_DIR)"
 check "postgres container $VERIFY_PG_CONTAINER is running" "docker exec $VERIFY_PG_CONTAINER pg_isready -U postgres -q"
 check "migrations applied" "psql_run -Atc 'select 1 from jobs limit 0'"
 check "workflow server process is alive" "alive '$RUN_DIR/workflows.pid'"
-check "workflow server owns :$VERIFY_WORKFLOWS_PORT" "owns_port '$RUN_DIR/workflows.pid' $VERIFY_WORKFLOWS_PORT"
+check "workflow worker started" "grep -q '\"msg\":\"worker started\"' '$RUN_DIR/logs/workflows.log'"
 check "dashboard process is alive" "alive '$RUN_DIR/web.pid'"
 check "dashboard owns :$VERIFY_WEB_PORT" "owns_port '$RUN_DIR/web.pid' $VERIFY_WEB_PORT"
 check "/api/health answers 200 with db ok" "curl -sf $VERIFY_BASE_URL/api/health | grep -q '\"db\":\"ok\"'"
@@ -26,7 +26,7 @@ check "driver bundle is built" "test -f packages/driver/dist/driver.mjs"
 check "owner session file exists" "test -s '$RUN_DIR/owner.json'"
 check "owner is bound to octocat" "psql_run -Atc 'select github_login from owner_binding' | grep -qx octocat"
 
-echo "tasks $(render workflows tasks list --local --port "$VERIFY_WORKFLOWS_PORT" -o json --confirm </dev/null 2>/dev/null | grep '"name"' | sed 's/.*: "\(.*\)".*/\1/' | tr '\n' ' ')"
+echo "tasks $(grep -m1 '"msg":"worker started"' "$RUN_DIR/logs/workflows.log" 2>/dev/null | sed 's/.*"tasks":\[\([^]]*\)\].*/\1/' | tr -d '"' | tr ',' ' ')"
 
 head=$(git rev-parse HEAD)
 dirty=$(git status --porcelain | wc -l | tr -d ' ')

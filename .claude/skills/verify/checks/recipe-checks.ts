@@ -1,6 +1,5 @@
 import { AttemptNumber, checksKey, JobId, parseRecipe, RECIPE_PATH, shortSha } from "@factory/core";
-import { checksSandboxNameOf, recipeHashOf } from "@factory/db";
-import { renderTasks } from "@factory/sandbox";
+import { checksSandboxNameOf, createDatabase, postgresTasks, recipeHashOf } from "@factory/db";
 import { $ } from "bun";
 import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -65,7 +64,7 @@ try {
 
   const tasks = (() => {
     for (const [name, value] of Object.entries(env)) process.env[name] = value;
-    return renderTasks(env.RENDER_API_KEY ?? "local-dev", env.FACTORY_WORKFLOW_SLUG ?? "local", { localDev: true });
+    return postgresTasks(createDatabase(env.DATABASE_URL ?? "", 2).db);
   })();
   const timeline = page.getByRole("list", { name: "Activity log" });
   const attempt = AttemptNumber.parse(1);

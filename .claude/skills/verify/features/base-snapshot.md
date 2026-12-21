@@ -5,8 +5,8 @@ The Snapshots detail on `/health` shows the owner a one-line `Base sandbox snaps
 ## Sub-features
 
 - `base-card` shows the state as the row's `data-base-snapshot` attribute, with a decorative sweeping glyph bar beside the `Building` badge, (on the `Base sandbox snapshot` region) (`not_started`, `building`, `failed`, `exhausted`, `ready`) and as a badge with a short time or retry line. A failed build's error shows in a block under the row. Local, with seeded rows.
-- `base-again` starts `buildBaseSnapshot` from the `Build again` button when reconcile stopped retrying. Local only for the refusal path: the local workflows server lacks the task, so the page reads `The build could not start. Try again.`. The started path is Render only.
-- `base-reconcile` starts the build from the minute tick. Render only, because the local workflows server does not register `reconcile` or `buildBaseSnapshot`.
+- `base-again` starts `buildBaseSnapshot` from the `Build again` button when reconcile stopped retrying. Local only for the refusal path: the local workflows server lacks the task, so the page reads `The build could not start. Try again.`. The started path is Deployed factory only.
+- `base-reconcile` starts the build from the minute tick. Deployed factory only, because the local workflows server does not register `reconcile` or `buildBaseSnapshot`.
 
 ## How to get to it (user POV)
 

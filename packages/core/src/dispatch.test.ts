@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { JobId } from "./ids";
-import { hintKick, kickKey, localWorkflowsRequested, RETRY, SCHEMA_WAIT_SHARE, schemaWaitMs, TASK_TIMEOUT_SECONDS, type TaskName, WAKE_REKICK_MS, wakeKick, watchHintKick } from "./dispatch";
+import { hintKick, kickKey, localWorkflowsRequested, RETRY, retryDelayMs, SCHEMA_WAIT_SHARE, schemaWaitMs, TASK_TIMEOUT_SECONDS, type TaskName, WAKE_REKICK_MS, wakeKick, watchHintKick } from "./dispatch";
 
 describe("wakeKick", () => {
   const job = JobId.parse("dashboard:j1");
@@ -28,11 +28,17 @@ describe("watchHintKick", () => {
 });
 
 test.each([
-  [{ RENDER_USE_LOCAL_DEV: "true" }, true],
-  [{ RENDER_USE_LOCAL_DEV: "true", RENDER: "true" }, false],
+  [{ FACTORY_LOCAL_DEV: "true" }, true],
+  [{ FACTORY_LOCAL_DEV: "1" }, false],
   [{}, false],
 ])("local workflows are requested for %p: %p", (env, expected) => {
   expect(localWorkflowsRequested(env)).toBe(expected);
+});
+
+test("a run is retried after each of its policy's retries with a growing wait, and not after its last attempt", () => {
+  expect([1, 2, 3, 4, 5, 6, 7].map((n) => retryDelayMs(RETRY.runTurn, n))).toEqual([5_000, 10_000, 20_000, 40_000, 80_000, 160_000, null]);
+  expect(retryDelayMs(RETRY.reconcile, 1)).toBeNull();
+  expect(retryDelayMs(undefined, 1), "a task with no policy runs once").toBeNull();
 });
 
 describe("schemaWaitMs", () => {

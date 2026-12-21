@@ -1,5 +1,5 @@
 import { JobId, Stage, TurnKind, TurnOutcome } from "@factory/core";
-import { Render } from "@renderinc/sdk";
+import { type Queryable, readTaskRun, startTaskRun } from "@factory/db";
 import { z } from "zod";
 import type { AnswerInput, ControlOpsInput, JobStateInput } from "../../src/ops/question";
 import type { SmokeInput } from "../../src/ops/smoke";
@@ -84,21 +84,36 @@ export class OpsError extends Error {
   }
 }
 
-const SUCCEEDED: ReadonlySet<string> = new Set(["succeeded", "completed"]);
-
-export function opsClient(runTask: RunTask, slug: string): Ops {
+export function opsClient(runTask: RunTask): Ops {
   return {
     async run(task, ...args) {
-      const run = await runTask(`${slug}/${task}`, args);
-      if (!SUCCEEDED.has(run.status)) throw new OpsError(task, run.status, run.error ?? "no error reported");
-      const value = Array.isArray(run.results) ? run.results[0] : run.results;
-      const parsed = OPS[task].safeParse(value);
+      const run = await runTask(task, args);
+      if (run.status !== "succeeded") throw new OpsError(task, run.status, run.error ?? "no error reported");
+      const parsed = OPS[task].safeParse(run.results);
       if (!parsed.success) throw new OpsError(task, "malformed", z.prettifyError(parsed.error));
       return parsed.data as OpsOutput<typeof task>;
     },
   };
 }
 
-export const renderWorkflows = ({ token, localDevUrl }: { token: string; localDevUrl?: string }) => new Render(localDevUrl ? { token, useLocalDev: true, localDevUrl } : { token, useLocalDev: false }).workflows;
+const OVER: ReadonlySet<string> = new Set(["succeeded", "failed", "canceled"]);
 
-export const renderRunTask = (workflows: ReturnType<typeof renderWorkflows>): RunTask => (task, args) => workflows.runTask(task, args);
+type Wait = { pollMs?: number; timeoutMs?: number };
+
+/** Waits for a run on the factory's queue to end, and answers how it ended. */
+export async function awaitTaskRun(db: Queryable, runId: string, { pollMs = 500, timeoutMs = 20 * 60_000 }: Wait = {}): ReturnType<RunTask> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const run = await readTaskRun(db, runId);
+    if (!run) return { status: "failed", error: `run ${runId} disappeared` };
+    if (OVER.has(run.status)) return { status: run.status, results: run.result, ...(run.error ? { error: run.error } : {}) };
+    if (Date.now() > deadline) return { status: "timed_out", error: `run ${runId} of ${run.task} was still ${run.status} after ${timeoutMs / 1_000} s` };
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
+}
+
+/** Starts an ops task on the factory's queue and waits for its run to end, as a person running it by hand would. */
+export const queueRunTask =
+  (db: Queryable, wait: Wait = {}): RunTask =>
+  async (task, args) =>
+    awaitTaskRun(db, (await startTaskRun(db, task, args, null)).runId, wait);

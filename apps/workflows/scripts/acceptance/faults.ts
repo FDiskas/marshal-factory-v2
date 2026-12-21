@@ -1,6 +1,6 @@
 import { SandboxId } from "@factory/core";
-import type { SandboxClient } from "@factory/sandbox";
-import { z } from "zod";
+import { cancelTaskRun, type Queryable, readTaskRun } from "@factory/db";
+import { DockerEngine, dockerEndpoint, type SandboxClient } from "@factory/sandbox";
 
 export interface Faults {
   cancelRun(runId: string): Promise<void>;
@@ -13,55 +13,51 @@ export interface Faults {
 
 export interface RunControl {
   cancelTaskRun(runId: string): Promise<void>;
-  getTaskRun(runId: string): Promise<{ attempts: readonly unknown[]; status: string }>;
+  getTaskRun(runId: string): Promise<{ attempts: number; status: string }>;
 }
 
 type Env = Record<string, string | undefined>;
 
-export interface RenderFaultsDeps {
-  apiKey: string;
+/** The factory's own task queue: a cancel there is the one the reactor makes, and a run counts its attempts. */
+export const queueRunControl = (db: Queryable): RunControl => ({
+  cancelTaskRun: async (runId) => void (await cancelTaskRun(db, runId)),
+  async getTaskRun(runId) {
+    const run = await readTaskRun(db, runId);
+    if (!run) throw new Error(`no task run ${runId}`);
+    return { attempts: run.attempt, status: run.status };
+  },
+});
+
+const runFaults = (runs: RunControl) => ({
+  cancelRun: (runId: string) => runs.cancelTaskRun(runId),
+  runAttempts: async (runId: string) => (await runs.getTaskRun(runId)).attempts,
+  runStatus: async (runId: string) => (await runs.getTaskRun(runId)).status,
+});
+
+export interface LiveFaultsDeps {
   env: Env;
   runs: RunControl;
   sandboxes: () => Promise<SandboxClient>;
   fetchFn?: typeof fetch;
 }
 
-const Services = z.array(z.object({ service: z.object({ id: z.string(), name: z.string() }) }));
-
-const runFaults = (runs: RunControl) => ({
-  cancelRun: (runId: string) => runs.cancelTaskRun(runId),
-  runAttempts: async (runId: string) => (await runs.getTaskRun(runId)).attempts.length,
-  runStatus: async (runId: string) => (await runs.getTaskRun(runId)).status,
-});
-
-export function renderFaults({ apiKey, env, runs, sandboxes, fetchFn = fetch }: RenderFaultsDeps): Faults {
-  const headers = { authorization: `Bearer ${apiKey}`, accept: "application/json" };
-
-  async function webServiceId(): Promise<string> {
-    const name = env.FACTORY_WEB_NAME || "factory-web";
-    const query = new URLSearchParams({ name, type: "web_service", limit: "100" });
-    const response = await fetchFn(`https://api.render.com/v1/services?${query}`, { headers });
-    if (!response.ok) throw new Error(`GET /v1/services returned ${response.status}`);
-    const found = Services.parse(await response.json()).filter((entry) => entry.service.name === name);
-    if (found.length !== 1 || !found[0]) throw new Error(`${found.length} web services are named ${name}; set FACTORY_WEB_NAME to the one to restart`);
-    return found[0].service.id;
-  }
-
+/** A deployed factory: the dashboard is the Docker container ACCEPTANCE_WEB_CONTAINER names, on the Docker host DOCKER_HOST names. */
+export function liveFaults({ env, runs, sandboxes, fetchFn = fetch }: LiveFaultsDeps): Faults {
   return {
     ...runFaults(runs),
     async restartWeb() {
-      const id = await webServiceId();
-      const response = await fetchFn(`https://api.render.com/v1/services/${id}/restart`, { method: "POST", headers });
-      if (!response.ok) throw new Error(`POST /v1/services/${id}/restart returned ${response.status}`);
+      const container = env.ACCEPTANCE_WEB_CONTAINER;
+      if (!container) throw new Error("restartWeb needs ACCEPTANCE_WEB_CONTAINER, the name or id of the dashboard's container");
+      await new DockerEngine(dockerEndpoint(env), fetchFn).call("POST", `/containers/${encodeURIComponent(container)}/restart`);
     },
     terminateSandbox: async (sandboxId) => (await sandboxes()).terminate(SandboxId.parse(sandboxId)),
     sandboxStatus: async (sandboxId) => (await (await sandboxes()).get(SandboxId.parse(sandboxId))).status,
   };
 }
 
-const notLocal = (what: string) => () => Promise.reject(new Error(`${what} needs a live run; the local factory has no Render services or sandboxes to hit`));
+const notLocal = (what: string) => () => Promise.reject(new Error(`${what} needs a live run; the local factory's dashboard and sandboxes are not containers to hit`));
 
-/** The local Workflows server answers run reads and cancels; the dashboard and the sandboxes are not Render's there. */
+/** The local factory answers run reads and cancels; its dashboard and sandboxes are processes and directories on this machine. */
 export const localFaults = (runs: RunControl): Faults => ({
   ...runFaults(runs),
   restartWeb: notLocal("restartWeb"),

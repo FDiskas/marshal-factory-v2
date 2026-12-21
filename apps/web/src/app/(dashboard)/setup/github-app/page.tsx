@@ -1,6 +1,6 @@
 import { type GitHubAppInfo, recentDeliveries, storedGitHubApp, webhookSecret } from "@factory/db";
 import { PERMISSION_LABELS } from "@factory/core";
-import { type AppConfig, appManifest, type Installations, installUrl, MANIFEST_FORM_URL, missingPermissions, REQUIRED_APP_CONFIG } from "@factory/github";
+import { type AppConfig, appManifest, type Installations, installUrl, MANIFEST_FORM_URL, missingPermissions, REQUIRED_APP_CONFIG, reachableFromGitHub } from "@factory/github";
 import { randomBytes } from "node:crypto";
 import { authConfig } from "../../../../auth";
 import { MANIFEST_STATE_FLOW } from "../../../../github-app";
@@ -70,7 +70,8 @@ async function newManifestState(sessionId: string): Promise<string> {
 }
 
 function CreateApp({ state }: { state: string }) {
-  const manifest = appManifest(authConfig(process.env).baseURL, randomBytes(3).toString("hex"));
+  const { baseURL } = authConfig(process.env);
+  const manifest = appManifest(baseURL, randomBytes(3).toString("hex"));
   return (
     <ConnectionCard
       header={<ConnectionHeader heading="h2" label="Create the GitHub App" mark="GitHub" tone="off" status="Not connected" />}
@@ -85,6 +86,11 @@ function CreateApp({ state }: { state: string }) {
       <p className="text-pretty text-muted-foreground text-sm">
         GitHub creates it under your account with read and write access to contents and pull requests, and read access to checks, commit statuses and Actions. You confirm on GitHub and come back here.
       </p>
+      {reachableFromGitHub(baseURL) ? null : (
+        <p className="text-pretty text-muted-foreground text-sm" data-manifest-hook="none">
+          GitHub cannot reach {new URL(baseURL).origin}, so the App gets no webhook. The factory still works: it polls GitHub, only more slowly.
+        </p>
+      )}
     </ConnectionCard>
   );
 }

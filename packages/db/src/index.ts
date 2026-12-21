@@ -69,6 +69,26 @@ export { needsReseal, type SealingKeys, sealingKeysFrom, seal, unseal } from "./
 export { type AttemptSandbox, lensSlotOf } from "./attempts";
 export { type RecordedScreenshot, recordedScreenshot } from "./screenshots";
 export { beginTaskAttempt, pruneTaskAttempts } from "./task-attempts";
+export {
+  type AttemptEnd,
+  cancelTaskRun,
+  claimTaskRuns,
+  expiredTaskRuns,
+  type HeldTaskRun,
+  newTaskRunId,
+  postgresTasks,
+  pruneTaskRuns,
+  readTaskRun,
+  recordTaskAttemptOutcome,
+  renewTaskRunLeases,
+  settleTaskAttempt,
+  startTaskRun,
+  TASK_RUN_KEY_MS,
+  TASK_RUN_RETENTION_MS,
+  type TaskRunState,
+  taskRunStatus,
+  type TaskRunView,
+} from "./task-runs";
 export { sandboxOwners } from "./sweep";
 export { type ChecksEvidence, type ChecksFact, checksFinishedKey, type ChecksRef, type ChecksTarget, loadChecksTarget, recordChecksFact } from "./checks";
 export { appendCommandOutput, type CommandChunk, type CommandLifecycle, type CommandRef, type CommandRun, loadCommandRun, recordCommandFact } from "./commands";

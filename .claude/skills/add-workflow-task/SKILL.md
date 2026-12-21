@@ -1,11 +1,11 @@
 ---
 name: add-workflow-task
-description: Add a new Render Workflow task to apps/workflows, wire its deps, give it a timeout and retry policy, start it from the dashboard or the job reactor under an idempotency key, and test it with the fakes in packages/testing. Use when a change needs a new step that runs on the Workflow service, or when you register, rename or start a task.
+description: Add a new workflow task to apps/workflows, wire its deps, give it a timeout and retry policy, start it from the dashboard or the job reactor under an idempotency key, and test it with the fakes in packages/testing. Use when a change needs a new step that runs on the Workflow service, or when you register, rename or start a task.
 ---
 
 # Add a workflow task
 
-A workflow task is one function registered with `task()` from `@renderinc/sdk/workflows` in `apps/workflows/src/index.ts`. Render runs it on the `factory-workflows` service. Tasks do every write that moves job state. The dashboard only starts them.
+A workflow task is one function registered with `task()` from `apps/workflows/src/runtime/registry.ts` in `apps/workflows/src/index.ts`. The worker on the `workflows` service runs each attempt of it in its own process, from the `task_runs` queue in Postgres (`packages/db/src/task-runs.ts`). Tasks do every write that moves job state. The dashboard only starts them.
 
 Worked example: `configureWebhook`. Read these four files before you start:
 
@@ -28,17 +28,17 @@ A larger example with a sandbox is `connectLogin` in `apps/workflows/src/connect
    - Throw `Refused` from `apps/workflows/src/failure.ts` for a request that cannot succeed on a retry. `classify` treats it as repeatable.
    - Keep pure decisions in `packages/core` and call them from here.
 
-4. Make the task idempotent. Render can run it again after a crash, and a caller can start it twice.
+4. Make the task idempotent. The worker runs it again after a crash, a timeout or a deploy, and a caller can start it twice.
    - Derive every id, sandbox name and event idempotency key from the input, never from a random value or the clock. See `turnIdOf`, `sandboxNameOf` and `commandIdOf` in `packages/db/src/jobs.ts`.
    - Load the current state first and return early when the work is already done.
    - Write through the functions in `packages/db`. They dedupe by idempotency key. Never write the `jobs`, `attempts` or `turns` tables directly.
 
-5. Add a `withXDeps(run, env = process.env)` function to `apps/workflows/src/services.ts`. Call `required(env, ...)` with every variable it needs, open the database with `openCurrentDatabase`, call `run`, and close the database in `finally`. Copy `withConfigureWebhookDeps`. Add any new variable to `render.yaml` and `.env.example`.
+5. Add a `withXDeps(run, env = process.env)` function to `apps/workflows/src/services.ts`. Call `required(env, ...)` with every variable it needs, open the database with `openCurrentDatabase`, call `run`, and close the database in `finally`. Copy `withConfigureWebhookDeps`. Add any new variable to `docker-compose.yml` and `.env.example`; `tests/compose.test.ts` checks that every variable the Compose file reads is documented.
 
 6. Register the task in `apps/workflows/src/index.ts`. Copy the `configureWebhook` registration:
 
    ```ts
-   task({ name: "x", plan: "starter", timeoutSeconds: TASK_TIMEOUT_SECONDS.x, retry: RETRY.x }, (_ctx, input: unknown) =>
+   task({ name: "x", timeoutSeconds: TASK_TIMEOUT_SECONDS.x, retry: RETRY.x }, (_ctx, input: unknown) =>
      withXDeps((deps) => x(deps, XInput.parse(input))),
    );
    ```

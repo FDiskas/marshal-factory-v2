@@ -12,8 +12,6 @@ export const metadata = pageTitle("Encryption key", "Setup");
 
 export const dynamic = "force-dynamic";
 
-const link = "underline underline-offset-4 hover:text-foreground";
-
 /** Says where the key lives and records the owner's word that they saved it. It never reads or shows the key. */
 export default async function EncryptionKeySetup() {
   await requireCan("change_settings");
@@ -31,12 +29,12 @@ export default async function EncryptionKeySetup() {
     >
       <h1 className="sr-only">Back up the encryption key</h1>
       <p className="text-pretty text-muted-foreground text-sm">
-        The factory seals provider credentials, the GitHub App&apos;s keys, repository secrets and the Slack and Linear connections with one key. Render generated it on the first deploy and keeps the only copy.
+        The factory seals provider credentials, the GitHub App&apos;s keys, repository secrets and the Slack and Linear connections with one key. It is set in your deployment&apos;s environment, which keeps the only copy.
       </p>
       <ConnectionCard
         data-key-backup-card
         header={
-          <ConnectionHeader heading="h2" label={<span className="font-mono text-[13px]">FACTORY_ENCRYPTION_KEY</span>} mark="Key" tone={confirmedAt ? "on" : "partial"} status={confirmedAt ? <>Saved outside Render, confirmed <LocalTime iso={confirmedAt.toISOString()} /></> : "Only Render holds it"}>
+          <ConnectionHeader heading="h2" label={<span className="font-mono text-[13px]">FACTORY_ENCRYPTION_KEY</span>} mark="Key" tone={confirmedAt ? "on" : "partial"} status={confirmedAt ? <>Saved outside the server, confirmed <LocalTime iso={confirmedAt.toISOString()} /></> : "Only the server holds it"}>
             {confirmedAt ? null : <ConfirmKeyBackup />}
           </ConnectionHeader>
         }
@@ -44,19 +42,15 @@ export default async function EncryptionKeySetup() {
       >
         <ol className="flex list-decimal flex-col gap-1.5 ps-5 text-sm">
           <li>
-            In the Render Dashboard, open{" "}
-            <a className={link} href="https://dashboard.render.com/env-groups">
-              Environment Groups
-            </a>{" "}
-            and then the <code className="font-mono text-xs">factory-shared</code> group.
+            In Dokploy, open the factory&apos;s compose app and its <span className="font-medium">Environment</span> tab, where the web and workflows services read their variables.
           </li>
           <li>
-            Reveal the <code className="font-mono text-xs">FACTORY_ENCRYPTION_KEY</code> value and copy it into your password manager.
+            Copy the <code className="font-mono text-xs">FACTORY_ENCRYPTION_KEY</code> value into your password manager, somewhere safe outside the server.
           </li>
           <li>Come back here and press I&apos;ve saved it.</li>
         </ol>
         <p className="text-pretty text-sm">
-          Why it matters: if the group is deleted or the value is lost, nothing sealed can be opened again. You would reconnect every harness, recreate the GitHub App and enter every repository secret again.
+          Why it matters: if the variable is deleted or its value is lost, nothing sealed can be opened again. You would reconnect every harness, recreate the GitHub App and enter every repository secret again.
         </p>
       </ConnectionCard>
     </Page>

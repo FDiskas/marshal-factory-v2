@@ -1,0 +1,104 @@
+# The factory as one Compose app, as Dokploy deploys it: the dashboard, the workflow worker, the reconcile ticker and
+# Postgres. Set the variables in Dokploy's Environment tab (they land in .env beside this file), and give the web service
+# a domain on port 3000. docs/deploy.md walks through it; .env.example says what each variable does.
+
+x-app: &app
+  build: .
+  image: software-factory:latest
+  restart: unless-stopped
+  init: true
+  depends_on:
+    db:
+      condition: service_healthy
+
+x-shared-env: &shared-env
+  DATABASE_URL: ${DATABASE_URL:-postgres://factory:${POSTGRES_PASSWORD:-}@db:5432/factory}
+  FACTORY_ENCRYPTION_KEY: ${FACTORY_ENCRYPTION_KEY:?set FACTORY_ENCRYPTION_KEY to at least 32 random characters}
+  FACTORY_ENCRYPTION_KEY_PREVIOUS: ${FACTORY_ENCRYPTION_KEY_PREVIOUS:-}
+  FACTORY_PUBLIC_URL: ${FACTORY_PUBLIC_URL:?set FACTORY_PUBLIC_URL to the dashboard's public https URL}
+
+# The Docker host sandboxes run on. The default is the host Dokploy runs on, through its socket; see docs/deploy.md
+# for a separate host over TLS, which isolates agents from the factory far better.
+x-sandbox-env: &sandbox-env
+  DOCKER_HOST: ${DOCKER_HOST:-unix:///var/run/docker.sock}
+  DOCKER_TLS_VERIFY: ${DOCKER_TLS_VERIFY:-}
+  DOCKER_CERT_PATH: ${DOCKER_CERT_PATH:-}
+  FACTORY_SANDBOX_SCOPE: ${FACTORY_SANDBOX_SCOPE:-factory}
+  FACTORY_SANDBOX_IMAGE: ${FACTORY_SANDBOX_IMAGE:-node:22-bookworm}
+  FACTORY_SANDBOX_NETWORK: ${FACTORY_SANDBOX_NETWORK:-bridge}
+  FACTORY_SANDBOX_RUNTIME: ${FACTORY_SANDBOX_RUNTIME:-}
+  FACTORY_SANDBOX_PLATFORM: ${FACTORY_SANDBOX_PLATFORM:-}
+  FACTORY_SANDBOX_MEMORY_MB: ${FACTORY_SANDBOX_MEMORY_MB:-}
+  FACTORY_SANDBOX_CPUS: ${FACTORY_SANDBOX_CPUS:-}
+  FACTORY_SANDBOX_PIDS_LIMIT: ${FACTORY_SANDBOX_PIDS_LIMIT:-}
+  FACTORY_SANDBOX_LIMIT: ${FACTORY_SANDBOX_LIMIT:-}
+
+# The local Docker socket, and the client certificates for a remote Docker host over TLS (DOCKER_CERT_PATH=/run/docker-certs).
+x-docker-access: &docker-access
+  - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+  - ${DOCKER_CERT_DIR:-./docker-certs}:/run/docker-certs:ro
+
+services:
+  db:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: factory
+      POSTGRES_DB: factory
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD for the bundled Postgres}
+    volumes:
+      - factory-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U factory -d factory"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Migrates, then serves the dashboard, the webhooks and the model proxy. It reads sandboxes for the Diff and Files tabs.
+  web:
+    <<: *app
+    command: ["sh", "-c", "bun run db:migrate && exec bun run start:web"]
+    expose:
+      - "3000"
+    environment:
+      <<: [*shared-env, *sandbox-env]
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET to a long random string}
+      BETTER_AUTH_URL: ${BETTER_AUTH_URL:-}
+      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:?set GITHUB_CLIENT_ID of the GitHub OAuth app for sign-in}
+      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:?set GITHUB_CLIENT_SECRET of the GitHub OAuth app for sign-in}
+      FACTORY_OWNER_GITHUB_LOGIN: ${FACTORY_OWNER_GITHUB_LOGIN:?set FACTORY_OWNER_GITHUB_LOGIN to the owner's GitHub login}
+      FACTORY_OWNER_GITHUB_ID: ${FACTORY_OWNER_GITHUB_ID:-}
+      FACTORY_DEMO_REPO: ${FACTORY_DEMO_REPO:-}
+      FACTORY_MAX_RUNNING_JOBS: ${FACTORY_MAX_RUNNING_JOBS:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes: *docker-access
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 120s
+
+  # The worker: drains the task queue, running each attempt of a task in its own process.
+  workflows:
+    <<: *app
+    command: ["bun", "apps/workflows/src/index.ts"]
+    # The worker lets running attempts finish for 20 s on a stop, then requeues the rest.
+    stop_grace_period: 30s
+    environment:
+      <<: [*shared-env, *sandbox-env]
+      FACTORY_WORKER_CONCURRENCY: ${FACTORY_WORKER_CONCURRENCY:-}
+      FACTORY_KEPT_SANDBOX_MS: ${FACTORY_KEPT_SANDBOX_MS:-}
+      FACTORY_ARCHIVE_AFTER_DAYS: ${FACTORY_ARCHIVE_AFTER_DAYS:-7}
+      FACTORY_RETENTION_DAYS: ${FACTORY_RETENTION_DAYS:-90}
+    volumes: *docker-access
+
+  # Each minute, starts the reconcile task when something is due. It does no work itself.
+  reconcile:
+    <<: *app
+    command: ["bun", "apps/reconcile/src/index.ts"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgres://factory:${POSTGRES_PASSWORD:-}@db:5432/factory}
+
+volumes:
+  factory-db:
