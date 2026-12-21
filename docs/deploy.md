@@ -102,3 +102,19 @@ Then set `FACTORY_SANDBOX_NETWORK=factory-sandboxes`.
 - **Running a task by hand.** From a machine that reaches the database, `DATABASE_URL=… bun apps/workflows/scripts/start-task.ts <task> '[…]' --wait` queues a run and prints how it ended.
 - **Backups.** Back up the `factory-db` volume (or point `DATABASE_URL` at a Dokploy-managed Postgres with backups) and keep the encryption key.
 - **Health.** **Health** shows whether webhooks arrive, harnesses are connected, reconcile runs each minute, sandboxes have room, and how the snapshots built.
+
+## Local development
+
+`bun run dev` runs the same Compose app on your machine with hot reload. It layers [`docker-compose.dev.yml`](../docker-compose.dev.yml) on `docker-compose.yml` and reads the same `.env`. Set `FACTORY_PUBLIC_URL` to `http://localhost:3000` there.
+
+| Service | Command | What reloads it |
+|---|---|---|
+| `deps` | `bun install`, then `bun run build:driver`, then exits | Each start. The other services wait for it. |
+| `driver` | `bun run watch:driver` | A `.ts` file under `packages/` changes. It rebuilds `packages/driver/dist`, and the next task attempt uploads the new bundle to its sandbox. |
+| `web` | `bun run db:migrate`, then `next dev` on port 3000 | A change in `apps/web` or a package it imports. |
+| `workflows` | `bun --watch apps/workflows/src/index.ts` | A change in any file the worker imports. A restart drops running attempts, and their runs are requeued when their leases expire. |
+| `reconcile` | `bun --watch apps/reconcile/src/index.ts` | A change in any file the ticker imports. |
+
+- The image stops at the Dockerfile's `deps` stage. The repo is mounted over `/app`, and Linux packages live in the `node-modules` volume, so a code change needs no image build. Rebuild with `--build` only after a change to the `Dockerfile`.
+- The containers must see file change events from the host. Docker Desktop sends them. Colima sends them only with `mountInotify: true` in `~/.colima/default/colima.yaml`, then `colima restart`.
+- `docker compose -f docker-compose.yml -f docker-compose.dev.yml down` stops it. The database volume `factory-db` is the same one the production-like `docker compose up` uses.

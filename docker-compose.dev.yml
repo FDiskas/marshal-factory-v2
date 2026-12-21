@@ -1,0 +1,54 @@
+# Local development with hot reload, layered on docker-compose.yml. Start it with `bun run dev`. Never deploy it.
+# The repo is mounted over /app, so a change under apps/ or packages/ needs no image build: web runs next dev,
+# workflows and reconcile restart under bun --watch, and driver rebuilds the in-sandbox bundle. docs/deploy.md#local-development
+# explains it.
+
+x-dev: &dev
+  build:
+    context: .
+    target: deps
+  image: software-factory:dev
+  # Linux packages live in a volume, so the Mac's node_modules never reach the containers.
+  volumes:
+    - .:/app
+    - node-modules:/app/node_modules
+
+x-after-deps: &after-deps
+  deps:
+    condition: service_completed_successfully
+
+services:
+  # Installs packages after a lockfile change and builds the driver bundle, then exits; the others wait for it.
+  deps:
+    <<: *dev
+    command: ["sh", "-c", "bun install --frozen-lockfile && bun run build:driver"]
+
+  driver:
+    <<: *dev
+    command: ["bun", "run", "watch:driver"]
+    depends_on: *after-deps
+
+  web:
+    <<: *dev
+    command: ["sh", "-c", "bun run db:migrate && exec bun run --cwd apps/web dev --hostname 0.0.0.0"]
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/app
+      - node-modules:/app/node_modules
+      - web-next:/app/apps/web/.next
+    depends_on: *after-deps
+
+  workflows:
+    <<: *dev
+    command: ["bun", "--watch", "apps/workflows/src/index.ts"]
+    depends_on: *after-deps
+
+  reconcile:
+    <<: *dev
+    command: ["bun", "--watch", "apps/reconcile/src/index.ts"]
+    depends_on: *after-deps
+
+volumes:
+  node-modules:
+  web-next:

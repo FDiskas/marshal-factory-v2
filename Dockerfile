@@ -5,7 +5,8 @@ ARG BUN_VERSION=1.4.5
 FROM oven/bun:${BUN_VERSION} AS bun
 
 # Node runs next build and next start; Bun runs everything else.
-FROM node:22-bookworm-slim
+# docker-compose.dev.yml stops at this stage and mounts the repo over /app instead of copying it.
+FROM node:22-bookworm-slim AS deps
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN ln -s /usr/local/bin/bun /usr/local/bin/bunx
 ENV NEXT_TELEMETRY_DISABLED=1
@@ -25,6 +26,7 @@ COPY packages/sources/package.json packages/sources/package.json
 COPY packages/testing/package.json packages/testing/package.json
 RUN bun install --frozen-lockfile
 
+FROM deps
 COPY . .
 RUN bun run build:web
 
