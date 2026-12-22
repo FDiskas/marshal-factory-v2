@@ -1,10 +1,14 @@
-import { CronReading, type GateReading, type HeartbeatName, SweepReading, type TickStep, TickSteps } from "@factory/core";
+import { CronReading, type GateReading, type HeartbeatName, ResourcesReading, SweepReading, type TickStep, TickSteps } from "@factory/core";
 import { sql } from "drizzle-orm";
 import type { Queryable } from "./pool";
 import { heartbeats } from "./schema";
 
 /** A tick is stored as its steps in order, since jsonb does not keep an object's key order. */
-export type Beat = { name: "reconcile"; detail: TickStep[] } | { name: "sweep"; detail: SweepReading } | { name: "cron"; detail: CronReading };
+export type Beat =
+  | { name: "reconcile"; detail: TickStep[] }
+  | { name: "sweep"; detail: SweepReading }
+  | { name: "cron"; detail: CronReading }
+  | { name: "resources"; detail: ResourcesReading };
 
 export async function recordHeartbeat(db: Queryable, beat: Beat, at: Date): Promise<void> {
   await db
@@ -17,6 +21,7 @@ export interface Heartbeats {
   tick: { at: Date; steps: TickStep[] } | null;
   sweep: { at: Date; reading: SweepReading } | null;
   cron: { at: Date; reading: CronReading } | null;
+  resources: { at: Date; reading: ResourcesReading } | null;
 }
 
 export async function readHeartbeats(db: Queryable): Promise<Heartbeats> {
@@ -27,10 +32,13 @@ export async function readHeartbeats(db: Queryable): Promise<Heartbeats> {
   const reading = sweep ? SweepReading.safeParse(sweep.detail) : null;
   const cron = rows.get("cron");
   const gate = cron ? CronReading.safeParse(cron.detail) : null;
+  const resources = rows.get("resources");
+  const resourceReading = resources ? ResourcesReading.safeParse(resources.detail) : null;
   return {
     tick: tick && steps?.success ? { at: tick.at, steps: steps.data } : null,
     sweep: sweep && reading?.success ? { at: sweep.at, reading: reading.data } : null,
     cron: cron && gate?.success ? { at: cron.at, reading: gate.data } : null,
+    resources: resources && resourceReading?.success ? { at: resources.at, reading: resourceReading.data } : null,
   };
 }
 

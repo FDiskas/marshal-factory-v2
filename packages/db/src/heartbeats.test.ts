@@ -39,8 +39,21 @@ describeDb("heartbeats and delivery summaries on Postgres", () => {
       tick: { at: t("12:11:00"), steps: [...steps] },
       sweep: { at: t("12:10:00"), reading: reading(4) },
       cron: null,
+      resources: null,
     });
     expect(await pg.db.$count(heartbeats), "one row per name").toBe(2);
+  });
+
+  test("resources heartbeat round-trips and drops invalid detail", async () => {
+    const usage = {
+      host: { cpus: 4, memoryBytes: 8 * 1024 ** 3 },
+      disk: { containersBytes: 1024, imagesBytes: 2048, volumesBytes: 4096, buildCacheBytes: 0, hostTotalBytes: null, hostUsedBytes: null },
+      parts: [{ id: "aaaa11112222", name: "web", kind: "service" as const, state: "running", cpuPercent: 5.5, memoryBytes: 512_000_000, memoryLimitBytes: null, diskBytes: 1024 }],
+    };
+    await recordHeartbeat(pg.db, { name: "resources", detail: usage }, t("12:10:00"));
+    expect((await readHeartbeats(pg.db)).resources).toEqual({ at: t("12:10:00"), reading: usage });
+    await pg.db.update(heartbeats).set({ detail: { host: "broken" } }).where(sql`name = 'resources'`);
+    expect((await readHeartbeats(pg.db)).resources).toBeNull();
   });
 
   test("a stored detail that no longer parses reads as missing", async () => {

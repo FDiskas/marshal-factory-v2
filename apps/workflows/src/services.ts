@@ -1,4 +1,4 @@
-import { BRIEF_SCHEMA_WAIT_MS, HARNESSES, JOB_LIMITS, keptSandboxMs, LLM_TOKEN_PATTERN, type ProviderId, retentionPolicy, type RepoFullName, schemaWaitMs, type TaskStarter, type TurnId } from "@factory/core";
+import { BRIEF_SCHEMA_WAIT_MS, HARNESSES, JOB_LIMITS, keptSandboxMs, LLM_TOKEN_PATTERN, type ProviderId, type RepoFullName, schemaWaitMs, type TaskStarter, type TurnId } from "@factory/core";
 import {
   awaitSchema,
   connectionMethod,
@@ -21,7 +21,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type AppCredentials, cloneAccess, gitHubApp, GitHubError, gitHubFetch, prReader, type PrReader, pullRequests, RATE_LIMIT_RETRY, type RetryPolicy, type Secret } from "@factory/github";
 import { linearEndpoint } from "@factory/sources/link";
 import { linearConnection, sourceLinks } from "./sources/links";
-import { baseProvision, dockerSandboxApi, type NetworkPolicy, SandboxClient } from "@factory/sandbox";
+import { baseProvision, dockerSandboxApi, type NetworkPolicy, pruneDocker, readDockerResources, SandboxClient } from "@factory/sandbox";
 import type { ChecksDeps } from "./checks/run-checks";
 import type { CommandCrashHook } from "./command/crash";
 import type { CommandDeps } from "./command/run-command";
@@ -392,6 +392,8 @@ export async function withReconcileDeps<T>(run: (deps: ReconcileDeps) => Promise
       db: database.db,
       tasks: postgresTasks(database.db),
       sandboxes,
+      readResources: () => readDockerResources(env),
+      dockerPrune: () => pruneDocker(env),
       baseTarget: baseTargetOf(sandboxes),
       unparsedGroupId: undefined,
       clock: () => new Date(),
@@ -402,11 +404,14 @@ export async function withReconcileDeps<T>(run: (deps: ReconcileDeps) => Promise
   }
 }
 
+const DAY_MS = 24 * 3_600_000;
+
 export async function withRetentionDeps<T>(run: (deps: RetentionDeps) => Promise<T>, env: Env = process.env): Promise<T> {
   required(env, "DATABASE_URL");
-  const policy = retentionPolicy(env);
   const database = await openCurrentDatabase(env.DATABASE_URL as string, 2, schemaWaitMs("retention"));
   try {
+    const stored = await loadSettings(database.db);
+    const policy = { archiveAfterMs: stored.archiveAfterDays * DAY_MS, pruneAfterMs: stored.retentionDays * DAY_MS };
     return await run({ db: database.db, policy, log: (msg, fields = {}) => console.error(JSON.stringify({ level: "info", component: "retention", msg, ...fields })) });
   } finally {
     await database.end();

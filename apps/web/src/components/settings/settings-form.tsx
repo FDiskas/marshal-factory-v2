@@ -1,6 +1,6 @@
 "use client";
 
-import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
+import { type ConnectionMethod, HARNESS_IDS, HARNESSES, type HarnessId, MAX_RUNNING_LIMIT, type ProviderId, RETENTION_MAX_DAYS, turnCredentialSource, type WorkspaceSettings } from "@factory/core";
 import { useRouter } from "next/navigation";
 import { startTransition, useActionState, useRef, useState } from "react";
 import { HarnessLogo } from "@/components/brand/harness-logo";
@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Spinner } from "@/components/ui/spinner";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { saveSettings, type SettingsState } from "../../app/(dashboard)/settings/actions";
 
@@ -20,8 +21,24 @@ const STATUS: Partial<Record<SettingsState["kind"], string>> = { saved: "Saved."
 const STALE = "Not saved: settings changed in another tab. Reload to see them; your edits stay.";
 const STATUS_ID = "settings-status";
 
-type Values = { defaultHarness: HarnessId; defaultModel: string; maxRunning: string; computeUsdPerHour: string };
-const FIELDS: readonly (keyof Values)[] = ["defaultHarness", "defaultModel", "maxRunning", "computeUsdPerHour"];
+type Values = {
+  defaultHarness: HarnessId;
+  defaultModel: string;
+  maxRunning: string;
+  computeUsdPerHour: string;
+  dockerPruneEnabled: boolean;
+  archiveAfterDays: string;
+  retentionDays: string;
+};
+const FIELDS: readonly (keyof Values)[] = [
+  "defaultHarness",
+  "defaultModel",
+  "maxRunning",
+  "computeUsdPerHour",
+  "dockerPruneEnabled",
+  "archiveAfterDays",
+  "retentionDays",
+];
 /** Only the fields the owner edited, so a reload under them shows what another tab saved in the rest. `revision` counts edits, so a result can tell whether the form changed after it was submitted. */
 type Draft = { edits: Partial<Values>; revision: number };
 /** `basedOn` is the settings revision the save was sent from: a stale refusal clears once the page has reloaded past it. */
@@ -32,6 +49,9 @@ const savedValues = (settings: WorkspaceSettings): Values => ({
   defaultModel: settings.defaultModel ?? "",
   maxRunning: String(settings.maxRunning),
   computeUsdPerHour: String(settings.computeUsdPerHour),
+  dockerPruneEnabled: settings.dockerPruneEnabled,
+  archiveAfterDays: String(settings.archiveAfterDays),
+  retentionDays: String(settings.retentionDays),
 });
 
 export function SettingsForm({ settings, revision: loadedRevision, connected }: { settings: WorkspaceSettings; revision: number; connected: Partial<Record<ProviderId, ConnectionMethod>> }) {
@@ -169,6 +189,68 @@ export function SettingsForm({ settings, revision: loadedRevision, connected }: 
                 className="w-28 font-mono tabular-nums"
               />
             </div>
+          </SettingsRow>
+        </SettingsRows>
+      </SettingsSection>
+      <SettingsSection
+        title="Maintenance and retention"
+        description="Automated disk cleanup and job lifecycle policies run on the reconcile schedule."
+      >
+        <SettingsRows>
+          <SettingsRow
+            label="Daily Docker prune"
+            htmlFor="dockerPruneEnabled"
+            help="Once a day at 03:05 UTC, removes stopped containers, dangling images, build cache and unused anonymous volumes. Named volumes such as Postgres data are never removed."
+          >
+            <input type="hidden" name="dockerPruneEnabled" value={shown.dockerPruneEnabled ? "true" : "false"} />
+            <div className="flex items-center gap-2.5">
+              <Switch
+                id="dockerPruneEnabled"
+                checked={shown.dockerPruneEnabled}
+                onCheckedChange={(checked) => edit({ dockerPruneEnabled: checked })}
+              />
+              <span className="text-muted-foreground text-xs">{shown.dockerPruneEnabled ? "Enabled" : "Disabled"}</span>
+            </div>
+          </SettingsRow>
+          <SettingsRow
+            label="Archive finished jobs after (days)"
+            htmlFor="archiveAfterDays"
+            help="Merged and failed jobs move off the active board after this many days."
+          >
+            <Input
+              id="archiveAfterDays"
+              {...invalid("archiveAfterDays", settingsHelpId("archiveAfterDays"))}
+              name="archiveAfterDays"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={RETENTION_MAX_DAYS}
+              step={1}
+              required
+              value={shown.archiveAfterDays}
+              onChange={(event) => edit({ archiveAfterDays: event.target.value })}
+              className="w-28 tabular-nums"
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="Prune archived jobs after (days)"
+            htmlFor="retentionDays"
+            help="Archived jobs and their event logs are pruned after this many days. Spend summaries are kept."
+          >
+            <Input
+              id="retentionDays"
+              {...invalid("retentionDays", settingsHelpId("retentionDays"))}
+              name="retentionDays"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={RETENTION_MAX_DAYS}
+              step={1}
+              required
+              value={shown.retentionDays}
+              onChange={(event) => edit({ retentionDays: event.target.value })}
+              className="w-28 tabular-nums"
+            />
           </SettingsRow>
         </SettingsRows>
       </SettingsSection>

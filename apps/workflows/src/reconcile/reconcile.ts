@@ -2,6 +2,7 @@ import {
   baseBuildKey,
   periodicSteps,
   pollSourcesKey,
+  type ResourcesReading,
   retentionKey,
   slackSyncKey,
   snapshotBuildState,
@@ -18,8 +19,8 @@ import {
   tickSteps,
   wakeKick,
 } from "@factory/core";
-import { abandonStaleBaseSnapshotBuilds, abandonStaleWarmSnapshotBuilds, baseSnapshotStatuses, type Db, dueWakes, kickJob, pruneTaskAttempts, readHeartbeats, recordHeartbeat, repairBoardFacts, sandboxOwners, undeletedWarmSnapshots, unreadRecipeRepos, warmTargets } from "@factory/db";
-import { BUILD_LEASE, factoryGroupIn, SANDBOX_STATUSES, type SandboxClient, type SandboxInfo, terminateBuilder } from "@factory/sandbox";
+import { abandonStaleBaseSnapshotBuilds, abandonStaleWarmSnapshotBuilds, baseSnapshotStatuses, type Db, dueWakes, kickJob, loadSettings, pruneTaskAttempts, readHeartbeats, recordHeartbeat, repairBoardFacts, sandboxOwners, undeletedWarmSnapshots, unreadRecipeRepos, warmTargets } from "@factory/db";
+import { BUILD_LEASE, type DockerPruneResult, factoryGroupIn, SANDBOX_STATUSES, type SandboxClient, type SandboxInfo, terminateBuilder } from "@factory/sandbox";
 import { z } from "zod";
 import { slackPlan } from "../slack/slack-sync";
 import { deleteWarmSnapshots, ensureWarmBuild, type WarmStart } from "../warm/build-warm-snapshot";
@@ -40,6 +41,8 @@ export interface ReconcileDeps {
   db: Db;
   tasks: TaskStarter;
   sandboxes: Pick<SandboxClient, "listAll" | "listFirstPage" | "terminate" | "deleteSnapshot" | "groups">;
+  readResources?: () => Promise<ResourcesReading>;
+  dockerPrune?: () => Promise<DockerPruneResult>;
   baseTarget: () => Promise<{ provisionHash: ProvisionHash; groupId: SandboxGroupId }>;
   unparsedGroupId: string | undefined;
   clock: () => Date;
@@ -58,6 +61,7 @@ export interface ReconcileTick {
   prune: Scheduled<{ deleted: number }>;
   poll: Scheduled<{ runId: string }>;
   retention: Scheduled<{ runId: string }>;
+  dockerPrune: Scheduled<DockerPruneResult | { skipped: "disabled" }>;
   slack: Step<{ ops: number; runId: string | null }>;
   facts: Step<{ repaired: number; busy: number }>;
 }
@@ -149,7 +153,18 @@ async function sweepAndCount(deps: ReconcileDeps, at: Date): Promise<SweepReadin
   const live = listed.filter((sandbox) => !terminated.has(sandbox.id));
   const reading: SweepReading = { listed: listed.length, group: await countFactoryGroup(deps, live), swept };
   await recordHeartbeat(deps.db, { name: "sweep", detail: reading }, at);
+  await recordResourceUsage(deps, at);
   return reading;
+}
+
+async function recordResourceUsage(deps: ReconcileDeps, at: Date): Promise<void> {
+  if (!deps.readResources) return;
+  try {
+    const usage = await deps.readResources();
+    await recordHeartbeat(deps.db, { name: "resources", detail: usage }, at);
+  } catch (error) {
+    deps.log("reconcile could not read system resources", stepFailure(error));
+  }
 }
 
 async function countFactoryGroup(deps: ReconcileDeps, live: readonly SandboxInfo[]): Promise<SweepGroup> {
@@ -167,6 +182,15 @@ async function countFactoryGroup(deps: ReconcileDeps, live: readonly SandboxInfo
   return { state: "counted", inGroup: live.filter((sandbox) => sandbox.groupId === group.id).length, limit: group.concurrencyLimit };
 }
 
+async function pruneUnusedDocker(deps: ReconcileDeps): Promise<DockerPruneResult | { skipped: "disabled" }> {
+  if (!deps.dockerPrune) return { skipped: "disabled" };
+  const { dockerPruneEnabled } = await loadSettings(deps.db);
+  if (!dockerPruneEnabled) return { skipped: "disabled" };
+  const result = await deps.dockerPrune();
+  deps.log("reconcile pruned unused docker data", { ...result });
+  return result;
+}
+
 export async function reconcile(deps: ReconcileDeps, input: ReconcileInput): Promise<ReconcileTick> {
   const at = new Date(input.at);
   const due = periodicSteps(at);
@@ -179,6 +203,7 @@ export async function reconcile(deps: ReconcileDeps, input: ReconcileInput): Pro
     prune: due.prune ? await isolated(async () => ({ deleted: await pruneTaskAttempts(deps.db) })) : "not_this_minute",
     poll: due.poll ? await isolated(() => deps.tasks.start("pollSources", [{ at: input.at }], pollSourcesKey(at))) : "not_this_minute",
     retention: due.retention ? await isolated(() => deps.tasks.start("retention", [{ at: input.at }], retentionKey(at))) : "not_this_minute",
+    dockerPrune: due.dockerPrune ? await isolated(() => pruneUnusedDocker(deps)) : "not_this_minute",
     slack: await isolated(() => syncSlack(deps, at)),
     facts: await isolated(() => repairBoardFacts(deps.db, RECONCILE.factRepairsPerTick)),
   };

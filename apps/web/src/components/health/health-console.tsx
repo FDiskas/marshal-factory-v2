@@ -48,7 +48,7 @@ export function HealthConsole({ checks, history, opening = null }: { checks: Con
     if (focus) rowRefs.current[next]?.focus({ preventScroll: true });
   };
 
-  // 1-5 and J/K work from anywhere on the page, as the header's hint says. The arrows move only inside the list, so they still scroll the page.
+  // 1-N and J/K work from anywhere on the page, as the header's hint says. The arrows move only inside the list, so they still scroll the page.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || isTyping(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;

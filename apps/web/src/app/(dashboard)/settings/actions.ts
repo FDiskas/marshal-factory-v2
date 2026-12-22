@@ -19,8 +19,18 @@ const numberOf = (value: FormDataEntryValue | null) => (typeof value === "string
 /** A rate typed with a decimal comma, as a German keyboard does, reads as the same price. */
 const priceOf = (value: FormDataEntryValue | null) => numberOf(typeof value === "string" && /^\s*\d*,\d*\s*$/.test(value) ? value.replace(",", ".") : value);
 
+const booleanOf = (value: FormDataEntryValue | null) => value === "true" || value === "on" || value === "1";
+
 const settingsOf = (form: FormData) =>
-  WorkspaceSettings.safeParse({ defaultHarness: form.get("defaultHarness"), defaultModel: form.get("defaultModel") || null, maxRunning: numberOf(form.get("maxRunning")), computeUsdPerHour: priceOf(form.get("computeUsdPerHour")) });
+  WorkspaceSettings.safeParse({
+    defaultHarness: form.get("defaultHarness"),
+    defaultModel: form.get("defaultModel") || null,
+    maxRunning: numberOf(form.get("maxRunning")),
+    computeUsdPerHour: priceOf(form.get("computeUsdPerHour")),
+    dockerPruneEnabled: booleanOf(form.get("dockerPruneEnabled")),
+    archiveAfterDays: numberOf(form.get("archiveAfterDays")),
+    retentionDays: numberOf(form.get("retentionDays")),
+  });
 
 // The save already stands; a lost kick only leaves a waiting job for the reconcile cron.
 async function kickWaiting(maxRunning: number, requestId: string): Promise<void> {

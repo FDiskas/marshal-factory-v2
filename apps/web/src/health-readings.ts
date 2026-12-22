@@ -61,6 +61,7 @@ export async function healthReadings(now: Date, { askGitHub }: { askGitHub: bool
     tick: beats.tick,
     cron: beats.cron,
     sweep: beats.sweep,
+    resources: beats.resources,
     base: baseSnapshotPhase(base?.state ?? null),
     warm: warm.map((w) => ({ repo: w.repo, ready: w.ready !== null, newest: w.newest.status, state: w.state })),
   };

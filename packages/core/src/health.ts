@@ -7,10 +7,50 @@ import type { BaseSnapshotPhase } from "./setup";
 import type { WarmSnapshotState } from "./snapshot-build";
 import { SWEEP_REASONS } from "./sweep";
 
-export const HEALTH = { tickStaleMs: 3 * 60_000, tickDeadMs: 15 * 60_000, sweepStaleMs: 25 * 60_000, sandboxWarnShare: 0.8, stepMessageChars: 200 } as const;
+export const HEALTH = {
+  tickStaleMs: 3 * 60_000,
+  tickDeadMs: 15 * 60_000,
+  sweepStaleMs: 25 * 60_000,
+  sandboxWarnShare: 0.8,
+  resourceWarnShare: 0.85,
+  resourceErrorShare: 0.95,
+  stepMessageChars: 200,
+} as const;
 
-export const HEARTBEAT_NAMES = ["reconcile", "sweep", "cron"] as const;
+export const HEARTBEAT_NAMES = ["reconcile", "sweep", "cron", "resources"] as const;
 export type HeartbeatName = (typeof HEARTBEAT_NAMES)[number];
+
+export const ResourcePart = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["service", "sandbox"]),
+  state: z.string(),
+  cpuPercent: z.number().nonnegative(),
+  memoryBytes: z.number().int().nonnegative(),
+  memoryLimitBytes: z.number().int().nonnegative().nullable(),
+  diskBytes: z.number().int().nonnegative(),
+});
+export type ResourcePart = z.infer<typeof ResourcePart>;
+
+export const DiskUsage = z.object({
+  containersBytes: z.number().int().nonnegative(),
+  imagesBytes: z.number().int().nonnegative(),
+  volumesBytes: z.number().int().nonnegative(),
+  buildCacheBytes: z.number().int().nonnegative(),
+  hostTotalBytes: z.number().int().positive().nullable(),
+  hostUsedBytes: z.number().int().nonnegative().nullable(),
+});
+export type DiskUsage = z.infer<typeof DiskUsage>;
+
+export const ResourcesReading = z.object({
+  host: z.object({
+    cpus: z.number().int().positive(),
+    memoryBytes: z.number().int().positive(),
+  }),
+  disk: DiskUsage,
+  parts: z.array(ResourcePart),
+});
+export type ResourcesReading = z.infer<typeof ResourcesReading>;
 
 export const GroupLimit = z.union([z.number().int().positive(), z.literal("none"), z.literal("unreadable")]);
 export type GroupLimit = z.infer<typeof GroupLimit>;
@@ -103,12 +143,13 @@ export interface HealthReadings {
   /** The cron's last minute, which starts reconcile only when something is due. Null before the cron recorded one. */
   cron: { at: Date } | null;
   sweep: { at: Date; reading: SweepReading } | null;
+  resources?: { at: Date; reading: ResourcesReading } | null;
   base: BaseSnapshotPhase;
   warm: readonly WarmReading[];
 }
 
 export type HealthLevel = "ok" | "warn" | "error";
-export const HEALTH_SECTIONS = ["sources", "connections", "sandboxes", "reconcile", "snapshots"] as const;
+export const HEALTH_SECTIONS = ["sources", "connections", "sandboxes", "resources", "reconcile", "snapshots"] as const;
 export type HealthSection = (typeof HEALTH_SECTIONS)[number];
 
 export interface SectionHealth {
@@ -219,6 +260,37 @@ function snapshots(r: HealthReadings): SectionHealth {
   return sectionOf([BASE[r.base], failedWarm.length > 0 ? warn(`The warm snapshot build failed for ${failedWarm.join(", ")}. Jobs there start from the base.`) : null]);
 }
 
+function shareFinding(label: string, used: number, total: number): Finding | null {
+  if (total <= 0) return null;
+  const percent = Math.round((used / total) * 100);
+  if (percent >= Math.round(HEALTH.resourceErrorShare * 100)) return error(`${label} usage is at ${percent}% of host capacity.`);
+  if (percent >= Math.round(HEALTH.resourceWarnShare * 100)) return warn(`${label} usage is at ${percent}% of host capacity.`);
+  return null;
+}
+
+function resources(r: HealthReadings, now: Date): SectionHealth {
+  if (!r.resources) return sectionOf([warn("No sweep has recorded resource usage yet.")]);
+  const age = now.getTime() - r.resources.at.getTime();
+  const { host, disk, parts } = r.resources.reading;
+  const memoryUsed = parts.reduce((sum, part) => sum + part.memoryBytes, 0);
+  const diskFinding =
+    disk.hostTotalBytes !== null && disk.hostUsedBytes !== null
+      ? shareFinding("Disk", disk.hostUsedBytes, disk.hostTotalBytes)
+      : null;
+  return sectionOf([
+    shareFinding("Memory", memoryUsed, host.memoryBytes),
+    diskFinding,
+    age > HEALTH.sweepStaleMs ? warn(`The reading is ${minutes(age)} old, so it may be out of date.`) : null,
+  ]);
+}
+
 export function healthOf(readings: HealthReadings, now: Date): Health {
-  return { sources: sources(readings), connections: connections(readings), sandboxes: sandboxes(readings, now), reconcile: reconcile(readings, now), snapshots: snapshots(readings) };
+  return {
+    sources: sources(readings),
+    connections: connections(readings),
+    sandboxes: sandboxes(readings, now),
+    resources: resources(readings, now),
+    reconcile: reconcile(readings, now),
+    snapshots: snapshots(readings),
+  };
 }

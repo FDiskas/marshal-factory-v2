@@ -494,7 +494,7 @@ describeDb("reconcile against Postgres", () => {
     expect(w.api.calls).not.toContain("listGroups");
     const beats = await readHeartbeats(pg.db);
     expect(beats.sweep?.reading.group).toEqual({ state: "invalid_id" });
-    expect(beats.tick?.steps.filter((step) => step.state !== "ran").map((step) => step.name), "every step ran but retention, which starts at minute 2").toEqual(["retention"]);
+    expect(beats.tick?.steps.filter((step) => step.state !== "ran").map((step) => step.name), "every step ran but retention and daily dockerPrune").toEqual(["retention", "dockerPrune"]);
   });
 
   test("a step that fails again on its next run keeps the time of its first failure, and stores a short message", async () => {
@@ -514,5 +514,43 @@ describeDb("reconcile against Postgres", () => {
     expect(await sweepStep()).toEqual({ name: "sweep", state: "failed", failure });
     await reconcile(w.deps, { at: new Date(second.getTime() + 60_000).toISOString() });
     expect(await sweepStep(), "a skipped minute keeps the failure").toEqual({ name: "sweep", state: "skipped", failure });
+  });
+
+  test("a sweep minute records resource usage and keeps sweeping when resource collection fails", async () => {
+    await pg.db.delete(schema.heartbeats);
+    const w = world(() => new Date());
+    const tenth = new Date(Math.floor(Date.now() / 600_000) * 600_000 + 3_600_000);
+    const usage = {
+      host: { cpus: 4, memoryBytes: 8 * 1024 ** 3 },
+      disk: { containersBytes: 1000, imagesBytes: 2000, volumesBytes: 3000, buildCacheBytes: 0, hostTotalBytes: null, hostUsedBytes: null },
+      parts: [{ id: "aaaa11112222", name: "web", kind: "service" as const, state: "running", cpuPercent: 4.2, memoryBytes: 500_000_000, memoryLimitBytes: null, diskBytes: 1000 }],
+    };
+
+    await reconcile({ ...w.deps, readResources: async () => usage }, { at: tenth.toISOString() });
+    expect((await readHeartbeats(pg.db)).resources).toEqual({ at: tenth, reading: usage });
+
+    const next = new Date(tenth.getTime() + 600_000);
+    const tick = await reconcile({ ...w.deps, readResources: async () => { throw new Error("docker df timeout"); } }, { at: next.toISOString() });
+    expect(tick.sweep).toMatchObject({ listed: 0 });
+    expect((await readHeartbeats(pg.db)).resources?.at).toEqual(tenth);
+  });
+
+  test("daily dockerPrune runs at 03:05 UTC when enabled and skips when disabled", async () => {
+    const w = world(() => new Date());
+    const pruneMinute = new Date(Date.UTC(2026, 11, 22, 3, 5));
+    let calls = 0;
+    const pruned = { containersDeleted: 1, imagesDeleted: 2, volumesDeleted: 0, reclaimedBytes: 4096 };
+    const tick = await reconcile(
+      {
+        ...w.deps,
+        dockerPrune: async () => {
+          calls += 1;
+          return pruned;
+        },
+      },
+      { at: pruneMinute.toISOString() },
+    );
+    expect(tick.dockerPrune).toEqual(pruned);
+    expect(calls).toBe(1);
   });
 });

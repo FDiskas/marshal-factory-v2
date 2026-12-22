@@ -33,7 +33,19 @@ const { saveSettings } = await import("./actions");
 
 const formOf = (fields: Record<string, string>) => {
   const form = new FormData();
-  for (const [name, value] of Object.entries({ requestId: randomUUID(), revision: "0", defaultHarness: "claude", defaultModel: "", maxRunning: "3", computeUsdPerHour: "0.158", ...fields })) form.set(name, value);
+  for (const [name, value] of Object.entries({
+    requestId: randomUUID(),
+    revision: "0",
+    defaultHarness: "claude",
+    defaultModel: "",
+    maxRunning: "3",
+    computeUsdPerHour: "0.158",
+    dockerPruneEnabled: "true",
+    archiveAfterDays: "7",
+    retentionDays: "90",
+    ...fields,
+  }))
+    form.set(name, value);
   return form;
 };
 
@@ -61,9 +73,17 @@ describeDb("the Settings page's action", () => {
 
   test("the owner's save asks for change_settings, writes the row, and records one change", async () => {
     await connectCodex();
-    expect(await saveSettings({ kind: "idle" }, formOf({ defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: "5", computeUsdPerHour: "0.25" }))).toEqual({ kind: "saved" });
+    expect(await saveSettings({ kind: "idle" }, formOf({ defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: "5", computeUsdPerHour: "0.25", dockerPruneEnabled: "false", archiveAfterDays: "14", retentionDays: "60" }))).toEqual({ kind: "saved" });
     expect(asked).toEqual(["change_settings"]);
-    expect(await loadSettings(database!.db)).toEqual({ defaultHarness: "codex", defaultModel: "gpt-6.2-sol", maxRunning: 5, computeUsdPerHour: 0.25 });
+    expect(await loadSettings(database!.db)).toEqual({
+      defaultHarness: "codex",
+      defaultModel: "gpt-6.2-sol",
+      maxRunning: 5,
+      computeUsdPerHour: 0.25,
+      dockerPruneEnabled: false,
+      archiveAfterDays: 14,
+      retentionDays: 60,
+    });
     expect(await facts()).toHaveLength(1);
   });
 

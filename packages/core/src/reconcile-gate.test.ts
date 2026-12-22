@@ -33,7 +33,8 @@ describe("reconcileDue", () => {
   });
 
   test("periodicSteps names the same minutes reconcile runs its steps on", () => {
-    expect(periodicSteps(minute(0))).toEqual({ sweep: true, prune: true, poll: true, retention: false });
-    expect(periodicSteps(minute(2))).toEqual({ sweep: false, prune: false, poll: false, retention: true });
+    expect(periodicSteps(minute(0))).toEqual({ sweep: true, prune: true, poll: true, retention: false, dockerPrune: false });
+    expect(periodicSteps(minute(2))).toEqual({ sweep: false, prune: false, poll: false, retention: true, dockerPrune: false });
+    expect(periodicSteps(new Date(Date.UTC(2026, 11, 14, 3, 5)))).toEqual({ sweep: false, prune: false, poll: true, retention: false, dockerPrune: true });
   });
 });

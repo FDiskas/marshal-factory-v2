@@ -1,4 +1,4 @@
-import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
+import { can, type FailureStreak, HARNESSES, type HealthReadings, healthOf, type ResourcePart, type Source, type SweepGroup, type TickStep, worstLevel } from "@factory/core";
 import { type BuildMark, newestBaseSnapshotOverview, snapshotHistory } from "@factory/db";
 import { ChevronRightIcon, CheckIcon, CircleAlertIcon } from "lucide-react";
 import Link from "next/link";
@@ -7,12 +7,13 @@ import { BaseSnapshotCard } from "@/components/base-snapshot-card";
 import { type BarBuild, type BarImage, BuildBars, type ImageState } from "@/components/health/build-bars";
 import { BUILD_SLOTS } from "@/components/health/build-slots";
 import { type ConsoleCheck, HealthConsole } from "@/components/health/health-console";
+import { ResourceGraph } from "@/components/health/resource-graph";
 import { Page } from "@/components/shell/page";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { healthReadings } from "../../../health-readings";
 import { formatAgo, formatUtc, NEVER } from "../../../live/format";
-import { tickSummary, warmLabel, warmLine } from "../../../health-view";
+import { dockerDiskTotalBytes, formatCpuPercent, formatGigabytes, resourcesSummary, tickSummary, warmLabel, warmLine } from "../../../health-view";
 import { requirePrincipal } from "../../../principal";
 import { db } from "../../../services";
 import { pageTitle } from "@/lib/page-title";
@@ -130,6 +131,87 @@ function Sandboxes({ r, now }: { r: HealthReadings; now: Date }) {
         <When at={r.sweep.at} now={now} />
       </dd>
     </Rows>
+  );
+}
+
+function sharePercent(used: number, total: number): number {
+  return total > 0 ? Math.round((used / total) * 100) : 0;
+}
+
+function ResourceGroup({ title, parts }: { title: string; parts: readonly ResourcePart[] }) {
+  if (parts.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1.5 border-t pt-2.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_3.25rem_4.5rem_4.5rem] items-center gap-x-2 text-[11px] text-muted-foreground">
+        <span className="font-medium text-foreground">{title}</span>
+        <span className="text-right">CPU</span>
+        <span className="text-right">RAM</span>
+        <span className="text-right">Disk</span>
+      </div>
+      <ul className="flex flex-col gap-1 tabular-nums">
+        {parts.map((part) => (
+          <li key={part.id} className="grid grid-cols-[minmax(0,1fr)_3.25rem_4.5rem_4.5rem] items-baseline gap-x-2" data-part={part.name} data-part-kind={part.kind}>
+            <span className="truncate font-mono text-xs" title={`${part.name} (${part.state})`}>
+              {part.name}
+            </span>
+            <span className="text-right text-xs">{formatCpuPercent(part.cpuPercent)}</span>
+            <span className="text-right text-xs">{formatGigabytes(part.memoryBytes)}</span>
+            <span className="text-right text-xs">{formatGigabytes(part.diskBytes)}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Resources({ r, now }: { r: HealthReadings; now: Date }) {
+  if (!r.resources) return <p className="text-muted-foreground">Reconcile records resource usage every 10 minutes.</p>;
+  const { host, disk, parts } = r.resources.reading;
+  const memoryUsed = parts.reduce((sum, part) => sum + part.memoryBytes, 0);
+  const cpuUsed = parts.reduce((sum, part) => sum + part.cpuPercent, 0);
+  const services = parts.filter((part) => part.kind === "service");
+  const sandboxes = parts.filter((part) => part.kind === "sandbox");
+  return (
+    <>
+      <Rows>
+        <dt>Memory</dt>
+        <dd>
+          {formatGigabytes(memoryUsed)} of {formatGigabytes(host.memoryBytes)} ({sharePercent(memoryUsed, host.memoryBytes)}%)
+        </dd>
+        <dt>CPU</dt>
+        <dd>
+          {formatCpuPercent(cpuUsed)} across {plural(host.cpus, "CPU")}
+        </dd>
+        {disk.hostTotalBytes !== null && disk.hostUsedBytes !== null ? (
+          <>
+            <dt>Host disk</dt>
+            <dd>
+              {formatGigabytes(disk.hostUsedBytes)} of {formatGigabytes(disk.hostTotalBytes)} ({sharePercent(disk.hostUsedBytes, disk.hostTotalBytes)}%)
+            </dd>
+          </>
+        ) : null}
+        <dt>Docker disk</dt>
+        <dd>{formatGigabytes(dockerDiskTotalBytes(disk))}</dd>
+        <dt>Images</dt>
+        <dd>{formatGigabytes(disk.imagesBytes)}</dd>
+        <dt>Volumes</dt>
+        <dd>{formatGigabytes(disk.volumesBytes)}</dd>
+        <dt>Containers</dt>
+        <dd>{formatGigabytes(disk.containersBytes)}</dd>
+        {disk.buildCacheBytes > 0 ? (
+          <>
+            <dt>Build cache</dt>
+            <dd>{formatGigabytes(disk.buildCacheBytes)}</dd>
+          </>
+        ) : null}
+        <dt>Recorded</dt>
+        <dd>
+          <When at={r.resources.at} now={now} />
+        </dd>
+      </Rows>
+      <ResourceGroup parts={services} title="Services" />
+      <ResourceGroup parts={sandboxes} title="Sandboxes" />
+    </>
   );
 }
 
@@ -257,6 +339,16 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
       fix: null,
     },
     {
+      id: "resources",
+      title: "Resources",
+      description: "Memory, CPU and disk used by the host, factory services and live sandboxes, from the last sweep.",
+      ...health.resources,
+      reading: resourcesSummary(r.resources?.reading ?? null),
+      updated: whenOr(r.resources?.at, now),
+      detail: <Resources r={r} now={now} />,
+      fix: null,
+    },
+    {
       id: "reconcile",
       title: "Reconcile",
       description: "A workflow task the reconcile service starts when something is due, at least every 10 minutes. It kicks due jobs, builds snapshots and sweeps sandboxes.",
@@ -303,7 +395,16 @@ export default async function HealthPage({ searchParams }: { searchParams: Promi
         </span>
       }
     >
-      <HealthConsole checks={checks} opening={baseNotice(base) ? "snapshots" : null} history={<BuildBars images={imagesOf(r, history, owner)} ticking={r.tick !== null} />} />
+      <HealthConsole
+        checks={checks}
+        opening={baseNotice(base) ? "snapshots" : null}
+        history={
+          <div className="flex flex-col gap-4">
+            <BuildBars images={imagesOf(r, history, owner)} ticking={r.tick !== null} />
+            <ResourceGraph health={health.resources} reading={r.resources?.reading ?? null} updated={r.resources ? <When at={r.resources.at} now={now} /> : null} />
+          </div>
+        }
+      />
     </Page>
   );
 }

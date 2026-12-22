@@ -1,4 +1,4 @@
-import type { HealthLevel, TickStep, WarmReading, WarmSnapshotState } from "@factory/core";
+import type { DiskUsage, HealthLevel, ResourcesReading, TickStep, WarmReading, WarmSnapshotState } from "@factory/core";
 
 /** How Health labels a warm snapshot. It reads the repo's `state` from the same db overview /repos shows, and only names it. */
 export type WarmLabel = "ready" | "building" | "failed" | "stale" | "retired";
@@ -34,6 +34,36 @@ export function tickSummary(steps: readonly TickStep[] | null): string {
       .flatMap(([n, label]) => (n > 0 ? [`${n} ${label}`] : []))
       .join(" · ") || "No steps"
   );
+}
+
+const BYTES_PER_GB = 1024 ** 3;
+const SMALL_GB_THRESHOLD = 10;
+const SMALL_CPU_THRESHOLD = 10;
+
+export function formatGigabytes(bytes: number): string {
+  if (bytes <= 0) return "0 GB";
+  const gb = bytes / BYTES_PER_GB;
+  return `${gb >= SMALL_GB_THRESHOLD ? gb.toFixed(1) : gb.toFixed(2)} GB`;
+}
+
+export function formatCpuPercent(percent: number): string {
+  if (percent <= 0) return "0%";
+  return `${percent >= SMALL_CPU_THRESHOLD ? Math.round(percent) : percent.toFixed(1)}%`;
+}
+
+export function dockerDiskTotalBytes(disk: DiskUsage): number {
+  return disk.containersBytes + disk.imagesBytes + disk.volumesBytes + disk.buildCacheBytes;
+}
+
+export function resourcesSummary(reading: ResourcesReading | null): string {
+  if (!reading) return "No sweep yet";
+  const memoryUsed = reading.parts.reduce((sum, part) => sum + part.memoryBytes, 0);
+  const cpuUsed = reading.parts.reduce((sum, part) => sum + part.cpuPercent, 0);
+  const disk =
+    reading.disk.hostTotalBytes !== null && reading.disk.hostUsedBytes !== null
+      ? `${formatGigabytes(reading.disk.hostUsedBytes)} / ${formatGigabytes(reading.disk.hostTotalBytes)} disk`
+      : `${formatGigabytes(dockerDiskTotalBytes(reading.disk))} Docker disk`;
+  return `${formatGigabytes(memoryUsed)} / ${formatGigabytes(reading.host.memoryBytes)} RAM · ${formatCpuPercent(cpuUsed)} CPU · ${disk}`;
 }
 
 const RANK: Record<HealthLevel, number> = { ok: 0, warn: 1, error: 2 };

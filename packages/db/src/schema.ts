@@ -1,6 +1,6 @@
 // Adapted from render-examples/software-factory (MIT, © 2026 Render Services, Inc.), app/db/migrations/001_event_log.sql@21ce196
 import type { ActorId, Autonomy, ControlReason, SlackKind, SlackMessageState, BaseSnapshotBuildId, ConnectedSource, ConnectionMethod, CredentialSource, HarnessFrom, HarnessId, JobId, LoginProviderId, LoginState, ProviderId, ChecksAtHead, DecisionRow, EvidenceSummary, ItemKey, LoopRounds, MergeMethod, MergeTrigger, ProvisionHash, Readable, Recipe, RecipeHash, RepoFullName, RetryRow, SandboxGroupId, SeatState, SandboxId, SnapshotId, Source, Stage, TurnId, TurnKind, TurnOutcome, TurnState, WarmKey, WarmSnapshotBuildId, WatchEnd } from "@factory/core";
-import { CONNECTED_SOURCES, HARNESS_FROM, HARNESS_IDS, SANDBOX_USD_PER_HOUR, SEAT_STATES } from "@factory/core";
+import { CONNECTED_SOURCES, HARNESS_FROM, HARNESS_IDS, RETENTION_DEFAULT_DAYS, SANDBOX_USD_PER_HOUR, SEAT_STATES } from "@factory/core";
 import { CLOCK_TYPES, HUMAN_TYPES } from "@factory/events";
 import { sql } from "drizzle-orm";
 import type { PrFold } from "./pr-fold";
@@ -76,6 +76,9 @@ export const settings = pgTable(
     defaultModel: text("default_model"),
     maxRunning: integer("max_running").notNull(),
     computeUsdPerHour: doublePrecision("compute_usd_per_hour").notNull().default(SANDBOX_USD_PER_HOUR),
+    dockerPruneEnabled: boolean("docker_prune_enabled").notNull().default(true),
+    archiveAfterDays: integer("archive_after_days").notNull().default(RETENTION_DEFAULT_DAYS.archiveAfterDays),
+    retentionDays: integer("retention_days").notNull().default(RETENTION_DEFAULT_DAYS.retentionDays),
     updatedBy: text("updated_by").$type<ActorId>(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -84,6 +87,8 @@ export const settings = pgTable(
     check("settings_default_harness", sql`${t.defaultHarness} in (${HARNESS_LIST})`),
     check("settings_max_running", sql`${t.maxRunning} > 0`),
     check("settings_compute_rate", sql`${t.computeUsdPerHour} >= 0`),
+    check("settings_archive_after_days", sql`${t.archiveAfterDays} > 0`),
+    check("settings_retention_days", sql`${t.retentionDays} > 0`),
   ],
 );
 

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { DEFAULT_MAX_RUNNING, MAX_RUNNING_LIMIT } from "./dispatch";
 import { DEFAULT_JOB_HARNESS, HARNESS_IDS, harnessLabel, type JobHarness, modelLabel, offersModel } from "./harness";
+import { RETENTION_DEFAULT_DAYS, RETENTION_MAX_DAYS } from "./retention";
 import { SANDBOX_USD_PER_HOUR } from "./usage";
 
 export const MODEL_ID_MAX = 100;
@@ -18,6 +19,12 @@ export const ComputeRate = z
   .min(0, "The compute rate cannot be negative.")
   .max(COMPUTE_RATE_LIMIT, `At most $${COMPUTE_RATE_LIMIT} an hour.`);
 
+export const RetentionDays = z
+  .number("Enter a whole number of days.")
+  .int("Enter a whole number of days.")
+  .min(1, "Enter at least 1 day.")
+  .max(RETENTION_MAX_DAYS, `At most ${RETENTION_MAX_DAYS} days.`);
+
 /** The factory-wide defaults the owner edits on /settings. One row; a factory without it runs on DEFAULT_SETTINGS. */
 export const WorkspaceSettings = z
   .strictObject({
@@ -25,15 +32,34 @@ export const WorkspaceSettings = z
     defaultModel: z.string().min(1).max(MODEL_ID_MAX).nullable(),
     maxRunning: MaxRunning,
     computeUsdPerHour: ComputeRate,
+    dockerPruneEnabled: z.boolean(),
+    archiveAfterDays: RetentionDays,
+    retentionDays: RetentionDays,
   })
   .refine((s) => offersModel(s.defaultHarness, s.defaultModel), { message: "That harness does not offer this model. Pick one from the list.", path: ["defaultModel"] });
 export type WorkspaceSettings = z.infer<typeof WorkspaceSettings>;
 
-export const DEFAULT_SETTINGS: WorkspaceSettings = { defaultHarness: DEFAULT_JOB_HARNESS.harness, defaultModel: DEFAULT_JOB_HARNESS.model, maxRunning: DEFAULT_MAX_RUNNING, computeUsdPerHour: SANDBOX_USD_PER_HOUR };
+export const DEFAULT_SETTINGS: WorkspaceSettings = {
+  defaultHarness: DEFAULT_JOB_HARNESS.harness,
+  defaultModel: DEFAULT_JOB_HARNESS.model,
+  maxRunning: DEFAULT_MAX_RUNNING,
+  computeUsdPerHour: SANDBOX_USD_PER_HOUR,
+  dockerPruneEnabled: true,
+  archiveAfterDays: RETENTION_DEFAULT_DAYS.archiveAfterDays,
+  retentionDays: RETENTION_DEFAULT_DAYS.retentionDays,
+};
 
 export const workspaceHarness = (s: WorkspaceSettings): JobHarness => ({ harness: s.defaultHarness, model: s.defaultModel });
 
-const FIELD = { default_harness: "defaultHarness", default_model: "defaultModel", max_running: "maxRunning", compute_usd_per_hour: "computeUsdPerHour" } as const satisfies Record<string, keyof WorkspaceSettings>;
+const FIELD = {
+  default_harness: "defaultHarness",
+  default_model: "defaultModel",
+  max_running: "maxRunning",
+  compute_usd_per_hour: "computeUsdPerHour",
+  docker_prune_enabled: "dockerPruneEnabled",
+  archive_after_days: "archiveAfterDays",
+  retention_days: "retentionDays",
+} as const satisfies Record<string, keyof WorkspaceSettings>;
 export type SettingName = keyof typeof FIELD;
 export const SETTING_NAMES = Object.keys(FIELD) as SettingName[];
 
@@ -48,12 +74,25 @@ export function settingsChanges(from: WorkspaceSettings, to: WorkspaceSettings):
 
 export const formatRate = (usdPerHour: number): string => `$${usdPerHour.toFixed(3)}/h`;
 
-const LABEL: Record<SettingName, string> = { default_harness: "Default harness", default_model: "Default model", max_running: "Max running jobs", compute_usd_per_hour: "Compute rate" };
+const LABEL: Record<SettingName, string> = {
+  default_harness: "Default harness",
+  default_model: "Default model",
+  max_running: "Max running jobs",
+  compute_usd_per_hour: "Compute rate",
+  docker_prune_enabled: "Daily Docker prune",
+  archive_after_days: "Archive after",
+  retention_days: "Prune after",
+};
 
-const shown = (name: SettingName, value: string | number | null): string => {
+const shown = (name: SettingName, value: string | number | boolean | null): string => {
   if (name === "default_harness") return harnessLabel(String(value));
   if (name === "default_model") return value === null ? "Harness default" : modelLabel(String(value));
   if (name === "compute_usd_per_hour") return formatRate(Number(value));
+  if (name === "docker_prune_enabled") return value ? "On" : "Off";
+  if (name === "archive_after_days" || name === "retention_days") {
+    const days = Number(value);
+    return `${days} ${days === 1 ? "day" : "days"}`;
+  }
   return String(value);
 };
 

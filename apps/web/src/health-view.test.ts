@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { openingCheck, tickSummary, warmLabel, warmLine } from "./health-view";
+import { dockerDiskTotalBytes, formatCpuPercent, formatGigabytes, openingCheck, resourcesSummary, tickSummary, warmLabel, warmLine } from "./health-view";
 
 describe("warm snapshot labels", () => {
   test("Health names the db's warm state and calls it retired only when nothing usable is left", () => {
@@ -36,5 +36,34 @@ describe("openingCheck", () => {
 
   test("opens on the check a build notice belongs to, even when it is ok", () => {
     expect(openingCheck(checks, "snapshots")).toBe(2);
+  });
+});
+
+describe("resources formatting", () => {
+  const GIB = 1024 ** 3;
+
+  test("formats gigabytes and CPU percentages cleanly at boundaries", () => {
+    expect(formatGigabytes(0)).toBe("0 GB");
+    expect(formatGigabytes(1.5 * GIB)).toBe("1.50 GB");
+    expect(formatGigabytes(12.34 * GIB)).toBe("12.3 GB");
+    expect(formatCpuPercent(0)).toBe("0%");
+    expect(formatCpuPercent(3.46)).toBe("3.5%");
+    expect(formatCpuPercent(18.6)).toBe("19%");
+  });
+
+  test("summarizes resources with host disk when present and Docker disk otherwise", () => {
+    expect(resourcesSummary(null)).toBe("No sweep yet");
+    const disk = { containersBytes: GIB, imagesBytes: 3 * GIB, volumesBytes: 2 * GIB, buildCacheBytes: 0, hostTotalBytes: 80 * GIB, hostUsedBytes: 20 * GIB };
+    expect(dockerDiskTotalBytes(disk)).toBe(6 * GIB);
+    const reading = {
+      host: { cpus: 4, memoryBytes: 16 * GIB },
+      disk,
+      parts: [
+        { id: "a", name: "web", kind: "service" as const, state: "running", cpuPercent: 12, memoryBytes: 2 * GIB, memoryLimitBytes: null, diskBytes: GIB },
+        { id: "b", name: "job-1", kind: "sandbox" as const, state: "running", cpuPercent: 8, memoryBytes: GIB, memoryLimitBytes: null, diskBytes: GIB },
+      ],
+    };
+    expect(resourcesSummary(reading)).toBe("3.00 GB / 16.0 GB RAM · 20% CPU · 20.0 GB / 80.0 GB disk");
+    expect(resourcesSummary({ ...reading, disk: { ...disk, hostTotalBytes: null, hostUsedBytes: null } })).toBe("3.00 GB / 16.0 GB RAM · 20% CPU · 6.00 GB Docker disk");
   });
 });

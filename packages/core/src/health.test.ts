@@ -4,6 +4,8 @@ import { HEALTH, type HealthReadings, healthOf, stepFailure, streakOf, type Swee
 const NOW = new Date("2026-12-08T12:00:00Z");
 const ago = (ms: number) => new Date(NOW.getTime() - ms);
 
+const GIB = 1024 ** 3;
+
 const HEALTHY: HealthReadings = {
   sources: [{ source: "github", last: { at: ago(60_000), event: "issues.labeled", verdict: "filing 7" }, lastDay: 4 }],
   hook: "here",
@@ -12,6 +14,14 @@ const HEALTHY: HealthReadings = {
   tick: { at: ago(30_000), steps: [{ name: "kicks", state: "ran" }, { name: "sweep", state: "skipped" }] },
   cron: null,
   sweep: { at: ago(5 * 60_000), reading: { listed: 3, group: { state: "counted", inGroup: 2, limit: 10 }, swept: {} } },
+  resources: {
+    at: ago(5 * 60_000),
+    reading: {
+      host: { cpus: 4, memoryBytes: 16 * GIB },
+      disk: { containersBytes: GIB, imagesBytes: 4 * GIB, volumesBytes: 2 * GIB, buildCacheBytes: 0, hostTotalBytes: 100 * GIB, hostUsedBytes: 40 * GIB },
+      parts: [{ id: "aaaa11112222", name: "web", kind: "service", state: "running", cpuPercent: 12, memoryBytes: 2 * GIB, memoryLimitBytes: null, diskBytes: GIB }],
+    },
+  },
   base: "ready",
   warm: [{ repo: "acme/web", ready: true, newest: "ready", state: "ready" }],
 };
@@ -21,7 +31,7 @@ const levels = (readings: HealthReadings) => Object.fromEntries(Object.entries(h
 describe("healthOf", () => {
   test("a factory that ticks, sweeps, has a key and a ready base is ok everywhere, with no reasons", () => {
     const health = healthOf(HEALTHY, NOW);
-    expect(levels(HEALTHY)).toEqual({ sources: "ok", connections: "ok", sandboxes: "ok", reconcile: "ok", snapshots: "ok" });
+    expect(levels(HEALTHY)).toEqual({ sources: "ok", connections: "ok", sandboxes: "ok", resources: "ok", reconcile: "ok", snapshots: "ok" });
     expect(Object.values(health).flatMap((section) => section.reasons)).toEqual([]);
   });
 
@@ -113,6 +123,42 @@ describe("healthOf", () => {
     expect((["ready", "building", "not_started", "failed", "exhausted"] as const).map((base) => levels({ ...HEALTHY, base }).snapshots)).toEqual(["ok", "warn", "warn", "error", "error"]);
     expect(levels({ ...HEALTHY, warm: [{ repo: "acme/web", ready: true, newest: "failed", state: "failed" }] }).snapshots, "an older ready snapshot still serves").toBe("ok");
     expect(healthOf({ ...HEALTHY, warm: [{ repo: "acme/web", ready: false, newest: "failed", state: "failed" }] }, NOW).snapshots.level).toBe("warn");
+  });
+
+  test("resources warn when missing or stale, warn at 85% memory or disk, and error at 95%", () => {
+    expect(levels({ ...HEALTHY, resources: null }).resources).toBe("warn");
+    const base = HEALTHY.resources!;
+    expect(levels({ ...HEALTHY, resources: { ...base, at: ago(HEALTH.sweepStaleMs + 60_000) } }).resources).toBe("warn");
+    const withMemory = (share: number) =>
+      levels({
+        ...HEALTHY,
+        resources: {
+          ...base,
+          reading: {
+            ...base.reading,
+            parts: [{ ...base.reading.parts[0]!, memoryBytes: Math.round(base.reading.host.memoryBytes * share) }],
+          },
+        },
+      }).resources;
+    expect([withMemory(0.84), withMemory(0.85), withMemory(0.95)]).toEqual(["ok", "warn", "error"]);
+    const withDisk = (share: number) =>
+      levels({
+        ...HEALTHY,
+        resources: {
+          ...base,
+          reading: {
+            ...base.reading,
+            disk: { ...base.reading.disk, hostTotalBytes: 100 * GIB, hostUsedBytes: Math.round(100 * GIB * share) },
+          },
+        },
+      }).resources;
+    expect([withDisk(0.84), withDisk(0.85), withDisk(0.95)]).toEqual(["ok", "warn", "error"]);
+    expect(
+      levels({
+        ...HEALTHY,
+        resources: { ...base, reading: { ...base.reading, disk: { ...base.reading.disk, hostTotalBytes: null, hostUsedBytes: null } } },
+      }).resources,
+    ).toBe("ok");
   });
 });
 
